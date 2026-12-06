@@ -10,6 +10,7 @@ use super::{DialogAction, header};
 
 const K: f64 = 1024.0;
 const DIALOG_WIDTH: f32 = 860.0;
+const FIELD_WIDTH: f32 = 280.0;
 const BODY_MIN_HEIGHT: f32 = 240.0;
 const BODY_MAX_HEIGHT: f32 = 520.0;
 const DIALOG_CHROME_HEIGHT: f32 = 200.0;
@@ -410,7 +411,7 @@ impl SettingsDialog {
                     ui.add(
                         egui::TextEdit::singleline(&mut provider.name)
                             .hint_text("Name")
-                            .desired_width(180.0),
+                            .desired_width(FIELD_WIDTH),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui.small_button("Remove").clicked() {
@@ -453,13 +454,14 @@ impl SettingsDialog {
                         ui.add(
                             egui::TextEdit::singleline(&mut provider.model)
                                 .hint_text("Model (e.g. qwen2.5-coder:7b)")
-                                .desired_width(260.0),
+                                .desired_width(FIELD_WIDTH),
                         );
                     });
                     field_row(ui, "Base URL", |ui| {
                         ui.add(
                             egui::TextEdit::singleline(&mut provider.base_url)
-                                .hint_text("Base URL (…/v1)"),
+                                .hint_text("Base URL (…/v1)")
+                                .desired_width(FIELD_WIDTH),
                         );
                     });
                     field_row(ui, "API key", |ui| {
@@ -471,7 +473,8 @@ impl SettingsDialog {
                         ui.add(
                             egui::TextEdit::singleline(&mut provider.new_key)
                                 .password(true)
-                                .hint_text(hint_text),
+                                .hint_text(hint_text)
+                                .desired_width(FIELD_WIDTH),
                         );
                     });
                     field_row(ui, "Context (K)", |ui| {
@@ -627,7 +630,8 @@ impl SettingsDialog {
         field_row(ui, "Comment prefix", |ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut self.comment_prefix)
-                    .hint_text("Text placed directly before every AI-generated comment"),
+                    .hint_text("Text placed directly before every AI-generated comment")
+                    .desired_width(FIELD_WIDTH),
             );
         });
         ui.checkbox(
@@ -700,20 +704,23 @@ impl SettingsDialog {
         field_row(ui, "GitLab base URL", |ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut self.gitlab_base_url)
-                    .hint_text("https://gitlab.com"),
+                    .hint_text("https://gitlab.com")
+                    .desired_width(FIELD_WIDTH),
             );
         });
         field_row(ui, "Personal access token (api scope)", |ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut self.gitlab_token)
                     .password(true)
-                    .hint_text("Leave blank to keep the saved token"),
+                    .hint_text("Leave blank to keep the saved token")
+                    .desired_width(FIELD_WIDTH),
             );
         });
         field_row(ui, "Project id or path", |ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut self.gitlab_project)
-                    .hint_text("group/project (derived from origin when empty)"),
+                    .hint_text("group/project (derived from origin when empty)")
+                    .desired_width(FIELD_WIDTH),
             );
         });
         ui.weak(if self.gitlab_has_token {
@@ -741,20 +748,23 @@ impl SettingsDialog {
         field_row(ui, "GitHub API base URL", |ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut self.github_base_url)
-                    .hint_text("https://api.github.com"),
+                    .hint_text("https://api.github.com")
+                    .desired_width(FIELD_WIDTH),
             );
         });
         field_row(ui, "Personal access token", |ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut self.github_token)
                     .password(true)
-                    .hint_text("Leave blank to keep the saved token"),
+                    .hint_text("Leave blank to keep the saved token")
+                    .desired_width(FIELD_WIDTH),
             );
         });
         field_row(ui, "Repository", |ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut self.github_repo)
-                    .hint_text("owner/name (derived from origin when empty)"),
+                    .hint_text("owner/name (derived from origin when empty)")
+                    .desired_width(FIELD_WIDTH),
             );
         });
         ui.weak(if self.github_has_token {
