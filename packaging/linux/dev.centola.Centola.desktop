@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Centola
+GenericName=Git Client
+Comment=Native Git client with graph, diff, terminal, and AI review
+Exec=centola %f
+TryExec=centola
+Icon=centola
+Terminal=false
+Categories=Development;RevisionControl;
+Keywords=git;vcs;review;diff;
+StartupNotify=true
+# winit derives the X11 WM_CLASS from the executable name, while the Wayland
+# app_id (dev.centola.Centola) already matches this desktop file's id.
+StartupWMClass=centola

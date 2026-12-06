@@ -1,0 +1,7 @@
+target
+dist
+.git
+.github
+test-repo
+test-repo-bare
+test-repo-conflict

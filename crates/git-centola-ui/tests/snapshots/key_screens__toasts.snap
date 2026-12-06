@@ -1,0 +1,87 @@
+---
+source: crates/git-centola-ui/tests/key_screens.rs
+expression: tree
+---
+{
+  "children": [
+    {
+      "children": [
+        {
+          "children": [
+            {
+              "role": "GenericContainer"
+            }
+          ],
+          "role": "GenericContainer"
+        }
+      ],
+      "role": "GenericContainer"
+    },
+    {
+      "children": [
+        {
+          "children": [
+            {
+              "children": [
+                {
+                  "children": [
+                    {
+                      "role": "TextRun",
+                      "value": "Push rejected by the remote"
+                    }
+                  ],
+                  "role": "Label",
+                  "value": "Push rejected by the remote"
+                }
+              ],
+              "role": "GenericContainer"
+            }
+          ],
+          "role": "GenericContainer"
+        },
+        {
+          "children": [
+            {
+              "children": [
+                {
+                  "children": [
+                    {
+                      "role": "TextRun",
+                      "value": "Commit created"
+                    }
+                  ],
+                  "role": "Label",
+                  "value": "Commit created"
+                }
+              ],
+              "role": "GenericContainer"
+            }
+          ],
+          "role": "GenericContainer"
+        },
+        {
+          "children": [
+            {
+              "children": [
+                {
+                  "children": [
+                    {
+                      "role": "TextRun",
+                      "value": "Fetched 12 refs"
+                    }
+                  ],
+                  "role": "Label",
+                  "value": "Fetched 12 refs"
+                }
+              ],
+              "role": "GenericContainer"
+            }
+          ],
+          "role": "GenericContainer"
+        }
+      ],
+      "role": "GenericContainer"
+    }
+  ],
+  "role": "Window"
+}

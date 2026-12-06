@@ -1,0 +1,13 @@
+---
+source: crates/git-centola-backend/tests/conformance.rs
+expression: contents
+---
+{
+  "type": "file_contents",
+  "contents": {
+    "path": "README.md",
+    "original": "hello\n",
+    "modified": "hello\nsecond\n",
+    "binary": false
+  }
+}

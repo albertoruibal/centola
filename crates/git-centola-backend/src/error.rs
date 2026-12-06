@@ -1,0 +1,68 @@
+use std::io;
+use std::path::PathBuf;
+
+use git_centola_types::{ErrorPayload, GitError, RepoId};
+
+use crate::config::ConfigError;
+
+#[derive(Debug, thiserror::Error)]
+pub enum BackendError {
+    #[error(transparent)]
+    Git(#[from] GitError),
+    #[error(transparent)]
+    Config(#[from] ConfigError),
+    #[error("filesystem operation failed: {0}")]
+    Io(#[from] io::Error),
+    #[error("repository {0:?} is not registered")]
+    UnknownRepo(RepoId),
+    #[error("{0} is not a git worktree")]
+    NotARepository(PathBuf),
+    #[error("invalid input: {0}")]
+    InvalidInput(String),
+    #[error("{0}")]
+    Conflict(String),
+    #[error("operation cancelled")]
+    Cancelled,
+    #[error("HTTP request failed: {0}")]
+    Http(#[from] reqwest::Error),
+    #[error("{0}")]
+    Upstream(String),
+    #[error("JSON error: {0}")]
+    Json(#[from] serde_json::Error),
+}
+
+impl From<BackendError> for ErrorPayload {
+    fn from(error: BackendError) -> Self {
+        match error {
+            BackendError::Git(git) => git.into(),
+            BackendError::Config(error) => {
+                Self::new("config_error", error.to_string(), error.to_string())
+            }
+            BackendError::Io(error) => Self::new("io_error", error.to_string(), error.to_string()),
+            BackendError::UnknownRepo(id) => Self::new(
+                "unknown_repo",
+                format!("repository {id:?} is not registered"),
+                String::new(),
+            ),
+            BackendError::NotARepository(path) => Self::new(
+                "not_a_repository",
+                format!("{} is not a git worktree", path.display()),
+                String::new(),
+            ),
+            BackendError::InvalidInput(message) => {
+                Self::new("invalid_input", message.clone(), message)
+            }
+            BackendError::Conflict(message) => Self::new("conflict", message.clone(), message),
+            BackendError::Cancelled => Self::new("cancelled", "operation cancelled", String::new()),
+            BackendError::Http(error) => {
+                Self::new("http_error", error.to_string(), error.to_string())
+            }
+            BackendError::Upstream(message) => {
+                Self::new("upstream_error", message.clone(), message)
+            }
+            BackendError::Json(error) => {
+                Self::new("json_error", error.to_string(), error.to_string())
+            }
+        }
+    }
+}

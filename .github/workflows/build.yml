@@ -1,0 +1,202 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  MACOSX_DEPLOYMENT_TARGET: "11.0"
+
+jobs:
+  checks:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
+
+  supply-chain:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check
+      - uses: rustsec/audit-check@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+  package:
+    if: github.event_name != 'pull_request'
+    needs: checks
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            artifact: linux
+          - os: windows-latest
+            artifact: windows
+          - os: macos-latest
+            artifact: macos
+    runs-on: ${{ matrix.os }}
+    env:
+      # Optional macOS signing/notarization secrets; empty values produce an
+      # unsigned build, which the packaging script reports explicitly.
+      MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+      MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+      CODESIGN_IDENTITY: ${{ secrets.MACOS_CODESIGN_IDENTITY }}
+      NOTARY_PROFILE: ${{ secrets.MACOS_NOTARY_PROFILE }}
+      MACOS_NOTARY_APPLE_ID: ${{ secrets.MACOS_NOTARY_APPLE_ID }}
+      MACOS_NOTARY_TEAM_ID: ${{ secrets.MACOS_NOTARY_TEAM_ID }}
+      MACOS_NOTARY_PASSWORD: ${{ secrets.MACOS_NOTARY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Linux native dependencies
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libxkbcommon-dev libwayland-dev libx11-dev libfontconfig1-dev \
+            libdbus-1-dev dpkg-dev
+          # AppImage is optional; install the tool when the download succeeds.
+          curl -fsSL -o /tmp/appimagetool \
+            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage \
+            && sudo install -m 0755 /tmp/appimagetool /usr/local/bin/appimagetool \
+            || true
+
+      - name: macOS universal targets
+        if: matrix.os == 'macos-latest'
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
+      - name: Import macOS signing certificate
+        if: matrix.os == 'macos-latest' && env.MACOS_CERTIFICATE != ''
+        run: |
+          keychain="$RUNNER_TEMP/build.keychain-db"
+          certificate="$RUNNER_TEMP/certificate.p12"
+          echo "$MACOS_CERTIFICATE" | base64 -D > "$certificate"
+          security create-keychain -p actions "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p actions "$keychain"
+          security import "$certificate" -k "$keychain" \
+            -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: \
+            -s -k actions "$keychain"
+          security list-keychains -d user -s "$keychain" \
+            $(security list-keychains -d user | tr -d '"')
+          security default-keychain -s "$keychain"
+          rm -f "$certificate"
+
+      - name: Configure macOS notarization
+        if: matrix.os == 'macos-latest' && env.MACOS_NOTARY_APPLE_ID != '' && env.NOTARY_PROFILE != ''
+        run: |
+          xcrun notarytool store-credentials "$NOTARY_PROFILE" \
+            --apple-id "$MACOS_NOTARY_APPLE_ID" \
+            --team-id "$MACOS_NOTARY_TEAM_ID" \
+            --password "$MACOS_NOTARY_PASSWORD"
+
+      - name: Package (Linux)
+        if: matrix.os == 'ubuntu-latest'
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: scripts/package-linux.sh
+
+      - name: Package (Windows)
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          choco install nsis wixtoolset --no-progress -y
+          $env:PATH += ";C:\Program Files (x86)\NSIS;C:\Program Files (x86)\WiX Toolset v3.14\bin"
+          scripts/package-windows.ps1
+
+      - name: Package (macOS)
+        if: matrix.os == 'macos-latest'
+        run: scripts/package-macos.sh
+
+      - name: Verify (Windows)
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path "Cargo.toml" -Pattern '^version = "(.+)"' |
+            Select-Object -First 1).Matches.Groups[1].Value
+          $expected = @(
+            "dist/windows/centola.exe",
+            "dist/windows/centola-$version-windows-portable.zip",
+            "dist/windows/centola-$version-setup.exe",
+            "dist/windows/centola-$version.msi"
+          )
+          foreach ($path in $expected) {
+            if (-not (Test-Path $path)) { throw "missing artifact: $path" }
+          }
+          $info = (Get-Item "dist/windows/centola.exe").VersionInfo
+          if ($info.ProductName -ne "Centola") {
+            throw "centola.exe is missing embedded product metadata"
+          }
+          Get-ChildItem dist/windows | Format-Table Name, Length
+
+      - name: Verify (macOS)
+        if: matrix.os == 'macos-latest'
+        run: |
+          app="dist/macos/centola.app"
+          test -x "$app/Contents/MacOS/centola"
+          test -f "$app/Contents/Resources/centola.icns"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconFile' "$app/Contents/Info.plist")" = "centola"
+          dmg="$(ls dist/macos/*.dmg)"
+          test -s "$dmg"
+          hdiutil verify "$dmg"
+          echo "architectures: $(lipo -archs "$app/Contents/MacOS/centola")"
+          ls -lh dist/macos
+
+      - name: Verify (Linux)
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          test -s "$(ls dist/linux/*.deb)"
+          ls -lh dist/linux
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: centola-${{ matrix.artifact }}
+          path: dist/${{ matrix.artifact }}/**
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            artifacts/**/*.dmg
+            artifacts/**/*.zip
+            artifacts/**/*.exe
+            artifacts/**/*.msi
+            artifacts/**/*.deb
+            artifacts/**/*.AppImage

@@ -1,0 +1,127 @@
+---
+source: crates/git-centola-ui/tests/key_screens.rs
+expression: tree
+---
+{
+  "children": [
+    {
+      "children": [
+        {
+          "children": [
+            {
+              "role": "GenericContainer"
+            }
+          ],
+          "role": "GenericContainer"
+        }
+      ],
+      "role": "GenericContainer"
+    },
+    {
+      "children": [
+        {
+          "role": "GenericContainer"
+        },
+        {
+          "children": [
+            {
+              "children": [
+                {
+                  "children": [
+                    {
+                      "children": [
+                        {
+                          "children": [
+                            {
+                              "role": "TextRun",
+                              "value": "Create branch"
+                            }
+                          ],
+                          "role": "Label",
+                          "value": "Create branch"
+                        },
+                        {
+                          "children": [
+                            {
+                              "role": "TextRun",
+                              "value": "At commit 01234567"
+                            }
+                          ],
+                          "role": "Label",
+                          "value": "At commit 01234567"
+                        }
+                      ],
+                      "role": "GenericContainer"
+                    },
+                    {
+                      "children": [
+                        {
+                          "children": [
+                            {
+                              "label": "Close dialog",
+                              "role": "Unknown"
+                            }
+                          ],
+                          "role": "GenericContainer"
+                        }
+                      ],
+                      "role": "GenericContainer"
+                    }
+                  ],
+                  "role": "GenericContainer"
+                },
+                {
+                  "children": [
+                    {
+                      "role": "TextRun",
+                      "value": "Name"
+                    }
+                  ],
+                  "role": "Label",
+                  "value": "Name"
+                },
+                {
+                  "children": [
+                    {
+                      "role": "TextRun",
+                      "value": "feature/login"
+                    }
+                  ],
+                  "role": "TextInput",
+                  "value": "feature/login"
+                },
+                {
+                  "children": [
+                    {
+                      "children": [
+                        {
+                          "children": [
+                            {
+                              "label": "Create branch",
+                              "role": "Button"
+                            }
+                          ],
+                          "role": "GenericContainer"
+                        },
+                        {
+                          "label": "Cancel",
+                          "role": "Button"
+                        }
+                      ],
+                      "role": "GenericContainer"
+                    }
+                  ],
+                  "role": "GenericContainer"
+                }
+              ],
+              "role": "GenericContainer"
+            }
+          ],
+          "role": "GenericContainer"
+        }
+      ],
+      "role": "Dialog"
+    }
+  ],
+  "role": "Window"
+}

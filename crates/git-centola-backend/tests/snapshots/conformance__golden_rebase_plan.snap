@@ -1,0 +1,18 @@
+---
+source: crates/git-centola-backend/tests/conformance.rs
+expression: plan
+---
+{
+  "type": "rebase_plan",
+  "plan": {
+    "onto": "99740e90faa61bd03c627825fa6b410f23f84469",
+    "items": [
+      {
+        "hash": "6e5cd4e5818c4413e0660f6c8dec0cb91a6a4532",
+        "subject": "Second commit",
+        "author": "Centola Fixture",
+        "timestamp": 1767225600
+      }
+    ]
+  }
+}

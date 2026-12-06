@@ -1,0 +1,213 @@
+---
+source: crates/git-centola-ui/tests/key_screens.rs
+expression: tree
+---
+{
+  "children": [
+    {
+      "children": [
+        {
+          "children": [
+            {
+              "role": "GenericContainer"
+            }
+          ],
+          "role": "GenericContainer"
+        }
+      ],
+      "role": "GenericContainer"
+    },
+    {
+      "children": [
+        {
+          "role": "GenericContainer"
+        },
+        {
+          "children": [
+            {
+              "children": [
+                {
+                  "children": [
+                    {
+                      "label": "Close dialog",
+                      "role": "Unknown"
+                    }
+                  ],
+                  "role": "GenericContainer"
+                },
+                {
+                  "children": [
+                    {
+                      "children": [
+                        {
+                          "role": "TextRun",
+                          "value": "About Centola"
+                        }
+                      ],
+                      "role": "Label",
+                      "value": "About Centola"
+                    },
+                    {
+                      "children": [
+                        {
+                          "role": "TextRun",
+                          "value": "A minimal native local git GUI with AI-assisted code review."
+                        }
+                      ],
+                      "role": "Label",
+                      "value": "A minimal native local git GUI with AI-assisted code review."
+                    }
+                  ],
+                  "role": "GenericContainer"
+                },
+                {
+                  "children": [
+                    {
+                      "role": "TextRun",
+                      "value": "Version 0.1.0"
+                    }
+                  ],
+                  "role": "Label",
+                  "value": "Version 0.1.0"
+                },
+                {
+                  "children": [
+                    {
+                      "role": "TextRun",
+                      "value": "History"
+                    }
+                  ],
+                  "role": "Label",
+                  "value": "History"
+                },
+                {
+                  "children": [
+                    {
+                      "role": "TextRun",
+                      "value": "• Interactive commit graph — commit, rebase, cherry-pick, revert, reset"
+                    }
+                  ],
+                  "role": "Label",
+                  "value": "• Interactive commit graph — commit, rebase, cherry-pick, revert, reset"
+                },
+                {
+                  "children": [
+                    {
+                      "role": "TextRun",
+                      "value": "• Branch, tag, and stash actions from the graph and detail pane"
+                    }
+                  ],
+                  "role": "Label",
+                  "value": "• Branch, tag, and stash actions from the graph and detail pane"
+                },
+                {
+                  "children": [
+                    {
+                      "role": "TextRun",
+                      "value": "• Unified / split diff viewer and commit search"
+                    }
+                  ],
+                  "role": "Label",
+                  "value": "• Unified / split diff viewer and commit search"
+                },
+                {
+                  "children": [
+                    {
+                      "role": "TextRun",
+                      "value": "• Multiple repositories, each in its own tab"
+                    }
+                  ],
+                  "role": "Label",
+                  "value": "• Multiple repositories, each in its own tab"
+                },
+                {
+                  "children": [
+                    {
+                      "role": "TextRun",
+                      "value": "Conflicts & submodules"
+                    }
+                  ],
+                  "role": "Label",
+                  "value": "Conflicts & submodules"
+                },
+                {
+                  "children": [
+                    {
+                      "role": "TextRun",
+                      "value": "• File-level conflict resolution (base / ours / theirs) with Fix with AI"
+                    }
+                  ],
+                  "role": "Label",
+                  "value": "• File-level conflict resolution (base / ours / theirs) with Fix with AI"
+                },
+                {
+                  "children": [
+                    {
+                      "role": "TextRun",
+                      "value": "• Submodule status, history, update, sync, and deinit"
+                    }
+                  ],
+                  "role": "Label",
+                  "value": "• Submodule status, history, update, sync, and deinit"
+                },
+                {
+                  "children": [
+                    {
+                      "role": "TextRun",
+                      "value": "Axente Centola"
+                    }
+                  ],
+                  "role": "Label",
+                  "value": "Axente Centola"
+                },
+                {
+                  "children": [
+                    {
+                      "role": "TextRun",
+                      "value": "• Review GitLab merge requests and GitHub pull requests"
+                    }
+                  ],
+                  "role": "Label",
+                  "value": "• Review GitLab merge requests and GitHub pull requests"
+                },
+                {
+                  "children": [
+                    {
+                      "role": "TextRun",
+                      "value": "• Review individual commits and branch diffs"
+                    }
+                  ],
+                  "role": "Label",
+                  "value": "• Review individual commits and branch diffs"
+                },
+                {
+                  "children": [
+                    {
+                      "role": "TextRun",
+                      "value": "• AI-drafted commit messages from the selected changes"
+                    }
+                  ],
+                  "role": "Label",
+                  "value": "• AI-drafted commit messages from the selected changes"
+                },
+                {
+                  "children": [
+                    {
+                      "label": "Close",
+                      "role": "Button"
+                    }
+                  ],
+                  "role": "GenericContainer"
+                }
+              ],
+              "role": "GenericContainer"
+            }
+          ],
+          "role": "GenericContainer"
+        }
+      ],
+      "role": "Dialog"
+    }
+  ],
+  "role": "Window"
+}

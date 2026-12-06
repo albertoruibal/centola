@@ -1,0 +1,99 @@
+# Native host, dependencies, and packaging
+
+Centola runs as a native `eframe`/`egui` application. It has no webview,
+JavaScript runtime, embedded browser, or HTTP server. The backend runs
+in-process and every git operation shells out to the `git` CLI.
+
+## Runtime dependency matrix
+
+| Platform | Window/input stack | File dialog | Terminal | Credentials/config |
+| --- | --- | --- | --- | --- |
+| Linux X11 | winit X11 backend, XKB | `rfd` xdg-portal (default) or GTK fallback | ConPTY equivalent via `portable-pty` (`forkpty`) | POSIX `0600` files in `0700` directories |
+| Linux Wayland | winit Wayland backend, `libxkbcommon`; window `app_id` is `dev.centola.Centola` | `rfd` xdg-portal (default) or GTK fallback | `portable-pty` | POSIX permissions |
+| Windows | winit Win32 backend | native `rfd` dialog | `portable-pty` ConPTY | ACLs on config and session files |
+| macOS | winit AppKit backend | native `rfd` dialog | `portable-pty` | POSIX permissions |
+
+Linux build requirements are the usual eframe/winit set: X11 or Wayland
+development headers, `libxkbcommon`, and fontconfig. The default file-dialog
+backend uses the XDG desktop portal. Distributions or sessions without a
+portal can build the GTK fallback:
+
+```sh
+cargo build --release --no-default-features --features gtk-fallback
+```
+
+The fallback requires GTK 3 development headers. Packaging builds should
+smoke-test that a portal (or the compiled fallback) is present before
+declaring the desktop entry usable.
+
+## Host behavior
+
+- One instance per user session; a second launch exits without opening a
+  second window.
+- The first command-line argument may be a repository path; otherwise the
+  last workspace is restored.
+- The repository field accepts a path or a `~/`-prefixed path, and the folder
+  button opens the native picker.
+- Window icons are painted at startup for the window manager, and the same
+  crab mark ships as `packaging/linux/centola.svg` for the desktop entry.
+  Native `.ico` and `.icns` assets are generated from that SVG by
+  `scripts/make-icons.sh`.
+- The window is associated with the installed desktop entry on both display
+  servers: Wayland uses the `dev.centola.Centola` app id, and X11 uses
+  the `centola` executable name (both are covered by `StartupWMClass`), so the
+  icon appears in the GNOME overview and dock.
+- When no system-wide entry is installed, or when running from an AppImage,
+  the app writes a matching per-user entry and icon under `XDG_DATA_HOME` and
+  refreshes the desktop/icon caches. This mirrors packaged installs, so the
+  overview and dock show the centola mark instead of a generic icon.
+- Only `http` and `https` links are handed to the operating system.
+
+## Packaging
+
+| Target | Command | Outputs |
+| --- | --- | --- |
+| Linux | `scripts/package-linux.sh` | `.deb`, staged tree, AppImage when `appimagetool` is available |
+| Windows | `scripts/package-windows.ps1` | portable `.zip`, NSIS installer when `makensis` is available, MSI when WiX `candle`/`light` are available |
+| macOS | `scripts/package-macos.sh` | universal `.app` and `.dmg`; signed/notarized when `CODESIGN_IDENTITY`/`NOTARY_PROFILE` are set |
+
+Packaging is deliberately separate from `cargo build`; every script accepts a
+`VERSION` override and writes under `dist/`.
+
+### Native assets and platform integration
+
+- `packaging/windows/centola.ico` is embedded into `centola.exe` together with
+  version metadata and an application manifest (Per-Monitor V2 DPI awareness,
+  long-path support). Release builds use the Windows GUI subsystem, so no
+  console window is attached. The NSIS and WiX installers reuse the icon for
+  their shortcuts and Add/Remove Programs entry.
+- `packaging/macos/centola.icns` is installed at
+  `centola.app/Contents/Resources/centola.icns` and referenced by
+  `CFBundleIconFile`. The bundle also carries `LICENSE`, and the DMG includes an
+  `/Applications` alias.
+- Regenerate both icons from `packaging/linux/centola.svg` with
+  `scripts/make-icons.sh`. The script needs `rsvg-convert`, `icotool`, and
+  `png2icns`; the generated files are committed so CI runners do not need those
+  tools.
+
+### GitHub Actions artifacts
+
+The `package` job builds Linux, Windows, and macOS on native runners and uploads
+`centola-linux`, `centola-windows`, and `centola-macos`. A tag matching `v*`
+publishes the release assets (`.dmg`, `.zip`, `.exe`, `.msi`, `.deb`, AppImage)
+through the `release` job.
+
+### Unsigned macOS builds
+
+Without a Developer ID certificate the `.app` is unsigned and not notarized.
+Gatekeeper will warn on first launch; users can right-click the app and choose
+Open, or remove the quarantine attribute. Release builds should set
+`CODESIGN_IDENTITY` (and optionally `NOTARY_PROFILE`) in CI secrets. The build
+script signs the app before creating the DMG and, when a notary profile is
+provided, submits and staples the DMG.
+
+In GitHub Actions, provide `MACOS_CERTIFICATE` (base64-encoded `.p12`) and
+`MACOS_CERTIFICATE_PASSWORD` to import the signing identity, set
+`MACOS_CODESIGN_IDENTITY` to the Developer ID name, and optionally provide
+`MACOS_NOTARY_PROFILE`, `MACOS_NOTARY_APPLE_ID`, `MACOS_NOTARY_TEAM_ID`, and
+`MACOS_NOTARY_PASSWORD` to create and use a `notarytool` keychain profile.
+Missing secrets produce an unsigned build rather than failing the workflow.

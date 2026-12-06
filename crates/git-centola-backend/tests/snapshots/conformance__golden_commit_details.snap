@@ -1,0 +1,33 @@
+---
+source: crates/git-centola-backend/tests/conformance.rs
+expression: details
+---
+{
+  "type": "commit_details",
+  "details": {
+    "commit": {
+      "id": "6e5cd4e5818c4413e0660f6c8dec0cb91a6a4532",
+      "short_id": "6e5cd4e",
+      "summary": "Second commit",
+      "author_name": "Centola Fixture",
+      "author_email": "fixture@example.com",
+      "authored_at": "2026-01-01T00:00:00Z",
+      "parents": [
+        "99740e90faa61bd03c627825fa6b410f23f84469"
+      ],
+      "refs": [
+        "HEAD -> main",
+        "tag: v1.0.0",
+        "feature"
+      ]
+    },
+    "files": [
+      {
+        "path": "README.md",
+        "additions": 1,
+        "deletions": 0,
+        "binary": false
+      }
+    ]
+  }
+}

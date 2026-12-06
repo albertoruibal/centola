@@ -1,0 +1,455 @@
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT, Queryable},
+};
+use git_centola_backend::Theme;
+use git_centola_types::{
+    CompareMode, DiffRefs, ForgeKind, ReviewChanges, ReviewCompareInfo, ReviewFile,
+    ReviewOutputKind, ReviewOutputSegment, ReviewPromptStep, ReviewRequest, StatusEntry,
+    StatusFile,
+};
+use git_centola_ui::dialogs::review_step::{ReviewStepContent, ReviewStepDialog};
+use git_centola_ui::dialogs::{
+    AboutDialog, CommitDialog, CompareDialog, ConfirmDialog, ConfirmIntent, DialogAction,
+    DiffDialog, NameDialog, NameMode, SettingsDialog,
+};
+use git_centola_ui::toasts::{ToastKind, Toasts};
+use serde_json::{Value, json};
+
+fn accessibility_tree(node: &egui_kittest::Node<'_>) -> Value {
+    let accesskit = node.accesskit_node();
+    let mut tree = serde_json::Map::new();
+    tree.insert("role".to_owned(), json!(format!("{:?}", accesskit.role())));
+    if let Some(label) = accesskit.label() {
+        tree.insert("label".to_owned(), json!(label));
+    }
+    if let Some(value) = accesskit.value() {
+        tree.insert("value".to_owned(), json!(value));
+    }
+    let children: Vec<Value> = node
+        .children()
+        .map(|child| accessibility_tree(&child))
+        .collect();
+    if !children.is_empty() {
+        tree.insert("children".to_owned(), Value::Array(children));
+    }
+    Value::Object(tree)
+}
+
+fn snapshot_tree<State>(harness: &Harness<'_, State>, name: &str) {
+    let tree = accessibility_tree(&harness.root());
+    insta::assert_json_snapshot!(name, tree);
+}
+
+#[test]
+fn snapshots_the_about_screen() {
+    let mut dialog = AboutDialog::default();
+    dialog.start();
+    let mut harness = Harness::builder().allow_missing_glyphs().build_ui_state(
+        |ui, dialog: &mut AboutDialog| {
+            dialog.show(ui.ctx());
+        },
+        dialog,
+    );
+    harness.run();
+
+    snapshot_tree(&harness, "about_dialog");
+    harness.get_by_label("Close").click();
+    harness.run();
+    assert!(!harness.state().open);
+}
+
+#[test]
+fn snapshots_the_confirmation_screen_and_emits_the_action() {
+    let mut dialog = ConfirmDialog::default();
+    dialog.ask(
+        "Delete branch?",
+        "The branch and its unmerged commits will be removed.",
+        "Delete",
+        true,
+        Some("This cannot be undone.".to_owned()),
+        ConfirmIntent::DeleteBranch {
+            name: "feature".to_owned(),
+            force: true,
+            remote: false,
+        },
+    );
+    let mut harness = Harness::builder().allow_missing_glyphs().build_ui_state(
+        |ui, state: &mut (ConfirmDialog, Vec<DialogAction>)| {
+            state.1.extend(state.0.show(ui.ctx()));
+        },
+        (dialog, Vec::new()),
+    );
+    harness.run();
+
+    snapshot_tree(&harness, "confirm_dialog");
+    harness.get_by_label("Delete").click();
+    harness.run();
+    assert!(!harness.state().0.open);
+    assert!(matches!(
+        harness.state().1.as_slice(),
+        [DialogAction::Confirm(ConfirmIntent::DeleteBranch { name, force, .. })]
+            if name == "feature" && *force
+    ));
+}
+
+#[test]
+fn snapshots_the_name_screen() {
+    let mut dialog = NameDialog::default();
+    dialog.start(NameMode::Branch, "0123456789abcdef".to_owned());
+    dialog.name = "feature/login".to_owned();
+    let mut harness = Harness::builder().allow_missing_glyphs().build_ui_state(
+        |ui, dialog: &mut NameDialog| {
+            dialog.show(ui.ctx());
+        },
+        dialog,
+    );
+    harness.run();
+
+    snapshot_tree(&harness, "name_dialog");
+}
+
+#[test]
+fn commit_dialog_stays_the_same_size_across_frames() {
+    let mut dialog = CommitDialog::default();
+    dialog.open(vec![StatusFile {
+        path: "src/main.rs".to_owned(),
+        old_path: None,
+        status: StatusEntry {
+            index: ' ',
+            worktree: 'M',
+        },
+    }]);
+    dialog.load_diff(
+        "src/main.rs".to_owned(),
+        "diff --git a/src/main.rs b/src/main.rs\n--- a/src/main.rs\n+++ b/src/main.rs\n@@ -1 +1 @@\n-old\n+new\n"
+            .to_owned(),
+    );
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 800.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, dialog: &mut CommitDialog| {
+                dialog.show(ui.ctx());
+            },
+            dialog,
+        );
+    harness.run();
+
+    let area = |harness: &Harness<'_, CommitDialog>| {
+        harness
+            .ctx
+            .memory(|memory| memory.area_rect(egui::Id::unique("commit-dialog")))
+            .expect("commit dialog area")
+    };
+    let first = area(&harness);
+    for _ in 0..5 {
+        harness.run();
+    }
+    assert_eq!(area(&harness), first);
+}
+
+#[test]
+fn snapshots_toasts_in_every_severity() {
+    let mut toasts = Toasts::default();
+    toasts.push("Fetched 12 refs", ToastKind::Info, 0.0);
+    toasts.push("Commit created", ToastKind::Success, 0.0);
+    toasts.push("Push rejected by the remote", ToastKind::Error, 0.0);
+    let mut harness = Harness::builder().allow_missing_glyphs().build_ui_state(
+        |ui, toasts: &mut Toasts| {
+            toasts.show(ui);
+        },
+        toasts,
+    );
+    harness.run();
+
+    snapshot_tree(&harness, "toasts");
+}
+
+#[test]
+fn settings_save_emits_a_patch_and_keeps_the_dialog_open() {
+    let mut dialog = SettingsDialog::default();
+    dialog.start(Theme::Dark);
+    dialog.loaded = true;
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 900.0])
+        .allow_missing_glyphs()
+        .build_ui_state(
+            |ui, state: &mut (SettingsDialog, Vec<DialogAction>)| {
+                state.1.extend(state.0.show(ui.ctx()));
+            },
+            (dialog, Vec::new()),
+        );
+    harness.run();
+
+    harness.get_by_label("Save").click();
+    harness.run();
+
+    assert!(harness.state().0.open);
+    assert!(matches!(
+        harness.state().1.as_slice(),
+        [DialogAction::UpdateSettings { .. }]
+    ));
+}
+
+#[test]
+fn settings_dialog_keeps_its_footer_at_the_bottom_right_across_tabs() {
+    let mut dialog = SettingsDialog::default();
+    dialog.start(Theme::Dark);
+    dialog.loaded = true;
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 900.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, dialog: &mut SettingsDialog| {
+                dialog.show(ui.ctx());
+            },
+            dialog,
+        );
+    harness.run();
+
+    let area = |harness: &Harness<'_, SettingsDialog>| {
+        harness
+            .ctx
+            .memory(|memory| memory.area_rect(egui::Id::unique("settings-dialog")))
+            .expect("settings dialog area")
+    };
+    let first = area(&harness);
+    for tab in [
+        "General",
+        "Theme",
+        "AI providers",
+        "Review rules",
+        "Commit",
+        "Git hosting",
+    ] {
+        harness.get_by_label(tab).click();
+        harness.run();
+
+        assert_eq!(area(&harness), first);
+        let save = harness.get_by_label("Save").rect();
+        let close = harness.get_by_label("Close").rect();
+        assert!((first.right() - save.right()).abs() <= 24.0);
+        assert!((first.bottom() - save.bottom()).abs() <= 24.0);
+        assert!((first.bottom() - close.bottom()).abs() <= 24.0);
+    }
+}
+
+#[test]
+fn compare_dialog_emits_a_compare_review_action() {
+    let mut dialog = CompareDialog::default();
+    dialog.start("main".to_owned(), "feature".to_owned());
+    dialog.load_changes(ReviewChanges {
+        forge: ForgeKind::GitLab,
+        mr: ReviewRequest {
+            iid: 0,
+            title: "main → feature".to_owned(),
+            author: String::new(),
+            source_branch: "feature".to_owned(),
+            target_branch: "main".to_owned(),
+            state: "opened".to_owned(),
+            web_url: String::new(),
+            updated_at: String::new(),
+            draft: false,
+        },
+        files: vec![ReviewFile {
+            old_path: "src/lib.rs".to_owned(),
+            new_path: "src/lib.rs".to_owned(),
+            new_file: false,
+            deleted_file: false,
+            renamed_file: false,
+            diff: "diff --git a/src/lib.rs b/src/lib.rs\n--- a/src/lib.rs\n+++ b/src/lib.rs\n@@ -1 +1 @@\n-old\n+new\n"
+                .to_owned(),
+            binary: None,
+            is_submodule: None,
+        }],
+        diff_refs: DiffRefs {
+            base_sha: "a".repeat(40),
+            head_sha: "b".repeat(40),
+            start_sha: "a".repeat(40),
+        },
+        commit: None,
+        compare: Some(ReviewCompareInfo {
+            base_ref: "main".to_owned(),
+            head_ref: "feature".to_owned(),
+            base_sha: "a".repeat(40),
+            head_sha: "b".repeat(40),
+            merge_base_sha: None,
+            mode: CompareMode::MergeBase,
+            ahead: 3,
+            behind: 0,
+        }),
+    });
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 800.0])
+        .allow_missing_glyphs()
+        .build_ui_state(
+            |ui, state: &mut (CompareDialog, Vec<DialogAction>)| {
+                state.1.extend(state.0.show(ui.ctx()));
+            },
+            (dialog, Vec::new()),
+        );
+    harness.run();
+
+    harness.get_by_label("Review with AI").click();
+    harness.run();
+
+    assert!(matches!(
+        harness.state().1.as_slice(),
+        [DialogAction::StartCompareReview { base, head }]
+            if base == "main" && head == "feature"
+    ));
+}
+
+#[test]
+fn diff_dialog_opens_interactive_above_its_backdrop() {
+    let mut dialog = DiffDialog::default();
+    dialog.start_loading("src/main.rs".to_owned(), "Commit abcdef12".to_owned());
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 800.0])
+        .allow_missing_glyphs()
+        .build_ui_state(
+            |ui, dialog: &mut DiffDialog| {
+                dialog.show(ui.ctx());
+            },
+            dialog,
+        );
+    harness.run();
+
+    assert!(harness.state().open);
+    harness.get_by_label("Close").click();
+    harness.run();
+    assert!(!harness.state().open);
+}
+
+#[test]
+fn diff_dialog_can_be_resized() {
+    let mut dialog = DiffDialog::default();
+    dialog.start_loading("src/main.rs".to_owned(), "Working tree".to_owned());
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 800.0])
+        .allow_missing_glyphs()
+        .build_ui_state(
+            |ui, dialog: &mut DiffDialog| {
+                dialog.show(ui.ctx());
+            },
+            dialog,
+        );
+    harness.run();
+    harness.get_by_label("Split").click();
+    harness.run();
+
+    let before = harness.get_by_role(egui::accesskit::Role::Window).rect();
+    let start = egui::pos2(before.right() - 2.0, before.center().y);
+    let end = egui::pos2(before.right() + 40.0, before.center().y);
+    harness.hover_at(start);
+    harness.step();
+    harness.drag_at(start);
+    harness.step();
+    harness.hover_at(start + egui::vec2(20.0, 0.0));
+    harness.step();
+    harness.hover_at(end);
+    harness.step();
+    harness.drop_at(end);
+    harness.run();
+
+    let after = harness.get_by_role(egui::accesskit::Role::Window).rect();
+    assert!(
+        after.width() > before.width(),
+        "window did not grow: {before:?} -> {after:?}"
+    );
+}
+
+#[test]
+fn diff_dialog_survives_the_click_that_opens_it() {
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 800.0])
+        .allow_missing_glyphs()
+        .build_ui_state(
+            |ui, dialog: &mut DiffDialog| {
+                if !dialog.open && ui.input(|input| input.pointer.any_click()) {
+                    dialog.start_loading("src/main.rs".to_owned(), "Working tree".to_owned());
+                }
+                dialog.show(ui.ctx());
+            },
+            DiffDialog::default(),
+        );
+    harness
+        .input_mut()
+        .events
+        .push(egui::Event::PointerMoved(egui::pos2(5.0, 5.0)));
+    for pressed in [true, false] {
+        harness.input_mut().events.push(egui::Event::PointerButton {
+            pos: egui::pos2(5.0, 5.0),
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::default(),
+        });
+    }
+    harness.step();
+
+    assert!(harness.state().open);
+}
+
+fn review_prompt(text: String) -> ReviewPromptStep {
+    ReviewPromptStep {
+        batch_index: 1,
+        step: 1,
+        text: "{}".to_owned(),
+        chars: text.chars().count() as u32,
+        truncated: false,
+        duration_ms: 10,
+        prompt_tokens: None,
+        completion_tokens: Some(10),
+        usage_estimated: false,
+        nudges: 0,
+        segments: vec![ReviewOutputSegment {
+            kind: ReviewOutputKind::Content,
+            text,
+        }],
+    }
+}
+
+#[test]
+fn review_step_dialog_keeps_its_footer_at_the_bottom_right_while_loading() {
+    let mut dialog = ReviewStepDialog::default();
+    let loaded = review_prompt(
+        (0..40)
+            .map(|index| format!("line {index} of model output"))
+            .collect::<Vec<_>>()
+            .join("\n"),
+    );
+    dialog.open("job-1", &loaded, ReviewStepContent::Output);
+    dialog.load("job-1", loaded);
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 800.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, dialog: &mut ReviewStepDialog| {
+                dialog.show(ui.ctx());
+            },
+            dialog,
+        );
+    harness.run();
+
+    harness.state_mut().open(
+        "job-2",
+        &review_prompt("x".to_owned()),
+        ReviewStepContent::Output,
+    );
+    harness.run();
+
+    let area = |harness: &Harness<'_, ReviewStepDialog>| {
+        harness
+            .ctx
+            .memory(|memory| memory.area_rect(egui::Id::unique("review-step-dialog")))
+            .expect("review step dialog area")
+    };
+    let area = area(&harness);
+    let close = harness.get_by_label("Close").rect();
+    assert!((area.right() - close.right()).abs() <= 24.0);
+    assert!((area.bottom() - close.bottom()).abs() <= 24.0);
+}

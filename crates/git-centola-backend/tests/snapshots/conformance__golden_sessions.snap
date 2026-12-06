@@ -1,0 +1,8 @@
+---
+source: crates/git-centola-backend/tests/conformance.rs
+expression: sessions
+---
+{
+  "type": "sessions",
+  "sessions": []
+}

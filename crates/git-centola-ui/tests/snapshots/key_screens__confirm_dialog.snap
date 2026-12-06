@@ -1,0 +1,122 @@
+---
+source: crates/git-centola-ui/tests/key_screens.rs
+expression: tree
+---
+{
+  "children": [
+    {
+      "children": [
+        {
+          "children": [
+            {
+              "role": "GenericContainer"
+            }
+          ],
+          "role": "GenericContainer"
+        }
+      ],
+      "role": "GenericContainer"
+    },
+    {
+      "children": [
+        {
+          "role": "GenericContainer"
+        },
+        {
+          "children": [
+            {
+              "children": [
+                {
+                  "children": [
+                    {
+                      "children": [
+                        {
+                          "children": [
+                            {
+                              "role": "TextRun",
+                              "value": "Delete branch?"
+                            }
+                          ],
+                          "role": "Label",
+                          "value": "Delete branch?"
+                        },
+                        {
+                          "children": [
+                            {
+                              "role": "TextRun",
+                              "value": "The branch and its unmerged commits will be removed."
+                            }
+                          ],
+                          "role": "Label",
+                          "value": "The branch and its unmerged commits will be removed."
+                        }
+                      ],
+                      "role": "GenericContainer"
+                    },
+                    {
+                      "children": [
+                        {
+                          "children": [
+                            {
+                              "label": "Close dialog",
+                              "role": "Unknown"
+                            }
+                          ],
+                          "role": "GenericContainer"
+                        }
+                      ],
+                      "role": "GenericContainer"
+                    }
+                  ],
+                  "role": "GenericContainer"
+                },
+                {
+                  "children": [
+                    {
+                      "children": [
+                        {
+                          "role": "TextRun",
+                          "value": "This cannot be undone."
+                        }
+                      ],
+                      "role": "Label",
+                      "value": "This cannot be undone."
+                    }
+                  ],
+                  "role": "GenericContainer"
+                },
+                {
+                  "children": [
+                    {
+                      "children": [
+                        {
+                          "children": [
+                            {
+                              "label": "Delete",
+                              "role": "Button"
+                            }
+                          ],
+                          "role": "GenericContainer"
+                        },
+                        {
+                          "label": "Cancel",
+                          "role": "Button"
+                        }
+                      ],
+                      "role": "GenericContainer"
+                    }
+                  ],
+                  "role": "GenericContainer"
+                }
+              ],
+              "role": "GenericContainer"
+            }
+          ],
+          "role": "GenericContainer"
+        }
+      ],
+      "role": "Dialog"
+    }
+  ],
+  "role": "Window"
+}

@@ -1,0 +1,78 @@
+use std::path::PathBuf;
+
+use eframe::egui;
+
+use super::{DialogAction, footer, header};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PromptIntent {
+    RenameBranch { name: String },
+    RenameRemoteBranch { remote: String, name: String },
+    MoveWorktree { path: PathBuf },
+    LockWorktree { path: PathBuf },
+}
+
+#[derive(Debug, Default)]
+pub struct PromptDialog {
+    pub open: bool,
+    pub title: String,
+    pub label: String,
+    pub value: String,
+    pub status: String,
+    pub intent: Option<PromptIntent>,
+}
+
+impl PromptDialog {
+    pub fn start(
+        &mut self,
+        title: impl Into<String>,
+        label: impl Into<String>,
+        value: impl Into<String>,
+        intent: PromptIntent,
+    ) {
+        self.open = true;
+        self.title = title.into();
+        self.label = label.into();
+        self.value = value.into();
+        self.status.clear();
+        self.intent = Some(intent);
+    }
+
+    pub fn show(&mut self, ctx: &egui::Context) -> Vec<DialogAction> {
+        if !self.open {
+            return Vec::new();
+        }
+        let mut actions = Vec::new();
+        let mut close = false;
+        let response = super::show_modal(ctx, egui::Id::unique("prompt-dialog"), |ui| {
+            ui.set_width(420.0);
+            close = header(ui, &self.title, "");
+            ui.label(&self.label);
+            let response =
+                ui.add(egui::TextEdit::singleline(&mut self.value).desired_width(f32::INFINITY));
+            let enter =
+                response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+            if !self.status.is_empty() {
+                ui.weak(&self.status);
+            }
+            let enabled = !self.value.trim().is_empty();
+            let footer_outcome = footer(ui, "Cancel", "OK", enabled);
+            let submitted = (enter && enabled) || footer_outcome == Some(true);
+            if submitted {
+                if let Some(intent) = self.intent.clone() {
+                    actions.push(DialogAction::Prompt {
+                        intent,
+                        value: self.value.trim().to_owned(),
+                    });
+                    self.open = false;
+                }
+            } else if footer_outcome == Some(false) {
+                close = true;
+            }
+        });
+        if close || response.should_close() {
+            self.open = false;
+        }
+        actions
+    }
+}

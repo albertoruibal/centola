@@ -1,0 +1,9 @@
+---
+source: crates/git-centola-backend/tests/conformance.rs
+expression: diff
+---
+{
+  "type": "diff",
+  "path": "README.md",
+  "patch": "diff --git a/README.md b/README.md\nindex ce01362..5d2c12c 100644\n--- a/README.md\n+++ b/README.md\n@@ -1 +1,2 @@\n hello\n+second\n"
+}

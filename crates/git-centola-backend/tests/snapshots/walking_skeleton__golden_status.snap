@@ -1,0 +1,17 @@
+---
+source: crates/git-centola-backend/tests/walking_skeleton.rs
+expression: status
+---
+{
+  "type": "status",
+  "status": {
+    "branch": "main",
+    "upstream": null,
+    "ahead": 0,
+    "behind": 0,
+    "detached": false,
+    "clean": true,
+    "operation": null,
+    "files": []
+  }
+}

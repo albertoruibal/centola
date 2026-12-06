@@ -1,0 +1,35 @@
+[package]
+name = "git-centola-ui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[features]
+default = ["portal"]
+portal = ["rfd/xdg-portal", "rfd/wayland"]
+gtk-fallback = ["rfd/gtk3"]
+
+[dependencies]
+git-centola-types.workspace = true
+git-centola-backend.workspace = true
+eframe.workspace = true
+egui.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+alacritty_terminal.workspace = true
+portable-pty.workspace = true
+similar.workspace = true
+egui_dock.workspace = true
+rfd.workspace = true
+single-instance.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+winit.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+insta.workspace = true
+egui_kittest = { version = "0.38", default-features = false }

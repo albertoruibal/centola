@@ -1,0 +1,82 @@
+[package]
+name = "git-centola"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "centola"
+path = "src/main.rs"
+
+[features]
+default = ["portal"]
+portal = ["git-centola-ui/portal"]
+gtk-fallback = ["git-centola-ui/gtk-fallback"]
+
+[dependencies]
+git-centola-ui = { path = "crates/git-centola-ui", version = "0.1.0", default-features = false }
+
+[build-dependencies]
+winresource = { version = "0.1", default-features = false }
+
+[workspace]
+resolver = "3"
+members = [
+    "crates/git-centola-types",
+    "crates/git-centola-backend",
+    "crates/git-centola-ui",
+    "crates/git-centola-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT"
+
+[workspace.dependencies]
+git-centola-types = { path = "crates/git-centola-types", version = "0.1.0" }
+git-centola-backend = { path = "crates/git-centola-backend", version = "0.1.0" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = [
+    "rt-multi-thread",
+    "macros",
+    "process",
+    "fs",
+    "sync",
+    "time",
+    "io-util",
+    "io-std",
+] }
+tokio-util = "0.7"
+tempfile = "3"
+insta = { version = "1", features = ["json"] }
+eframe = { version = "0.38", default-features = false, features = [
+    "accesskit",
+    "clipboard",
+    "default_fonts",
+    "glow",
+    "links",
+    "wayland",
+    "x11",
+] }
+egui = { version = "0.38", features = ["serde", "monochrome_emoji_fonts"] }
+egui_dock = { version = "0.23", features = ["serde"] }
+winit = { version = "0.30", default-features = false, features = [
+    "wayland-csd-adwaita",
+    "wayland-dlopen",
+] }
+alacritty_terminal = "0.26"
+portable-pty = "0.9"
+similar = "3"
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json"] }
+rfd = { version = "0.18", default-features = false }
+single-instance = "0.3"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

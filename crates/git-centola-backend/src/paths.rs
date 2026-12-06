@@ -1,0 +1,195 @@
+use std::env;
+use std::ffi::OsString;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, thiserror::Error)]
+pub enum PathError {
+    #[error("could not determine the user home directory")]
+    NoHome,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppPaths {
+    config_home: PathBuf,
+    state_home: PathBuf,
+}
+
+impl AppPaths {
+    pub fn discover() -> Result<Self, PathError> {
+        Self::from_env(|key| env::var_os(key))
+    }
+
+    pub fn from_env<F>(mut get: F) -> Result<Self, PathError>
+    where
+        F: FnMut(&str) -> Option<OsString>,
+    {
+        let home = get("HOME")
+            .or_else(|| get("USERPROFILE"))
+            .map(PathBuf::from)
+            .ok_or(PathError::NoHome)?;
+
+        let config_home =
+            absolute_env(&mut get, "XDG_CONFIG_HOME").unwrap_or_else(|| home.join(".config"));
+        let state_home =
+            absolute_env(&mut get, "XDG_STATE_HOME").unwrap_or_else(|| home.join(".local/state"));
+
+        Ok(Self {
+            config_home,
+            state_home,
+        })
+    }
+
+    pub fn from_roots(config_home: impl Into<PathBuf>, state_home: impl Into<PathBuf>) -> Self {
+        Self {
+            config_home: config_home.into(),
+            state_home: state_home.into(),
+        }
+    }
+
+    pub fn config_dir(&self) -> PathBuf {
+        self.config_home.join("centola")
+    }
+
+    pub fn config_file(&self) -> PathBuf {
+        self.config_dir().join("config.json")
+    }
+
+    pub fn sessions_dir(&self) -> PathBuf {
+        self.config_dir().join("sessions")
+    }
+
+    pub fn state_dir(&self) -> PathBuf {
+        self.state_home.join("centola")
+    }
+
+    pub fn log_dir(&self) -> PathBuf {
+        self.state_dir().join("log")
+    }
+
+    pub fn ensure(&self) -> io::Result<()> {
+        for directory in [
+            self.config_dir(),
+            self.sessions_dir(),
+            self.state_dir(),
+            self.log_dir(),
+        ] {
+            fs::create_dir_all(&directory)?;
+            restrict_permissions(&directory)?;
+        }
+        Ok(())
+    }
+}
+
+fn absolute_env<F>(get: &mut F, key: &str) -> Option<PathBuf>
+where
+    F: FnMut(&str) -> Option<OsString>,
+{
+    get(key)
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+}
+
+#[cfg(unix)]
+fn restrict_permissions(path: &Path) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(path, fs::Permissions::from_mode(0o700))
+}
+
+#[cfg(not(unix))]
+fn restrict_permissions(_path: &Path) -> io::Result<()> {
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(unix)]
+    fn home_path() -> PathBuf {
+        PathBuf::from("/home/test")
+    }
+
+    #[cfg(windows)]
+    fn home_path() -> PathBuf {
+        PathBuf::from(r"C:\Users\test")
+    }
+
+    #[test]
+    fn honors_xdg_overrides() {
+        let config_home = home_path().join("xdg").join("config");
+        let state_home = home_path().join("xdg").join("state");
+        let paths = AppPaths::from_env(|key| match key {
+            "HOME" => Some(home_path().into()),
+            "XDG_CONFIG_HOME" => Some(config_home.clone().into()),
+            "XDG_STATE_HOME" => Some(state_home.clone().into()),
+            _ => None,
+        })
+        .expect("paths");
+
+        assert_eq!(paths.config_dir(), config_home.join("centola"));
+        assert_eq!(
+            paths.config_file(),
+            config_home.join("centola").join("config.json")
+        );
+        assert_eq!(
+            paths.sessions_dir(),
+            config_home.join("centola").join("sessions")
+        );
+        assert_eq!(paths.log_dir(), state_home.join("centola").join("log"));
+    }
+
+    #[test]
+    fn falls_back_to_xdg_style_defaults() {
+        let paths = AppPaths::from_env(|key| match key {
+            "HOME" => Some(home_path().into()),
+            _ => None,
+        })
+        .expect("paths");
+
+        assert_eq!(
+            paths.config_dir(),
+            home_path().join(".config").join("centola")
+        );
+        assert_eq!(
+            paths.log_dir(),
+            home_path()
+                .join(".local")
+                .join("state")
+                .join("centola")
+                .join("log")
+        );
+    }
+
+    #[test]
+    fn ignores_relative_xdg_paths() {
+        let paths = AppPaths::from_env(|key| match key {
+            "HOME" => Some(home_path().into()),
+            "XDG_CONFIG_HOME" => Some("relative/config".into()),
+            _ => None,
+        })
+        .expect("paths");
+
+        assert_eq!(
+            paths.config_dir(),
+            home_path().join(".config").join("centola")
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_style_home_is_accepted() {
+        let paths = AppPaths::from_env(|key| match key {
+            "USERPROFILE" => Some(home_path().into()),
+            _ => None,
+        })
+        .expect("paths");
+
+        assert_eq!(
+            paths.config_dir(),
+            home_path().join(".config").join("centola")
+        );
+    }
+}

@@ -1,0 +1,9 @@
+---
+source: crates/git-centola-backend/tests/conformance.rs
+expression: worktree_diff
+---
+{
+  "type": "worktree_diff",
+  "path": "README.md",
+  "patch": "diff --git a/README.md b/README.md\nindex 5d2c12c..8073343 100644\n--- a/README.md\n+++ b/README.md\n@@ -1,2 +1,3 @@\n hello\n second\n+worktree"
+}

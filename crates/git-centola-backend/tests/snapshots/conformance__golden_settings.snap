@@ -1,0 +1,46 @@
+---
+source: crates/git-centola-backend/tests/conformance.rs
+expression: settings
+---
+{
+  "type": "settings_loaded",
+  "settings": {
+    "ui": {
+      "theme": "system",
+      "diff_view": "unified"
+    },
+    "ai": {
+      "providers": [],
+      "active_provider_id": null
+    },
+    "review": {
+      "instructions": "You are a careful senior reviewer. Focus on correctness, security, and maintainability. Point to concrete lines and explain the risk. Avoid style nitpicks unless they hide a bug.",
+      "comment_prefix": "",
+      "severity_threshold": "info",
+      "ignore_globs": [
+        "**/dist/**",
+        "**/node_modules/**",
+        "**/*.lock",
+        "**/*.min.js"
+      ],
+      "max_comments": 0,
+      "batch_by_file": true
+    },
+    "commit": {
+      "instructions": "Write a clear, conventional commit message for the staged changes. Use the imperative mood in the subject line, keep it under 72 characters, and add a short body only when the change needs explaining. Describe what changed and why.",
+      "include_history": true,
+      "max_diff_chars": 12000
+    },
+    "gitlab": {
+      "base_url": "https://gitlab.com",
+      "has_token": false,
+      "project_id": ""
+    },
+    "github": {
+      "base_url": "https://api.github.com",
+      "has_token": false,
+      "repo": ""
+    },
+    "forge": "auto"
+  }
+}

@@ -1,0 +1,14 @@
+---
+source: crates/git-centola-backend/tests/conformance.rs
+expression: remotes
+---
+{
+  "type": "remotes",
+  "remotes": [
+    {
+      "name": "origin",
+      "fetch_url": "https://example.com/repo.git",
+      "push_url": "https://example.com/repo.git"
+    }
+  ]
+}

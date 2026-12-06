@@ -1,0 +1,127 @@
+# Centola
+
+Centola is a minimal, fully native local git GUI with AI-assisted code review.
+It is a ground-up Rust implementation: no webview, no JavaScript, no Electron or
+Tauri. The `egui`/`eframe` desktop app talks to an in-process backend that
+shells out to the `git` CLI, so git behavior stays the same while the UI and
+host are native on Linux, Windows, and macOS.
+
+It supports a commit graph, commit / merge / interactive rebase / cherry-pick /
+revert, tags, branches and remotes, stash, file-level conflict resolution,
+submodules, worktrees, an embedded terminal, and multiple repositories in tabs.
+Its Axente Centola agent provides forge-agnostic (GitLab / GitHub) review of
+merge requests, pull requests, individual commits, and branch diffs, with
+AI-drafted comments and commit messages.
+
+## Workspace
+
+| Crate | Purpose |
+| --- | --- |
+| `git-centola-types` | Wire types for commands, events, models, review, and sessions |
+| `git-centola-backend` | Git commands, config/secrets, forge clients, AI, reviews |
+| `git-centola-ui` | `eframe`/`egui` desktop app, dialogs, diff, graph, terminal |
+| `git-centola-cli` | Headless `centola-cli` command surface and NDJSON server for automation |
+| `git-centola` (root) | Desktop binary (`centola`) |
+
+## Build and run
+
+Requirements are the usual `eframe`/`winit` set: a Rust 1.95+ toolchain, X11 or
+Wayland development headers, `libxkbcommon`, and fontconfig on Linux.
+
+```sh
+cargo build --release
+cargo run
+```
+
+Linux distributions or sessions without an XDG desktop portal can build the
+GTK file-dialog fallback:
+
+```sh
+cargo build --release --no-default-features --features gtk-fallback
+```
+
+The first command-line argument may be a repository path; otherwise the last
+workspace is restored. Only one instance runs per user session.
+
+## Configuration and data
+
+Centola uses XDG-style paths on every platform.
+
+- Settings and secrets: `~/.config/centola/config.json` (POSIX `0600`,
+  Windows ACL equivalent) or the `CENTOLA_AI_API_KEY`,
+  `CENTOLA_GITLAB_TOKEN`, and `CENTOLA_GITHUB_TOKEN` environment
+  overrides.
+- Sessions: `~/.config/centola/sessions/` (`0700` directory, `0600` files,
+  Windows ACL equivalent; at most 12 chat and 12 review sessions per
+  repository).
+- Logs: `$XDG_STATE_HOME/centola/log/` (default `~/.local/state/...`).
+- UI layout: `$XDG_STATE_HOME/centola/ui-state.json`.
+
+Secrets are never echoed or logged; settings only expose `hasKey` / `hasToken`.
+
+## Headless automation
+
+The CLI runs a single command against a repository, executes a raw JSON command,
+or acts as a long-lived NDJSON server. It shares the exact backend used by the
+desktop app.
+
+```sh
+# One-shot commands
+cargo run -p git-centola-cli -- status /path/to/repo
+cargo run -p git-centola-cli -- log /path/to/repo 20
+
+# Raw typed command (same JSON shape as the command enum)
+cargo run -p git-centola-cli -- exec '{"type":"log","repo":1,"limit":5}'
+
+# Server: read one CommandEnvelope per stdin line, write one Event per stdout line
+cargo run -p git-centola-cli -- serve
+```
+
+The server is useful for end-to-end tests: it accepts every command in
+`git-centola-types`, emits `command_completed` / `command_failed` plus
+`activity_changed`, and exits on `{"type":"shutdown"}`.
+
+## Testing
+
+```sh
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+```
+
+- Backend integration tests use deterministic fixture repositories (pinned
+  author, committer, date, timezone, and CRLF) and `insta` goldens.
+- `crates/git-centola-ui/tests/key_screens.rs` uses `egui_kittest` for headless
+  dialog/toast interaction tests and accessibility-tree snapshots.
+- `docs/parity.md` is the command/dialog/action coverage matrix and manual
+  sign-off record; a conformance test keeps it in sync with `CommandKind::ALL`.
+- CI runs format, clippy, tests, `cargo-deny`/`cargo-audit`, and native packaging
+  on Ubuntu, Windows, and macOS.
+
+## Packaging
+
+| Target | Command | Outputs |
+| --- | --- | --- |
+| Linux | `scripts/package-linux.sh` | `.deb`, staged tree, AppImage when `appimagetool` is available |
+| Windows | `scripts/package-windows.ps1` | portable `.zip`, NSIS installer, MSI when WiX is available |
+| macOS | `scripts/package-macos.sh` | universal `.app` and `.dmg`; signed/notarized when `CODESIGN_IDENTITY` / `NOTARY_PROFILE` are set |
+
+Packaging is separate from `cargo build` and writes under `dist/`. See
+`docs/platforms.md` for the runtime dependency matrix and unsigned macOS notes.
+
+Native platform icons live at `packaging/windows/centola.ico` and
+`packaging/macos/centola.icns`; regenerate them from the SVG mark with
+`scripts/make-icons.sh` (requires `rsvg-convert`, `icotool`, and `png2icns`).
+Windows release binaries use the GUI subsystem, embed the icon and version
+metadata, and ship portable zip, NSIS, and WiX installers. macOS bundles include
+the icon and `LICENSE`; the DMG contains an `/Applications` alias.
+
+GitHub Actions builds all three platforms on pushes and pull requests, and the
+`v*` tag workflow publishes the `.dmg`, `.zip`, `.exe`, `.msi`, `.deb`, and
+AppImage assets to a GitHub Release. macOS signing and notarization are opt-in
+through the `MACOS_CERTIFICATE`, `MACOS_CERTIFICATE_PASSWORD`,
+`MACOS_CODESIGN_IDENTITY`, `MACOS_NOTARY_PROFILE`, and `MACOS_NOTARY_*` secrets.
+
+## License
+
+Centola is released under the MIT License. See `LICENSE`.

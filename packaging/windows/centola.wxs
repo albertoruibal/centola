@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?ifndef Icon?>
+  <?define Icon = "..\..\packaging\windows\centola.ico" ?>
+<?endif?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*"
+           Name="Centola"
+           Language="1033"
+           Version="$(var.Version)"
+           Manufacturer="Centola contributors"
+           UpgradeCode="6F4D5F7A-2E2B-4F1B-9B5E-9D3F2C4A8B71">
+    <Package InstallerVersion="500"
+             Compressed="yes"
+             InstallScope="perMachine"
+             Description="Native Git client with graph, diff, terminal, and AI review" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Centola is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="AppIcon" SourceFile="$(var.Icon)" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLFOLDER" Name="Centola" />
+      </Directory>
+      <Directory Id="ProgramMenuFolder">
+        <Directory Id="ApplicationProgramsFolder" Name="Centola" />
+      </Directory>
+      <Directory Id="DesktopFolder" />
+    </Directory>
+
+    <DirectoryRef Id="ApplicationProgramsFolder">
+      <Component Id="ApplicationShortcut" Guid="B1C0E5D9-5A34-4B1D-8C8B-3B2A1D9E7F60">
+        <Shortcut Id="ApplicationStartMenuShortcut"
+                  Name="Centola"
+                  Target="[INSTALLFOLDER]centola.exe"
+                  WorkingDirectory="INSTALLFOLDER"
+                  Icon="AppIcon" />
+        <RemoveFolder Id="CleanUpShortCut" On="uninstall" />
+        <RegistryValue Root="HKCU" Key="Software\Centola" Name="installed" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+
+    <DirectoryRef Id="DesktopFolder">
+      <Component Id="DesktopShortcut" Guid="A8D7F2C4-1E6B-4C0A-9D5F-7E3B2A1C6D84">
+        <Shortcut Id="DesktopShortcutLink"
+                  Name="Centola"
+                  Target="[INSTALLFOLDER]centola.exe"
+                  WorkingDirectory="INSTALLFOLDER"
+                  Icon="AppIcon" />
+        <RegistryValue Root="HKCU" Key="Software\Centola" Name="desktop" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+
+    <DirectoryRef Id="INSTALLFOLDER">
+      <Component Id="MainExecutable" Guid="C2E8A6F1-7B3D-4E29-8A4C-5F1D9B0E6A32">
+        <File Id="CentolaExe" Source="$(var.Source)" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+
+    <Feature Id="MainFeature" Title="Centola" Level="1">
+      <ComponentRef Id="MainExecutable" />
+      <ComponentRef Id="ApplicationShortcut" />
+      <ComponentRef Id="DesktopShortcut" />
+    </Feature>
+  </Product>
+</Wix>

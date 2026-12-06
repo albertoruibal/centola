@@ -1,0 +1,4062 @@
+use std::collections::HashMap;
+use std::error::Error;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use eframe::egui;
+use egui_dock::{DockArea, TabViewer};
+use git_centola_backend::{AppPaths, Backend, RepoWatcher, Settings, Theme, run_dispatcher};
+use git_centola_types::{
+    Command, CommandEnvelope, ConflictResolution, Event, RefKind, RepoId, RequestId, ResetMode,
+    ReviewChanges, SettingsPatch, StashEntry, UiSettingsPatch, WorktreeInfo,
+};
+use tokio::runtime::Runtime;
+use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
+
+use crate::dialogs::{
+    ConfirmIntent, DialogAction, Dialogs, NameMode, PromptIntent, WorktreeInputIntent,
+};
+use crate::host;
+use crate::icons::{self, Icon};
+use crate::review::{
+    AgentSession, AgentWindowResponse, AgentWindowState, MergeRequestAction, ReviewAction,
+};
+use crate::search::filter_commits;
+use crate::state::{AppState, HISTORY_PAGE_SIZE};
+use crate::theme;
+use crate::toasts::{ToastKind, Toasts};
+use crate::widgets::commit_graph::{
+    CommitGraph, GraphAction, GraphInteraction, GraphLayout, ROW_HEIGHT,
+};
+use crate::widgets::controls;
+use crate::widgets::diff::{
+    ChangeCounts, DiffView, DiffViewer, change_count_job, change_count_widths, shared_layout,
+    store_layout,
+};
+use crate::widgets::terminal::TerminalSession;
+use crate::workspace::{CachedHistoryLayout, HistorySnapshot, PanelKind, Workspace, default_dock};
+
+const REFRESH_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(100);
+const ACTIVITY_POLL_SECONDS: f64 = 0.75;
+
+#[derive(Debug)]
+enum UiAction {
+    ContinueOperation,
+    SkipOperation,
+    AbortOperation,
+    ResolveSide {
+        path: String,
+        side: ConflictResolution,
+    },
+    LoadConflictSides(String),
+    CheckoutBranch {
+        name: String,
+        remote: bool,
+    },
+    DeleteBranch {
+        name: String,
+        force: bool,
+        remote: bool,
+    },
+    DeleteTag(String),
+    TestRemote(String),
+    Push {
+        remote: String,
+        branch: String,
+        force_with_lease: bool,
+    },
+    Pull {
+        remote: String,
+        branch: String,
+    },
+    UpdateSubmodule {
+        path: Option<String>,
+        remote: bool,
+        init: bool,
+    },
+    SyncSubmodules,
+    DeinitSubmodule {
+        path: String,
+        force: bool,
+    },
+    SubmoduleLog(String),
+    OpenWorktree(PathBuf),
+    LockWorktree(PathBuf),
+    UnlockWorktree(PathBuf),
+    RemoveWorktree {
+        path: PathBuf,
+        force: bool,
+    },
+    PruneWorktrees,
+    LoadDiff {
+        id: String,
+        path: String,
+    },
+    LoadWorktreeDiff {
+        path: String,
+        old_path: Option<String>,
+    },
+    StagePaths(Vec<String>),
+    UnstagePaths(Vec<String>),
+    StashApply(String),
+    StashPop(String),
+    StashDrop(String),
+    StashPush,
+    MergeBranch,
+    Reset,
+    CherryPick(String),
+    Revert(String),
+    ReviewWithAi(String),
+    CompareWithBranch(String),
+}
+
+#[derive(Debug, Clone)]
+enum PendingTarget {
+    MergeRequests {
+        tab: usize,
+    },
+    MergeRequestStart {
+        tab: usize,
+        iid: u64,
+    },
+    AgentStart {
+        repo: RepoId,
+        changes: Box<ReviewChanges>,
+    },
+    AgentNewSession {
+        repo: RepoId,
+    },
+    AgentSession {
+        session_id: String,
+    },
+    AgentSessions {
+        repo: RepoId,
+    },
+    WorkspaceRepo,
+    CompareDialog,
+}
+
+#[derive(Debug, Clone)]
+struct PendingRequest {
+    target: Option<PendingTarget>,
+    repo: Option<RepoId>,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum TabAction {
+    ShowRepo(usize),
+    CloseRepo(usize),
+}
+
+pub struct CentolaApp {
+    state: AppState,
+    workspace: Workspace,
+    commands: mpsc::Sender<CommandEnvelope>,
+    event_tx: mpsc::Sender<Event>,
+    event_rx: mpsc::Receiver<Event>,
+    cancel: CancellationToken,
+    runtime: Option<Runtime>,
+    watcher: Option<RepoWatcher>,
+    next_request: u64,
+    graph: GraphInteraction,
+    diff_viewer: DiffViewer,
+    diff_view: DiffView,
+    dialogs: Dialogs,
+    agent: AgentWindowState,
+    toasts: Toasts,
+    theme: Theme,
+    pending_theme: Option<Theme>,
+    ui_state_path: PathBuf,
+    last_notice: Option<String>,
+    last_error: Option<String>,
+    last_activity_poll: f64,
+    last_review_poll: f64,
+    refresh_pending: bool,
+    last_refresh: Option<std::time::Instant>,
+    reveal_detail: bool,
+    history_layout: Option<CachedHistoryLayout>,
+    history_layout_revision: u64,
+    pending: HashMap<RequestId, PendingRequest>,
+}
+
+impl CentolaApp {
+    pub fn new(
+        creation_context: &eframe::CreationContext<'_>,
+    ) -> Result<Self, Box<dyn Error + Send + Sync>> {
+        let paths = AppPaths::discover()?;
+        let settings = Settings::load(&paths).unwrap_or_default();
+        let diff_view = settings.ui.diff_view;
+        let ui_state_path = paths.state_dir().join("ui-state.json");
+        let workspace = Workspace::load(&ui_state_path);
+        theme::apply(&creation_context.egui_ctx, settings.ui.theme);
+        store_layout(&creation_context.egui_ctx, diff_view);
+        let diff_viewer = DiffViewer::with_layout(diff_view);
+
+        let backend = Backend::new(paths)?;
+        let (commands, command_rx) = mpsc::channel(64);
+        let (event_tx, event_rx) = mpsc::channel(256);
+        let cancel = CancellationToken::new();
+        let runtime = Runtime::new()?;
+        runtime.spawn(run_dispatcher(
+            backend,
+            command_rx,
+            event_tx.clone(),
+            cancel.clone(),
+        ));
+
+        let mut app = Self {
+            state: AppState::default(),
+            workspace,
+            commands,
+            event_tx,
+            event_rx,
+            cancel,
+            runtime: Some(runtime),
+            watcher: None,
+            next_request: 1,
+            graph: GraphInteraction::default(),
+            diff_viewer,
+            diff_view,
+            dialogs: Dialogs::default(),
+            agent: AgentWindowState::default(),
+            toasts: Toasts::default(),
+            theme: settings.ui.theme,
+            pending_theme: None,
+            ui_state_path,
+            last_notice: None,
+            last_error: None,
+            last_activity_poll: 0.0,
+            last_review_poll: 0.0,
+            refresh_pending: false,
+            last_refresh: None,
+            reveal_detail: false,
+            history_layout: None,
+            history_layout_revision: 0,
+            pending: HashMap::new(),
+        };
+
+        if let Some(path) = host::initial_repository() {
+            app.state.repo_path = path.display().to_string();
+            app.send(Command::OpenRepo { path });
+        } else if let Some(path) = app.workspace.active_path() {
+            app.state.repo_path = path.display().to_string();
+            app.send(Command::OpenRepo { path });
+        }
+        app.open_workspace_repos();
+        Ok(app)
+    }
+
+    fn open_workspace_repos(&mut self) {
+        let paths: Vec<PathBuf> = self
+            .workspace
+            .tabs()
+            .iter()
+            .filter(|tab| tab.repo.is_none())
+            .map(|tab| tab.path.clone())
+            .collect();
+        for path in paths {
+            self.send_with(
+                Command::OpenRepo { path },
+                Some(PendingTarget::WorkspaceRepo),
+            );
+        }
+    }
+
+    fn send(&mut self, command: Command) {
+        self.send_with(command, None);
+    }
+
+    fn send_with(&mut self, command: Command, target: Option<PendingTarget>) {
+        let request_id = RequestId(self.next_request);
+        self.next_request += 1;
+        if matches!(command, Command::Cancel { .. }) {
+            if let Err(error) = self
+                .commands
+                .try_send(CommandEnvelope::new(request_id, command))
+            {
+                self.state.error = Some(format!("backend unavailable: {error}"));
+            }
+            return;
+        }
+        if matches!(command, Command::LogPage { .. }) {
+            self.state.track_log_page(request_id);
+        }
+        self.pending.insert(
+            request_id,
+            PendingRequest {
+                target,
+                repo: self.repo_id(),
+            },
+        );
+        if let Err(error) = self
+            .commands
+            .try_send(CommandEnvelope::new(request_id, command))
+        {
+            self.pending.remove(&request_id);
+            self.state.error = Some(format!("backend unavailable: {error}"));
+        }
+    }
+
+    fn refresh(&mut self) {
+        let now = std::time::Instant::now();
+        if self
+            .last_refresh
+            .is_some_and(|last| now.duration_since(last) < REFRESH_DEBOUNCE)
+        {
+            self.refresh_pending = true;
+            return;
+        }
+        self.last_refresh = Some(now);
+        self.refresh_pending = false;
+        self.send_refresh_commands();
+    }
+
+    fn send_refresh_commands(&mut self) {
+        let Some(repo) = self.repo_id() else {
+            return;
+        };
+        self.send(Command::Status { repo });
+        self.send(Command::LogPage {
+            repo,
+            skip: 0,
+            limit: HISTORY_PAGE_SIZE as u32,
+        });
+        self.send(Command::Refs { repo });
+        self.send(Command::Stashes { repo });
+        self.send(Command::Conflicts { repo });
+        self.send(Command::Remotes { repo });
+        self.send(Command::RemoteStatus { repo });
+        self.send(Command::Submodules { repo });
+        self.send(Command::Worktrees { repo });
+        self.send(Command::Activity);
+    }
+
+    fn poll_activity(&mut self, ui: &egui::Ui) {
+        let now = ui.input(|input| input.time);
+        if now - self.last_activity_poll >= ACTIVITY_POLL_SECONDS {
+            self.last_activity_poll = now;
+            self.send(Command::Activity);
+        }
+    }
+
+    fn drain_events(&mut self, now: f64) {
+        let mut opened = None;
+        while let Ok(event) = self.event_rx.try_recv() {
+            if matches!(
+                &event,
+                Event::CommandCompleted {
+                    result: git_centola_types::CommandResult::PushCompleted
+                        | git_centola_types::CommandResult::PullCompleted { .. },
+                    ..
+                } | Event::CommandFailed { .. }
+            ) {
+                self.dialogs.sync.close();
+            }
+            let pending = match &event {
+                Event::CommandCompleted { request_id, .. }
+                | Event::CommandFailed { request_id, .. } => self.pending.remove(request_id),
+                _ => None,
+            };
+            let workspace_repo = matches!(
+                pending.as_ref().and_then(|request| request.target.as_ref()),
+                Some(PendingTarget::WorkspaceRepo)
+            );
+            if let Event::CommandCompleted {
+                result: git_centola_types::CommandResult::RepoOpened { repo },
+                ..
+            } = &event
+            {
+                if workspace_repo {
+                    self.workspace.attach_repo(repo);
+                } else {
+                    opened = Some(repo.clone());
+                }
+            }
+            let stale = pending
+                .as_ref()
+                .and_then(|request| request.repo)
+                .is_some_and(|repo| self.repo_id() != Some(repo));
+            self.route_review_event(&event, pending);
+            self.dialogs.handle_event(&event);
+            if !stale && !workspace_repo {
+                self.state.apply_event(event);
+            }
+        }
+
+        let notice = self.state.notice.clone();
+        if notice != self.last_notice {
+            if let Some(notice) = &notice {
+                self.toasts.push(notice.clone(), ToastKind::Info, now);
+            }
+            self.last_notice = notice;
+        }
+        let error = self.state.error.clone();
+        if error != self.last_error {
+            if let Some(error) = &error {
+                self.toasts.push(error.clone(), ToastKind::Error, now);
+            }
+            self.last_error = error;
+        }
+
+        if let Some(repo) = opened {
+            self.stash_active_history();
+            let index = self.workspace.open_repo(repo.clone());
+            self.workspace.set_active(index);
+            let selection = self.workspace.tabs()[index].selection.clone();
+            self.state.clear_repo_data();
+            self.reset_history_layout();
+            self.restore_history(index);
+            self.state.selected_commit = selection.selected_commit.clone();
+            self.state.diff_path = selection.diff_path.clone();
+            self.state.search = selection.search;
+            self.graph.zoom = selection.graph_zoom;
+            self.graph.pan_x = selection.graph_pan_x;
+            self.state.needs_refresh = true;
+            self.start_watcher(repo);
+            if let Some(id) = selection.selected_commit
+                && let Some(repo) = self.repo_id()
+            {
+                self.send(Command::CommitDetails { repo, id });
+            }
+            self.persist_workspace();
+        }
+
+        if self.state.needs_refresh {
+            self.state.needs_refresh = false;
+            self.refresh();
+        }
+        if self.refresh_pending
+            && self
+                .last_refresh
+                .is_some_and(|last| last.elapsed() >= REFRESH_DEBOUNCE)
+        {
+            self.refresh();
+        }
+    }
+
+    fn route_to_agent_session(
+        &mut self,
+        target: Option<&PendingTarget>,
+        result: &git_centola_types::CommandResult,
+    ) -> bool {
+        if let Some(PendingTarget::AgentSession { session_id }) = target
+            && let Some(index) = self.agent.session_index(session_id)
+        {
+            self.agent.sessions[index].handle_result(result);
+            return true;
+        }
+        false
+    }
+
+    fn route_review_failure(&mut self, message: &str, pending: Option<PendingRequest>) {
+        let Some(target) = pending.and_then(|pending| pending.target) else {
+            return;
+        };
+        match target {
+            PendingTarget::MergeRequests { tab } | PendingTarget::MergeRequestStart { tab, .. } => {
+                if let Some(tab) = self.workspace.tabs_mut().get_mut(tab) {
+                    tab.merge_requests.loading = false;
+                    tab.merge_requests.status = message.to_owned();
+                }
+            }
+            PendingTarget::AgentStart { .. } | PendingTarget::AgentNewSession { .. } => {
+                self.agent.open = true;
+            }
+            PendingTarget::AgentSession { session_id } => {
+                if let Some(index) = self.agent.session_index(&session_id) {
+                    self.agent.sessions[index].status = message.to_owned();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn route_review_event(&mut self, event: &Event, pending: Option<PendingRequest>) {
+        let Event::CommandCompleted { result, .. } = event else {
+            if let Event::CommandFailed { error, .. } = event {
+                self.route_review_failure(&error.message, pending);
+            }
+            return;
+        };
+        use git_centola_types::CommandResult as R;
+        let target = pending.and_then(|pending| pending.target);
+
+        if let R::ReviewStatus { job } | R::ReviewResumed { job } = result {
+            if let Some(index) = self.agent.session_index(&job.id) {
+                self.agent.sessions[index].handle_result(result);
+            }
+            return;
+        }
+
+        match result {
+            R::ReviewStarted { job } => {
+                if let Some(PendingTarget::AgentStart { repo, changes }) = target.as_ref() {
+                    self.agent.add_session(AgentSession::with_job(
+                        *repo,
+                        *changes.clone(),
+                        job.clone(),
+                    ));
+                }
+            }
+            R::ReviewStartedWithChanges { job, changes } => {
+                if let Some(PendingTarget::AgentNewSession { repo }) = target.as_ref() {
+                    self.agent.add_session(AgentSession::with_job(
+                        *repo,
+                        changes.clone(),
+                        job.clone(),
+                    ));
+                }
+            }
+            R::ReviewSessionLoaded { view } => {
+                if let Some(PendingTarget::AgentNewSession { repo }) = target.as_ref() {
+                    let session = AgentSession::from_view(*repo, view.clone());
+                    if let Some(index) = self.agent.session_index(&view.session.id) {
+                        self.agent.sessions[index] = session;
+                        self.agent.active = Some(index);
+                        self.agent.open = true;
+                    } else {
+                        self.agent.add_session(session);
+                    }
+                }
+            }
+            R::ReviewSessions { sessions } => {
+                if let Some(PendingTarget::AgentSessions { repo }) = target.as_ref()
+                    && self
+                        .agent
+                        .saved_repo
+                        .is_none_or(|selected| selected == *repo)
+                {
+                    self.agent.saved_repo = Some(*repo);
+                    self.agent.saved_sessions = sessions.clone();
+                    self.agent.saved_status = format!("{} saved session(s)", sessions.len());
+                }
+            }
+            R::ReviewChanges { changes } => {
+                if let Some(PendingTarget::MergeRequestStart { tab, iid }) = target.as_ref() {
+                    let repo = self
+                        .workspace
+                        .tabs()
+                        .get(*tab)
+                        .and_then(|tab| tab.repo.as_ref())
+                        .map(|repo| repo.id);
+                    if let Some(repo) = repo {
+                        if let Some(tab) = self.workspace.tabs_mut().get_mut(*tab) {
+                            tab.merge_requests.status = format!("starting review of #{iid}");
+                        }
+                        self.send_with(
+                            Command::StartReview {
+                                repo,
+                                changes: Box::new(changes.clone()),
+                                provider_id: None,
+                                rule: None,
+                            },
+                            Some(PendingTarget::AgentStart {
+                                repo,
+                                changes: Box::new(changes.clone()),
+                            }),
+                        );
+                    }
+                }
+            }
+            R::ReviewRequests { requests } => {
+                if let Some(PendingTarget::MergeRequests { tab }) = target.as_ref()
+                    && let Some(tab) = self.workspace.tabs_mut().get_mut(*tab)
+                {
+                    tab.merge_requests.handle_result(result);
+                }
+                let _ = requests;
+            }
+            R::ReviewSessionDeleted { deleted } => {
+                if let Some(PendingTarget::AgentSessions { repo }) = target.as_ref()
+                    && self
+                        .agent
+                        .saved_repo
+                        .is_none_or(|selected| selected == *repo)
+                {
+                    let pending = self.agent.pending_delete.take();
+                    if *deleted {
+                        if let Some(id) = pending {
+                            self.agent.saved_sessions.retain(|session| session.id != id);
+                        }
+                        self.agent.saved_status = "deleted review session".to_owned();
+                    } else {
+                        self.agent.saved_status = "could not delete review session".to_owned();
+                    }
+                }
+            }
+            R::ReviewPaused { .. }
+            | R::ReviewCancelled { .. }
+            | R::ReviewSessionSaved { .. }
+            | R::ReviewPosted { .. }
+            | R::ReviewApproved
+            | R::ReviewBranchCheckedOut { .. } => {
+                if !self.route_to_agent_session(target.as_ref(), result)
+                    && let Some(PendingTarget::MergeRequests { tab }) = target.as_ref()
+                    && let Some(tab) = self.workspace.tabs_mut().get_mut(*tab)
+                {
+                    tab.merge_requests.handle_result(result);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn poll_review_jobs(&mut self, ui: &egui::Ui) {
+        let now = ui.input(|input| input.time);
+        if now - self.last_review_poll < 1.0 {
+            return;
+        }
+        self.last_review_poll = now;
+        let polls: Vec<(RepoId, String)> = self
+            .agent
+            .sessions
+            .iter()
+            .filter_map(|session| {
+                session
+                    .running_job_id()
+                    .map(|job_id| (session.repo, job_id.to_owned()))
+            })
+            .collect();
+        for (repo, job_id) in polls {
+            self.send_with(
+                Command::ReviewStatus {
+                    repo,
+                    job_id: job_id.clone(),
+                },
+                Some(PendingTarget::AgentSession { session_id: job_id }),
+            );
+        }
+    }
+
+    fn start_watcher(&mut self, repo: git_centola_types::RepoInfo) {
+        match RepoWatcher::spawn(
+            repo.git_dir.clone(),
+            repo.path.clone(),
+            repo.id,
+            self.event_tx.clone(),
+        ) {
+            Ok(watcher) => self.watcher = Some(watcher),
+            Err(error) => self.state.error = Some(format!("file watcher failed: {error}")),
+        }
+    }
+
+    fn repo_id(&self) -> Option<RepoId> {
+        self.state.repo.as_ref().map(|repo| repo.id)
+    }
+
+    fn selected_stash(&self) -> Option<StashEntry> {
+        let id = self.state.selected_commit.as_deref()?;
+        self.state
+            .stashes
+            .iter()
+            .find(|stash| stash.id == id)
+            .cloned()
+    }
+
+    fn select_stash(&mut self, selector: &str) {
+        let Some(stash) = self
+            .state
+            .stashes
+            .iter()
+            .find(|stash| stash.selector == selector)
+            .cloned()
+        else {
+            self.state.notice = Some(format!("selected {selector}"));
+            return;
+        };
+        self.state.commit_details = None;
+        self.state.diff = None;
+        self.state.diff_path = None;
+        self.state.selected_commit = Some(stash.id.clone());
+        if let Some(repo) = self.repo_id() {
+            self.send(Command::CommitDetails { repo, id: stash.id });
+        }
+        self.reveal_detail = true;
+    }
+
+    fn branch(&self) -> String {
+        self.state
+            .status
+            .as_ref()
+            .and_then(|status| status.branch.clone())
+            .unwrap_or_else(|| "main".to_owned())
+    }
+
+    fn persist_active_selection(&mut self) {
+        let selected_commit = self.state.selected_commit.clone();
+        let diff_path = self.state.diff_path.clone();
+        let search = self.state.search.clone();
+        let graph = self.graph.clone();
+        if let Some(tab) = self.workspace.active_tab_mut() {
+            tab.selection.selected_commit = selected_commit;
+            tab.selection.diff_path = diff_path;
+            tab.selection.search = search;
+            tab.selection.graph_zoom = graph.zoom;
+            tab.selection.graph_pan_x = graph.pan_x;
+            if let Some((_, panel)) = tab.dock.find_active_focused() {
+                tab.selection.active_panel = *panel;
+            }
+        }
+    }
+
+    fn persist_workspace(&mut self) {
+        self.persist_active_selection();
+        if let Err(error) = self.workspace.save(&self.ui_state_path) {
+            self.state.error = Some(format!("could not save UI state: {error}"));
+        }
+    }
+
+    fn stash_active_history(&mut self) {
+        if !self.state.history_loaded {
+            return;
+        }
+        let Some(index) = self.workspace.active_index() else {
+            return;
+        };
+        let layout = if self.history_layout_revision == self.state.history_revision {
+            self.history_layout.take()
+        } else {
+            None
+        };
+        let snapshot = HistorySnapshot {
+            commits: std::mem::take(&mut self.state.commits),
+            stashes: std::mem::take(&mut self.state.stashes),
+            operation: self.state.history_operation.or_else(|| {
+                self.state
+                    .status
+                    .as_ref()
+                    .and_then(|status| status.operation)
+            }),
+            exhausted: self.state.history_exhausted,
+            layout,
+        };
+        if let Some(tab) = self.workspace.tabs_mut().get_mut(index) {
+            tab.history = Some(snapshot);
+        }
+    }
+
+    fn restore_history(&mut self, index: usize) {
+        let snapshot = self
+            .workspace
+            .tabs_mut()
+            .get_mut(index)
+            .and_then(|tab| tab.history.take());
+        if let Some(snapshot) = snapshot {
+            self.state.commits = snapshot.commits;
+            self.state.stashes = snapshot.stashes;
+            self.state.history_exhausted = snapshot.exhausted;
+            self.state.history_loaded = true;
+            self.state.history_operation = snapshot.operation;
+            self.history_layout = snapshot.layout;
+        } else {
+            self.history_layout = None;
+        }
+        self.history_layout_revision = self.state.history_revision;
+    }
+
+    fn reset_history_layout(&mut self) {
+        self.history_layout = None;
+        self.history_layout_revision = self.state.history_revision;
+    }
+
+    fn activate_tab(&mut self, index: usize) {
+        if self.workspace.active_index() == Some(index) {
+            return;
+        }
+        self.persist_active_selection();
+        self.stash_active_history();
+        self.workspace.set_active(index);
+        let Some(tab) = self.workspace.tabs().get(index) else {
+            return;
+        };
+        let repo = tab.repo.clone();
+        let path = tab.path.clone();
+        let selection = tab.selection.clone();
+        self.state.repo = repo.clone();
+        self.state.repo_path = path.display().to_string();
+        self.state.search = selection.search;
+        self.state.selected_commit = selection.selected_commit.clone();
+        self.state.diff_path = selection.diff_path.clone();
+        self.state.commit_details = None;
+        self.state.diff = None;
+        self.state.clear_repo_data();
+        self.reset_history_layout();
+        self.restore_history(index);
+        self.state.selected_commit = selection.selected_commit.clone();
+        self.state.diff_path = selection.diff_path;
+        self.graph.zoom = selection.graph_zoom;
+        self.graph.pan_x = selection.graph_pan_x;
+        if let Some(repo) = repo {
+            self.start_watcher(repo);
+            self.state.needs_refresh = true;
+            if let Some(id) = self.state.selected_commit.clone()
+                && let Some(repo) = self.repo_id()
+            {
+                self.send(Command::CommitDetails { repo, id });
+            }
+            if let (Some(id), Some(path)) = (
+                self.state.selected_commit.clone(),
+                self.state.diff_path.clone(),
+            ) && let Some(repo) = self.repo_id()
+            {
+                self.send(Command::Diff { repo, id, path });
+            }
+        } else {
+            self.send(Command::OpenRepo { path });
+        }
+        self.persist_workspace();
+    }
+
+    fn close_tab(&mut self, index: usize) {
+        let active_before = self.workspace.active_path();
+        let closing_active = self.workspace.active_index() == Some(index);
+        let closing_repo = self
+            .workspace
+            .tabs()
+            .get(index)
+            .and_then(|tab| tab.repo.as_ref().map(|repo| repo.id));
+        if closing_active {
+            self.persist_active_selection();
+        }
+        self.workspace.close(index);
+        if let Some(repo) = closing_repo {
+            self.send(Command::CloseRepo { repo });
+        }
+        let Some(active) = self.workspace.active_index() else {
+            self.state = AppState::default();
+            self.reset_history_layout();
+            self.persist_workspace();
+            return;
+        };
+        if !closing_active && self.workspace.active_path() == active_before {
+            self.persist_workspace();
+            return;
+        }
+        let Some(tab) = self.workspace.tabs().get(active) else {
+            return;
+        };
+        let repo = tab.repo.clone();
+        let path = tab.path.clone();
+        let selection = tab.selection.clone();
+        self.state = AppState::default();
+        self.reset_history_layout();
+        self.state.repo = repo.clone();
+        self.state.repo_path = path.display().to_string();
+        self.state.search = selection.search;
+        self.state.selected_commit = selection.selected_commit;
+        self.state.diff_path = selection.diff_path;
+        self.graph.zoom = selection.graph_zoom;
+        self.graph.pan_x = selection.graph_pan_x;
+        self.restore_history(active);
+        if let Some(repo) = repo {
+            self.start_watcher(repo);
+            self.state.needs_refresh = true;
+        } else {
+            self.send(Command::OpenRepo { path });
+        }
+        self.persist_workspace();
+    }
+
+    fn show_repo(&mut self, index: usize) {
+        if self.workspace.active_index() != Some(index) {
+            self.activate_tab(index);
+        }
+    }
+
+    fn open_agent(&mut self) {
+        self.agent.open = true;
+    }
+
+    fn start_terminal(&mut self) {
+        let Some(index) = self.workspace.active_index() else {
+            return;
+        };
+        let Some((path, common_dir)) = self
+            .workspace
+            .tabs()
+            .get(index)
+            .and_then(|tab| tab.repo.as_ref())
+            .map(|repo| (repo.path.clone(), repo.git_dir.clone()))
+        else {
+            return;
+        };
+        self.workspace.reveal_terminal(index);
+        let mut error = None;
+        {
+            let tab = &mut self.workspace.tabs_mut()[index];
+            if !tab.terminals.contains_key(&path) {
+                match TerminalSession::spawn_for_repo(&path, &common_dir, 24, 80) {
+                    Ok(session) => {
+                        tab.terminals.insert(path.clone(), session);
+                    }
+                    Err(message) => error = Some(format!("terminal failed: {message}")),
+                }
+            }
+            tab.active_terminal = Some(path);
+        }
+        if let Some(error) = error {
+            self.state.error = Some(error);
+        }
+        self.persist_workspace();
+    }
+
+    fn open_commit(&mut self) {
+        let files = self
+            .state
+            .status
+            .as_ref()
+            .map(|status| status.files.clone())
+            .unwrap_or_default();
+        self.dialogs.commit.open(files.clone());
+        if let Some(repo) = self.repo_id() {
+            for file in files {
+                self.send(Command::WorktreeDiff {
+                    repo,
+                    path: file.path,
+                    old_path: file.old_path,
+                });
+            }
+        }
+    }
+
+    fn compare_with_branch(&mut self, branch: String) {
+        let Some(repo) = self.repo_id() else {
+            return;
+        };
+        let base = self
+            .state
+            .status
+            .as_ref()
+            .and_then(|status| status.branch.clone())
+            .unwrap_or_else(|| "HEAD".to_owned());
+        let head = branch;
+        self.dialogs.compare.start(base.clone(), head.clone());
+        self.send_with(
+            Command::CompareChanges { repo, base, head },
+            Some(PendingTarget::CompareDialog),
+        );
+    }
+
+    fn open_rebase(&mut self, onto: String) {
+        self.dialogs.rebase.start(onto);
+    }
+
+    fn open_reset(&mut self, target: String) {
+        self.dialogs.reset.start(target);
+    }
+
+    fn open_stash(&mut self) {
+        self.dialogs.stash.start();
+    }
+
+    fn open_worktree(&mut self, start_point: String) {
+        self.dialogs.worktree.start(start_point, self.branch());
+    }
+
+    fn open_new_worktree(&mut self) {
+        let start_point = if self.selected_stash().is_some() {
+            "HEAD".to_owned()
+        } else {
+            self.state
+                .selected_commit
+                .clone()
+                .unwrap_or_else(|| "HEAD".to_owned())
+        };
+        self.dialogs.worktree.start(start_point, String::new());
+    }
+
+    fn open_name(&mut self, mode: NameMode, reference: String) {
+        self.dialogs.name.start(mode, reference);
+    }
+
+    fn open_cherry_pick(&mut self, id: String) {
+        let parents = self
+            .state
+            .commits
+            .iter()
+            .find(|commit| commit.id == id)
+            .map(|commit| commit.parents.clone())
+            .unwrap_or_default();
+        self.dialogs.cherry_pick.start(id, self.branch(), parents);
+    }
+
+    fn tag_menu(
+        &mut self,
+        ui: &mut egui::Ui,
+        name: &str,
+        target: &str,
+        actions: &mut Vec<UiAction>,
+    ) {
+        theme::menu_title(ui, format!("Tag {name}"));
+        if ui.button("Checkout").clicked() {
+            actions.push(UiAction::CheckoutBranch {
+                name: name.to_owned(),
+                remote: false,
+            });
+            ui.close();
+        }
+        if ui.button("Create branch here…").clicked() {
+            self.open_name(NameMode::Branch, target.to_owned());
+            ui.close();
+        }
+        if ui.button("Create tag here…").clicked() {
+            self.open_name(NameMode::Tag, target.to_owned());
+            ui.close();
+        }
+        if ui.button("Cherry-pick…").clicked() {
+            self.open_cherry_pick(target.to_owned());
+            ui.close();
+        }
+        if ui.button("Rebase…").clicked() {
+            self.open_rebase(target.to_owned());
+            ui.close();
+        }
+        if ui.button("Reset…").clicked() {
+            self.open_reset(target.to_owned());
+            ui.close();
+        }
+        if ui.button("Create worktree here…").clicked() {
+            self.open_worktree(target.to_owned());
+            ui.close();
+        }
+        ui.add_space(8.0);
+        if ui.button("Copy tag name").clicked() {
+            ui.ctx().copy_text(name.to_owned());
+            ui.close();
+        }
+        if ui.button("Delete tag").clicked() {
+            actions.push(UiAction::DeleteTag(name.to_owned()));
+            ui.close();
+        }
+    }
+
+    fn branch_menu(
+        &mut self,
+        ui: &mut egui::Ui,
+        name: &str,
+        remote: bool,
+        actions: &mut Vec<UiAction>,
+    ) {
+        theme::menu_title(ui, format!("Branch {name}"));
+        if ui.button("Checkout").clicked() {
+            actions.push(UiAction::CheckoutBranch {
+                name: name.to_owned(),
+                remote,
+            });
+            ui.close();
+        }
+        if ui.button("Copy branch name").clicked() {
+            ui.ctx().copy_text(name.to_owned());
+            ui.close();
+        }
+        if ui.button("Compare with this branch").clicked() {
+            actions.push(UiAction::CompareWithBranch(name.to_owned()));
+            ui.close();
+        }
+        ui.add_space(8.0);
+        if remote {
+            let (remote_name, branch) = name
+                .split_once('/')
+                .map(|(remote, branch)| (remote.to_owned(), branch.to_owned()))
+                .unwrap_or_else(|| ("origin".to_owned(), name.to_owned()));
+            if ui.button("Rename remote branch…").clicked() {
+                self.dialogs.prompt.start(
+                    format!("Rename {name}"),
+                    "New name",
+                    branch,
+                    PromptIntent::RenameRemoteBranch {
+                        remote: remote_name,
+                        name: name.to_owned(),
+                    },
+                );
+                ui.close();
+            }
+        } else if ui.button("Rename branch…").clicked() {
+            self.dialogs.prompt.start(
+                "Rename branch",
+                "New name",
+                name.to_owned(),
+                PromptIntent::RenameBranch {
+                    name: name.to_owned(),
+                },
+            );
+            ui.close();
+        }
+        let delete_label = if remote {
+            "Delete remote branch"
+        } else {
+            "Delete branch"
+        };
+        if ui.button(delete_label).clicked() {
+            actions.push(UiAction::DeleteBranch {
+                name: name.to_owned(),
+                force: false,
+                remote,
+            });
+            ui.close();
+        }
+    }
+
+    fn submodule_menu(&mut self, ui: &mut egui::Ui, path: &str, actions: &mut Vec<UiAction>) {
+        theme::menu_title(ui, format!("Submodule {path}"));
+        if ui.button("Update").clicked() {
+            actions.push(UiAction::UpdateSubmodule {
+                path: Some(path.to_owned()),
+                remote: true,
+                init: true,
+            });
+            ui.close();
+        }
+        if ui.button("Log").clicked() {
+            actions.push(UiAction::SubmoduleLog(path.to_owned()));
+            ui.close();
+        }
+        if ui.button("Deinit").clicked() {
+            actions.push(UiAction::DeinitSubmodule {
+                path: path.to_owned(),
+                force: false,
+            });
+            ui.close();
+        }
+    }
+
+    fn worktree_menu(
+        &mut self,
+        ui: &mut egui::Ui,
+        worktree: &WorktreeInfo,
+        actions: &mut Vec<UiAction>,
+    ) {
+        let path = &worktree.path;
+        let current = self
+            .state
+            .repo
+            .as_ref()
+            .is_some_and(|repo| repo.path.as_path() == path.as_path());
+        theme::menu_title(ui, format!("Worktree {}", path.display()));
+        if !current && !worktree.bare && worktree.prunable.is_none() && ui.button("Open").clicked()
+        {
+            actions.push(UiAction::OpenWorktree(path.clone()));
+            ui.close();
+        }
+        if ui.button("Copy path").clicked() {
+            ui.ctx().copy_text(path.display().to_string());
+            ui.close();
+        }
+        ui.separator();
+        if worktree.locked.is_some() {
+            if ui.button("Unlock").clicked() {
+                actions.push(UiAction::UnlockWorktree(path.clone()));
+                ui.close();
+            }
+        } else if ui.button("Lock…").clicked() {
+            actions.push(UiAction::LockWorktree(path.clone()));
+            ui.close();
+        }
+        if ui.button("Move…").clicked() {
+            self.dialogs.worktree_input.start(
+                WorktreeInputIntent::Move { path: path.clone() },
+                "Move worktree",
+                "New path",
+                path.display().to_string(),
+            );
+            ui.close();
+        }
+        if !current {
+            ui.separator();
+            if ui.button("Remove").clicked() {
+                actions.push(UiAction::RemoveWorktree {
+                    path: path.clone(),
+                    force: false,
+                });
+                ui.close();
+            }
+            if ui.button("Force remove").clicked() {
+                actions.push(UiAction::RemoveWorktree {
+                    path: path.clone(),
+                    force: true,
+                });
+                ui.close();
+            }
+        }
+    }
+
+    fn open_settings(&mut self) {
+        self.dialogs.settings.start(self.theme);
+        self.send(Command::GetSettings);
+    }
+
+    fn open_conflict(&mut self, path: String) {
+        self.dialogs.conflict.start(path.clone());
+        if let Some(repo) = self.repo_id() {
+            self.send(Command::ConflictSides { repo, path });
+        }
+    }
+
+    fn open_submodule_log(&mut self, path: String) {
+        self.dialogs.submodule_log.start(path.clone());
+        if let Some(repo) = self.repo_id() {
+            self.send(Command::SubmoduleLog {
+                repo,
+                path,
+                limit: 100,
+            });
+        }
+    }
+
+    fn open_code(&mut self, path: String, hash: Option<String>) {
+        self.dialogs.code.start(path.clone(), hash.clone());
+        if let Some(repo) = self.repo_id() {
+            self.send(Command::FileContents {
+                repo,
+                hash,
+                path,
+                old_path: None,
+            });
+        }
+    }
+
+    fn open_diff_loading(&mut self, path: String, subtitle: String) {
+        self.dialogs.diff.start_loading(path, subtitle);
+    }
+
+    fn apply_diff_view(&mut self, ctx: &egui::Context, layout: DiffView) {
+        self.diff_view = layout;
+        self.diff_viewer.layout = layout;
+        self.dialogs.diff.viewer.layout = layout;
+        self.dialogs.commit.viewer.layout = layout;
+        store_layout(ctx, layout);
+    }
+
+    fn sync_diff_view(&mut self, ctx: &egui::Context) {
+        let Some(layout) = shared_layout(ctx) else {
+            return;
+        };
+        if layout == self.diff_view {
+            return;
+        }
+        self.apply_diff_view(ctx, layout);
+        self.send(Command::UpdateSettings {
+            patch: Box::new(SettingsPatch {
+                ui: Some(UiSettingsPatch {
+                    diff_view: Some(layout),
+                    ..UiSettingsPatch::default()
+                }),
+                ..SettingsPatch::default()
+            }),
+        });
+    }
+
+    fn handle_dialog_actions(&mut self, ctx: &egui::Context, actions: Vec<DialogAction>) {
+        let repo = self.repo_id();
+        for action in actions {
+            match action {
+                DialogAction::Commit { message, paths } => {
+                    if let Some(repo) = repo {
+                        let total = self
+                            .state
+                            .status
+                            .as_ref()
+                            .map(|status| status.files.len())
+                            .unwrap_or(paths.len());
+                        let all = total == paths.len();
+                        if !all && !paths.is_empty() {
+                            self.send(Command::StagePaths {
+                                repo,
+                                paths: paths.clone(),
+                            });
+                        }
+                        self.send(Command::Commit { repo, message, all });
+                    }
+                }
+                DialogAction::GenerateCommitMessage { paths } => {
+                    if let Some(repo) = repo {
+                        self.send(Command::GenerateCommitMessage {
+                            repo,
+                            paths,
+                            provider_id: None,
+                        });
+                    }
+                }
+                DialogAction::LoadRebasePlan { onto } => {
+                    if let Some(repo) = repo {
+                        self.send(Command::RebasePlan { repo, onto });
+                    }
+                }
+                DialogAction::ExecuteRebase { onto, items } => {
+                    if let Some(repo) = repo {
+                        self.send(Command::ExecuteRebase { repo, onto, items });
+                    }
+                }
+                DialogAction::Reset { target, mode } => {
+                    if let Some(repo) = repo {
+                        self.send(Command::Reset { repo, target, mode });
+                    }
+                }
+                DialogAction::Stash {
+                    message,
+                    include_untracked,
+                } => {
+                    if let Some(repo) = repo {
+                        self.send(Command::StashPush {
+                            repo,
+                            message,
+                            include_untracked,
+                        });
+                    }
+                }
+                DialogAction::AddWorktree {
+                    path,
+                    branch,
+                    start_point,
+                } => {
+                    if let Some(repo) = repo {
+                        let create_branch = start_point.is_none();
+                        if let Some(start_point) = start_point {
+                            self.send(Command::CreateBranch {
+                                repo,
+                                name: branch.clone(),
+                                start_point: Some(start_point),
+                            });
+                        }
+                        self.send(Command::AddWorktree {
+                            repo,
+                            path,
+                            branch,
+                            create_branch,
+                        });
+                    }
+                }
+                DialogAction::CreateBranch { name, start_point } => {
+                    if let Some(repo) = repo {
+                        self.send(Command::CreateBranch {
+                            repo,
+                            name,
+                            start_point,
+                        });
+                    }
+                }
+                DialogAction::CreateTag { name, target } => {
+                    if let Some(repo) = repo {
+                        self.send(Command::CreateTag { repo, name, target });
+                    }
+                }
+                DialogAction::CherryPick {
+                    id,
+                    mainline,
+                    record,
+                } => {
+                    if let Some(repo) = repo {
+                        self.send(Command::CherryPick {
+                            repo,
+                            id,
+                            mainline,
+                            record,
+                        });
+                    }
+                }
+                DialogAction::UpdateSettings { patch } => {
+                    if let Some(layout) = patch.ui.as_ref().and_then(|ui| ui.diff_view) {
+                        self.apply_diff_view(ctx, layout);
+                    }
+                    self.send(Command::UpdateSettings { patch });
+                }
+                DialogAction::LoadAiModels { provider_id } => {
+                    self.send(Command::ListAiModels { provider_id });
+                }
+                DialogAction::TestAi { provider_id } => {
+                    self.send(Command::TestAi { provider_id });
+                }
+                DialogAction::TestForge { forge } => {
+                    self.send(Command::ForgeTest { forge: Some(forge) });
+                }
+                DialogAction::LoadContents {
+                    hash,
+                    path,
+                    old_path,
+                } => {
+                    self.dialogs.code.start(path.clone(), hash.clone());
+                    if let Some(repo) = repo {
+                        self.send(Command::FileContents {
+                            repo,
+                            hash,
+                            path,
+                            old_path,
+                        });
+                    }
+                }
+                DialogAction::ResolveConflict { path, content } => {
+                    if let Some(repo) = repo {
+                        self.send(Command::ResolveConflict {
+                            repo,
+                            path,
+                            content,
+                        });
+                    }
+                }
+                DialogAction::ResolveSide { path, side } => {
+                    if let Some(repo) = repo {
+                        self.send(Command::ResolveConflictSide { repo, path, side });
+                    }
+                }
+                DialogAction::ProposeConflictFix { path, provider_id } => {
+                    self.dialogs.ai_conflict.start(path.clone());
+                    if let Some(repo) = repo {
+                        self.send(Command::ProposeConflictFix {
+                            repo,
+                            path,
+                            provider_id,
+                        });
+                    }
+                }
+                DialogAction::ApplyConflictFix {
+                    path,
+                    kind,
+                    content,
+                } => {
+                    if let Some(repo) = repo {
+                        self.send(Command::ApplyConflictFix {
+                            repo,
+                            path,
+                            kind,
+                            content,
+                        });
+                    }
+                }
+                DialogAction::SubmoduleLog { path } => {
+                    if let Some(repo) = repo {
+                        self.send(Command::SubmoduleLog {
+                            repo,
+                            path,
+                            limit: 100,
+                        });
+                    }
+                }
+                DialogAction::ReviewLog { job_id, index } => {
+                    if let Some(repo) = repo {
+                        self.send(Command::ReviewLog {
+                            repo,
+                            job_id,
+                            index: index as u32,
+                        });
+                    }
+                }
+                DialogAction::ResumeReviewAtStep { job_id, index } => {
+                    if let Some(repo) = repo {
+                        self.send(Command::ResumeReviewAtStep {
+                            repo,
+                            job_id,
+                            index: index as u32,
+                        });
+                    }
+                }
+                DialogAction::CheckoutReview { iid, kind, branch } => {
+                    if let Some(repo) = repo {
+                        self.send(Command::CheckoutReviewBranch {
+                            repo,
+                            iid,
+                            kind,
+                            branch,
+                        });
+                    }
+                }
+                DialogAction::ApproveReview { iid, forge } => {
+                    if let Some(repo) = repo {
+                        self.send(Command::ApproveReview { repo, iid, forge });
+                    }
+                }
+                DialogAction::StartCompareReview { base, head } => {
+                    if let Some(repo) = repo {
+                        self.dialogs.compare.open = false;
+                        self.agent.open = true;
+                        self.send_with(
+                            Command::StartCompareReview {
+                                repo,
+                                base,
+                                head,
+                                provider_id: None,
+                                rule: None,
+                            },
+                            Some(PendingTarget::AgentNewSession { repo }),
+                        );
+                    }
+                }
+                DialogAction::Confirm(intent) => {
+                    let Some(repo) = repo else {
+                        continue;
+                    };
+                    match intent {
+                        ConfirmIntent::DeleteBranch {
+                            name,
+                            force,
+                            remote,
+                        } => {
+                            self.send(Command::DeleteBranch {
+                                repo,
+                                name,
+                                force,
+                                remote,
+                            });
+                        }
+                        ConfirmIntent::DeleteTag { name } => {
+                            self.send(Command::DeleteTag { repo, name });
+                        }
+                        ConfirmIntent::RemoveWorktree { path, force } => {
+                            self.send(Command::RemoveWorktree { repo, path, force });
+                        }
+                        ConfirmIntent::HardReset { target } => {
+                            self.send(Command::Reset {
+                                repo,
+                                target,
+                                mode: ResetMode::Hard,
+                            });
+                        }
+                        ConfirmIntent::ForcePush { remote, branch } => {
+                            self.dialogs.sync.start(
+                                "Force-pushing…",
+                                format!("{branch} → {remote} (with lease)"),
+                            );
+                            self.send(Command::Push {
+                                repo,
+                                remote,
+                                branch,
+                                set_upstream: false,
+                                force_with_lease: true,
+                            });
+                        }
+                        ConfirmIntent::Generic => {}
+                    }
+                }
+                DialogAction::Prompt { intent, value } => {
+                    let Some(repo) = repo else {
+                        continue;
+                    };
+                    match intent {
+                        PromptIntent::RenameBranch { name } => {
+                            self.send(Command::RenameBranch {
+                                repo,
+                                name,
+                                new_name: value,
+                            });
+                        }
+                        PromptIntent::RenameRemoteBranch { remote, name } => {
+                            self.send(Command::RenameRemoteBranch {
+                                repo,
+                                remote,
+                                name,
+                                new_name: value,
+                            });
+                        }
+                        PromptIntent::MoveWorktree { path } => {
+                            self.send(Command::MoveWorktree {
+                                repo,
+                                path,
+                                to: value.into(),
+                            });
+                        }
+                        PromptIntent::LockWorktree { path } => {
+                            self.send(Command::LockWorktree {
+                                repo,
+                                path,
+                                reason: Some(value),
+                            });
+                        }
+                    }
+                }
+                DialogAction::SetTheme(theme) => {
+                    self.theme = theme;
+                    self.pending_theme = Some(theme);
+                    self.send(Command::UpdateSettings {
+                        patch: Box::new(SettingsPatch {
+                            ui: Some(UiSettingsPatch {
+                                theme: Some(theme),
+                                ..UiSettingsPatch::default()
+                            }),
+                            theme: Some(theme),
+                            ..SettingsPatch::default()
+                        }),
+                    });
+                }
+                DialogAction::CloseAll => {}
+            }
+        }
+    }
+
+    fn toolbar(&mut self, ui: &mut egui::Ui) {
+        let mut refresh = false;
+        let mut push = false;
+        let mut pull = false;
+        let has_repo = self.repo_id().is_some();
+        let palette = theme::active_palette(ui);
+
+        ui.horizontal(|ui| {
+            ui.set_min_height(30.0);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if icons::button(ui, Icon::Settings, "Settings", true).clicked() {
+                    self.open_settings();
+                }
+                ui.add_space(4.0);
+                if has_repo && controls::primary_button(ui, "Commit").clicked() {
+                    self.open_commit();
+                }
+                ui.add_space(4.0);
+                if controls::toolbar_button(ui, Icon::Terminal, "Terminal", "Terminal", has_repo)
+                    .clicked()
+                {
+                    self.start_terminal();
+                }
+                if let Some(status) = &self.state.status {
+                    if status.behind > 0 {
+                        controls::chip(ui, &format!("↓{}", status.behind), palette.warning);
+                    }
+                    if status.ahead > 0 {
+                        controls::chip(ui, &format!("↑{}", status.ahead), palette.success);
+                    }
+                }
+
+                if controls::toolbar_button(ui, Icon::Stash, "Stash", "Stash changes", has_repo)
+                    .clicked()
+                {
+                    self.open_stash();
+                }
+                if controls::toolbar_button(ui, Icon::Push, "Push", "Push", has_repo).clicked() {
+                    push = true;
+                }
+                if controls::toolbar_button(ui, Icon::Pull, "Pull", "Pull", has_repo).clicked() {
+                    pull = true;
+                }
+                if controls::toolbar_button(ui, Icon::Refresh, "Refresh", "Refresh", has_repo)
+                    .clicked()
+                {
+                    refresh = true;
+                }
+
+                egui::Frame::new()
+                    .fill(palette.elevated)
+                    .corner_radius(egui::CornerRadius::same(7))
+                    .inner_margin(egui::Margin {
+                        left: 8,
+                        right: 8,
+                        top: 3,
+                        bottom: 3,
+                    })
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            let (icon_rect, _) = ui
+                                .allocate_exact_size(egui::vec2(15.0, 15.0), egui::Sense::hover());
+                            icons::paint(ui.painter(), icon_rect, Icon::Search, palette.text_faint);
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.state.search)
+                                    .frame(egui::Frame::NONE)
+                                    .align(egui::Align2::LEFT_CENTER)
+                                    .font(theme::control_font())
+                                    .hint_text("Search commits")
+                                    .desired_width(160.0),
+                            );
+                            if !self.state.search.is_empty()
+                                && icons::small_button(ui, Icon::Close, "Clear search", true)
+                                    .clicked()
+                            {
+                                self.state.search.clear();
+                            }
+                        });
+                    });
+
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.add_space(8.0);
+                    let (logo_rect, logo_response) =
+                        ui.allocate_exact_size(egui::vec2(24.0, 24.0), egui::Sense::click());
+                    icons::paint_logo(ui.painter(), logo_rect);
+                    if logo_response.clicked() {
+                        self.dialogs.about.start();
+                    }
+                    if logo_response.hovered() {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                    }
+                    ui.add_space(8.0);
+                    let review_running = self.agent.has_running_review();
+                    let agent_tooltip = if review_running {
+                        "Axente Centola · review in progress"
+                    } else {
+                        "Axente Centola"
+                    };
+                    if icons::agent_button(ui, review_running, agent_tooltip).clicked() {
+                        self.open_agent();
+                    }
+                    ui.add_space(8.0);
+                    self.repo_tab_strip(ui);
+                });
+            });
+        });
+
+        if refresh {
+            self.refresh();
+        }
+        if push && let Some(repo) = self.repo_id() {
+            self.send(Command::Push {
+                repo,
+                remote: "origin".to_owned(),
+                branch: self.branch(),
+                set_upstream: false,
+                force_with_lease: false,
+            });
+        }
+        if pull && let Some(repo) = self.repo_id() {
+            self.send(Command::Pull {
+                repo,
+                remote: "origin".to_owned(),
+                branch: self.branch(),
+            });
+        }
+    }
+
+    fn repo_tab_strip(&mut self, ui: &mut egui::Ui) {
+        let mut actions = Vec::new();
+        let mut open_repo = false;
+
+        ui.style_mut().always_scroll_the_only_direction = true;
+        ui.style_mut().spacing.scroll.floating_width = 4.0;
+        ui.style_mut().spacing.scroll.bar_width = 8.0;
+        egui::ScrollArea::horizontal()
+            .id_salt("repo-tabs")
+            .auto_shrink([false, false])
+            .max_height(30.0)
+            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                for (index, tab) in self.workspace.tabs().iter().enumerate() {
+                    let active_repo = self.workspace.active_index() == Some(index);
+                    let repo_tab =
+                        controls::view_tab(ui, Icon::Folder, &tab.title, active_repo, true, false);
+                    if repo_tab.close_clicked {
+                        actions.push(TabAction::CloseRepo(index));
+                    } else if repo_tab.clicked {
+                        actions.push(TabAction::ShowRepo(index));
+                    }
+                    ui.add_space(6.0);
+                }
+                if icons::compact_button(ui, Icon::Plus, "Open repository", true).clicked() {
+                    open_repo = true;
+                }
+            });
+
+        for action in actions {
+            match action {
+                TabAction::ShowRepo(index) => self.show_repo(index),
+                TabAction::CloseRepo(index) => self.close_tab(index),
+            }
+        }
+        if open_repo && let Some(path) = host::pick_repository_folder() {
+            self.state.repo_path = path.display().to_string();
+            self.send(Command::OpenRepo {
+                path: self.state.repo_path.clone().into(),
+            });
+        }
+    }
+
+    fn repo_content(&mut self, ui: &mut egui::Ui) {
+        let Some(index) = self.workspace.active_index() else {
+            if controls::empty_state(
+                ui,
+                "No repository open",
+                "Open a local repository to browse history, review changes, and commit.",
+                Some("Open repository"),
+            ) && let Some(path) = host::pick_repository_folder()
+            {
+                self.state.repo_path = path.display().to_string();
+                self.send(Command::OpenRepo {
+                    path: self.state.repo_path.clone().into(),
+                });
+            }
+            return;
+        };
+
+        let mut dock =
+            std::mem::replace(&mut self.workspace.tabs_mut()[index].dock, default_dock());
+        let had_terminal = dock.main_surface().find_tab(&PanelKind::Terminal).is_some();
+        let palette = *theme::active_palette(ui);
+        {
+            let mut viewer = RepoDockViewer {
+                app: self,
+                tab_index: index,
+                palette,
+            };
+            DockArea::new(&mut dock)
+                .style(crate::workspace::dock_style(ui))
+                .hidable_tab_bars(true)
+                .show_add_buttons(false)
+                .show_add_popup(false)
+                .show_leaf_close_all_buttons(false)
+                .show_leaf_collapse_buttons(false)
+                .show_inside(ui, &mut viewer);
+        }
+        if std::mem::take(&mut self.reveal_detail)
+            && let Some((node, tab)) = dock.main_surface().find_tab(&PanelKind::Commit)
+        {
+            let _ = dock.main_surface_mut().set_active_tab(node, tab);
+        }
+        let has_terminal = dock.main_surface().find_tab(&PanelKind::Terminal).is_some();
+        self.workspace.tabs_mut()[index].dock = dock;
+        if had_terminal && !has_terminal {
+            let tab = &mut self.workspace.tabs_mut()[index];
+            tab.terminals.clear();
+            tab.terminal_failed.clear();
+            tab.active_terminal = None;
+            self.persist_workspace();
+        }
+    }
+
+    fn history_panel(&mut self, ui: &mut egui::Ui) {
+        if self.repo_id().is_none() {
+            ui.label("Open a repository to view history.");
+            return;
+        }
+        let commits = filter_commits(&self.state.commits, &self.state.search);
+        if commits.is_empty() {
+            ui.label(if self.state.search.is_empty() {
+                "No commits."
+            } else {
+                "No commits match the search."
+            });
+            return;
+        }
+        let operation = self.state.history_operation.or_else(|| {
+            self.state
+                .status
+                .as_ref()
+                .and_then(|status| status.operation)
+        });
+        let repo_id = self.repo_id();
+        let mut cached = self.history_layout.take();
+        let cache_valid = self.history_layout_revision == self.state.history_revision
+            && cached
+                .as_ref()
+                .is_some_and(|cache| cache.search == self.state.search);
+        if !cache_valid {
+            cached = Some(CachedHistoryLayout {
+                search: self.state.search.clone(),
+                layout: GraphLayout::from_view(commits.as_ref(), operation, &self.state.stashes),
+            });
+        }
+        let layout = &cached.as_ref().expect("history layout").layout;
+        let total_rows = layout.rows.len();
+
+        let selected = self.state.selected_commit.clone();
+        let selected_stash = self.selected_stash().map(|stash| stash.selector);
+        let loading = self.state.history_loading;
+        ui.spacing_mut().item_spacing.y = 0.0;
+        if loading {
+            ui.horizontal(|ui| {
+                ui.add(egui::Spinner::new().size(12.0));
+                ui.weak("Loading more history…");
+            });
+            ui.add_space(4.0);
+        }
+        let mut last_visible_row = 0;
+        let response = egui::ScrollArea::vertical()
+            .id_salt(("history", repo_id))
+            .auto_shrink([false, false])
+            .show_rows(ui, ROW_HEIGHT, total_rows, |ui, rows| {
+                last_visible_row = rows.end;
+                CommitGraph::show_rows(
+                    ui,
+                    layout,
+                    commits.as_ref(),
+                    selected.as_deref(),
+                    selected_stash.as_deref(),
+                    rows,
+                    &mut self.graph,
+                )
+            })
+            .inner;
+        self.history_layout = cached;
+        let context = ui.ctx().clone();
+
+        if let Some(id) = response.selected_commit {
+            if let Some(repo) = self.repo_id() {
+                self.send(Command::CommitDetails {
+                    repo,
+                    id: id.clone(),
+                });
+            }
+            self.state.selected_commit = Some(id);
+            self.reveal_detail = true;
+        }
+        if let Some(reference) = response.ref_clicked {
+            self.state.notice = Some(format!("selected ref {reference}"));
+        }
+        if let Some(selector) = response.stash_clicked {
+            self.select_stash(&selector);
+        }
+        if let Some(action) = response.action {
+            self.handle_graph_action(action, &context);
+        }
+
+        let was_loading = self.state.history_loading;
+        self.maybe_load_more_history(last_visible_row, total_rows);
+        if !was_loading && self.state.history_loading {
+            context.request_repaint();
+        }
+    }
+
+    fn maybe_load_more_history(&mut self, last_visible_row: usize, total_rows: usize) {
+        const PREFETCH_ROWS: usize = 20;
+
+        if !self.state.search.is_empty()
+            || self.state.history_loading
+            || self.state.history_exhausted
+            || last_visible_row + PREFETCH_ROWS < total_rows
+        {
+            return;
+        }
+        let Some(repo) = self.repo_id() else {
+            return;
+        };
+        let skip = self.state.commits.len();
+        if skip == 0 {
+            return;
+        }
+        self.state.history_loading = true;
+        self.send(Command::LogPage {
+            repo,
+            skip: skip as u32,
+            limit: HISTORY_PAGE_SIZE as u32,
+        });
+    }
+
+    fn review_commit(&mut self, repo: RepoId, id: String) {
+        self.state.selected_commit = Some(id.clone());
+        self.agent.open = true;
+        self.send_with(
+            Command::StartCommitReview {
+                repo,
+                hash: id,
+                provider_id: None,
+                rule: None,
+            },
+            Some(PendingTarget::AgentNewSession { repo }),
+        );
+    }
+
+    fn handle_graph_action(&mut self, action: GraphAction, context: &egui::Context) {
+        let Some(repo) = self.repo_id() else {
+            return;
+        };
+        match action {
+            GraphAction::ReviewWithAi(id) => {
+                self.review_commit(repo, id);
+            }
+            GraphAction::CompareWithBranch(name) => {
+                self.compare_with_branch(name);
+            }
+            GraphAction::Checkout(name) => {
+                let remote = self
+                    .state
+                    .refs
+                    .iter()
+                    .find(|reference| reference.name == name)
+                    .map(|reference| reference.kind == RefKind::RemoteBranch)
+                    .unwrap_or_else(|| name.contains('/'));
+                self.send(Command::CheckoutBranch { repo, name, remote });
+            }
+            GraphAction::CherryPick(id) => {
+                self.open_cherry_pick(id);
+            }
+            GraphAction::CreateBranch(target) => {
+                self.open_name(NameMode::Branch, target);
+            }
+            GraphAction::CreateTag(target) => {
+                self.open_name(NameMode::Tag, target);
+            }
+            GraphAction::CreateWorktree(target) => {
+                self.open_worktree(target);
+            }
+            GraphAction::Rebase(target) => {
+                self.open_rebase(target);
+            }
+            GraphAction::Reset(target) => {
+                self.open_reset(target);
+            }
+            GraphAction::Revert(id) => {
+                self.send(Command::Revert {
+                    repo,
+                    id,
+                    mainline: None,
+                });
+            }
+            GraphAction::ResetHard(target) => {
+                self.send(Command::Reset {
+                    repo,
+                    target,
+                    mode: ResetMode::Hard,
+                });
+            }
+            GraphAction::CopyHash(id) => {
+                context.copy_text(id.clone());
+                self.state.notice = Some(format!("copied {id}"));
+            }
+            GraphAction::CopyName(name) => {
+                context.copy_text(name.clone());
+                self.state.notice = Some(format!("copied {name}"));
+            }
+            GraphAction::DeleteTag(name) => {
+                self.dialogs.confirm.ask(
+                    "Delete tag?",
+                    format!("Delete tag {name}?"),
+                    "Delete",
+                    true,
+                    None,
+                    ConfirmIntent::DeleteTag { name },
+                );
+            }
+            GraphAction::DeleteBranch { name, remote } => {
+                let noun = if remote {
+                    format!("remote branch {name}")
+                } else {
+                    format!("branch {name}")
+                };
+                self.dialogs.confirm.ask(
+                    "Delete branch?",
+                    format!("Delete {noun}?"),
+                    "Delete",
+                    true,
+                    None,
+                    ConfirmIntent::DeleteBranch {
+                        name,
+                        force: false,
+                        remote,
+                    },
+                );
+            }
+            GraphAction::RenameBranch { name, remote } => {
+                if remote {
+                    let (remote_name, branch) = name
+                        .split_once('/')
+                        .map(|(remote, branch)| (remote.to_owned(), branch.to_owned()))
+                        .unwrap_or_else(|| ("origin".to_owned(), name.clone()));
+                    self.dialogs.prompt.start(
+                        format!("Rename {name}"),
+                        "New name",
+                        branch,
+                        PromptIntent::RenameRemoteBranch {
+                            remote: remote_name,
+                            name,
+                        },
+                    );
+                } else {
+                    self.dialogs.prompt.start(
+                        "Rename branch",
+                        "New name",
+                        name.clone(),
+                        PromptIntent::RenameBranch { name },
+                    );
+                }
+            }
+            GraphAction::MergeBranch(name) => {
+                self.send(Command::MergeBranch {
+                    repo,
+                    branch: name,
+                    no_ff: true,
+                });
+            }
+            GraphAction::ContinueOperation => {
+                self.send(Command::ContinueOperation { repo });
+            }
+            GraphAction::SkipOperation => {
+                self.send(Command::SkipOperation { repo });
+            }
+            GraphAction::AbortOperation => {
+                self.send(Command::AbortOperation { repo });
+            }
+        }
+    }
+
+    fn status_panel(&mut self, ui: &mut egui::Ui) {
+        let mut actions = Vec::new();
+        let Some(status) = self.state.status.clone() else {
+            ui.label("No status yet.");
+            return;
+        };
+        ui.horizontal(|ui| {
+            ui.label(format!(
+                "Branch: {}",
+                status.branch.as_deref().unwrap_or("detached")
+            ));
+            if let Some(upstream) = &status.upstream {
+                ui.label(format!("upstream: {upstream}"));
+            }
+            if status.ahead > 0 || status.behind > 0 {
+                ui.label(format!("ahead {} / behind {}", status.ahead, status.behind));
+            }
+            if status.clean {
+                ui.colored_label(theme::active_palette(ui).success, "clean");
+            } else {
+                ui.colored_label(
+                    theme::active_palette(ui).warning,
+                    format!("{} changed", status.files.len()),
+                );
+            }
+            if let Some(operation) = status.operation {
+                ui.colored_label(
+                    theme::active_palette(ui).warning,
+                    format!("{operation:?} in progress"),
+                );
+            }
+        });
+        if status.files.is_empty() {
+            return;
+        }
+        for file in &status.files {
+            ui.horizontal(|ui| {
+                ui.monospace(format!("{}{}", file.status.index, file.status.worktree));
+                ui.label(&file.path);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.small_button("stage").clicked() {
+                        actions.push(UiAction::StagePaths(vec![file.path.clone()]));
+                    }
+                    if ui.small_button("unstage").clicked() {
+                        actions.push(UiAction::UnstagePaths(vec![file.path.clone()]));
+                    }
+                    if ui.small_button("diff").clicked() {
+                        actions.push(UiAction::LoadWorktreeDiff {
+                            path: file.path.clone(),
+                            old_path: file.old_path.clone(),
+                        });
+                    }
+                });
+            });
+        }
+        self.apply_actions(actions, None);
+    }
+
+    fn detail_panel(&mut self, ui: &mut egui::Ui) {
+        let mut actions = Vec::new();
+        let operation = self
+            .state
+            .status
+            .as_ref()
+            .and_then(|status| status.operation);
+        let conflicts = self.state.conflicts.clone();
+        let details = self.state.commit_details.clone();
+        let stash = self.selected_stash();
+        let diff_path = self.state.diff_path.clone();
+
+        if let Some(operation) = operation {
+            egui::Frame::new()
+                .fill(theme::active_palette(ui).warning.gamma_multiply(0.12))
+                .inner_margin(8)
+                .corner_radius(4.0)
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.colored_label(
+                            theme::active_palette(ui).warning,
+                            format!("{operation:?} in progress"),
+                        );
+                        if ui.small_button("Continue").clicked() {
+                            actions.push(UiAction::ContinueOperation);
+                        }
+                        if ui.small_button("Skip").clicked() {
+                            actions.push(UiAction::SkipOperation);
+                        }
+                        if ui.small_button("Abort").clicked() {
+                            actions.push(UiAction::AbortOperation);
+                        }
+                    });
+                });
+        }
+
+        if !conflicts.is_empty() {
+            egui::CollapsingHeader::new(format!("Conflicts ({})", conflicts.len()))
+                .default_open(true)
+                .show(ui, |ui| {
+                    for conflict in &conflicts {
+                        ui.horizontal(|ui| {
+                            ui.monospace(&conflict.path);
+                            if ui.small_button("Ours").clicked() {
+                                actions.push(UiAction::ResolveSide {
+                                    path: conflict.path.clone(),
+                                    side: ConflictResolution::Ours,
+                                });
+                            }
+                            if ui.small_button("Theirs").clicked() {
+                                actions.push(UiAction::ResolveSide {
+                                    path: conflict.path.clone(),
+                                    side: ConflictResolution::Theirs,
+                                });
+                            }
+                            if ui.small_button("Resolve…").clicked() {
+                                actions.push(UiAction::LoadConflictSides(conflict.path.clone()));
+                            }
+                            if ui.small_button("AI fix").clicked() {
+                                self.dialogs.ai_conflict.start(conflict.path.clone());
+                                if let Some(repo) = self.repo_id() {
+                                    self.send(Command::ProposeConflictFix {
+                                        repo,
+                                        path: conflict.path.clone(),
+                                        provider_id: None,
+                                    });
+                                }
+                            }
+                        });
+                    }
+                });
+        }
+
+        if let Some(details) = &details {
+            if let Some(stash) = &stash {
+                let selector = ui.monospace(&stash.selector).on_hover_text(&stash.id);
+                theme::context_menu(&selector, |ui| {
+                    theme::menu_title(ui, format!("Stash {}", stash.selector));
+                    if ui.button("Copy selector").clicked() {
+                        ui.ctx().copy_text(stash.selector.clone());
+                        ui.close();
+                    }
+                    if ui.button("Copy hash").clicked() {
+                        ui.ctx().copy_text(stash.id.clone());
+                        ui.close();
+                    }
+                    if ui.button("Copy comment").clicked() {
+                        ui.ctx().copy_text(stash.message.clone());
+                        ui.close();
+                    }
+                });
+                let comment = ui.label(&stash.message);
+                theme::context_menu(&comment, |ui| {
+                    theme::menu_title(ui, format!("Stash {}", stash.selector));
+                    if ui.button("Copy comment").clicked() {
+                        ui.ctx().copy_text(stash.message.clone());
+                        ui.close();
+                    }
+                });
+                if !stash.base.is_empty() {
+                    ui.weak(format!("from {}", crate::dialogs::short(&stash.base, 8)));
+                }
+                ui.horizontal(|ui| {
+                    if ui.button("Apply").clicked() {
+                        actions.push(UiAction::StashApply(stash.selector.clone()));
+                    }
+                    if ui.button("Pop").clicked() {
+                        actions.push(UiAction::StashPop(stash.selector.clone()));
+                    }
+                    if ui.button("Drop").clicked() {
+                        actions.push(UiAction::StashDrop(stash.selector.clone()));
+                    }
+                });
+            } else {
+                let hash = ui
+                    .monospace(&details.commit.short_id)
+                    .on_hover_text(&details.commit.id);
+                theme::context_menu(&hash, |ui| {
+                    theme::menu_title(ui, format!("Commit {}", details.commit.short_id));
+                    if ui.button("Copy short hash").clicked() {
+                        ui.ctx().copy_text(details.commit.short_id.clone());
+                        ui.close();
+                    }
+                    if ui.button("Copy full hash").clicked() {
+                        ui.ctx().copy_text(details.commit.id.clone());
+                        ui.close();
+                    }
+                    if ui.button("Copy comment").clicked() {
+                        ui.ctx().copy_text(details.commit.summary.clone());
+                        ui.close();
+                    }
+                });
+                let comment = ui.label(&details.commit.summary);
+                theme::context_menu(&comment, |ui| {
+                    theme::menu_title(ui, format!("Commit {}", details.commit.short_id));
+                    if ui.button("Copy comment").clicked() {
+                        ui.ctx().copy_text(details.commit.summary.clone());
+                        ui.close();
+                    }
+                });
+                ui.weak(format!(
+                    "{} <{}>  {}",
+                    details.commit.author_name,
+                    details.commit.author_email,
+                    details.commit.authored_at
+                ));
+                if ui.button("Review with AI").clicked() {
+                    actions.push(UiAction::ReviewWithAi(details.commit.id.clone()));
+                }
+            }
+            if details.files.is_empty() {
+                ui.label("No changed files.");
+            }
+            let counts: Vec<ChangeCounts> = details
+                .files
+                .iter()
+                .map(|file| ChangeCounts {
+                    additions: file.additions,
+                    deletions: file.deletions,
+                    binary: file.binary,
+                })
+                .collect();
+            let widths = change_count_widths(&counts);
+            let font = egui::FontId::new(
+                egui::TextStyle::Body.resolve(ui.style()).size,
+                egui::FontFamily::Monospace,
+            );
+            let palette = theme::active_palette(ui);
+            for (file, counts) in details.files.iter().zip(counts.iter().copied()) {
+                let selected = diff_path.as_deref() == Some(file.path.as_str());
+                let job = change_count_job(
+                    &file.path,
+                    counts,
+                    widths,
+                    &font,
+                    ui.visuals().text_color(),
+                    palette.success,
+                    palette.danger,
+                );
+                ui.horizontal(|ui| {
+                    if ui.selectable_label(selected, job).clicked() {
+                        actions.push(UiAction::LoadDiff {
+                            id: details.commit.id.clone(),
+                            path: file.path.clone(),
+                        });
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.small_button("View").clicked() {
+                            self.open_code(file.path.clone(), Some(details.commit.id.clone()));
+                        }
+                    });
+                });
+            }
+        }
+
+        if details.is_none() && conflicts.is_empty() && operation.is_none() {
+            ui.weak("Select a commit or stash to see its details.");
+        }
+
+        self.apply_actions(actions, None);
+    }
+
+    fn branches_panel(&mut self, ui: &mut egui::Ui) {
+        let mut actions = Vec::new();
+        let refs = self.state.refs.clone();
+        let current = self
+            .state
+            .status
+            .as_ref()
+            .and_then(|status| status.branch.clone());
+
+        for reference in refs.iter().filter(|item| item.kind == RefKind::Branch) {
+            let row = ui.horizontal(|ui| {
+                paint_ref_kind_icon(ui, reference.kind);
+                let is_current = current.as_deref() == Some(reference.name.as_str());
+                let _ = ui.selectable_label(is_current, &reference.name);
+            });
+            let response = ui.interact(
+                row.response.rect,
+                row.response.id.with(("ref-row", &reference.full_name)),
+                egui::Sense::click(),
+            );
+            theme::context_menu(&response, |ui| {
+                self.branch_menu(ui, &reference.name, false, &mut actions);
+            });
+        }
+        for reference in refs
+            .iter()
+            .filter(|item| item.kind == RefKind::RemoteBranch)
+        {
+            let row = ui.horizontal(|ui| {
+                paint_ref_kind_icon(ui, reference.kind);
+                ui.monospace(&reference.name);
+            });
+            let response = ui.interact(
+                row.response.rect,
+                row.response.id.with(("ref-row", &reference.full_name)),
+                egui::Sense::click(),
+            );
+            theme::context_menu(&response, |ui| {
+                self.branch_menu(ui, &reference.name, true, &mut actions);
+            });
+        }
+        if refs
+            .iter()
+            .all(|item| !matches!(item.kind, RefKind::Branch | RefKind::RemoteBranch))
+        {
+            ui.label("No branches.");
+        }
+        self.apply_actions(actions, None);
+    }
+
+    fn tags_panel(&mut self, ui: &mut egui::Ui) {
+        let mut actions = Vec::new();
+        let refs = self.state.refs.clone();
+
+        for reference in refs.iter().filter(|item| item.kind == RefKind::Tag) {
+            let row = ui.horizontal(|ui| {
+                paint_ref_kind_icon(ui, reference.kind);
+                ui.add(
+                    egui::Label::new(egui::RichText::new(&reference.name).monospace())
+                        .selectable(false),
+                );
+            });
+            let response = ui.interact(
+                row.response.rect,
+                row.response.id.with(("ref-row", &reference.full_name)),
+                egui::Sense::click(),
+            );
+            theme::context_menu(&response, |ui| {
+                self.tag_menu(ui, &reference.name, &reference.target, &mut actions);
+            });
+        }
+        if refs.iter().all(|item| item.kind != RefKind::Tag) {
+            ui.label("No tags.");
+        }
+        self.apply_actions(actions, None);
+    }
+
+    fn remotes_panel(&mut self, ui: &mut egui::Ui) {
+        let mut actions = Vec::new();
+        let remotes = self.state.remotes.clone();
+        let branch = self.branch();
+        let remote_status = self.state.remote_status.clone();
+        if let Some(status) = remote_status {
+            ui.horizontal(|ui| {
+                ui.label(format!(
+                    "upstream: {}",
+                    status.upstream.as_deref().unwrap_or("none")
+                ));
+                ui.label(format!("ahead {} / behind {}", status.ahead, status.behind));
+            });
+            if let Some(helper) = &status.credential_helper {
+                ui.weak(format!("credential helper: {helper}"));
+            }
+        }
+        if !remotes
+            .iter()
+            .any(|remote| remote.name == self.state.selected_remote)
+        {
+            self.state.selected_remote = remotes
+                .first()
+                .map(|remote| remote.name.clone())
+                .unwrap_or_default();
+        }
+        for remote in &remotes {
+            ui.horizontal(|ui| {
+                ui.radio_value(
+                    &mut self.state.selected_remote,
+                    remote.name.clone(),
+                    &remote.name,
+                );
+                ui.weak(&remote.fetch_url);
+                if ui.small_button("Test").clicked() {
+                    actions.push(UiAction::TestRemote(remote.name.clone()));
+                }
+            });
+        }
+        if remotes.is_empty() {
+            ui.label("No remotes configured.");
+        }
+        ui.add_space(8.0);
+        ui.checkbox(
+            &mut self.state.remote_force_with_lease,
+            "Force-push with lease (dangerous)",
+        );
+        let enabled = !self.state.selected_remote.is_empty() && !branch.is_empty();
+        ui.horizontal(|ui| {
+            if ui.add_enabled(enabled, egui::Button::new("Push")).clicked() {
+                actions.push(UiAction::Push {
+                    remote: self.state.selected_remote.clone(),
+                    branch: branch.clone(),
+                    force_with_lease: self.state.remote_force_with_lease,
+                });
+            }
+            if ui.add_enabled(enabled, egui::Button::new("Pull")).clicked() {
+                actions.push(UiAction::Pull {
+                    remote: self.state.selected_remote.clone(),
+                    branch: branch.clone(),
+                });
+            }
+        });
+        self.apply_actions(actions, None);
+    }
+
+    fn submodules_panel(&mut self, ui: &mut egui::Ui) {
+        let mut actions = Vec::new();
+        let submodules = self.state.submodules.clone();
+        ui.horizontal(|ui| {
+            if ui.small_button("Update all").clicked() {
+                actions.push(UiAction::UpdateSubmodule {
+                    path: None,
+                    remote: true,
+                    init: true,
+                });
+            }
+            if ui.small_button("Sync URLs").clicked() {
+                actions.push(UiAction::SyncSubmodules);
+            }
+        });
+        for submodule in &submodules {
+            let row = ui.horizontal(|ui| {
+                ui.add(
+                    egui::Label::new(egui::RichText::new(&submodule.path).monospace())
+                        .selectable(false),
+                );
+                ui.weak(format!("{:?}", submodule.state));
+            });
+            let response = ui.interact(
+                row.response.rect,
+                row.response.id.with(("submodule-row", &submodule.path)),
+                egui::Sense::click(),
+            );
+            theme::context_menu(&response, |ui| {
+                self.submodule_menu(ui, &submodule.path, &mut actions);
+            });
+        }
+        if submodules.is_empty() {
+            ui.label("No submodules.");
+        }
+        if let Some((path, commits)) = &self.state.submodule_log {
+            ui.add_space(8.0);
+            ui.label(format!("{path}: {} commits", commits.len()));
+            for commit in commits.iter().take(10) {
+                ui.monospace(format!("{}  {}", commit.short_id, commit.summary));
+            }
+        }
+        self.apply_actions(actions, None);
+    }
+
+    fn worktrees_panel(&mut self, ui: &mut egui::Ui) {
+        let mut actions = Vec::new();
+        let worktrees = self.state.worktrees.clone();
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(self.repo_id().is_some(), egui::Button::new("New worktree…"))
+                .clicked()
+            {
+                self.open_new_worktree();
+            }
+            if ui.small_button("Prune").clicked() {
+                actions.push(UiAction::PruneWorktrees);
+            }
+        });
+        for worktree in &worktrees {
+            let row = ui.horizontal(|ui| {
+                ui.monospace(worktree.path.display().to_string());
+                if let Some(branch) = &worktree.branch {
+                    ui.colored_label(theme::active_palette(ui).accent, branch);
+                }
+                if worktree.locked.is_some() {
+                    ui.colored_label(theme::active_palette(ui).warning, "locked");
+                }
+                if worktree.prunable.is_some() {
+                    ui.colored_label(theme::active_palette(ui).danger, "prunable");
+                }
+            });
+            let response = ui.interact(
+                row.response.rect,
+                row.response.id.with(("worktree-row", &worktree.path)),
+                egui::Sense::click(),
+            );
+            theme::context_menu(&response, |ui| {
+                self.worktree_menu(ui, worktree, &mut actions);
+            });
+        }
+        if worktrees.is_empty() {
+            ui.label("No worktrees.");
+        }
+        self.apply_actions(actions, None);
+    }
+
+    fn stashes_panel(&mut self, ui: &mut egui::Ui) {
+        let mut actions = Vec::new();
+        let mut selected_selector = None;
+        let selected_stash = self.selected_stash().map(|stash| stash.selector);
+        let stashes = self.state.stashes.clone();
+        for stash in &stashes {
+            let selected = selected_stash.as_deref() == Some(stash.selector.as_str());
+            ui.horizontal(|ui| {
+                if ui
+                    .selectable_label(selected, format!("{}  {}", stash.selector, stash.message))
+                    .clicked()
+                {
+                    selected_selector = Some(stash.selector.clone());
+                }
+                if ui.small_button("Apply").clicked() {
+                    actions.push(UiAction::StashApply(stash.selector.clone()));
+                }
+                if ui.small_button("Pop").clicked() {
+                    actions.push(UiAction::StashPop(stash.selector.clone()));
+                }
+                if ui.small_button("Drop").clicked() {
+                    actions.push(UiAction::StashDrop(stash.selector.clone()));
+                }
+            });
+        }
+        if let Some(selector) = selected_selector {
+            self.select_stash(&selector);
+        }
+        if stashes.is_empty() {
+            ui.label("No stashes.");
+        }
+        ui.horizontal(|ui| {
+            ui.text_edit_singleline(&mut self.state.stash_message);
+            ui.checkbox(&mut self.state.stash_include_untracked, "include untracked");
+            if ui.button("Stash changes").clicked() {
+                actions.push(UiAction::StashPush);
+            }
+        });
+        self.apply_actions(actions, None);
+    }
+
+    fn operations_panel(&mut self, ui: &mut egui::Ui) {
+        let mut actions = Vec::new();
+        ui.horizontal(|ui| {
+            ui.label("Merge");
+            ui.text_edit_singleline(&mut self.state.merge_branch);
+            let enabled = self.repo_id().is_some() && !self.state.merge_branch.trim().is_empty();
+            if ui
+                .add_enabled(enabled, egui::Button::new("Merge"))
+                .clicked()
+            {
+                actions.push(UiAction::MergeBranch);
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.label("Reset");
+            ui.text_edit_singleline(&mut self.state.reset_target);
+            ui.selectable_value(&mut self.state.reset_mode, ResetMode::Soft, "soft");
+            ui.selectable_value(&mut self.state.reset_mode, ResetMode::Mixed, "mixed");
+            ui.selectable_value(&mut self.state.reset_mode, ResetMode::Hard, "hard");
+            let enabled = self.repo_id().is_some() && !self.state.reset_target.trim().is_empty();
+            if ui
+                .add_enabled(enabled, egui::Button::new("Reset"))
+                .clicked()
+            {
+                actions.push(UiAction::Reset);
+            }
+        });
+        if self.selected_stash().is_none()
+            && let Some(id) = &self.state.selected_commit
+        {
+            ui.horizontal(|ui| {
+                ui.monospace(id);
+                if ui.button("Cherry-pick").clicked() {
+                    actions.push(UiAction::CherryPick(id.clone()));
+                }
+                if ui.button("Revert").clicked() {
+                    actions.push(UiAction::Revert(id.clone()));
+                }
+            });
+        }
+        let operation = self
+            .state
+            .status
+            .as_ref()
+            .and_then(|status| status.operation);
+        ui.horizontal(|ui| {
+            match operation {
+                Some(operation) => {
+                    ui.colored_label(
+                        theme::active_palette(ui).warning,
+                        format!("{operation:?} in progress"),
+                    );
+                }
+                None => {
+                    ui.weak("No operation in progress");
+                }
+            }
+            if ui
+                .add_enabled(operation.is_some(), egui::Button::new("Abort operation"))
+                .clicked()
+            {
+                actions.push(UiAction::AbortOperation);
+            }
+        });
+        self.apply_actions(actions, None);
+    }
+
+    fn merge_requests_panel(&mut self, ui: &mut egui::Ui, tab_index: usize) {
+        let repo = self
+            .workspace
+            .tabs()
+            .get(tab_index)
+            .and_then(|tab| tab.repo.as_ref())
+            .map(|repo| repo.id);
+        let mut state = std::mem::take(&mut self.workspace.tabs_mut()[tab_index].merge_requests);
+        let needs_load = repo.is_some() && !state.loaded && !state.loading;
+        if needs_load {
+            state.loading = true;
+        }
+        let actions = state.show(ui);
+        self.workspace.tabs_mut()[tab_index].merge_requests = state;
+        if needs_load && let Some(repo) = repo {
+            self.send_with(
+                Command::ListReviewRequests { repo },
+                Some(PendingTarget::MergeRequests { tab: tab_index }),
+            );
+        }
+
+        for action in actions {
+            if let MergeRequestAction::OpenUrl(url) = action {
+                host::open_external(ui.ctx(), &url);
+                continue;
+            }
+            let Some(repo) = repo else {
+                if let Some(tab) = self.workspace.tabs_mut().get_mut(tab_index) {
+                    tab.merge_requests.status = "Open the repository first".to_owned();
+                }
+                continue;
+            };
+            match action {
+                MergeRequestAction::Refresh => {
+                    self.send_with(
+                        Command::ListReviewRequests { repo },
+                        Some(PendingTarget::MergeRequests { tab: tab_index }),
+                    );
+                }
+                MergeRequestAction::Review(iid) => {
+                    self.send_with(
+                        Command::GetReviewChanges { repo, iid },
+                        Some(PendingTarget::MergeRequestStart {
+                            tab: tab_index,
+                            iid,
+                        }),
+                    );
+                }
+                MergeRequestAction::Approve { iid, forge } => {
+                    self.send_with(
+                        Command::ApproveReview { repo, iid, forge },
+                        Some(PendingTarget::MergeRequests { tab: tab_index }),
+                    );
+                }
+                MergeRequestAction::Checkout { iid, kind, branch } => {
+                    self.send_with(
+                        Command::CheckoutReviewBranch {
+                            repo,
+                            iid,
+                            kind,
+                            branch,
+                        },
+                        Some(PendingTarget::MergeRequests { tab: tab_index }),
+                    );
+                }
+                MergeRequestAction::OpenUrl(_) => {}
+            }
+        }
+    }
+
+    fn handle_agent_response(&mut self, ctx: &egui::Context, response: AgentWindowResponse) {
+        let active_repo = self.repo_id();
+        let sessions_repo = response.sessions_repo.or(active_repo);
+        if response.refresh_sessions
+            && let Some(repo) = sessions_repo
+        {
+            self.send_with(
+                Command::ListReviewSessions { repo },
+                Some(PendingTarget::AgentSessions { repo }),
+            );
+        }
+        if let Some(session_id) = response.load_session
+            && let Some(repo) = sessions_repo
+        {
+            self.send_with(
+                Command::LoadReviewSession { repo, session_id },
+                Some(PendingTarget::AgentNewSession { repo }),
+            );
+        }
+        if let Some(session_id) = response.delete_session
+            && let Some(repo) = sessions_repo
+        {
+            self.send_with(
+                Command::DeleteReviewSession { repo, session_id },
+                Some(PendingTarget::AgentSessions { repo }),
+            );
+        }
+        for (index, action) in response.session_actions {
+            self.handle_agent_action(ctx, index, action);
+        }
+        if let Some(index) = response.close_session {
+            self.close_agent_session(index);
+        }
+    }
+
+    fn handle_agent_action(&mut self, ctx: &egui::Context, index: usize, action: ReviewAction) {
+        let Some(session) = self.agent.sessions.get(index) else {
+            return;
+        };
+        let repo = session.repo;
+        let job_id = session.job_id().map(str::to_owned);
+        let resume_step = session.job.as_ref().and_then(|job| {
+            matches!(
+                job.state,
+                git_centola_types::ReviewJobState::Done
+                    | git_centola_types::ReviewJobState::Cancelled
+            )
+            .then(|| job.prompts.len().checked_sub(1))
+            .flatten()
+        });
+        let target = job_id
+            .clone()
+            .map(|session_id| PendingTarget::AgentSession { session_id });
+        match action {
+            ReviewAction::OpenLog(job) => {
+                self.dialogs.review_log.start(Some(*job));
+            }
+            ReviewAction::OpenUrl(url) => {
+                host::open_external(ctx, &url);
+            }
+            ReviewAction::Pause(job_id) => {
+                self.send_with(Command::PauseReview { repo, job_id }, target);
+            }
+            ReviewAction::Resume(job_id) => {
+                if let Some(step) = resume_step {
+                    self.send_with(
+                        Command::ResumeReviewAtStep {
+                            repo,
+                            job_id,
+                            index: step as u32,
+                        },
+                        target,
+                    );
+                } else {
+                    self.send_with(Command::ResumeReview { repo, job_id }, target);
+                }
+            }
+            ReviewAction::SaveComments {
+                session_id,
+                comments,
+            } => {
+                self.send_with(
+                    Command::SaveReviewSessionComments {
+                        repo,
+                        session_id,
+                        comments,
+                    },
+                    target,
+                );
+            }
+            ReviewAction::PostComments {
+                iid,
+                comments,
+                diff_refs,
+                forge,
+            } => {
+                self.send_with(
+                    Command::PostReviewComments {
+                        repo,
+                        iid,
+                        comments,
+                        diff_refs,
+                        forge,
+                    },
+                    target,
+                );
+            }
+            ReviewAction::Approve { iid, forge } => {
+                self.send_with(Command::ApproveReview { repo, iid, forge }, target);
+            }
+            ReviewAction::Checkout { iid, kind, branch } => {
+                self.send_with(
+                    Command::CheckoutReviewBranch {
+                        repo,
+                        iid,
+                        kind,
+                        branch,
+                    },
+                    target,
+                );
+            }
+        }
+    }
+
+    fn close_agent_session(&mut self, index: usize) {
+        let Some(session) = self.agent.sessions.get(index) else {
+            return;
+        };
+        let repo = session.repo;
+        if let Some(job_id) = session.running_job_id().map(str::to_owned) {
+            self.send_with(
+                Command::PauseReview {
+                    repo,
+                    job_id: job_id.clone(),
+                },
+                Some(PendingTarget::AgentSession { session_id: job_id }),
+            );
+        }
+        self.agent.remove_session(index);
+    }
+
+    fn terminal_panel(&mut self, ui: &mut egui::Ui, tab_index: usize) {
+        let repo = self
+            .workspace
+            .tabs()
+            .get(tab_index)
+            .and_then(|tab| tab.repo.as_ref())
+            .map(|repo| (repo.path.clone(), repo.git_dir.clone()));
+        let mut terminals = std::mem::take(&mut self.workspace.tabs_mut()[tab_index].terminals);
+        let mut terminal_failed =
+            std::mem::take(&mut self.workspace.tabs_mut()[tab_index].terminal_failed);
+        let active = repo.as_ref().map(|(path, _)| path.clone());
+        if let Some(path) = &active {
+            terminals.retain(|key, _| key == path);
+            terminal_failed.retain(|key| key == path);
+        } else {
+            terminals.clear();
+            terminal_failed.clear();
+        }
+
+        let mut error = None;
+        if let (Some(path), Some((_, common_dir))) = (active.as_ref(), repo.as_ref())
+            && !terminals.contains_key(path)
+            && !terminal_failed.contains(path)
+        {
+            match TerminalSession::spawn_for_repo(path, common_dir, 24, 80) {
+                Ok(session) => {
+                    terminal_failed.remove(path);
+                    terminals.insert(path.clone(), session);
+                }
+                Err(message) => {
+                    terminal_failed.insert(path.clone());
+                    error = Some(format!("terminal failed: {message}"));
+                }
+            }
+        }
+        if let Some(path) = &active
+            && let Some(terminal) = terminals.get_mut(path)
+        {
+            ui.allocate_ui(
+                egui::vec2(ui.available_width(), ui.available_height()),
+                |ui| {
+                    terminal.show(ui);
+                },
+            );
+        } else if repo.is_none() {
+            ui.weak("Open a repository to use the terminal.");
+        } else {
+            ui.weak("Unable to start a terminal for this repository.");
+        }
+
+        if let Some(error) = error {
+            self.state.error = Some(error);
+        }
+        if let Some(tab) = self.workspace.tabs_mut().get_mut(tab_index) {
+            tab.terminals = terminals;
+            tab.terminal_failed = terminal_failed;
+            tab.active_terminal = active;
+        }
+    }
+
+    fn apply_actions(&mut self, actions: Vec<UiAction>, context: Option<&egui::Context>) {
+        let Some(repo) = self.repo_id() else {
+            return;
+        };
+        for action in actions {
+            match action {
+                UiAction::ContinueOperation => {
+                    self.send(Command::ContinueOperation { repo });
+                }
+                UiAction::SkipOperation => {
+                    self.send(Command::SkipOperation { repo });
+                }
+                UiAction::AbortOperation => {
+                    self.send(Command::AbortOperation { repo });
+                }
+                UiAction::ResolveSide { path, side } => {
+                    self.send(Command::ResolveConflictSide { repo, path, side });
+                }
+                UiAction::LoadConflictSides(path) => {
+                    self.open_conflict(path);
+                }
+                UiAction::CheckoutBranch { name, remote } => {
+                    self.send(Command::CheckoutBranch { repo, name, remote });
+                }
+                UiAction::DeleteBranch {
+                    name,
+                    force,
+                    remote,
+                } => {
+                    self.dialogs.confirm.ask(
+                        "Delete branch?",
+                        format!("Delete branch {name}?"),
+                        "Delete",
+                        true,
+                        None,
+                        ConfirmIntent::DeleteBranch {
+                            name,
+                            force,
+                            remote,
+                        },
+                    );
+                }
+                UiAction::DeleteTag(name) => {
+                    self.dialogs.confirm.ask(
+                        "Delete tag?",
+                        format!("Delete tag {name}?"),
+                        "Delete",
+                        true,
+                        None,
+                        ConfirmIntent::DeleteTag { name },
+                    );
+                }
+                UiAction::TestRemote(remote) => {
+                    self.send(Command::TestRemote { repo, remote });
+                }
+                UiAction::Push {
+                    remote,
+                    branch,
+                    force_with_lease,
+                } => {
+                    self.dialogs
+                        .sync
+                        .start("Pushing…", format!("{branch} → {remote}"));
+                    self.send(Command::Push {
+                        repo,
+                        remote,
+                        branch,
+                        set_upstream: false,
+                        force_with_lease,
+                    });
+                }
+                UiAction::Pull { remote, branch } => {
+                    self.dialogs
+                        .sync
+                        .start("Pulling…", format!("{remote} → {branch}"));
+                    self.send(Command::Pull {
+                        repo,
+                        remote,
+                        branch,
+                    });
+                }
+                UiAction::UpdateSubmodule { path, remote, init } => {
+                    self.send(Command::UpdateSubmodule {
+                        repo,
+                        path,
+                        remote,
+                        init,
+                    });
+                }
+                UiAction::SyncSubmodules => {
+                    self.send(Command::SyncSubmodules { repo });
+                }
+                UiAction::DeinitSubmodule { path, force } => {
+                    self.send(Command::DeinitSubmodule { repo, path, force });
+                }
+                UiAction::SubmoduleLog(path) => {
+                    self.open_submodule_log(path);
+                }
+                UiAction::OpenWorktree(path) => {
+                    self.send(Command::OpenRepo { path });
+                }
+                UiAction::LockWorktree(path) => {
+                    self.dialogs.worktree_input.start(
+                        WorktreeInputIntent::Lock { path },
+                        "Lock worktree",
+                        "Reason (optional)",
+                        "",
+                    );
+                }
+                UiAction::UnlockWorktree(path) => {
+                    self.send(Command::UnlockWorktree { repo, path });
+                }
+                UiAction::RemoveWorktree { path, force } => {
+                    self.dialogs.confirm.ask(
+                        "Remove worktree?",
+                        format!("Remove worktree {}?", path.display()),
+                        "Remove",
+                        true,
+                        None,
+                        ConfirmIntent::RemoveWorktree { path, force },
+                    );
+                }
+                UiAction::PruneWorktrees => {
+                    self.send(Command::PruneWorktrees { repo });
+                }
+                UiAction::LoadDiff { id, path } => {
+                    let subtitle = self
+                        .state
+                        .stashes
+                        .iter()
+                        .find(|stash| stash.id == id)
+                        .map(|stash| format!("Stash {}", stash.selector))
+                        .unwrap_or_else(|| format!("Commit {}", crate::dialogs::short(&id, 8)));
+                    self.open_diff_loading(path.clone(), subtitle);
+                    self.send(Command::Diff { repo, id, path });
+                }
+                UiAction::LoadWorktreeDiff { path, old_path } => {
+                    self.open_diff_loading(path.clone(), "Working tree".to_owned());
+                    self.send(Command::WorktreeDiff {
+                        repo,
+                        path,
+                        old_path,
+                    });
+                }
+                UiAction::StagePaths(paths) => {
+                    self.send(Command::StagePaths { repo, paths });
+                }
+                UiAction::UnstagePaths(paths) => {
+                    self.send(Command::UnstagePaths { repo, paths });
+                }
+                UiAction::StashApply(selector) => {
+                    self.send(Command::StashApply { repo, selector });
+                }
+                UiAction::StashPop(selector) => {
+                    self.send(Command::StashPop { repo, selector });
+                }
+                UiAction::StashDrop(selector) => {
+                    self.send(Command::StashDrop { repo, selector });
+                }
+                UiAction::StashPush => {
+                    self.send(Command::StashPush {
+                        repo,
+                        message: self.state.stash_message.clone(),
+                        include_untracked: self.state.stash_include_untracked,
+                    });
+                }
+                UiAction::MergeBranch => {
+                    self.send(Command::MergeBranch {
+                        repo,
+                        branch: self.state.merge_branch.trim().to_owned(),
+                        no_ff: true,
+                    });
+                }
+                UiAction::Reset => {
+                    let target = self.state.reset_target.trim().to_owned();
+                    let mode = self.state.reset_mode;
+                    if mode == ResetMode::Hard {
+                        self.dialogs.confirm.ask(
+                            "Hard reset?",
+                            format!("Reset to {target} with --hard?"),
+                            "Reset --hard",
+                            true,
+                            Some("All uncommitted changes will be discarded.".to_owned()),
+                            ConfirmIntent::HardReset { target },
+                        );
+                    } else {
+                        self.send(Command::Reset { repo, target, mode });
+                    }
+                }
+                UiAction::CherryPick(id) => {
+                    self.send(Command::CherryPick {
+                        repo,
+                        id,
+                        mainline: None,
+                        record: false,
+                    });
+                }
+                UiAction::Revert(id) => {
+                    self.send(Command::Revert {
+                        repo,
+                        id,
+                        mainline: None,
+                    });
+                }
+                UiAction::ReviewWithAi(id) => {
+                    self.review_commit(repo, id);
+                }
+                UiAction::CompareWithBranch(branch) => {
+                    self.compare_with_branch(branch);
+                }
+            }
+        }
+        if let Some(context) = context {
+            context.request_repaint();
+        }
+    }
+
+    fn status_bar(&mut self, ui: &mut egui::Ui) {
+        let palette = theme::active_palette(ui);
+        let small = |text: String, color: egui::Color32| {
+            egui::RichText::new(text)
+                .font(egui::FontId::new(13.0, theme::monospace_family()))
+                .color(color)
+        };
+        ui.horizontal(|ui| {
+            if let Some(status) = &self.state.status {
+                let branch = status.branch.as_deref().unwrap_or("detached");
+                controls::chip_sized(ui, branch, palette.text_muted, 12.0);
+            }
+            if let Some(error) = &self.state.error {
+                controls::chip_sized(ui, error, palette.danger, 12.0);
+            } else {
+                let running = self
+                    .state
+                    .activity
+                    .as_ref()
+                    .and_then(|activity| activity.running.as_ref())
+                    .map(|running| running.command.clone());
+                if let Some(command) = running {
+                    ui.add(egui::Spinner::new().size(13.0));
+                    ui.label(small(format!("running {command}"), palette.text_muted));
+                    if ui.small_button("cancel").clicked() {
+                        self.send(Command::Cancel {
+                            request_id: RequestId(0),
+                        });
+                    }
+                } else if let Some(activity) = &self.state.activity
+                    && let Some(last) = &activity.last
+                {
+                    let ok = last.success == Some(true);
+                    let color = if ok { palette.success } else { palette.danger };
+                    controls::chip_sized(ui, if ok { "ok" } else { "failed" }, color, 12.0);
+                    ui.label(small(last.command.clone(), palette.text_faint));
+                }
+            }
+            if let Some(status) = &self.state.status {
+                let (label, color) = if status.clean {
+                    ("clean".to_owned(), palette.success)
+                } else {
+                    (format!("{} changed", status.files.len()), palette.warning)
+                };
+                controls::chip_sized(ui, &label, color, 12.0);
+            }
+            if let Some(notice) = &self.state.notice {
+                ui.label(small(notice.clone(), palette.text_faint));
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if let Some(repo) = &self.state.repo {
+                    ui.label(small(repo.path.display().to_string(), palette.text_faint));
+                }
+            });
+        });
+    }
+}
+
+struct RepoDockViewer<'a> {
+    app: &'a mut CentolaApp,
+    tab_index: usize,
+    palette: theme::Palette,
+}
+
+impl TabViewer for RepoDockViewer<'_> {
+    type Tab = PanelKind;
+
+    fn id(&mut self, tab: &mut Self::Tab) -> egui::Id {
+        egui::Id::unique(("centola-panel", *tab))
+    }
+
+    fn title(&mut self, tab: &mut Self::Tab) -> egui::WidgetText {
+        if matches!(*tab, PanelKind::History) {
+            return egui::WidgetText::default();
+        }
+        if PanelKind::SIDEBAR_PANELS.contains(tab) {
+            return egui::WidgetText::from(tab.title());
+        }
+        let icon = tab.icon();
+        let mut job = egui::text::LayoutJob::default();
+        job.append(
+            &format!("{} ", icon_label(icon)),
+            0.0,
+            egui::TextFormat {
+                color: self.app.theme_color(),
+                ..Default::default()
+            },
+        );
+        job.append(tab.title(), 0.0, egui::TextFormat::default());
+        job.into()
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, tab: &mut Self::Tab) {
+        match *tab {
+            PanelKind::History => self.app.history_panel(ui),
+            PanelKind::Commit => self.app.detail_panel(ui),
+            PanelKind::Status => self.app.status_panel(ui),
+            PanelKind::Branches => self.app.branches_panel(ui),
+            PanelKind::Tags => self.app.tags_panel(ui),
+            PanelKind::Remotes => self.app.remotes_panel(ui),
+            PanelKind::Submodules => self.app.submodules_panel(ui),
+            PanelKind::Worktrees => self.app.worktrees_panel(ui),
+            PanelKind::Stashes => self.app.stashes_panel(ui),
+            PanelKind::Operations => self.app.operations_panel(ui),
+            PanelKind::Terminal => self.app.terminal_panel(ui, self.tab_index),
+            PanelKind::MergeRequests => self.app.merge_requests_panel(ui, self.tab_index),
+        }
+    }
+
+    fn tab_style_override(
+        &self,
+        tab: &Self::Tab,
+        global_style: &egui_dock::TabStyle,
+    ) -> Option<egui_dock::TabStyle> {
+        if !PanelKind::SIDEBAR_PANELS.contains(tab) {
+            return None;
+        }
+        let mut style = global_style.clone();
+        style.tab_body.bg_fill = self.palette.elevated;
+        Some(style)
+    }
+
+    fn is_closeable(&self, tab: &Self::Tab) -> bool {
+        matches!(tab, PanelKind::Terminal)
+    }
+
+    fn allowed_in_windows(&self, _tab: &mut Self::Tab) -> bool {
+        false
+    }
+}
+
+impl CentolaApp {
+    fn theme_color(&self) -> egui::Color32 {
+        theme::accent_for(self.theme)
+    }
+}
+
+fn paint_ref_kind_icon(ui: &mut egui::Ui, kind: RefKind) {
+    let Some(icon) = icons::RefIcon::from_ref_kind(kind) else {
+        return;
+    };
+    let palette = theme::active_palette(ui);
+    let color = match icon {
+        icons::RefIcon::Local => palette.accent,
+        icons::RefIcon::Remote => palette.success,
+        icons::RefIcon::Tag => palette.warning,
+        icons::RefIcon::Stash => palette.danger,
+    };
+    icons::ref_icon_widget(ui, icon, 12.0, color);
+}
+
+fn icon_label(icon: Icon) -> &'static str {
+    match icon {
+        Icon::History => "📜",
+        Icon::Detail => "📋",
+        Icon::Document => "📄",
+        Icon::Review => "✅",
+        Icon::Compare => "🔀",
+        Icon::Commit => "⚫",
+        Icon::Branch => "🌿",
+        Icon::Push => "⬆",
+        Icon::Folder => "📁",
+        Icon::Open => "📂",
+        Icon::Stash => "📥",
+        Icon::Refresh => "🔄",
+        Icon::Terminal => "💻",
+        Icon::Tag => "🔖",
+        Icon::Pull => "⬇",
+        Icon::Close => "✖",
+        Icon::Search => "🔍",
+        Icon::Settings => "⚙",
+        Icon::ChevronDown => "v",
+        Icon::ChevronRight => ">",
+        Icon::Plus => "➕",
+        Icon::Play => "▶",
+        Icon::Pause => "⏸",
+    }
+}
+
+impl eframe::App for CentolaApp {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        if let Some(theme) = self.pending_theme.take() {
+            theme::apply(ui.ctx(), theme);
+        }
+        let now = ui.input(|input| input.time);
+        self.drain_events(now);
+        self.poll_activity(ui);
+        self.poll_review_jobs(ui);
+
+        let palette = theme::active_palette(ui);
+        egui::Panel::top("toolbar")
+            .frame(
+                egui::Frame::new()
+                    .fill(palette.canvas)
+                    .inner_margin(egui::Margin {
+                        left: 0,
+                        right: 10,
+                        top: 5,
+                        bottom: 5,
+                    }),
+            )
+            .show(ui, |ui| {
+                self.toolbar(ui);
+            });
+        egui::Panel::bottom("status-bar")
+            .frame(
+                egui::Frame::new()
+                    .fill(palette.canvas)
+                    .inner_margin(egui::Margin {
+                        left: 12,
+                        right: 12,
+                        top: 3,
+                        bottom: 3,
+                    }),
+            )
+            .show(ui, |ui| self.status_bar(ui));
+
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(palette.canvas))
+            .show(ui, |ui| {
+                self.repo_content(ui);
+            });
+
+        let ctx = ui.ctx().clone();
+        let agent_repo = self.repo_id();
+        self.agent.open_repos = self
+            .workspace
+            .tabs()
+            .iter()
+            .filter_map(|tab| tab.repo.clone())
+            .collect();
+        if let Some(repo) = &self.state.repo
+            && !self.agent.open_repos.iter().any(|open| open.id == repo.id)
+        {
+            self.agent.open_repos.push(repo.clone());
+        }
+        let agent_response = self.agent.show(&ctx, &mut self.diff_viewer, agent_repo);
+        self.handle_agent_response(&ctx, agent_response);
+
+        let actions = self.dialogs.show_all(ui.ctx());
+        self.handle_dialog_actions(ui.ctx(), actions);
+        self.sync_diff_view(ui.ctx());
+        self.toasts.show(ui);
+        ui.ctx().request_repaint_after(Duration::from_millis(100));
+    }
+}
+
+impl Drop for CentolaApp {
+    fn drop(&mut self) {
+        self.persist_workspace();
+        self.cancel.cancel();
+        self.watcher.take();
+        if let Some(runtime) = self.runtime.take() {
+            runtime.shutdown_timeout(Duration::from_millis(250));
+        }
+    }
+}
+
+pub fn run() -> Result<(), Box<dyn Error>> {
+    let paths = AppPaths::discover()?;
+    host::integrate_desktop();
+    let instance = host::claim_single_instance(&paths);
+    if instance
+        .as_ref()
+        .is_some_and(|instance| !instance.is_single())
+    {
+        eprintln!("centola: another instance is already running");
+        return Ok(());
+    }
+
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size([1280.0, 820.0])
+            .with_min_inner_size([960.0, 600.0])
+            .with_title(host::APP_NAME)
+            .with_app_id(host::APP_ID)
+            .with_icon(host::window_icon()),
+        ..Default::default()
+    };
+    let creator = Box::new(
+        |context: &eframe::CreationContext<'_>| -> Result<
+            Box<dyn eframe::App>,
+            Box<dyn Error + Send + Sync>,
+        > { Ok(Box::new(CentolaApp::new(context)?)) },
+    );
+    eframe::run_native(host::APP_NAME, options, creator)?;
+    drop(instance);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn app_with_workspace(workspace: Workspace) -> (CentolaApp, mpsc::Receiver<CommandEnvelope>) {
+        let (commands, command_rx) = mpsc::channel(64);
+        let (event_tx, event_rx) = mpsc::channel(8);
+        let state_dir = tempfile::tempdir().expect("state dir");
+        let app = CentolaApp {
+            state: AppState::default(),
+            workspace,
+            commands,
+            event_tx,
+            event_rx,
+            cancel: CancellationToken::new(),
+            runtime: Some(Runtime::new().expect("runtime")),
+            watcher: None,
+            next_request: 1,
+            graph: GraphInteraction::default(),
+            diff_viewer: DiffViewer::default(),
+            diff_view: DiffView::default(),
+            dialogs: Dialogs::default(),
+            agent: AgentWindowState::default(),
+            toasts: Toasts::default(),
+            theme: Theme::default(),
+            pending_theme: None,
+            ui_state_path: state_dir.path().join("ui-state.json"),
+            last_notice: None,
+            last_error: None,
+            last_activity_poll: 0.0,
+            last_review_poll: 0.0,
+            refresh_pending: false,
+            last_refresh: None,
+            reveal_detail: false,
+            history_layout: None,
+            history_layout_revision: 0,
+            pending: HashMap::new(),
+        };
+        (app, command_rx)
+    }
+
+    fn sample_changes(iid: u64) -> git_centola_types::ReviewChanges {
+        use git_centola_types as T;
+        T::ReviewChanges {
+            forge: T::ForgeKind::GitLab,
+            mr: T::ReviewRequest {
+                iid,
+                title: "Fix the thing".to_owned(),
+                author: "Ada".to_owned(),
+                source_branch: "feature".to_owned(),
+                target_branch: "main".to_owned(),
+                state: "opened".to_owned(),
+                web_url: String::new(),
+                updated_at: String::new(),
+                draft: false,
+            },
+            files: Vec::new(),
+            diff_refs: T::DiffRefs {
+                base_sha: "a".repeat(40),
+                head_sha: "b".repeat(40),
+                start_sha: "a".repeat(40),
+            },
+            commit: None,
+            compare: None,
+        }
+    }
+
+    fn sample_job(id: &str) -> git_centola_types::ReviewJob {
+        git_centola_types::ReviewJob {
+            id: id.to_owned(),
+            state: git_centola_types::ReviewJobState::Running,
+            batch_index: 0,
+            batch_total: 1,
+            batch_step: 0,
+            trace: Vec::new(),
+            prompts: Vec::new(),
+            llm_duration_ms: 0,
+            comments: Vec::new(),
+            error: None,
+            stalled_batch: None,
+        }
+    }
+
+    #[test]
+    fn activating_a_restored_tab_opens_its_repository() {
+        let mut workspace = Workspace::default();
+        workspace.open_path(PathBuf::from("/tmp/one"));
+        workspace.open_path(PathBuf::from("/tmp/two"));
+        workspace.set_active(0);
+        let (mut app, mut commands) = app_with_workspace(workspace);
+
+        app.activate_tab(1);
+
+        let envelope = commands.try_recv().expect("open repo command");
+        assert_eq!(
+            envelope.command,
+            Command::OpenRepo {
+                path: PathBuf::from("/tmp/two")
+            }
+        );
+    }
+
+    fn repo(path: &str, id: u64) -> git_centola_types::RepoInfo {
+        git_centola_types::RepoInfo {
+            id: RepoId(id),
+            path: PathBuf::from(path),
+            git_dir: PathBuf::from(path).join(".git"),
+            name: path.to_owned(),
+        }
+    }
+
+    fn commit(id: &str) -> git_centola_types::Commit {
+        git_centola_types::Commit {
+            id: id.to_owned(),
+            short_id: id.chars().take(7).collect(),
+            summary: format!("commit {id}"),
+            author_name: "Ada".to_owned(),
+            author_email: "ada@example.com".to_owned(),
+            authored_at: "2026-01-01T00:00:00+00:00".to_owned(),
+            parents: Vec::new(),
+            refs: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn switching_back_restores_the_tabs_history() {
+        let mut workspace = Workspace::default();
+        let one = repo("/tmp/one", 1);
+        let two = repo("/tmp/two", 2);
+        workspace.open_repo(one.clone());
+        workspace.open_repo(two);
+        workspace.set_active(0);
+        let (mut app, _commands) = app_with_workspace(workspace);
+        app.state.repo = Some(one);
+        app.state.commits = vec![commit("aaaaaaa")];
+        app.state.history_loaded = true;
+        app.state.history_exhausted = true;
+
+        app.activate_tab(1);
+        assert!(app.state.commits.is_empty());
+
+        app.activate_tab(0);
+        assert_eq!(app.state.commits, vec![commit("aaaaaaa")]);
+        assert!(app.state.history_loaded);
+        assert!(app.state.history_exhausted);
+    }
+
+    #[test]
+    fn ignores_stale_results_from_an_inactive_repository() {
+        let mut workspace = Workspace::default();
+        let one = repo("/tmp/one", 1);
+        let two = repo("/tmp/two", 2);
+        workspace.open_repo(one.clone());
+        workspace.open_repo(two.clone());
+        workspace.set_active(1);
+        let (mut app, _commands) = app_with_workspace(workspace);
+        app.state.repo = Some(two);
+
+        let request_id = RequestId(7);
+        app.pending.insert(
+            request_id,
+            PendingRequest {
+                target: None,
+                repo: Some(one.id),
+            },
+        );
+        app.event_tx
+            .try_send(Event::CommandCompleted {
+                request_id,
+                result: git_centola_types::CommandResult::LogPage {
+                    commits: vec![commit("aaaaaaa")],
+                    skip: 0,
+                    done: true,
+                },
+            })
+            .expect("queue stale event");
+        app.drain_events(0.0);
+
+        assert!(app.state.commits.is_empty());
+    }
+
+    #[test]
+    fn background_repo_open_attaches_without_switching_the_active_repository() {
+        let mut workspace = Workspace::default();
+        let one = repo("/tmp/one", 1);
+        let two = repo("/tmp/two", 2);
+        workspace.open_path(one.path.clone());
+        workspace.open_path(two.path.clone());
+        workspace.set_active(0);
+        let (mut app, _commands) = app_with_workspace(workspace);
+        app.state.repo = Some(one.clone());
+
+        let request_id = RequestId(7);
+        app.pending.insert(
+            request_id,
+            PendingRequest {
+                target: Some(PendingTarget::WorkspaceRepo),
+                repo: Some(one.id),
+            },
+        );
+        app.event_tx
+            .try_send(Event::CommandCompleted {
+                request_id,
+                result: git_centola_types::CommandResult::RepoOpened { repo: two.clone() },
+            })
+            .expect("queue repo opened event");
+        app.drain_events(0.0);
+
+        assert_eq!(app.workspace.active_index(), Some(0));
+        assert_eq!(app.state.repo.as_ref().map(|repo| repo.id), Some(one.id));
+        assert_eq!(
+            app.workspace.tabs()[1].repo.as_ref().map(|repo| repo.id),
+            Some(two.id)
+        );
+    }
+
+    #[test]
+    fn review_with_ai_opens_the_agent_and_starts_commit_review() {
+        let mut workspace = Workspace::default();
+        workspace.open_path(PathBuf::from("/tmp/repo"));
+        workspace.set_active(0);
+        let (mut app, mut commands) = app_with_workspace(workspace);
+        let repo = git_centola_types::RepoInfo {
+            id: RepoId(7),
+            path: PathBuf::from("/tmp/repo"),
+            git_dir: PathBuf::from("/tmp/repo/.git"),
+            name: "repo".to_owned(),
+        };
+        app.state.repo = Some(repo.clone());
+
+        app.handle_graph_action(
+            GraphAction::ReviewWithAi("abc123".to_owned()),
+            &egui::Context::default(),
+        );
+
+        assert_eq!(app.state.selected_commit.as_deref(), Some("abc123"));
+        assert!(app.agent.open);
+        assert_eq!(
+            commands.try_recv().expect("review command").command,
+            Command::StartCommitReview {
+                repo: repo.id,
+                hash: "abc123".to_owned(),
+                provider_id: None,
+                rule: None,
+            }
+        );
+    }
+
+    #[test]
+    fn selecting_a_stash_loads_its_details_in_the_detail_panel() {
+        let mut workspace = Workspace::default();
+        workspace.open_path(PathBuf::from("/tmp/repo"));
+        workspace.set_active(0);
+        let (mut app, mut commands) = app_with_workspace(workspace);
+        let info = repo("/tmp/repo", 7);
+        app.state.repo = Some(info.clone());
+        app.state.stashes = vec![StashEntry {
+            selector: "stash@{0}".to_owned(),
+            id: "abc1234".to_owned(),
+            base: "def5678".to_owned(),
+            message: "WIP fixture".to_owned(),
+        }];
+
+        app.select_stash("stash@{0}");
+
+        assert_eq!(app.state.selected_commit.as_deref(), Some("abc1234"));
+        assert!(app.state.commit_details.is_none());
+        assert!(app.reveal_detail);
+        assert_eq!(
+            commands.try_recv().expect("stash details command").command,
+            Command::CommitDetails {
+                repo: info.id,
+                id: "abc1234".to_owned(),
+            }
+        );
+        assert_eq!(
+            app.selected_stash().map(|stash| stash.selector),
+            Some("stash@{0}".to_owned())
+        );
+    }
+
+    #[test]
+    fn compare_with_branch_opens_the_diff_dialog_and_requests_changes() {
+        let mut workspace = Workspace::default();
+        workspace.open_path(PathBuf::from("/tmp/repo"));
+        workspace.set_active(0);
+        let (mut app, mut commands) = app_with_workspace(workspace);
+        let repo = git_centola_types::RepoInfo {
+            id: RepoId(7),
+            path: PathBuf::from("/tmp/repo"),
+            git_dir: PathBuf::from("/tmp/repo/.git"),
+            name: "repo".to_owned(),
+        };
+        app.state.repo = Some(repo.clone());
+        app.state.status = Some(git_centola_types::RepoStatus {
+            branch: Some("main".to_owned()),
+            upstream: None,
+            ahead: 0,
+            behind: 0,
+            detached: false,
+            clean: true,
+            operation: None,
+            files: Vec::new(),
+        });
+
+        app.compare_with_branch("feature".to_owned());
+
+        assert!(app.dialogs.compare.open);
+        assert_eq!(app.dialogs.compare.base, "main");
+        assert_eq!(app.dialogs.compare.head, "feature");
+        assert_eq!(
+            commands.try_recv().expect("compare command").command,
+            Command::CompareChanges {
+                repo: repo.id,
+                base: "main".to_owned(),
+                head: "feature".to_owned(),
+            }
+        );
+    }
+
+    #[test]
+    fn merge_request_changes_start_a_review_and_add_an_agent_session() {
+        let mut workspace = Workspace::default();
+        workspace.open_path(PathBuf::from("/tmp/repo"));
+        workspace.set_active(0);
+        let (mut app, mut commands) = app_with_workspace(workspace);
+        let repo = git_centola_types::RepoInfo {
+            id: RepoId(7),
+            path: PathBuf::from("/tmp/repo"),
+            git_dir: PathBuf::from("/tmp/repo/.git"),
+            name: "repo".to_owned(),
+        };
+        app.state.repo = Some(repo.clone());
+        app.workspace.tabs_mut()[0].repo = Some(repo.clone());
+
+        let request_id = RequestId(41);
+        app.pending.insert(
+            request_id,
+            PendingRequest {
+                target: Some(PendingTarget::MergeRequestStart { tab: 0, iid: 7 }),
+                repo: Some(repo.id),
+            },
+        );
+        let changes = sample_changes(7);
+        let pending = app.pending.remove(&request_id);
+        app.route_review_event(
+            &Event::CommandCompleted {
+                request_id,
+                result: git_centola_types::CommandResult::ReviewChanges {
+                    changes: changes.clone(),
+                },
+            },
+            pending,
+        );
+
+        let envelope = commands.try_recv().expect("start review command");
+        assert_eq!(
+            envelope.command,
+            Command::StartReview {
+                repo: repo.id,
+                changes: Box::new(changes),
+                provider_id: None,
+                rule: None,
+            }
+        );
+
+        let pending = app.pending.remove(&envelope.request_id);
+        app.route_review_event(
+            &Event::CommandCompleted {
+                request_id: envelope.request_id,
+                result: git_centola_types::CommandResult::ReviewStarted {
+                    job: sample_job("rev-1"),
+                },
+            },
+            pending,
+        );
+        assert!(app.agent.open);
+        assert_eq!(app.agent.sessions.len(), 1);
+        assert_eq!(app.agent.sessions[0].repo, repo.id);
+        assert_eq!(app.agent.sessions[0].job_id(), Some("rev-1"));
+    }
+
+    #[test]
+    fn closing_a_running_agent_tab_pauses_its_review() {
+        let (mut app, mut commands) = app_with_workspace(Workspace::default());
+        let repo = RepoId(7);
+        app.agent.add_session(AgentSession::with_job(
+            repo,
+            sample_changes(7),
+            sample_job("rev-1"),
+        ));
+
+        app.close_agent_session(0);
+
+        assert_eq!(
+            commands.try_recv().expect("pause command").command,
+            Command::PauseReview {
+                repo,
+                job_id: "rev-1".to_owned(),
+            }
+        );
+        assert!(app.agent.sessions.is_empty());
+    }
+
+    #[test]
+    fn branch_row_opens_a_context_menu_on_right_click() {
+        use egui_kittest::{Harness, kittest::Queryable};
+
+        let (mut app, _commands) = app_with_workspace(Workspace::default());
+        app.state.refs = vec![
+            ref_info("main", "refs/heads/main", RefKind::Branch),
+            ref_info("feature", "refs/heads/feature", RefKind::Branch),
+        ];
+
+        let mut harness = Harness::builder()
+            .with_size([320.0, 240.0])
+            .allow_missing_glyphs()
+            .with_accessibility_check(false)
+            .build_ui_state(|ui, app: &mut CentolaApp| app.branches_panel(ui), app);
+        harness.run();
+
+        harness.get_by_label("main").click_secondary();
+        harness.run();
+
+        assert!(harness.query_by_label("Copy branch name").is_some());
+    }
+
+    #[test]
+    fn tag_row_opens_a_context_menu_on_right_click() {
+        use egui_kittest::{Harness, kittest::Queryable};
+
+        let (mut app, _commands) = app_with_workspace(Workspace::default());
+        app.state.refs = vec![
+            ref_info("v1.0", "refs/tags/v1.0", RefKind::Tag),
+            ref_info("v2.0", "refs/tags/v2.0", RefKind::Tag),
+        ];
+
+        let mut harness = Harness::builder()
+            .with_size([320.0, 240.0])
+            .allow_missing_glyphs()
+            .with_accessibility_check(false)
+            .build_ui_state(|ui, app: &mut CentolaApp| app.tags_panel(ui), app);
+        harness.run();
+
+        harness.get_by_label("v1.0").click_secondary();
+        harness.run();
+
+        assert!(harness.query_by_label("Copy tag name").is_some());
+    }
+
+    #[test]
+    fn submodule_row_opens_a_context_menu_on_right_click() {
+        use egui_kittest::{Harness, kittest::Queryable};
+
+        let (mut app, _commands) = app_with_workspace(Workspace::default());
+        app.state.submodules = vec![git_centola_types::SubmoduleInfo {
+            path: "vendor/lib".to_owned(),
+            id: "0123456789abcdef".to_owned(),
+            state: git_centola_types::SubmoduleState::Current,
+            describe: None,
+        }];
+
+        let mut harness = Harness::builder()
+            .with_size([320.0, 240.0])
+            .allow_missing_glyphs()
+            .with_accessibility_check(false)
+            .build_ui_state(|ui, app: &mut CentolaApp| app.submodules_panel(ui), app);
+        harness.run();
+
+        harness.get_by_label("vendor/lib").click_secondary();
+        harness.run();
+
+        assert!(harness.query_by_label("Update").is_some());
+    }
+
+    #[test]
+    fn worktree_row_opens_a_context_menu_on_right_click() {
+        use egui_kittest::{Harness, kittest::Queryable};
+
+        let (mut app, _commands) = app_with_workspace(Workspace::default());
+        app.state.worktrees = vec![WorktreeInfo {
+            path: PathBuf::from("/tmp/wt"),
+            head: Some("0123456789abcdef".to_owned()),
+            branch: Some("feature".to_owned()),
+            bare: false,
+            detached: false,
+            locked: None,
+            prunable: None,
+        }];
+
+        let mut harness = Harness::builder()
+            .with_size([600.0, 600.0])
+            .allow_missing_glyphs()
+            .with_accessibility_check(false)
+            .build_ui_state(|ui, app: &mut CentolaApp| app.worktrees_panel(ui), app);
+        harness.run();
+
+        harness.get_by_label("/tmp/wt").click_secondary();
+        harness.run();
+
+        assert!(harness.query_by_label("Open").is_some());
+        assert!(harness.query_by_label("Copy path").is_some());
+        assert!(harness.query_by_label("Remove").is_some());
+        assert!(harness.query_by_label("Force remove").is_some());
+    }
+
+    #[test]
+    fn terminal_panel_uses_the_tab_repository_without_a_worktree_selector() {
+        use egui_kittest::{Harness, kittest::Queryable};
+
+        let mut workspace = Workspace::default();
+        let index = workspace.open_repo(repo("/tmp/wt-one", 1));
+        workspace.tabs_mut()[index]
+            .terminal_failed
+            .insert(PathBuf::from("/tmp/wt-one"));
+        let (mut app, _commands) = app_with_workspace(workspace);
+        app.state.worktrees = vec![WorktreeInfo {
+            path: PathBuf::from("/tmp/wt-two"),
+            head: Some("0123456789abcdef".to_owned()),
+            branch: Some("feature".to_owned()),
+            bare: false,
+            detached: false,
+            locked: None,
+            prunable: None,
+        }];
+
+        let mut harness = Harness::builder()
+            .with_size([600.0, 600.0])
+            .allow_missing_glyphs()
+            .with_accessibility_check(false)
+            .build_ui_state(
+                |ui, app: &mut CentolaApp| app.terminal_panel(ui, index),
+                app,
+            );
+        harness.run();
+
+        assert!(harness.query_by_label("Select worktree").is_none());
+        assert!(harness.query_by_label("/tmp/wt-one").is_none());
+        assert!(harness.query_by_label("/tmp/wt-two").is_none());
+        assert!(
+            harness
+                .query_by_label("Unable to start a terminal for this repository.")
+                .is_some()
+        );
+    }
+
+    fn ref_info(name: &str, full_name: &str, kind: RefKind) -> git_centola_types::RefInfo {
+        git_centola_types::RefInfo {
+            name: name.to_owned(),
+            full_name: full_name.to_owned(),
+            target: "0123456789abcdef".to_owned(),
+            kind,
+        }
+    }
+
+    #[test]
+    fn commit_file_numbers_use_green_and_red() {
+        let job = change_count_job(
+            "src/main.rs",
+            ChangeCounts {
+                additions: 3,
+                deletions: 1,
+                binary: false,
+            },
+            crate::widgets::diff::ChangeCountWidths {
+                additions: 1,
+                numbers: 5,
+            },
+            &egui::FontId::monospace(12.0),
+            egui::Color32::WHITE,
+            egui::Color32::GREEN,
+            egui::Color32::RED,
+        );
+        let added = egui::Color32::GREEN;
+        let deleted = egui::Color32::RED;
+        let sections: Vec<(&str, egui::Color32)> = job
+            .sections
+            .iter()
+            .map(|section| {
+                (
+                    &job.text[section.byte_range.start.0..section.byte_range.end.0],
+                    section.format.color,
+                )
+            })
+            .collect();
+        assert_eq!(sections[0], ("+3", added));
+        assert_eq!(sections[2], ("-1", deleted));
+    }
+    #[test]
+    fn refresh_bursts_are_coalesced() {
+        let (mut app, mut commands) = app_with_workspace(Workspace::default());
+        app.state.repo = Some(git_centola_types::RepoInfo {
+            id: RepoId(1),
+            path: std::path::PathBuf::from("/tmp/repo"),
+            git_dir: std::path::PathBuf::from("/tmp/repo/.git"),
+            name: "repo".to_owned(),
+        });
+
+        app.refresh();
+        let mut sent = 0;
+        while commands.try_recv().is_ok() {
+            sent += 1;
+        }
+        assert_eq!(sent, 10, "initial refresh sends one batch");
+
+        app.refresh();
+        assert!(
+            commands.try_recv().is_err(),
+            "a refresh inside the debounce window must be coalesced"
+        );
+        assert!(app.refresh_pending);
+    }
+}

@@ -1,0 +1,15 @@
+---
+source: crates/git-centola-backend/tests/walking_skeleton.rs
+expression: stashes
+---
+{
+  "type": "stashes",
+  "stashes": [
+    {
+      "selector": "stash@{0}",
+      "id": "92a6afe17abe88906cc52f122c927348b3cb6649",
+      "base": "6e5cd4e5818c4413e0660f6c8dec0cb91a6a4532",
+      "message": "On main: WIP fixture"
+    }
+  ]
+}

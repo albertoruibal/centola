@@ -1,0 +1,88 @@
+---
+source: crates/git-centola-backend/src/review_jobs.rs
+expression: stored
+---
+{
+  "id": "revtest",
+  "repoPath": "/tmp/repo",
+  "createdAt": 1,
+  "updatedAt": 2,
+  "batchIndex": 0,
+  "batches": [
+    [
+      0
+    ]
+  ],
+  "budget": 4096,
+  "changes": {
+    "diffRefs": {
+      "baseSha": "b4886c2757829cc30f0b6e255c95b27bb2bbcc86",
+      "headSha": "b4886c2757829cc30f0b6e255c95b27bb2bbcc86",
+      "startSha": ""
+    },
+    "files": [
+      {
+        "deletedFile": false,
+        "diff": "@@ -1 +1 @@\n one\n",
+        "newFile": false,
+        "newPath": "a.txt",
+        "oldPath": "a.txt",
+        "renamedFile": false
+      }
+    ],
+    "forge": "gitlab",
+    "mr": {
+      "author": "Ada",
+      "draft": false,
+      "iid": 7,
+      "sourceBranch": "feature",
+      "state": "opened",
+      "targetBranch": "main",
+      "title": "Feature",
+      "updatedAt": "",
+      "webUrl": ""
+    }
+  },
+  "checkpoint": null,
+  "job": {
+    "batchIndex": 1,
+    "batchStep": 1,
+    "batchTotal": 1,
+    "comments": [
+      {
+        "body": "Check this",
+        "discussionId": null,
+        "error": null,
+        "filePath": "a.txt",
+        "id": "c1",
+        "newLine": 1,
+        "oldLine": null,
+        "severity": "warning",
+        "stage": "parsed",
+        "status": "pending"
+      }
+    ],
+    "error": null,
+    "id": "revtest",
+    "llmDurationMs": 0,
+    "prompts": [],
+    "stalledBatch": null,
+    "state": "paused",
+    "trace": []
+  },
+  "providerId": "p1",
+  "rule": {
+    "batch_by_file": true,
+    "comment_prefix": "",
+    "ignore_globs": [
+      "**/dist/**",
+      "**/node_modules/**",
+      "**/*.lock",
+      "**/*.min.js"
+    ],
+    "instructions": "You are a careful senior reviewer. Focus on correctness, security, and maintainability. Point to concrete lines and explain the risk. Avoid style nitpicks unless they hide a bug.",
+    "max_comments": 0,
+    "severity_threshold": "info"
+  },
+  "tokenDrift": 1.0
+}

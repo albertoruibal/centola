@@ -1,0 +1,398 @@
+use serde::{Deserialize, Deserializer, Serialize};
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReviewSeverity {
+    #[default]
+    Info,
+    Warning,
+    Error,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ReviewRule {
+    pub instructions: String,
+    pub comment_prefix: String,
+    pub severity_threshold: ReviewSeverity,
+    pub ignore_globs: Vec<String>,
+    pub max_comments: u32,
+    pub batch_by_file: bool,
+}
+
+impl Default for ReviewRule {
+    fn default() -> Self {
+        Self {
+            instructions: "You are a careful senior reviewer. Focus on correctness, security, and \
+                           maintainability. Point to concrete lines and explain the risk. Avoid \
+                           style nitpicks unless they hide a bug."
+                .to_owned(),
+            comment_prefix: String::new(),
+            severity_threshold: ReviewSeverity::Info,
+            ignore_globs: vec![
+                "**/dist/**".to_owned(),
+                "**/node_modules/**".to_owned(),
+                "**/*.lock".to_owned(),
+                "**/*.min.js".to_owned(),
+            ],
+            max_comments: 0,
+            batch_by_file: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CommitRule {
+    pub instructions: String,
+    pub include_history: bool,
+    pub max_diff_chars: u32,
+}
+
+impl Default for CommitRule {
+    fn default() -> Self {
+        Self {
+            instructions: "Write a clear, conventional commit message for the staged changes. Use \
+                           the imperative mood in the subject line, keep it under 72 characters, \
+                           and add a short body only when the change needs explaining. Describe \
+                           what changed and why."
+                .to_owned(),
+            include_history: true,
+            max_diff_chars: 12_000,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ForgeKind {
+    GitLab,
+    GitHub,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ForgePreference {
+    #[default]
+    Auto,
+    GitLab,
+    GitHub,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DiffView {
+    #[default]
+    Unified,
+    Split,
+}
+
+impl DiffView {
+    pub fn label(self) -> &'static str {
+        match self {
+            DiffView::Unified => "Unified",
+            DiffView::Split => "Split",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Theme {
+    #[default]
+    System,
+    Light,
+    Dark,
+    Midnight,
+    Dracula,
+    Nord,
+    Gruvbox,
+    Solarized,
+    Phosphor,
+    TokyoNight,
+    Catppuccin,
+    OneDark,
+    Monokai,
+    RosePine,
+    Everforest,
+    Synthwave,
+    AyuDark,
+}
+
+impl Theme {
+    pub const ALL: [Theme; 17] = [
+        Theme::System,
+        Theme::Light,
+        Theme::Dark,
+        Theme::Midnight,
+        Theme::Dracula,
+        Theme::Nord,
+        Theme::Gruvbox,
+        Theme::Solarized,
+        Theme::Phosphor,
+        Theme::TokyoNight,
+        Theme::Catppuccin,
+        Theme::OneDark,
+        Theme::Monokai,
+        Theme::RosePine,
+        Theme::Everforest,
+        Theme::Synthwave,
+        Theme::AyuDark,
+    ];
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AiModelInfo {
+    pub id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub context_window: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_tokens: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ForgeInfo {
+    pub kind: ForgeKind,
+    pub label: String,
+    pub short_label: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PublicProvider {
+    pub id: String,
+    pub name: String,
+    pub base_url: String,
+    pub model: String,
+    pub has_key: bool,
+    pub context_window: u32,
+    pub max_tokens: u32,
+    pub temperature: f64,
+    pub tool_result_chars: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PublicAiSettings {
+    pub providers: Vec<PublicProvider>,
+    pub active_provider_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PublicGitLab {
+    pub base_url: String,
+    pub has_token: bool,
+    pub project_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PublicGitHub {
+    pub base_url: String,
+    pub has_token: bool,
+    pub repo: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PublicUiSettings {
+    pub theme: Theme,
+    pub diff_view: DiffView,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PublicSettings {
+    pub ui: PublicUiSettings,
+    pub ai: PublicAiSettings,
+    pub review: ReviewRule,
+    pub commit: CommitRule,
+    pub gitlab: PublicGitLab,
+    pub github: PublicGitHub,
+    pub forge: ForgePreference,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ReviewRulePatch {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub instructions: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub comment_prefix: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub severity_threshold: Option<ReviewSeverity>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ignore_globs: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_comments: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub batch_by_file: Option<bool>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CommitRulePatch {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub instructions: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub include_history: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_diff_chars: Option<u32>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SettingsPatch {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ui: Option<UiSettingsPatch>,
+    /// Legacy alias for `ui.theme`; ignored when `ui.theme` is present.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub theme: Option<Theme>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ai: Option<AiSettingsPatch>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub review: Option<ReviewRulePatch>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub commit: Option<CommitRulePatch>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gitlab: Option<GitLabPatch>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub github: Option<GitHubPatch>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub forge: Option<ForgePreference>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UiSettingsPatch {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub theme: Option<Theme>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub diff_view: Option<DiffView>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AiSettingsPatch {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub providers: Option<Vec<ProviderPatch>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "double_option"
+    )]
+    pub active_provider_id: Option<Option<String>>,
+}
+
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProviderPatch {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub base_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// Omitted preserves the stored secret; an explicit empty string clears it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub api_key: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub context_window: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_tokens: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub temperature: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tool_result_chars: Option<u32>,
+}
+
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GitLabPatch {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub base_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<String>,
+}
+
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GitHubPatch {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub base_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repo: Option<String>,
+}
+
+const REDACTED: &str = "<redacted>";
+
+impl std::fmt::Debug for ProviderPatch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ProviderPatch")
+            .field("id", &self.id)
+            .field("name", &self.name)
+            .field("base_url", &self.base_url)
+            .field("model", &self.model)
+            .field("api_key", &self.api_key.as_ref().map(|_| REDACTED))
+            .field("context_window", &self.context_window)
+            .field("max_tokens", &self.max_tokens)
+            .field("temperature", &self.temperature)
+            .field("tool_result_chars", &self.tool_result_chars)
+            .finish()
+    }
+}
+
+impl std::fmt::Debug for GitLabPatch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GitLabPatch")
+            .field("base_url", &self.base_url)
+            .field("token", &self.token.as_ref().map(|_| REDACTED))
+            .field("project_id", &self.project_id)
+            .finish()
+    }
+}
+
+impl std::fmt::Debug for GitHubPatch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GitHubPatch")
+            .field("base_url", &self.base_url)
+            .field("token", &self.token.as_ref().map(|_| REDACTED))
+            .field("repo", &self.repo)
+            .finish()
+    }
+}
+
+fn double_option<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(deserializer).map(Some)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_patch_round_trip_is_a_no_op() {
+        let encoded = serde_json::to_string(&SettingsPatch::default()).expect("serialize");
+        assert_eq!(encoded, "{}");
+        let decoded: SettingsPatch = serde_json::from_str(&encoded).expect("deserialize");
+        assert_eq!(decoded, SettingsPatch::default());
+    }
+
+    #[test]
+    fn clearing_active_provider_still_round_trips_as_null() {
+        let patch = AiSettingsPatch {
+            active_provider_id: Some(None),
+            ..AiSettingsPatch::default()
+        };
+        let encoded = serde_json::to_string(&patch).expect("serialize");
+        assert!(encoded.contains("\"active_provider_id\":null"), "{encoded}");
+        let decoded: AiSettingsPatch = serde_json::from_str(&encoded).expect("deserialize");
+        assert_eq!(decoded.active_provider_id, Some(None));
+    }
+}

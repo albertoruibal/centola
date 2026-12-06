@@ -1,0 +1,436 @@
+use egui_kittest::{Harness, kittest::Queryable};
+use git_centola_types::{
+    DiffRefs, ForgeKind, RepoId, ReviewChanges, ReviewComment, ReviewCommentStage,
+    ReviewCommentStatus, ReviewFile, ReviewJob, ReviewJobState, ReviewRequest, ReviewSession,
+    ReviewSeverity,
+};
+use git_centola_ui::review::{AgentSession, AgentWindowResponse, AgentWindowState, ReviewPanelTab};
+use git_centola_ui::widgets::diff::DiffViewer;
+
+fn changes() -> ReviewChanges {
+    ReviewChanges {
+        forge: ForgeKind::GitLab,
+        mr: ReviewRequest {
+            iid: 7,
+            title: "Fix the thing".to_owned(),
+            author: "Ada".to_owned(),
+            source_branch: "feature".to_owned(),
+            target_branch: "main".to_owned(),
+            state: "opened".to_owned(),
+            web_url: String::new(),
+            updated_at: String::new(),
+            draft: false,
+        },
+        files: vec![ReviewFile {
+            old_path: "src/lib.rs".to_owned(),
+            new_path: "src/lib.rs".to_owned(),
+            new_file: false,
+            deleted_file: false,
+            renamed_file: false,
+            diff: "diff --git a/src/lib.rs b/src/lib.rs".to_owned(),
+            binary: None,
+            is_submodule: None,
+        }],
+        diff_refs: DiffRefs {
+            base_sha: "a".repeat(40),
+            head_sha: "b".repeat(40),
+            start_sha: "a".repeat(40),
+        },
+        commit: None,
+        compare: None,
+    }
+}
+
+fn job(state: ReviewJobState) -> ReviewJob {
+    ReviewJob {
+        id: "session-1".to_owned(),
+        state,
+        batch_index: 0,
+        batch_total: 1,
+        batch_step: 0,
+        trace: Vec::new(),
+        prompts: Vec::new(),
+        llm_duration_ms: 0,
+        comments: vec![],
+        error: None,
+        stalled_batch: None,
+    }
+}
+
+fn controls(state: ReviewJobState) -> (bool, bool, bool) {
+    let mut window = AgentWindowState::default();
+    window.add_session(AgentSession::with_job(RepoId(1), changes(), job(state)));
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (AgentWindowState, DiffViewer)| {
+                let _ = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+            },
+            (window, DiffViewer::default()),
+        );
+    harness.run_steps(2);
+    (
+        harness.query_by_label("Pause").is_some(),
+        harness.query_by_label("Resume").is_some(),
+        harness.query_by_label("Model log").is_some(),
+    )
+}
+
+#[test]
+fn session_controls_follow_the_review_state() {
+    for state in [
+        ReviewJobState::Running,
+        ReviewJobState::Paused,
+        ReviewJobState::Error,
+        ReviewJobState::Done,
+        ReviewJobState::Cancelled,
+    ] {
+        let running = state == ReviewJobState::Running;
+        let (pause, resume, model_log) = controls(state);
+        assert_eq!(pause, running, "{state:?}");
+        assert_eq!(resume, !running, "{state:?}");
+        assert!(model_log, "{state:?}");
+    }
+}
+
+fn saved_session(id: &str) -> ReviewSession {
+    ReviewSession {
+        id: id.to_owned(),
+        iid: 7,
+        title: "Fix the thing".to_owned(),
+        state: ReviewJobState::Done,
+        updated_at: 1_700_000_000,
+        provider_id: None,
+        comment_count: 3,
+        batch_index: 1,
+        batch_total: 1,
+        llm_duration_ms: 0,
+        forge: ForgeKind::GitLab,
+        commit: None,
+        compare: None,
+    }
+}
+
+fn saved_sessions_harness(
+    saved_open: bool,
+) -> Harness<'static, (AgentWindowState, DiffViewer, AgentWindowResponse)> {
+    let window = AgentWindowState {
+        open: true,
+        saved_open,
+        saved_repo: Some(RepoId(1)),
+        saved_sessions: vec![saved_session("session-1")],
+        ..AgentWindowState::default()
+    };
+    Harness::builder()
+        .with_size([1000.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (AgentWindowState, DiffViewer, AgentWindowResponse)| {
+                let response = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+                if response.load_session.is_some() {
+                    state.2.load_session = response.load_session;
+                }
+                if response.delete_session.is_some() {
+                    state.2.delete_session = response.delete_session;
+                }
+                state.2.refresh_sessions |= response.refresh_sessions;
+                state.2.session_actions.extend(response.session_actions);
+                if response.close_session.is_some() {
+                    state.2.close_session = response.close_session;
+                }
+            },
+            (
+                window,
+                DiffViewer::default(),
+                AgentWindowResponse::default(),
+            ),
+        )
+}
+
+#[test]
+fn active_session_status_appears_in_the_status_bar() {
+    let mut window = AgentWindowState::default();
+    window.add_session(AgentSession::with_job(
+        RepoId(1),
+        changes(),
+        job(ReviewJobState::Running),
+    ));
+    window.sessions[0].status = "posted 2 comment(s)".to_owned();
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (AgentWindowState, DiffViewer)| {
+                let _ = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+            },
+            (window, DiffViewer::default()),
+        );
+    harness.run_steps(2);
+    assert!(harness.query_by_label("posted 2 comment(s)").is_some());
+}
+
+#[test]
+fn saved_sessions_dialog_lists_sessions_in_a_table() {
+    let mut harness = saved_sessions_harness(true);
+    harness.run_steps(2);
+    assert!(harness.query_by_label("Fix the thing").is_some());
+    assert!(harness.query_by_label("1 saved session(s)").is_some());
+}
+
+#[test]
+fn saved_sessions_dialog_opens_and_deletes_rows() {
+    let mut harness = saved_sessions_harness(true);
+    harness.run_steps(2);
+
+    harness.get_by_label("Open").click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().2.load_session.as_deref(), Some("session-1"));
+    assert!(!harness.state().0.saved_open);
+
+    harness.state_mut().0.saved_open = true;
+    harness.run_steps(2);
+    harness.get_by_label("Delete").click();
+    harness.run_steps(2);
+    assert_eq!(
+        harness.state().2.delete_session.as_deref(),
+        Some("session-1")
+    );
+    assert_eq!(
+        harness.state().0.pending_delete.as_deref(),
+        Some("session-1")
+    );
+}
+
+#[test]
+fn plus_icon_opens_the_saved_sessions_dialog() {
+    let mut harness = saved_sessions_harness(false);
+    harness.run_steps(2);
+    assert!(!harness.state().0.saved_open);
+
+    harness.get_by_label("Saved sessions").click();
+    harness.run_steps(2);
+    assert!(harness.state().0.saved_open);
+    assert!(harness.query_by_label("session-1").is_some());
+}
+
+#[test]
+fn saved_sessions_dialog_fits_small_windows_and_exposes_close_button() {
+    let sessions = (0..20)
+        .map(|index| ReviewSession {
+            id: format!("review-session-{index}-{}", "x".repeat(80)),
+            title: "A long merge request title that must not stretch the dialog past the window"
+                .to_owned(),
+            ..saved_session("session")
+        })
+        .collect();
+    let window = AgentWindowState {
+        open: true,
+        saved_open: true,
+        saved_repo: Some(RepoId(1)),
+        saved_sessions: sessions,
+        ..AgentWindowState::default()
+    };
+    let mut harness = Harness::builder()
+        .with_size([960.0, 600.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (AgentWindowState, DiffViewer)| {
+                let _ = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+            },
+            (window, DiffViewer::default()),
+        );
+    harness.run_steps(3);
+
+    let modal = harness
+        .ctx
+        .memory(|memory| memory.area_rect(egui::Id::unique("agent-saved-sessions")))
+        .expect("saved sessions modal");
+    assert!(
+        modal.left() >= 0.0 && modal.right() <= 960.0,
+        "dialog overflows horizontally: {modal:?}"
+    );
+    assert!(
+        modal.top() >= 0.0 && modal.bottom() <= 600.0,
+        "dialog overflows vertically: {modal:?}"
+    );
+
+    let close = harness.get_by_label("Close dialog");
+    let close_rect = close.rect();
+    assert!(
+        close_rect.top() >= 0.0 && close_rect.right() <= 960.0,
+        "close button is off screen: {close_rect:?}"
+    );
+    assert!(
+        (close_rect.right() - modal.right()).abs() < 40.0,
+        "close button is not at the top right: modal={modal:?} close={close_rect:?}"
+    );
+
+    close.click();
+    harness.run_steps(2);
+    assert!(!harness.state().0.saved_open);
+}
+
+#[test]
+fn saved_sessions_table_fills_the_dialog_and_clips_long_titles() {
+    let title = "A very long merge request title that cannot possibly fit in a single table column";
+    let window = AgentWindowState {
+        open: true,
+        saved_open: true,
+        saved_repo: Some(RepoId(1)),
+        saved_sessions: vec![ReviewSession {
+            title: title.to_owned(),
+            ..saved_session("session-1")
+        }],
+        ..AgentWindowState::default()
+    };
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (AgentWindowState, DiffViewer)| {
+                let _ = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+            },
+            (window, DiffViewer::default()),
+        );
+    harness.run_steps(3);
+
+    let modal = harness
+        .ctx
+        .memory(|memory| memory.area_rect(egui::Id::unique("agent-saved-sessions")))
+        .expect("saved sessions modal");
+    let delete = harness.get_by_label("Delete").rect();
+    let title = harness.query_by_label(title).expect("title cell").rect();
+    assert!(
+        delete.right() > modal.right() - 40.0,
+        "table does not reach the dialog edge: modal={modal:?} delete={delete:?}"
+    );
+    assert!(
+        title.right() < delete.left(),
+        "title overlaps the actions: title={title:?} delete={delete:?}"
+    );
+    assert!(
+        title.width() < modal.width() * 0.5,
+        "long title was not clipped: title={title:?} modal={modal:?}"
+    );
+}
+
+#[test]
+fn agent_comments_show_the_code_they_target() {
+    let mut changes = changes();
+    changes.files[0].diff = "diff --git a/src/lib.rs b/src/lib.rs\n--- a/src/lib.rs\n+++ b/src/lib.rs\n@@ -1,3 +1,4 @@\n fn main() {\n+    let answer = 42;\n     println!(\"{answer}\");\n }\n"
+        .to_owned();
+    let mut job = job(ReviewJobState::Done);
+    job.comments = vec![ReviewComment {
+        id: "c1".to_owned(),
+        file_path: "src/lib.rs".to_owned(),
+        old_line: None,
+        new_line: Some(2),
+        severity: ReviewSeverity::Warning,
+        body: "Check this".to_owned(),
+        status: ReviewCommentStatus::Pending,
+        stage: ReviewCommentStage::Parsed,
+        hidden: false,
+        discussion_id: None,
+        error: None,
+    }];
+    let mut session = AgentSession::with_job(RepoId(1), changes, job);
+    session.panel = ReviewPanelTab::Comments;
+    let mut window = AgentWindowState::default();
+    window.add_session(session);
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (AgentWindowState, DiffViewer)| {
+                let _ = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+            },
+            (window, DiffViewer::default()),
+        );
+    harness.run_steps(3);
+    assert!(
+        harness.query_by_label_contains("let answer = 42").is_some(),
+        "comment should show the code it targets"
+    );
+}
+
+fn agent_window_rect(harness: &Harness<'_, (AgentWindowState, DiffViewer)>) -> egui::Rect {
+    harness
+        .ctx
+        .memory(|memory| memory.area_rect(egui::Id::unique("centola-agent")))
+        .expect("agent window")
+}
+
+fn agent_window_harness() -> Harness<'static, (AgentWindowState, DiffViewer)> {
+    let mut window = AgentWindowState::default();
+    window.add_session(AgentSession::with_job(
+        RepoId(1),
+        changes(),
+        job(ReviewJobState::Done),
+    ));
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (AgentWindowState, DiffViewer)| {
+                let _ = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+            },
+            (window, DiffViewer::default()),
+        );
+    harness.run_steps(2);
+    harness
+}
+
+#[test]
+fn dragging_a_file_name_does_not_move_the_agent_window() {
+    let mut harness = agent_window_harness();
+    let before = agent_window_rect(&harness);
+    let start = harness
+        .query_all_by_label_contains("src/lib.rs")
+        .next()
+        .expect("file name")
+        .rect()
+        .center();
+    let end = start + egui::vec2(60.0, 40.0);
+    harness.hover_at(start);
+    harness.step();
+    harness.drag_at(start);
+    harness.step();
+    harness.hover_at(start + egui::vec2(20.0, 15.0));
+    harness.step();
+    harness.hover_at(end);
+    harness.step();
+    harness.drop_at(end);
+    harness.run();
+    assert_eq!(agent_window_rect(&harness).min, before.min);
+}
+
+#[test]
+fn dragging_the_agent_header_moves_the_window() {
+    let mut harness = agent_window_harness();
+    let before = agent_window_rect(&harness);
+    let start = harness.get_by_label("Axente Centola").rect().center();
+    let end = start + egui::vec2(60.0, 40.0);
+    harness.hover_at(start);
+    harness.step();
+    harness.drag_at(start);
+    harness.step();
+    harness.hover_at(start + egui::vec2(20.0, 15.0));
+    harness.step();
+    harness.hover_at(end);
+    harness.step();
+    harness.drop_at(end);
+    harness.run();
+    let after = agent_window_rect(&harness);
+    assert!(
+        after.min.x > before.min.x && after.min.y > before.min.y,
+        "window did not move: {before:?} -> {after:?}"
+    );
+}

@@ -1,0 +1,789 @@
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+pub use git_centola_types::Theme;
+
+use git_centola_types::{
+    CommitRule, DiffView, ForgePreference, PublicAiSettings, PublicGitHub, PublicGitLab,
+    PublicProvider, PublicSettings, PublicUiSettings, ReviewRule, SettingsPatch,
+};
+
+use crate::paths::AppPaths;
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub ui: UiSettings,
+    pub ai: AiSettings,
+    pub review: ReviewRule,
+    pub commit: CommitRule,
+    pub gitlab: GitLabSettings,
+    pub github: GitHubSettings,
+    pub forge: ForgePreference,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AiSettings {
+    pub providers: Vec<StoredProvider>,
+    pub active_provider_id: Option<String>,
+}
+
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StoredProvider {
+    pub id: String,
+    pub name: String,
+    pub base_url: String,
+    pub model: String,
+    pub api_key: String,
+    pub context_window: u32,
+    pub max_tokens: u32,
+    pub temperature: f64,
+    pub tool_result_chars: u32,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GitLabSettings {
+    pub base_url: String,
+    pub token: String,
+    pub project_id: String,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GitHubSettings {
+    pub base_url: String,
+    pub token: String,
+    pub repo: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UiSettings {
+    pub theme: Theme,
+    pub diff_view: DiffView,
+    pub recent_repos: Vec<PathBuf>,
+}
+
+impl Default for StoredProvider {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: "Local model".to_owned(),
+            base_url: "http://localhost:11434/v1".to_owned(),
+            model: String::new(),
+            api_key: String::new(),
+            context_window: 8192,
+            max_tokens: 1024,
+            temperature: 0.1,
+            tool_result_chars: 2048,
+        }
+    }
+}
+
+impl Default for GitLabSettings {
+    fn default() -> Self {
+        Self {
+            base_url: "https://gitlab.com".to_owned(),
+            token: String::new(),
+            project_id: String::new(),
+        }
+    }
+}
+
+impl Default for GitHubSettings {
+    fn default() -> Self {
+        Self {
+            base_url: "https://api.github.com".to_owned(),
+            token: String::new(),
+            repo: String::new(),
+        }
+    }
+}
+
+const REDACTED: &str = "<redacted>";
+
+impl std::fmt::Debug for StoredProvider {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StoredProvider")
+            .field("id", &self.id)
+            .field("name", &self.name)
+            .field("base_url", &self.base_url)
+            .field("model", &self.model)
+            .field("api_key", &REDACTED)
+            .field("context_window", &self.context_window)
+            .field("max_tokens", &self.max_tokens)
+            .field("temperature", &self.temperature)
+            .field("tool_result_chars", &self.tool_result_chars)
+            .finish()
+    }
+}
+
+impl std::fmt::Debug for GitLabSettings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GitLabSettings")
+            .field("base_url", &self.base_url)
+            .field("token", &REDACTED)
+            .field("project_id", &self.project_id)
+            .finish()
+    }
+}
+
+impl std::fmt::Debug for GitHubSettings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GitHubSettings")
+            .field("base_url", &self.base_url)
+            .field("token", &REDACTED)
+            .field("repo", &self.repo)
+            .finish()
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ConfigError {
+    #[error("failed to read or write settings: {0}")]
+    Io(#[from] io::Error),
+    #[error("settings file is not valid JSON: {0}")]
+    Json(#[from] serde_json::Error),
+}
+
+impl Settings {
+    pub fn load(paths: &AppPaths) -> Result<Self, ConfigError> {
+        Self::load_from(paths.config_file())
+    }
+
+    pub fn load_from(path: impl AsRef<Path>) -> Result<Self, ConfigError> {
+        let path = path.as_ref();
+        let bytes = match fs::read(path) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Self::default()),
+            Err(error) => return Err(error.into()),
+        };
+        match serde_json::from_slice(&bytes) {
+            Ok(settings) => Ok(settings),
+            Err(error) => {
+                // A corrupt config should not prevent the app from starting.
+                // Preserve the broken file for inspection and fall back to
+                // defaults so the user can recover from the UI.
+                let timestamp = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|duration| duration.as_secs())
+                    .unwrap_or(0);
+                let file_name = path
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| "config.json".to_owned());
+                let broken = path.with_file_name(format!("{file_name}.broken-{timestamp}"));
+                if let Err(rename_error) = fs::rename(path, &broken) {
+                    eprintln!(
+                        "warning: could not preserve corrupt settings file {}: {rename_error}",
+                        path.display()
+                    );
+                } else {
+                    eprintln!(
+                        "warning: settings file {} was corrupt ({error}); moved to {} and loaded defaults",
+                        path.display(),
+                        broken.display()
+                    );
+                }
+                Ok(Self::default())
+            }
+        }
+    }
+
+    pub fn save(&self, paths: &AppPaths) -> Result<(), ConfigError> {
+        self.save_to(paths.config_file())
+    }
+
+    pub fn save_to(&self, path: impl AsRef<Path>) -> Result<(), ConfigError> {
+        let path = path.as_ref();
+        let parent = path.parent().ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidInput, "config path has no parent")
+        })?;
+        fs::create_dir_all(parent)?;
+
+        let temp_path = path.with_extension(format!("json.tmp.{}", std::process::id()));
+        let bytes = serde_json::to_vec_pretty(self)?;
+        fs::write(&temp_path, bytes)?;
+        restrict_file_permissions(&temp_path)?;
+
+        if let Err(error) = fs::rename(&temp_path, path) {
+            if error.kind() == io::ErrorKind::AlreadyExists {
+                fs::remove_file(path)?;
+                fs::rename(&temp_path, path)?;
+            } else {
+                let _ = fs::remove_file(&temp_path);
+                return Err(error.into());
+            }
+        }
+        Ok(())
+    }
+
+    /// Merge a partial settings patch, preserving omitted secrets.
+    pub fn apply_patch(&mut self, patch: SettingsPatch) {
+        let mut ui_theme = None;
+        if let Some(ui) = patch.ui {
+            ui_theme = ui.theme;
+            if let Some(diff_view) = ui.diff_view {
+                self.ui.diff_view = diff_view;
+            }
+        }
+        // `ui.theme` is the more specific form; the legacy top-level `theme`
+        // only applies when the nested value is absent.
+        if let Some(theme) = ui_theme.or(patch.theme) {
+            self.ui.theme = theme;
+        }
+
+        if let Some(ai) = patch.ai {
+            if let Some(providers) = ai.providers {
+                let existing: std::collections::HashMap<String, StoredProvider> = self
+                    .ai
+                    .providers
+                    .drain(..)
+                    .map(|p| (p.id.clone(), p))
+                    .collect();
+                let mut next: Vec<StoredProvider> = Vec::new();
+                for incoming in providers {
+                    let id = incoming
+                        .id
+                        .filter(|id| !id.is_empty())
+                        .unwrap_or_else(|| new_provider_id(&next));
+                    let previous = existing.get(&id).cloned().unwrap_or_default();
+                    next.push(StoredProvider {
+                        id,
+                        name: incoming.name.unwrap_or(previous.name),
+                        base_url: strip_trailing_slashes(
+                            incoming.base_url.unwrap_or(previous.base_url),
+                        ),
+                        model: incoming.model.unwrap_or(previous.model),
+                        api_key: incoming.api_key.unwrap_or(previous.api_key),
+                        context_window: int_with_min(
+                            incoming.context_window,
+                            previous.context_window,
+                            512,
+                        ),
+                        max_tokens: incoming.max_tokens.unwrap_or(previous.max_tokens),
+                        temperature: incoming.temperature.unwrap_or(previous.temperature),
+                        tool_result_chars: incoming
+                            .tool_result_chars
+                            .unwrap_or(previous.tool_result_chars),
+                    });
+                }
+                self.ai.providers = next;
+            }
+
+            if let Some(active) = ai.active_provider_id {
+                let wanted = active.unwrap_or_default();
+                self.ai.active_provider_id = if !wanted.is_empty()
+                    && self
+                        .ai
+                        .providers
+                        .iter()
+                        .any(|provider| provider.id == wanted)
+                {
+                    Some(wanted)
+                } else {
+                    None
+                };
+            }
+            if self.ai.active_provider_id.is_none() {
+                self.ai.active_provider_id = self
+                    .ai
+                    .providers
+                    .first()
+                    .map(|provider| provider.id.clone());
+            }
+        }
+
+        if let Some(review) = patch.review {
+            if let Some(instructions) = review.instructions {
+                self.review.instructions = instructions;
+            }
+            if let Some(comment_prefix) = review.comment_prefix {
+                self.review.comment_prefix = comment_prefix;
+            }
+            if let Some(severity_threshold) = review.severity_threshold {
+                self.review.severity_threshold = severity_threshold;
+            }
+            if let Some(ignore_globs) = review.ignore_globs {
+                self.review.ignore_globs = ignore_globs;
+            }
+            if let Some(max_comments) = review.max_comments {
+                self.review.max_comments = max_comments;
+            }
+            if let Some(batch_by_file) = review.batch_by_file {
+                self.review.batch_by_file = batch_by_file;
+            }
+        }
+        if let Some(commit) = patch.commit {
+            if let Some(instructions) = commit.instructions {
+                self.commit.instructions = instructions;
+            }
+            if let Some(include_history) = commit.include_history {
+                self.commit.include_history = include_history;
+            }
+            if let Some(max_diff_chars) = commit.max_diff_chars {
+                self.commit.max_diff_chars = max_diff_chars;
+            }
+        }
+
+        if let Some(gitlab) = patch.gitlab {
+            if let Some(base_url) = gitlab.base_url {
+                let base_url = strip_trailing_slashes(base_url);
+                if !base_url.is_empty() {
+                    self.gitlab.base_url = base_url;
+                }
+            }
+            if let Some(token) = gitlab.token {
+                self.gitlab.token = token;
+            }
+            if let Some(project_id) = gitlab.project_id {
+                self.gitlab.project_id = project_id;
+            }
+        }
+
+        if let Some(github) = patch.github {
+            if let Some(base_url) = github.base_url {
+                let base_url = strip_trailing_slashes(base_url);
+                if !base_url.is_empty() {
+                    self.github.base_url = base_url;
+                }
+            }
+            if let Some(token) = github.token {
+                self.github.token = token;
+            }
+            if let Some(repo) = github.repo {
+                self.github.repo = repo;
+            }
+        }
+
+        if let Some(forge) = patch.forge {
+            self.forge = forge;
+        }
+    }
+
+    /// The settings as exposed to the UI, with every secret masked.
+    pub fn public(&self) -> PublicSettings {
+        self.public_with_env(|key| std::env::var(key).ok())
+    }
+
+    pub fn public_with_env<F>(&self, mut env: F) -> PublicSettings
+    where
+        F: FnMut(&str) -> Option<String>,
+    {
+        let ai_key = env_non_empty(&mut env, "CENTOLA_AI_API_KEY");
+        let gitlab_token = env_non_empty(&mut env, "CENTOLA_GITLAB_TOKEN");
+        let github_token = env_non_empty(&mut env, "CENTOLA_GITHUB_TOKEN");
+
+        PublicSettings {
+            ui: PublicUiSettings {
+                theme: self.ui.theme,
+                diff_view: self.ui.diff_view,
+            },
+            ai: PublicAiSettings {
+                providers: self
+                    .ai
+                    .providers
+                    .iter()
+                    .map(|provider| PublicProvider {
+                        id: provider.id.clone(),
+                        name: provider.name.clone(),
+                        base_url: provider.base_url.clone(),
+                        model: provider.model.clone(),
+                        has_key: !provider.api_key.is_empty() || ai_key.is_some(),
+                        context_window: provider.context_window,
+                        max_tokens: provider.max_tokens,
+                        temperature: provider.temperature,
+                        tool_result_chars: provider.tool_result_chars,
+                    })
+                    .collect(),
+                active_provider_id: self.ai.active_provider_id.clone(),
+            },
+            review: self.review.clone(),
+            commit: self.commit.clone(),
+            gitlab: PublicGitLab {
+                base_url: self.gitlab.base_url.clone(),
+                has_token: !self.gitlab.token.is_empty() || gitlab_token.is_some(),
+                project_id: self.gitlab.project_id.clone(),
+            },
+            github: PublicGitHub {
+                base_url: self.github.base_url.clone(),
+                has_token: !self.github.token.is_empty() || github_token.is_some(),
+                repo: self.github.repo.clone(),
+            },
+            forge: self.forge,
+        }
+    }
+
+    pub fn provider_by_id(&self, id: &str) -> Option<&StoredProvider> {
+        self.ai.providers.iter().find(|provider| provider.id == id)
+    }
+
+    /// Resolve an explicit provider id, falling back to the active provider.
+    pub fn resolve_provider(&self, id: Option<&str>) -> Option<&StoredProvider> {
+        match id {
+            Some(id) => self.provider_by_id(id).or_else(|| self.active_provider()),
+            None => self.active_provider(),
+        }
+    }
+
+    pub fn active_provider(&self) -> Option<&StoredProvider> {
+        match self.ai.active_provider_id.as_deref() {
+            Some(id) => self
+                .ai
+                .providers
+                .iter()
+                .find(|provider| provider.id == id)
+                .or_else(|| self.ai.providers.first()),
+            None => self.ai.providers.first(),
+        }
+    }
+
+    pub fn provider_api_key(&self, provider: &StoredProvider) -> String {
+        std::env::var("CENTOLA_AI_API_KEY")
+            .ok()
+            .filter(|value| !value.trim().is_empty())
+            .unwrap_or_else(|| provider.api_key.clone())
+    }
+
+    pub fn gitlab_token(&self) -> String {
+        std::env::var("CENTOLA_GITLAB_TOKEN")
+            .ok()
+            .filter(|value| !value.trim().is_empty())
+            .unwrap_or_else(|| self.gitlab.token.clone())
+    }
+
+    pub fn github_token(&self) -> String {
+        std::env::var("CENTOLA_GITHUB_TOKEN")
+            .ok()
+            .filter(|value| !value.trim().is_empty())
+            .unwrap_or_else(|| self.github.token.clone())
+    }
+}
+
+fn new_provider_id(existing: &[StoredProvider]) -> String {
+    let mut index = existing.len() + 1;
+    while existing
+        .iter()
+        .any(|provider| provider.id == format!("p{index}"))
+    {
+        index += 1;
+    }
+    format!("p{index}")
+}
+
+fn int_with_min(value: Option<u32>, fallback: u32, min: u32) -> u32 {
+    match value {
+        Some(value) if value >= min => value,
+        _ => fallback,
+    }
+}
+
+fn strip_trailing_slashes(value: String) -> String {
+    value.trim_end_matches('/').to_owned()
+}
+
+fn env_non_empty<F>(env: &mut F, key: &str) -> Option<String>
+where
+    F: FnMut(&str) -> Option<String>,
+{
+    env(key).filter(|value| !value.trim().is_empty())
+}
+
+#[cfg(unix)]
+fn restrict_file_permissions(path: &Path) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(path, fs::Permissions::from_mode(0o600))
+}
+
+#[cfg(not(unix))]
+fn restrict_file_permissions(_path: &Path) -> io::Result<()> {
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use git_centola_types::{
+        AiSettingsPatch, ForgePreference, GitHubPatch, ProviderPatch, ReviewSeverity,
+        UiSettingsPatch,
+    };
+
+    use super::*;
+
+    #[test]
+    fn missing_file_loads_defaults() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let settings = Settings::load_from(directory.path().join("missing.json")).expect("load");
+        assert_eq!(settings, Settings::default());
+    }
+
+    #[test]
+    fn corrupt_file_falls_back_to_defaults_and_is_preserved() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let path = directory.path().join("config.json");
+        fs::write(&path, b"{ not json").expect("write");
+
+        let settings = Settings::load_from(&path).expect("load defaults");
+        assert_eq!(settings, Settings::default());
+        assert!(!path.exists());
+
+        let preserved = fs::read_dir(directory.path())
+            .expect("read dir")
+            .filter_map(Result::ok)
+            .any(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("config.json.broken-")
+            });
+        assert!(preserved, "broken config should be preserved");
+    }
+
+    #[test]
+    fn patch_persists_the_theme() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let path = directory.path().join("config.json");
+        let mut settings = Settings::default();
+
+        settings.apply_patch(SettingsPatch {
+            ui: Some(UiSettingsPatch {
+                theme: Some(Theme::Nord),
+                ..UiSettingsPatch::default()
+            }),
+            ..SettingsPatch::default()
+        });
+        settings.save_to(&path).expect("save");
+
+        let loaded = Settings::load_from(&path).expect("load");
+        assert_eq!(loaded.ui.theme, Theme::Nord);
+
+        settings.apply_patch(SettingsPatch {
+            theme: Some(Theme::Dracula),
+            ..SettingsPatch::default()
+        });
+        settings.save_to(&path).expect("save");
+
+        let loaded = Settings::load_from(&path).expect("load");
+        assert_eq!(loaded.ui.theme, Theme::Dracula);
+    }
+
+    #[test]
+    fn patch_persists_the_diff_view() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let path = directory.path().join("config.json");
+        let mut settings = Settings::default();
+
+        settings.apply_patch(SettingsPatch {
+            ui: Some(UiSettingsPatch {
+                diff_view: Some(DiffView::Split),
+                ..UiSettingsPatch::default()
+            }),
+            ..SettingsPatch::default()
+        });
+        settings.save_to(&path).expect("save");
+
+        let loaded = Settings::load_from(&path).expect("load");
+        assert_eq!(loaded.ui.diff_view, DiffView::Split);
+        assert_eq!(loaded.public().ui.diff_view, DiffView::Split);
+    }
+
+    #[test]
+    fn round_trips_settings() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let path = directory.path().join("config.json");
+        let mut settings = Settings {
+            ui: UiSettings {
+                theme: Theme::Dark,
+                diff_view: DiffView::Split,
+                recent_repos: vec![PathBuf::from("/tmp/repo")],
+            },
+            ..Settings::default()
+        };
+        settings.forge = ForgePreference::GitLab;
+
+        settings.save_to(&path).expect("save");
+        let loaded = Settings::load_from(&path).expect("load");
+        assert_eq!(loaded, settings);
+    }
+
+    #[test]
+    fn patch_preserves_omitted_secrets() {
+        let mut settings = Settings::default();
+        settings.apply_patch(SettingsPatch {
+            ai: Some(AiSettingsPatch {
+                providers: Some(vec![ProviderPatch {
+                    id: Some("p1".to_owned()),
+                    name: Some("OpenAI".to_owned()),
+                    base_url: Some("https://api.openai.com/v1/".to_owned()),
+                    model: Some("gpt-test".to_owned()),
+                    api_key: Some("secret".to_owned()),
+                    ..ProviderPatch::default()
+                }]),
+                active_provider_id: Some(Some("p1".to_owned())),
+            }),
+            github: Some(GitHubPatch {
+                token: Some("gh-secret".to_owned()),
+                ..GitHubPatch::default()
+            }),
+            ..SettingsPatch::default()
+        });
+
+        assert_eq!(
+            settings.ai.providers[0].base_url,
+            "https://api.openai.com/v1"
+        );
+        assert_eq!(settings.ai.providers[0].api_key, "secret");
+        assert_eq!(settings.github.token, "gh-secret");
+
+        settings.apply_patch(SettingsPatch {
+            ai: Some(AiSettingsPatch {
+                providers: Some(vec![ProviderPatch {
+                    id: Some("p1".to_owned()),
+                    name: Some("Renamed".to_owned()),
+                    ..ProviderPatch::default()
+                }]),
+                active_provider_id: None,
+            }),
+            github: Some(GitHubPatch::default()),
+            ..SettingsPatch::default()
+        });
+
+        assert_eq!(settings.ai.providers[0].name, "Renamed");
+        assert_eq!(settings.ai.providers[0].api_key, "secret");
+        assert_eq!(
+            settings.ai.providers[0].base_url,
+            "https://api.openai.com/v1"
+        );
+        assert_eq!(settings.github.token, "gh-secret");
+        assert_eq!(settings.ai.active_provider_id.as_deref(), Some("p1"));
+    }
+
+    #[test]
+    fn patch_can_clear_secrets_and_replaces_review_rule() {
+        let mut settings = Settings::default();
+        settings.ai.providers.push(StoredProvider {
+            id: "p1".to_owned(),
+            api_key: "secret".to_owned(),
+            ..StoredProvider::default()
+        });
+        settings.ai.active_provider_id = Some("p1".to_owned());
+        settings.gitlab.token = "gl-secret".to_owned();
+        settings.review.severity_threshold = ReviewSeverity::Info;
+
+        settings.apply_patch(SettingsPatch {
+            ai: Some(AiSettingsPatch {
+                providers: Some(vec![ProviderPatch {
+                    id: Some("p1".to_owned()),
+                    api_key: Some(String::new()),
+                    ..ProviderPatch::default()
+                }]),
+                active_provider_id: None,
+            }),
+            gitlab: Some(git_centola_types::GitLabPatch {
+                token: Some(String::new()),
+                ..git_centola_types::GitLabPatch::default()
+            }),
+            review: Some(git_centola_types::ReviewRulePatch {
+                severity_threshold: Some(ReviewSeverity::Error),
+                max_comments: Some(5),
+                ..git_centola_types::ReviewRulePatch::default()
+            }),
+            ..SettingsPatch::default()
+        });
+
+        assert!(settings.ai.providers[0].api_key.is_empty());
+        assert!(settings.gitlab.token.is_empty());
+        assert_eq!(settings.review.severity_threshold, ReviewSeverity::Error);
+        assert_eq!(settings.review.max_comments, 5);
+    }
+
+    #[test]
+    fn partial_rule_patches_preserve_other_fields() {
+        let mut settings = Settings::default();
+        let original_review = settings.review.clone();
+        let original_commit = settings.commit.clone();
+
+        settings.apply_patch(SettingsPatch {
+            review: Some(git_centola_types::ReviewRulePatch {
+                max_comments: Some(7),
+                ..git_centola_types::ReviewRulePatch::default()
+            }),
+            commit: Some(git_centola_types::CommitRulePatch {
+                max_diff_chars: Some(999),
+                ..git_centola_types::CommitRulePatch::default()
+            }),
+            ..SettingsPatch::default()
+        });
+
+        assert_eq!(settings.review.max_comments, 7);
+        assert_eq!(settings.review.instructions, original_review.instructions);
+        assert_eq!(settings.review.ignore_globs, original_review.ignore_globs);
+        assert_eq!(settings.commit.max_diff_chars, 999);
+        assert_eq!(settings.commit.instructions, original_commit.instructions);
+        assert_eq!(
+            settings.commit.include_history,
+            original_commit.include_history
+        );
+    }
+
+    #[test]
+    fn nested_ui_theme_takes_precedence_over_legacy_theme() {
+        let mut settings = Settings::default();
+        settings.apply_patch(SettingsPatch {
+            ui: Some(git_centola_types::UiSettingsPatch {
+                theme: Some(Theme::Nord),
+                diff_view: None,
+            }),
+            theme: Some(Theme::Dracula),
+            ..SettingsPatch::default()
+        });
+        assert_eq!(settings.ui.theme, Theme::Nord);
+    }
+
+    #[test]
+    fn new_providers_get_ids_and_active_default() {
+        let mut settings = Settings::default();
+        settings.apply_patch(SettingsPatch {
+            ai: Some(AiSettingsPatch {
+                providers: Some(vec![ProviderPatch {
+                    name: Some("First".to_owned()),
+                    ..ProviderPatch::default()
+                }]),
+                active_provider_id: None,
+            }),
+            ..SettingsPatch::default()
+        });
+
+        assert_eq!(settings.ai.providers[0].id, "p1");
+        assert_eq!(settings.ai.active_provider_id.as_deref(), Some("p1"));
+    }
+
+    #[test]
+    fn public_settings_mask_secrets_and_honor_env() {
+        let mut settings = Settings::default();
+        settings.ai.providers.push(StoredProvider {
+            id: "p1".to_owned(),
+            api_key: "stored".to_owned(),
+            ..StoredProvider::default()
+        });
+        settings.ai.active_provider_id = Some("p1".to_owned());
+        settings.gitlab.token = "stored-gl".to_owned();
+
+        let public = settings.public_with_env(|key| match key {
+            "CENTOLA_GITHUB_TOKEN" => Some("env-gh".to_owned()),
+            _ => None,
+        });
+        assert!(public.ai.providers[0].has_key);
+        assert!(public.gitlab.has_token);
+        assert!(public.github.has_token);
+
+        let serialized = serde_json::to_string(&public).expect("serialize");
+        assert!(!serialized.contains("stored"));
+        assert!(!serialized.contains("stored-gl"));
+    }
+}

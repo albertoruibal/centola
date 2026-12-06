@@ -1,0 +1,750 @@
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use eframe::egui::{Color32, CornerRadius, Margin, Stroke};
+use egui_dock::{DockState, NodeIndex};
+use git_centola_types::{Commit, OperationKind, RepoInfo, StashEntry};
+use serde::{Deserialize, Serialize};
+
+use crate::icons::Icon;
+use crate::review::MergeRequestsState;
+use crate::theme;
+use crate::widgets::commit_graph::GraphLayout;
+use crate::widgets::terminal::TerminalSession;
+
+const STATE_VERSION: u32 = 6;
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PanelKind {
+    #[default]
+    History,
+    Commit,
+    Status,
+    Branches,
+    Tags,
+    Remotes,
+    Submodules,
+    Worktrees,
+    Stashes,
+    Operations,
+    Terminal,
+    MergeRequests,
+}
+
+impl PanelKind {
+    pub const ALL: [PanelKind; 12] = [
+        PanelKind::History,
+        PanelKind::Commit,
+        PanelKind::Status,
+        PanelKind::Branches,
+        PanelKind::MergeRequests,
+        PanelKind::Tags,
+        PanelKind::Remotes,
+        PanelKind::Submodules,
+        PanelKind::Worktrees,
+        PanelKind::Stashes,
+        PanelKind::Operations,
+        PanelKind::Terminal,
+    ];
+
+    const MAIN_PANELS: [PanelKind; 1] = [PanelKind::History];
+
+    pub const SIDEBAR_PANELS: [PanelKind; 7] = [
+        PanelKind::Commit,
+        PanelKind::Branches,
+        PanelKind::MergeRequests,
+        PanelKind::Tags,
+        PanelKind::Remotes,
+        PanelKind::Submodules,
+        PanelKind::Worktrees,
+    ];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            PanelKind::History => "History",
+            PanelKind::Commit => "Detail",
+            PanelKind::Status => "Status",
+            PanelKind::Branches => "Branches",
+            PanelKind::Tags => "Tags",
+            PanelKind::Remotes => "Remotes",
+            PanelKind::Submodules => "Submodules",
+            PanelKind::Worktrees => "Worktrees",
+            PanelKind::Stashes => "Stashes",
+            PanelKind::Operations => "Operations",
+            PanelKind::Terminal => "Terminal",
+            PanelKind::MergeRequests => "Merge requests",
+        }
+    }
+
+    pub fn icon(self) -> Icon {
+        match self {
+            PanelKind::History => Icon::History,
+            PanelKind::Commit => Icon::Detail,
+            PanelKind::Status => Icon::Commit,
+            PanelKind::Branches => Icon::Branch,
+            PanelKind::Tags => Icon::Tag,
+            PanelKind::Remotes => Icon::Push,
+            PanelKind::Submodules => Icon::Folder,
+            PanelKind::Worktrees => Icon::Open,
+            PanelKind::Stashes => Icon::Stash,
+            PanelKind::Operations => Icon::Refresh,
+            PanelKind::Terminal => Icon::Terminal,
+            PanelKind::MergeRequests => Icon::Review,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TabSelection {
+    pub selected_commit: Option<String>,
+    pub diff_path: Option<String>,
+    pub search: String,
+    pub graph_zoom: f32,
+    pub graph_pan_x: f32,
+    pub active_panel: PanelKind,
+}
+
+impl Default for TabSelection {
+    fn default() -> Self {
+        Self {
+            selected_commit: None,
+            diff_path: None,
+            search: String::new(),
+            graph_zoom: 1.0,
+            graph_pan_x: 0.0,
+            active_panel: PanelKind::History,
+        }
+    }
+}
+
+pub struct RepoTab {
+    pub path: PathBuf,
+    pub title: String,
+    pub repo: Option<RepoInfo>,
+    pub selection: TabSelection,
+    pub dock: DockState<PanelKind>,
+    pub merge_requests: MergeRequestsState,
+    pub terminals: HashMap<PathBuf, TerminalSession>,
+    pub terminal_failed: HashSet<PathBuf>,
+    pub active_terminal: Option<PathBuf>,
+    pub history: Option<HistorySnapshot>,
+}
+
+/// In-memory history for an inactive repository tab.
+pub struct HistorySnapshot {
+    pub commits: Vec<Commit>,
+    pub stashes: Vec<StashEntry>,
+    pub operation: Option<OperationKind>,
+    pub exhausted: bool,
+    pub layout: Option<CachedHistoryLayout>,
+}
+
+/// A graph layout reused while the search text and history revision match.
+pub struct CachedHistoryLayout {
+    pub search: String,
+    pub layout: GraphLayout,
+}
+
+impl RepoTab {
+    fn new(
+        path: PathBuf,
+        title: String,
+        selection: TabSelection,
+        dock: DockState<PanelKind>,
+    ) -> Self {
+        Self {
+            path,
+            title,
+            repo: None,
+            selection,
+            dock,
+            merge_requests: MergeRequestsState::default(),
+            terminals: HashMap::new(),
+            terminal_failed: HashSet::new(),
+            active_terminal: None,
+            history: None,
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct Workspace {
+    tabs: Vec<RepoTab>,
+    active: Option<usize>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct PersistedWorkspace {
+    #[serde(default)]
+    version: u32,
+    #[serde(default)]
+    active: Option<usize>,
+    #[serde(default)]
+    tabs: Vec<PersistedTab>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct PersistedTab {
+    path: PathBuf,
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    selection: TabSelection,
+    #[serde(default)]
+    panels: Vec<PanelKind>,
+}
+
+impl Workspace {
+    pub fn load(path: &Path) -> Self {
+        let Ok(bytes) = fs::read(path) else {
+            return Self::default();
+        };
+        let Ok(persisted) = serde_json::from_slice::<PersistedWorkspace>(&bytes) else {
+            return Self::default();
+        };
+        if persisted.version != STATE_VERSION {
+            return Self::default();
+        }
+        let tabs: Vec<RepoTab> = persisted
+            .tabs
+            .into_iter()
+            .map(|tab| {
+                let title = if tab.title.is_empty() {
+                    tab_title(&tab.path)
+                } else {
+                    tab.title
+                };
+                let active = tab.selection.active_panel;
+                RepoTab::new(
+                    tab.path,
+                    title,
+                    tab.selection,
+                    restore_dock(tab.panels, active),
+                )
+            })
+            .collect();
+        let active = persisted.active.filter(|index| *index < tabs.len());
+        Self { tabs, active }
+    }
+
+    pub fn save(&self, path: &Path) -> io::Result<()> {
+        let persisted = PersistedWorkspace {
+            version: STATE_VERSION,
+            active: self.active,
+            tabs: self
+                .tabs
+                .iter()
+                .map(|tab| PersistedTab {
+                    path: tab.path.clone(),
+                    title: tab.title.clone(),
+                    selection: tab.selection.clone(),
+                    panels: tab.dock.main_surface().tabs().copied().collect(),
+                })
+                .collect(),
+        };
+        let bytes = serde_json::to_vec_pretty(&persisted)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let temporary = path.with_extension("tmp");
+        fs::write(&temporary, bytes)?;
+        fs::rename(temporary, path)
+    }
+
+    pub fn tabs(&self) -> &[RepoTab] {
+        &self.tabs
+    }
+
+    pub fn tabs_mut(&mut self) -> &mut [RepoTab] {
+        &mut self.tabs
+    }
+
+    pub fn active_index(&self) -> Option<usize> {
+        self.active
+    }
+
+    pub fn active_tab(&self) -> Option<&RepoTab> {
+        self.active.and_then(|index| self.tabs.get(index))
+    }
+
+    pub fn active_tab_mut(&mut self) -> Option<&mut RepoTab> {
+        self.active.and_then(|index| self.tabs.get_mut(index))
+    }
+
+    pub fn active_path(&self) -> Option<PathBuf> {
+        self.active_tab().map(|tab| tab.path.clone())
+    }
+
+    pub fn set_active(&mut self, index: usize) {
+        if index < self.tabs.len() {
+            self.active = Some(index);
+        }
+    }
+
+    pub fn reveal_terminal(&mut self, index: usize) {
+        let Some(tab) = self.tabs.get_mut(index) else {
+            return;
+        };
+        add_terminal_panel(&mut tab.dock);
+        if let Some((node, panel)) = tab.dock.main_surface().find_tab(&PanelKind::Terminal) {
+            let _ = tab.dock.main_surface_mut().set_active_tab(node, panel);
+        }
+    }
+
+    pub fn reveal_panel(&mut self, index: usize, panel: PanelKind) {
+        let Some(tab) = self.tabs.get_mut(index) else {
+            return;
+        };
+        if let Some((node, tab_index)) = tab.dock.main_surface().find_tab(&panel) {
+            let _ = tab.dock.main_surface_mut().set_active_tab(node, tab_index);
+        }
+    }
+
+    pub fn open_repo(&mut self, repo: RepoInfo) -> usize {
+        let index = self
+            .tabs
+            .iter()
+            .position(|tab| same_path(&tab.path, &repo.path))
+            .unwrap_or_else(|| {
+                self.tabs.push(RepoTab::new(
+                    repo.path.clone(),
+                    tab_title(&repo.path),
+                    TabSelection::default(),
+                    default_dock(),
+                ));
+                self.tabs.len() - 1
+            });
+        let tab = &mut self.tabs[index];
+        tab.path = repo.path.clone();
+        tab.title = tab_title(&repo.path);
+        tab.repo = Some(repo);
+        self.active = Some(index);
+        index
+    }
+
+    pub fn attach_repo(&mut self, repo: &RepoInfo) -> bool {
+        let Some(tab) = self
+            .tabs
+            .iter_mut()
+            .find(|tab| same_path(&tab.path, &repo.path))
+        else {
+            return false;
+        };
+        tab.path = repo.path.clone();
+        tab.title = tab_title(&repo.path);
+        tab.repo = Some(repo.clone());
+        true
+    }
+
+    pub fn open_path(&mut self, path: PathBuf) -> usize {
+        if let Some(index) = self.tabs.iter().position(|tab| same_path(&tab.path, &path)) {
+            self.active = Some(index);
+            return index;
+        }
+        self.tabs.push(RepoTab::new(
+            path.clone(),
+            tab_title(&path),
+            TabSelection::default(),
+            default_dock(),
+        ));
+        let index = self.tabs.len() - 1;
+        self.active = Some(index);
+        index
+    }
+
+    pub fn close(&mut self, index: usize) {
+        if index >= self.tabs.len() {
+            return;
+        }
+        self.tabs.remove(index);
+        self.active = match self.active {
+            None => None,
+            _ if self.tabs.is_empty() => None,
+            Some(active) if active > index => Some(active - 1),
+            Some(active) if active == index => Some(index.min(self.tabs.len() - 1)),
+            Some(active) => Some(active),
+        };
+    }
+
+    pub fn title_of(&self, index: usize) -> Option<&str> {
+        self.tabs.get(index).map(|tab| tab.title.as_str())
+    }
+}
+
+fn same_path(left: &Path, right: &Path) -> bool {
+    if left == right {
+        return true;
+    }
+    match (left.canonicalize(), right.canonicalize()) {
+        (Ok(left), Ok(right)) => left == right,
+        _ => false,
+    }
+}
+
+fn tab_title(path: &Path) -> String {
+    path.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| path.display().to_string())
+}
+
+fn restore_dock(panels: Vec<PanelKind>, active: PanelKind) -> DockState<PanelKind> {
+    let mut dock = default_dock();
+    if panels.contains(&PanelKind::Terminal) {
+        add_terminal_panel(&mut dock);
+    }
+    for panel in PanelKind::MAIN_PANELS {
+        if dock.main_surface().find_tab(&panel).is_none() {
+            dock.main_surface_mut().push_to_first_leaf(panel);
+        }
+    }
+    let active = if dock.main_surface().find_tab(&active).is_some() {
+        active
+    } else {
+        PanelKind::History
+    };
+    if let Some((node, tab)) = dock.main_surface().find_tab(&active) {
+        let _ = dock.main_surface_mut().set_active_tab(node, tab);
+    }
+    hide_fixed_tab_bars(&mut dock);
+    dock
+}
+
+pub fn dock_style(ui: &eframe::egui::Ui) -> egui_dock::Style {
+    let palette = theme::active_palette(ui);
+    let mut style = egui_dock::Style::from_egui(ui.style().as_ref());
+    style.main_surface_border_stroke = Stroke::NONE;
+    style.main_surface_border_rounding = CornerRadius::same(8);
+    style.dock_area_padding = Some(Margin::same(6));
+    style.separator.width = 0.0;
+    style.separator.color_idle = Color32::TRANSPARENT;
+    style.separator.color_hovered = palette.accent;
+    style.separator.color_dragged = palette.accent;
+
+    style.tab_bar.bg_fill = palette.panel;
+    style.tab_bar.height = 30.0;
+    style.tab_bar.inner_margin = Margin {
+        left: 6,
+        right: 6,
+        top: 0,
+        bottom: 0,
+    };
+    style.tab_bar.corner_radius = CornerRadius::same(8);
+    style.tab_bar.hline_color = Color32::TRANSPARENT;
+    style.tab_bar.show_scroll_bar_on_overflow = false;
+
+    let active = egui_dock::TabInteractionStyle {
+        outline_color: Color32::TRANSPARENT,
+        corner_radius: CornerRadius::same(6),
+        bg_fill: palette.elevated,
+        text_color: palette.text,
+    };
+    let inactive = egui_dock::TabInteractionStyle {
+        outline_color: Color32::TRANSPARENT,
+        corner_radius: CornerRadius::same(6),
+        bg_fill: palette.panel,
+        text_color: palette.text_muted,
+    };
+    let hovered = egui_dock::TabInteractionStyle {
+        outline_color: Color32::TRANSPARENT,
+        corner_radius: CornerRadius::same(6),
+        bg_fill: palette.hover,
+        text_color: palette.text,
+    };
+    style.tab.active = active.clone();
+    style.tab.focused = active.clone();
+    style.tab.active_with_kb_focus = active;
+    style.tab.inactive = inactive.clone();
+    style.tab.inactive_with_kb_focus = inactive;
+    style.tab.hovered = hovered.clone();
+    style.tab.focused_with_kb_focus = hovered;
+    style.tab.spacing = 4.0;
+    style.tab.minimum_width = None;
+    style.tab.hline_below_active_tab_name = false;
+    style.tab.tab_body = egui_dock::TabBodyStyle {
+        inner_margin: Margin::same(10),
+        stroke: Stroke::NONE,
+        corner_radius: CornerRadius::same(8),
+        bg_fill: palette.panel,
+        hidden_tab_bar_drag_height: Some(0.0),
+    };
+    style.buttons.show_tab_bar_size = 0.0;
+
+    style.buttons.close_tab_color = palette.text_faint;
+    style.buttons.close_tab_active_color = palette.text;
+    style.buttons.close_tab_bg_fill = palette.hover;
+    style.overlay.selection_color = palette.accent_soft();
+    style.overlay.button_color = palette.accent;
+    style.overlay.button_border_stroke = Stroke::NONE;
+    style
+}
+
+fn hide_fixed_tab_bars(dock: &mut DockState<PanelKind>) {
+    for node in dock.main_surface_mut().iter_mut() {
+        if let egui_dock::Node::Leaf(leaf) = node
+            && leaf.tabs.len() == 1
+            && matches!(leaf.tabs[0], PanelKind::History)
+        {
+            leaf.tab_bar_hidden = true;
+        }
+    }
+}
+
+pub fn default_dock() -> DockState<PanelKind> {
+    let mut dock = DockState::new(vec![PanelKind::History]);
+    dock.main_surface_mut().split_right(
+        NodeIndex::root(),
+        0.64,
+        PanelKind::SIDEBAR_PANELS.to_vec(),
+    );
+    hide_fixed_tab_bars(&mut dock);
+    dock
+}
+
+fn add_terminal_panel(dock: &mut DockState<PanelKind>) {
+    if dock.main_surface().find_tab(&PanelKind::Terminal).is_some() {
+        return;
+    }
+    dock.main_surface_mut()
+        .split_below(NodeIndex::root(), 0.7, vec![PanelKind::Terminal]);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use git_centola_types::RepoId;
+
+    fn repo(path: &str) -> RepoInfo {
+        RepoInfo {
+            id: RepoId(1),
+            path: PathBuf::from(path),
+            git_dir: PathBuf::from(path).join(".git"),
+            name: "fixture".to_owned(),
+        }
+    }
+
+    #[test]
+    fn the_commit_panel_is_labelled_detail() {
+        assert_eq!(PanelKind::Commit.title(), "Detail");
+    }
+
+    #[test]
+    fn attaches_repo_to_matching_tab_without_activating_it() {
+        let mut workspace = Workspace::default();
+        workspace.open_path(PathBuf::from("/tmp/one"));
+        workspace.open_path(PathBuf::from("/tmp/two"));
+        workspace.set_active(0);
+        let mut info = repo("/tmp/two");
+        info.id = RepoId(2);
+
+        assert!(workspace.attach_repo(&info));
+        assert_eq!(workspace.active_index(), Some(0));
+        assert_eq!(
+            workspace.tabs()[1].repo.as_ref().map(|repo| repo.id),
+            Some(RepoId(2))
+        );
+        assert!(workspace.tabs()[0].repo.is_none());
+        assert!(!workspace.attach_repo(&repo("/tmp/missing")));
+    }
+
+    #[test]
+    fn default_layout_contains_the_history_and_sidebar_panels() {
+        let dock = default_dock();
+        for panel in PanelKind::MAIN_PANELS {
+            assert!(
+                dock.main_surface().find_tab(&panel).is_some(),
+                "missing {panel:?}"
+            );
+        }
+        for panel in PanelKind::SIDEBAR_PANELS {
+            assert!(
+                dock.main_surface().find_tab(&panel).is_some(),
+                "missing {panel:?}"
+            );
+        }
+        for panel in PanelKind::ALL {
+            if !PanelKind::MAIN_PANELS.contains(&panel)
+                && !PanelKind::SIDEBAR_PANELS.contains(&panel)
+            {
+                assert!(
+                    dock.main_surface().find_tab(&panel).is_none(),
+                    "unexpected {panel:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn restoring_a_layout_drops_removed_side_panels() {
+        let panels = PanelKind::ALL
+            .into_iter()
+            .filter(|panel| *panel != PanelKind::Terminal)
+            .collect();
+        let dock = restore_dock(panels, PanelKind::Status);
+        for panel in PanelKind::MAIN_PANELS
+            .into_iter()
+            .chain(PanelKind::SIDEBAR_PANELS)
+        {
+            assert!(
+                dock.main_surface().find_tab(&panel).is_some(),
+                "missing {panel:?}"
+            );
+        }
+        for panel in PanelKind::ALL {
+            if !PanelKind::MAIN_PANELS.contains(&panel)
+                && !PanelKind::SIDEBAR_PANELS.contains(&panel)
+            {
+                assert!(
+                    dock.main_surface().find_tab(&panel).is_none(),
+                    "unexpected {panel:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn commit_and_sidebar_tabs_are_panels_beside_history() {
+        let dock = default_dock();
+        let surface = dock.main_surface();
+        let (history_node, _) = surface.find_tab(&PanelKind::History).expect("history");
+        for panel in PanelKind::SIDEBAR_PANELS {
+            let (sidebar_node, _) = surface.find_tab(&panel).expect("sidebar panel");
+            assert_ne!(history_node, sidebar_node);
+            let parent = sidebar_node.parent().expect("sidebar parent");
+            assert!(surface[parent].is_horizontal());
+            assert!(sidebar_node.is_right());
+        }
+    }
+
+    #[test]
+    fn terminal_spans_the_full_bottom_width() {
+        let mut dock = default_dock();
+        add_terminal_panel(&mut dock);
+        let surface = dock.main_surface();
+        let (history_node, _) = surface.find_tab(&PanelKind::History).expect("history");
+        let (terminal_node, _) = surface.find_tab(&PanelKind::Terminal).expect("terminal");
+        assert_ne!(history_node, terminal_node);
+        assert_eq!(terminal_node.parent(), Some(NodeIndex::root()));
+        assert_eq!(terminal_node, NodeIndex::root().right());
+        assert!(surface[NodeIndex::root()].is_vertical());
+        assert_eq!(history_node.parent(), Some(NodeIndex::root().left()));
+    }
+
+    #[test]
+    fn reveal_terminal_adds_the_panel_once() {
+        let mut workspace = Workspace::default();
+        let index = workspace.open_repo(repo("/tmp/one"));
+        assert!(
+            workspace.tabs()[index]
+                .dock
+                .main_surface()
+                .find_tab(&PanelKind::Terminal)
+                .is_none()
+        );
+        workspace.reveal_terminal(index);
+        workspace.reveal_terminal(index);
+        let terminals = workspace.tabs()[index]
+            .dock
+            .main_surface()
+            .tabs()
+            .filter(|panel| **panel == PanelKind::Terminal)
+            .count();
+        assert_eq!(terminals, 1);
+    }
+
+    #[test]
+    fn restoring_a_reordered_layout_keeps_the_default_arrangement() {
+        let dock = restore_dock(
+            vec![PanelKind::History, PanelKind::Commit, PanelKind::Terminal],
+            PanelKind::History,
+        );
+        let surface = dock.main_surface();
+        let (terminal_node, _) = surface.find_tab(&PanelKind::Terminal).expect("terminal");
+        let parent = terminal_node.parent().expect("terminal parent");
+        assert!(surface[parent].is_vertical());
+        assert!(terminal_node.is_right());
+        let (commit_node, _) = surface.find_tab(&PanelKind::Commit).expect("commit");
+        let parent = commit_node.parent().expect("commit parent");
+        assert!(surface[parent].is_horizontal());
+        assert!(commit_node.is_right());
+    }
+
+    #[test]
+    fn opening_a_repo_reuses_the_existing_tab() {
+        let mut workspace = Workspace::default();
+        let first = workspace.open_repo(repo("/tmp/one"));
+        let second = workspace.open_repo(repo("/tmp/one"));
+        assert_eq!(first, second);
+        assert_eq!(workspace.tabs().len(), 1);
+        assert_eq!(workspace.active_index(), Some(first));
+    }
+
+    #[test]
+    fn closing_adjusts_the_active_tab() {
+        let mut workspace = Workspace::default();
+        workspace.open_repo(repo("/tmp/one"));
+        workspace.open_repo(repo("/tmp/two"));
+        workspace.set_active(1);
+        workspace.close(0);
+        assert_eq!(workspace.tabs().len(), 1);
+        assert_eq!(workspace.active_index(), Some(0));
+        workspace.close(0);
+        assert!(workspace.tabs().is_empty());
+        assert_eq!(workspace.active_index(), None);
+    }
+
+    #[test]
+    fn persists_tabs_selection_and_layout() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let path = directory.path().join("ui-state.json");
+        let mut workspace = Workspace::default();
+        let index = workspace.open_repo(repo("/tmp/one"));
+        workspace.tabs_mut()[index].selection.selected_commit = Some("abc".to_owned());
+        workspace.tabs_mut()[index].selection.search = "review".to_owned();
+        workspace.save(&path).expect("save");
+
+        let loaded = Workspace::load(&path);
+        assert_eq!(loaded.tabs().len(), 1);
+        assert_eq!(loaded.active_index(), Some(index));
+        let tab = loaded.active_tab().expect("tab");
+        assert_eq!(tab.selection.selected_commit.as_deref(), Some("abc"));
+        assert_eq!(tab.selection.search, "review");
+        assert!(
+            tab.dock
+                .main_surface()
+                .find_tab(&PanelKind::History)
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn persists_the_active_sidebar_panel() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let path = directory.path().join("ui-state.json");
+        let mut workspace = Workspace::default();
+        let index = workspace.open_repo(repo("/tmp/one"));
+        workspace.tabs_mut()[index].selection.active_panel = PanelKind::MergeRequests;
+        workspace.save(&path).expect("save");
+
+        let loaded = Workspace::load(&path);
+        let tab = loaded.active_tab().expect("tab");
+        assert_eq!(tab.selection.active_panel, PanelKind::MergeRequests);
+    }
+
+    #[test]
+    fn ignores_missing_or_corrupt_state() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let missing = Workspace::load(&directory.path().join("missing.json"));
+        assert!(missing.tabs().is_empty());
+
+        let corrupt_path = directory.path().join("corrupt.json");
+        fs::write(&corrupt_path, b"{not json").expect("write");
+        let corrupt = Workspace::load(&corrupt_path);
+        assert!(corrupt.tabs().is_empty());
+    }
+}

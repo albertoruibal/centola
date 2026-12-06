@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>dev.centola.Centola</id>
+  <name>Centola</name>
+  <summary>Native Git client with graph, diff, terminal, and AI review</summary>
+  <description>
+    <p>
+      Centola is a fully native Git desktop client. It visualizes the commit
+      graph, edits history, resolves conflicts, embeds a terminal, and performs
+      forge-agnostic AI code review without a webview or JavaScript runtime.
+    </p>
+  </description>
+  <launchable type="desktop-id">dev.centola.Centola.desktop</launchable>
+  <provides>
+    <binary>centola</binary>
+  </provides>
+  <categories>
+    <category>Development</category>
+    <category>RevisionControl</category>
+  </categories>
+  <releases>
+    <release version="0.1.0" date="2026-12-04"/>
+  </releases>
+</component>

@@ -1,0 +1,27 @@
+---
+source: crates/git-centola-backend/tests/conformance.rs
+expression: refs
+---
+{
+  "type": "refs",
+  "refs": [
+    {
+      "name": "feature",
+      "full_name": "refs/heads/feature",
+      "target": "6e5cd4e5818c4413e0660f6c8dec0cb91a6a4532",
+      "kind": "branch"
+    },
+    {
+      "name": "main",
+      "full_name": "refs/heads/main",
+      "target": "6e5cd4e5818c4413e0660f6c8dec0cb91a6a4532",
+      "kind": "branch"
+    },
+    {
+      "name": "v1.0.0",
+      "full_name": "refs/tags/v1.0.0",
+      "target": "6e5cd4e5818c4413e0660f6c8dec0cb91a6a4532",
+      "kind": "tag"
+    }
+  ]
+}

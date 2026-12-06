@@ -1,0 +1,585 @@
+use std::collections::HashMap;
+
+use git_centola_types::{
+    ActivitySnapshot, Commit, CommitDetails, ConflictEntry, ConflictSides, Event, OperationKind,
+    RefInfo, RemoteInfo, RemoteStatus, RepoInfo, RepoStatus, RequestId, ResetMode, StashEntry,
+    SubmoduleInfo, WorktreeInfo,
+};
+
+#[derive(Default)]
+pub struct AppState {
+    pub repo_path: String,
+    pub repo: Option<RepoInfo>,
+    pub repos: Vec<RepoInfo>,
+    pub status: Option<RepoStatus>,
+    pub commits: Vec<Commit>,
+    pub refs: Vec<RefInfo>,
+    pub stashes: Vec<StashEntry>,
+    pub conflicts: Vec<ConflictEntry>,
+    pub conflict_sides: Option<ConflictSides>,
+    pub remotes: Vec<RemoteInfo>,
+    pub remote_status: Option<RemoteStatus>,
+    pub selected_remote: String,
+    pub remote_force_with_lease: bool,
+    pub submodules: Vec<SubmoduleInfo>,
+    pub worktrees: Vec<WorktreeInfo>,
+    pub submodule_log: Option<(String, Vec<Commit>)>,
+    pub activity: Option<ActivitySnapshot>,
+    pub error: Option<String>,
+    pub notice: Option<String>,
+    pub search: String,
+    pub branch_name: String,
+    pub tag_name: String,
+    pub stash_message: String,
+    pub stash_include_untracked: bool,
+    pub merge_branch: String,
+    pub reset_target: String,
+    pub reset_mode: ResetMode,
+    pub selected_commit: Option<String>,
+    pub commit_details: Option<CommitDetails>,
+    pub diff: Option<String>,
+    pub diff_path: Option<String>,
+    pub history_loading: bool,
+    pub history_exhausted: bool,
+    pub history_loaded: bool,
+    pub history_operation: Option<OperationKind>,
+    pub history_revision: u64,
+    pub history_generation: u64,
+    pub pending_log_pages: HashMap<RequestId, u64>,
+    pub needs_refresh: bool,
+}
+
+pub const HISTORY_PAGE_SIZE: usize = 200;
+
+impl AppState {
+    pub fn clear_repo_data(&mut self) {
+        self.status = None;
+        self.commits.clear();
+        self.refs.clear();
+        self.stashes.clear();
+        self.conflicts.clear();
+        self.conflict_sides = None;
+        self.remotes.clear();
+        self.remote_status = None;
+        self.selected_remote.clear();
+        self.submodules.clear();
+        self.worktrees.clear();
+        self.submodule_log = None;
+        self.commit_details = None;
+        self.diff = None;
+        self.diff_path = None;
+        self.history_loading = false;
+        self.history_exhausted = false;
+        self.history_loaded = false;
+        self.history_operation = None;
+        self.history_revision = self.history_revision.wrapping_add(1);
+        self.history_generation = self.history_generation.wrapping_add(1);
+        self.pending_log_pages.clear();
+    }
+
+    /// Record the history generation a log-page request was issued against so
+    /// replies that arrive after a refresh can be discarded.
+    pub fn track_log_page(&mut self, request_id: RequestId) {
+        self.pending_log_pages
+            .insert(request_id, self.history_generation);
+    }
+
+    fn merge_first_history_page(&mut self, page: Vec<Commit>, done: bool) {
+        let old = std::mem::take(&mut self.commits);
+        let merged = if done || page.is_empty() || old.is_empty() {
+            page
+        } else {
+            let last = page.last().expect("non-empty page").id.as_str();
+            match old.iter().position(|commit| commit.id == last) {
+                Some(index) => {
+                    let mut merged = page;
+                    merged.extend(old[index + 1..].iter().cloned());
+                    merged
+                }
+                None => page,
+            }
+        };
+
+        if merged != old {
+            self.history_revision = self.history_revision.wrapping_add(1);
+        }
+        self.commits = merged;
+        self.history_exhausted = done;
+        self.history_loaded = true;
+        self.history_loading = false;
+        self.history_generation = self.history_generation.wrapping_add(1);
+    }
+
+    pub fn apply_event(&mut self, event: Event) {
+        match event {
+            Event::CommandCompleted { request_id, result } => match result {
+                git_centola_types::CommandResult::RepoOpened { repo } => {
+                    self.repo_path = repo.path.display().to_string();
+                    self.repo = Some(repo);
+                    self.error = None;
+                    self.notice = None;
+                    self.selected_commit = None;
+                    self.commit_details = None;
+                    self.diff = None;
+                    self.diff_path = None;
+                    self.needs_refresh = true;
+                }
+                git_centola_types::CommandResult::RepoList { repos } => {
+                    self.repos = repos;
+                }
+                git_centola_types::CommandResult::RepoInfo { repo } => {
+                    self.repo = Some(repo);
+                }
+                git_centola_types::CommandResult::Log { commits } => {
+                    self.commits = commits;
+                    self.history_exhausted = self.commits.len() < HISTORY_PAGE_SIZE;
+                    self.history_loaded = true;
+                    self.history_loading = false;
+                    self.history_revision = self.history_revision.wrapping_add(1);
+                    self.history_generation = self.history_generation.wrapping_add(1);
+                }
+                git_centola_types::CommandResult::LogPage {
+                    commits,
+                    skip,
+                    done,
+                } => {
+                    let generation = self.pending_log_pages.remove(&request_id);
+                    if skip == 0 {
+                        self.merge_first_history_page(commits, done);
+                    } else if generation == Some(self.history_generation)
+                        && skip as usize == self.commits.len()
+                    {
+                        if !commits.is_empty() {
+                            self.commits.extend(commits);
+                            self.history_revision = self.history_revision.wrapping_add(1);
+                        }
+                        self.history_exhausted = done;
+                        self.history_loaded = true;
+                    }
+                    self.history_loading = false;
+                }
+                git_centola_types::CommandResult::CommitDetails { details } => {
+                    self.selected_commit = Some(details.commit.id.clone());
+                    self.commit_details = Some(details);
+                    self.diff = None;
+                    self.diff_path = None;
+                }
+                git_centola_types::CommandResult::Diff { path, patch }
+                | git_centola_types::CommandResult::WorktreeDiff { path, patch } => {
+                    self.diff = Some(patch);
+                    self.diff_path = Some(path);
+                }
+                git_centola_types::CommandResult::Status { status } => {
+                    if self.history_operation != status.operation {
+                        self.history_operation = status.operation;
+                        self.history_revision = self.history_revision.wrapping_add(1);
+                    }
+                    self.status = Some(status);
+                }
+                git_centola_types::CommandResult::Refs { refs } => {
+                    self.refs = refs;
+                }
+                git_centola_types::CommandResult::Stashes { stashes } => {
+                    if self.stashes != stashes {
+                        self.stashes = stashes;
+                        self.history_revision = self.history_revision.wrapping_add(1);
+                    }
+                }
+                git_centola_types::CommandResult::Conflicts { conflicts } => {
+                    self.conflicts = conflicts;
+                }
+                git_centola_types::CommandResult::ConflictSides { sides } => {
+                    self.conflict_sides = Some(sides);
+                }
+                git_centola_types::CommandResult::ConflictResolved { path } => {
+                    self.notice = Some(format!("resolved {path}"));
+                    self.needs_refresh = true;
+                }
+                git_centola_types::CommandResult::ConflictSideResolved { path } => {
+                    self.notice = Some(format!("resolved {path} from one side"));
+                    self.needs_refresh = true;
+                }
+                git_centola_types::CommandResult::ConflictFixApplied { path } => {
+                    self.notice = Some(format!("applied AI fix to {path}"));
+                    self.needs_refresh = true;
+                }
+                git_centola_types::CommandResult::Remotes { remotes } => {
+                    if !remotes
+                        .iter()
+                        .any(|remote| remote.name == self.selected_remote)
+                    {
+                        self.selected_remote = remotes
+                            .first()
+                            .map(|remote| remote.name.clone())
+                            .unwrap_or_default();
+                    }
+                    self.remotes = remotes;
+                }
+                git_centola_types::CommandResult::RemoteStatus { status } => {
+                    self.remote_status = Some(status);
+                }
+                git_centola_types::CommandResult::RemoteTested => {
+                    self.notice = Some("remote reachable".to_owned());
+                }
+                git_centola_types::CommandResult::Submodules { submodules } => {
+                    self.submodules = submodules;
+                }
+                git_centola_types::CommandResult::Worktrees { worktrees } => {
+                    self.worktrees = worktrees;
+                }
+                git_centola_types::CommandResult::SubmoduleUpdated { path } => {
+                    self.notice = Some(match path {
+                        Some(path) => format!("updated submodule {path}"),
+                        None => "updated submodules".to_owned(),
+                    });
+                    self.needs_refresh = true;
+                }
+                git_centola_types::CommandResult::SubmodulesSynced => {
+                    self.notice = Some("synced submodule URLs".to_owned());
+                    self.needs_refresh = true;
+                }
+                git_centola_types::CommandResult::SubmoduleAdded { path } => {
+                    self.notice = Some(match path {
+                        Some(path) => format!("added submodule {path}"),
+                        None => "added submodule".to_owned(),
+                    });
+                    self.needs_refresh = true;
+                }
+                git_centola_types::CommandResult::SubmoduleDeinitialized { path } => {
+                    self.notice = Some(format!("deinitialized submodule {path}"));
+                    self.needs_refresh = true;
+                }
+                git_centola_types::CommandResult::SubmoduleLog { path, commits } => {
+                    self.submodule_log = Some((path, commits));
+                }
+                git_centola_types::CommandResult::WorktreeAdded { path, branch } => {
+                    self.notice = Some(format!("added worktree {} ({branch})", path.display()));
+                    self.needs_refresh = true;
+                }
+                git_centola_types::CommandResult::WorktreeRemoved { path } => {
+                    self.notice = Some(format!("removed worktree {}", path.display()));
+                    self.needs_refresh = true;
+                }
+                git_centola_types::CommandResult::WorktreesPruned => {
+                    self.notice = Some("pruned worktrees".to_owned());
+                    self.needs_refresh = true;
+                }
+                git_centola_types::CommandResult::WorktreeLocked { path } => {
+                    self.notice = Some(format!("locked worktree {}", path.display()));
+                    self.needs_refresh = true;
+                }
+                git_centola_types::CommandResult::WorktreeUnlocked { path } => {
+                    self.notice = Some(format!("unlocked worktree {}", path.display()));
+                    self.needs_refresh = true;
+                }
+                git_centola_types::CommandResult::WorktreeMoved { path, to } => {
+                    self.notice = Some(format!(
+                        "moved worktree {} to {}",
+                        path.display(),
+                        to.display()
+                    ));
+                    self.needs_refresh = true;
+                }
+                git_centola_types::CommandResult::CommitCreated { id } => {
+                    self.notice = Some(format!("commit created: {id}"));
+                    self.needs_refresh = true;
+                }
+                git_centola_types::CommandResult::PushCompleted => {
+                    self.notice = Some("push completed".to_owned());
+                    self.needs_refresh = true;
+                }
+                git_centola_types::CommandResult::PullCompleted {
+                    auto_stashed,
+                    reapply_warning,
+                } => {
+                    let mut notice = "pull completed".to_owned();
+                    if auto_stashed {
+                        notice.push_str(" (changes auto-stashed)");
+                    }
+                    if let Some(warning) = reapply_warning {
+                        notice.push_str(&format!("; {warning}"));
+                    }
+                    self.notice = Some(notice);
+                    self.needs_refresh = true;
+                }
+                git_centola_types::CommandResult::BranchCreated { name } => {
+                    self.notice = Some(format!("branch created: {name}"));
+                    self.branch_name.clear();
+                    self.needs_refresh = true;
+                }
+                git_centola_types::CommandResult::BranchCheckedOut {
+                    branch,
+                    auto_stashed,
+                    reapply_warning,
+                } => {
+                    let mut notice = format!("checked out: {branch}");
+                    if auto_stashed {
+                        notice.push_str(" (changes auto-stashed)");
+                    }
+                    if let Some(warning) = reapply_warning {
+                        notice.push_str(&format!("; {warning}"));
+                    }
+                    self.notice = Some(notice);
+                    self.needs_refresh = true;
+                }
+                git_centola_types::CommandResult::BranchRenamed { name, new_name } => {
+                    self.notice = Some(format!("renamed branch {name} to {new_name}"));
+                    self.needs_refresh = true;
+                }
+                git_centola_types::CommandResult::RemoteBranchRenamed {
+                    remote,
+                    name,
+                    new_name,
+                } => {
+                    self.notice = Some(format!(
+                        "renamed remote branch {remote}/{name} to {new_name}"
+                    ));
+                    self.needs_refresh = true;
+                }
+                git_centola_types::CommandResult::TagCreated { name } => {
+                    self.notice = Some(format!("tag created: {name}"));
+                    self.tag_name.clear();
+                    self.needs_refresh = true;
+                }
+                git_centola_types::CommandResult::TagDeleted { name } => {
+                    self.notice = Some(format!("deleted tag {name}"));
+                    self.needs_refresh = true;
+                }
+                git_centola_types::CommandResult::StashCreated => {
+                    self.notice = Some("stash created".to_owned());
+                    self.stash_message.clear();
+                    self.needs_refresh = true;
+                }
+                git_centola_types::CommandResult::StashApplied { selector } => {
+                    self.notice = Some(format!("applied {selector}"));
+                    self.needs_refresh = true;
+                }
+                git_centola_types::CommandResult::StashPopped { selector } => {
+                    self.notice = Some(format!("popped {selector}"));
+                    self.needs_refresh = true;
+                }
+                git_centola_types::CommandResult::StashDropped { selector } => {
+                    self.notice = Some(format!("dropped {selector}"));
+                    self.needs_refresh = true;
+                }
+                git_centola_types::CommandResult::MergeCompleted { branch } => {
+                    self.notice = Some(format!("merged {branch}"));
+                    self.merge_branch.clear();
+                    self.needs_refresh = true;
+                }
+                git_centola_types::CommandResult::RebaseStarted { upstream } => {
+                    self.notice = Some(format!("rebasing onto {upstream}"));
+                    self.needs_refresh = true;
+                }
+                git_centola_types::CommandResult::RebaseExecuted { output } => {
+                    self.notice = Some(format!("rebase finished: {output}"));
+                    self.needs_refresh = true;
+                }
+                git_centola_types::CommandResult::OperationContinued { operation } => {
+                    self.notice = Some(format!("continued {operation:?}"));
+                    self.needs_refresh = true;
+                }
+                git_centola_types::CommandResult::OperationSkipped { operation } => {
+                    self.notice = Some(format!("skipped {operation:?}"));
+                    self.needs_refresh = true;
+                }
+                git_centola_types::CommandResult::BranchDeleted { name } => {
+                    self.notice = Some(format!("deleted branch {name}"));
+                    self.needs_refresh = true;
+                }
+                git_centola_types::CommandResult::ResetCompleted { target, mode } => {
+                    self.notice = Some(format!("reset to {target} ({mode:?})"));
+                    self.needs_refresh = true;
+                }
+                git_centola_types::CommandResult::CherryPickCompleted { id } => {
+                    self.notice = Some(format!("cherry-picked {id}"));
+                    self.needs_refresh = true;
+                }
+                git_centola_types::CommandResult::RevertCompleted { id } => {
+                    self.notice = Some(format!("reverted {id}"));
+                    self.needs_refresh = true;
+                }
+                git_centola_types::CommandResult::OperationAborted { operation } => {
+                    self.notice = Some(format!("aborted {operation:?}"));
+                    self.needs_refresh = true;
+                }
+                git_centola_types::CommandResult::Activity { activity } => {
+                    self.activity = Some(activity);
+                }
+                _ => {}
+            },
+            Event::CommandFailed { error, .. } => {
+                self.error = Some(error.message);
+                self.history_loading = false;
+            }
+            Event::Progress { message, .. } => {
+                self.notice = Some(message);
+            }
+            Event::Log { message, .. } => {
+                self.notice = Some(message);
+            }
+            Event::ActivityChanged { activity } => {
+                self.activity = Some(activity);
+            }
+            Event::RepoChanged { repo } => {
+                if self.repo.as_ref().is_some_and(|current| current.id == repo) {
+                    self.needs_refresh = true;
+                }
+            }
+            Event::ShutdownRequested => {
+                self.notice = Some("backend stopped".to_owned());
+            }
+            _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use git_centola_types::{CommandResult, Event, RequestId};
+
+    fn commit(id: &str) -> Commit {
+        Commit {
+            id: id.to_owned(),
+            short_id: id[..7].to_owned(),
+            summary: format!("commit {id}"),
+            author_name: "Ada".to_owned(),
+            author_email: "ada@example.com".to_owned(),
+            authored_at: "2026-01-01T00:00:00+00:00".to_owned(),
+            parents: Vec::new(),
+            refs: Vec::new(),
+        }
+    }
+
+    fn completed(result: CommandResult) -> Event {
+        completed_for(RequestId(1), result)
+    }
+
+    fn completed_for(request_id: RequestId, result: CommandResult) -> Event {
+        Event::CommandCompleted { request_id, result }
+    }
+
+    #[test]
+    fn appends_history_pages_in_order() {
+        let mut state = AppState::default();
+        state.apply_event(completed(CommandResult::LogPage {
+            commits: vec![commit("aaaaaaa"), commit("bbbbbbb")],
+            skip: 0,
+            done: false,
+        }));
+        assert_eq!(state.commits.len(), 2);
+
+        state.track_log_page(RequestId(2));
+        state.apply_event(completed_for(
+            RequestId(2),
+            CommandResult::LogPage {
+                commits: vec![commit("ccccccc")],
+                skip: 2,
+                done: true,
+            },
+        ));
+        assert_eq!(state.commits.len(), 3);
+        assert!(state.history_exhausted);
+    }
+
+    #[test]
+    fn a_first_page_refresh_keeps_the_loaded_history_tail() {
+        let mut state = AppState::default();
+        state.apply_event(completed(CommandResult::LogPage {
+            commits: vec![
+                commit("aaaaaaa"),
+                commit("bbbbbbb"),
+                commit("ccccccc"),
+                commit("ddddddd"),
+            ],
+            skip: 0,
+            done: false,
+        }));
+
+        state.apply_event(completed(CommandResult::LogPage {
+            commits: vec![commit("xxxxxxx"), commit("aaaaaaa"), commit("bbbbbbb")],
+            skip: 0,
+            done: false,
+        }));
+
+        let ids: Vec<&str> = state
+            .commits
+            .iter()
+            .map(|commit| commit.id.as_str())
+            .collect();
+        assert_eq!(ids, ["xxxxxxx", "aaaaaaa", "bbbbbbb", "ccccccc", "ddddddd"]);
+    }
+
+    #[test]
+    fn a_first_page_refresh_replaces_rewritten_history() {
+        let mut state = AppState::default();
+        state.apply_event(completed(CommandResult::LogPage {
+            commits: vec![commit("aaaaaaa"), commit("bbbbbbb")],
+            skip: 0,
+            done: false,
+        }));
+
+        state.apply_event(completed(CommandResult::LogPage {
+            commits: vec![commit("xxxxxxx"), commit("yyyyyyy")],
+            skip: 0,
+            done: false,
+        }));
+
+        let ids: Vec<&str> = state
+            .commits
+            .iter()
+            .map(|commit| commit.id.as_str())
+            .collect();
+        assert_eq!(ids, ["xxxxxxx", "yyyyyyy"]);
+    }
+
+    #[test]
+    fn ignores_out_of_order_history_pages() {
+        let mut state = AppState::default();
+        state.apply_event(completed(CommandResult::LogPage {
+            commits: vec![commit("aaaaaaa"), commit("bbbbbbb")],
+            skip: 0,
+            done: false,
+        }));
+
+        state.apply_event(completed(CommandResult::LogPage {
+            commits: vec![commit("ccccccc")],
+            skip: 1,
+            done: true,
+        }));
+        assert_eq!(state.commits.len(), 2);
+        assert!(!state.history_exhausted);
+    }
+
+    #[test]
+    fn discards_a_stale_page_after_a_refresh() {
+        let mut state = AppState::default();
+        state.apply_event(completed(CommandResult::LogPage {
+            commits: vec![commit("aaaaaaa"), commit("bbbbbbb")],
+            skip: 0,
+            done: false,
+        }));
+        state.track_log_page(RequestId(9));
+
+        state.apply_event(completed_for(
+            RequestId(2),
+            CommandResult::LogPage {
+                commits: vec![commit("ccccccc")],
+                skip: 0,
+                done: false,
+            },
+        ));
+        assert_eq!(state.commits.len(), 1);
+
+        state.apply_event(completed_for(
+            RequestId(9),
+            CommandResult::LogPage {
+                commits: vec![commit("ddddddd")],
+                skip: 1,
+                done: false,
+            },
+        ));
+        assert_eq!(state.commits.len(), 1);
+    }
+}
