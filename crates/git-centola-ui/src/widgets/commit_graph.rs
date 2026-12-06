@@ -609,7 +609,8 @@ impl CommitGraph {
                     continue;
                 }
                 let top = base.top() + (index as f32 - row_start as f32) * ROW_HEIGHT;
-                let rect = Rect::from_min_size(pos2(base.left(), top), base.size());
+                let rect =
+                    Rect::from_min_size(pos2(graph_left, top), vec2(graph_width, base.height()));
                 let prev_row = index.checked_sub(1).and_then(|prev| layout.rows.get(prev));
                 let has_next = index + 1 < layout.rows.len();
                 draw_graph_row(
@@ -1870,6 +1871,52 @@ mod tests {
                 .iter()
                 .all(|lane| !lane)
         );
+    }
+
+    #[test]
+    fn paints_cross_lane_splines_inside_the_graph_column() {
+        let mut head = commit("merge", &["left", "right"]);
+        head.refs = vec!["HEAD -> main".to_owned()];
+        let commits = vec![
+            head,
+            commit("left", &["root"]),
+            commit("right", &["root"]),
+            commit("root", &[]),
+        ];
+        let layout = GraphLayout::from_commits(&commits);
+        let ctx = egui::Context::default();
+        let mut interaction = GraphInteraction::default();
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(800.0, 600.0))),
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| {
+            let _ = CommitGraph::show_rows(
+                ui,
+                &layout,
+                &commits,
+                None,
+                None,
+                0..layout.rows.len(),
+                &mut interaction,
+            );
+        });
+        output.textures_delta.clear();
+
+        let mut splines = 0;
+        for clipped in &output.shapes {
+            if let Shape::CubicBezier(bezier) = &clipped.shape {
+                splines += 1;
+                for point in bezier.points {
+                    assert!(
+                        point.x >= clipped.clip_rect.left() - 0.5,
+                        "spline point {point:?} falls outside the graph clip {:?}",
+                        clipped.clip_rect
+                    );
+                }
+            }
+        }
+        assert!(splines > 0, "expected at least one cross-lane spline");
     }
 
     #[test]
