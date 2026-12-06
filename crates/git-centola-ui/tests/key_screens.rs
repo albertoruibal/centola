@@ -13,7 +13,7 @@ use git_centola_ui::dialogs::{
     AboutDialog, CommitDialog, CompareDialog, ConfirmDialog, ConfirmIntent, ConflictListDialog,
     DialogAction, DiffDialog, NameDialog, NameMode, ReviewLogDialog, SettingsDialog,
 };
-use git_centola_ui::review::MergeRequestsState;
+use git_centola_ui::review::{MergeRequestAction, MergeRequestsState};
 use git_centola_ui::toasts::{ToastKind, Toasts};
 use serde_json::{Value, json};
 
@@ -631,4 +631,46 @@ fn merge_requests_panel_renders_table_headers() {
         title.width() < 200.0,
         "long title was not ellipsized: {title:?}"
     );
+}
+
+#[test]
+fn merge_request_rows_keep_click_and_context_menu_actions() {
+    let mut state = MergeRequestsState::default();
+    state.loaded = true;
+    state.requests = vec![ReviewRequest {
+        iid: 7,
+        title: "Fix the thing".to_owned(),
+        author: "Ada".to_owned(),
+        source_branch: "feature".to_owned(),
+        target_branch: "main".to_owned(),
+        state: "opened".to_owned(),
+        web_url: "https://example.com/merge_requests/7".to_owned(),
+        updated_at: "2026-01-01".to_owned(),
+        draft: false,
+    }];
+    let mut harness = Harness::builder()
+        .with_size([420.0, 400.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (MergeRequestsState, Vec<MergeRequestAction>)| {
+                state.1.extend(state.0.show(ui));
+            },
+            (state, Vec::new()),
+        );
+    harness.run();
+
+    harness.get_by_label("Fix the thing").click();
+    harness.run();
+    assert_eq!(harness.state().0.selected_iid, Some(7));
+
+    harness.get_by_label("#7").click_secondary();
+    harness.run();
+    assert!(harness.query_by_label("Review with AI").is_some());
+    harness.get_by_label("Review with AI").click();
+    harness.run();
+    assert!(matches!(
+        harness.state().1.as_slice(),
+        [MergeRequestAction::Review(7)]
+    ));
 }

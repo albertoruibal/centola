@@ -955,7 +955,12 @@ fn table_cell(row: &mut egui::Ui, width: f32, height: f32, text: egui::RichText)
         egui::Layout::left_to_right(egui::Align::Center),
         |ui| {
             ui.set_min_size(egui::vec2(width, height));
-            ui.add(egui::Label::new(text).truncate().halign(egui::Align::LEFT))
+            ui.add(
+                egui::Label::new(text)
+                    .truncate()
+                    .halign(egui::Align::LEFT)
+                    .selectable(false),
+            )
         },
     )
     .inner
