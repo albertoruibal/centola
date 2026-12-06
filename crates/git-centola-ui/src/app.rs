@@ -111,15 +111,6 @@ enum UiAction {
     },
     DeleteTag(String),
     TestRemote(String),
-    Push {
-        remote: String,
-        branch: String,
-        force_with_lease: bool,
-    },
-    Pull {
-        remote: String,
-        branch: String,
-    },
     UpdateSubmodule {
         path: Option<String>,
         remote: bool,
@@ -2616,7 +2607,6 @@ impl CentolaApp {
     fn remotes_panel(&mut self, ui: &mut egui::Ui) {
         let mut actions = Vec::new();
         let remotes = self.state.remotes.clone();
-        let branch = self.branch();
         let remote_status = self.state.remote_status.clone();
         if let Some(status) = remote_status {
             ui.horizontal(|ui| {
@@ -2655,27 +2645,6 @@ impl CentolaApp {
         if remotes.is_empty() {
             ui.label("No remotes configured.");
         }
-        ui.add_space(8.0);
-        ui.checkbox(
-            &mut self.state.remote_force_with_lease,
-            "Force-push with lease (dangerous)",
-        );
-        let enabled = !self.state.selected_remote.is_empty() && !branch.is_empty();
-        ui.horizontal(|ui| {
-            if ui.add_enabled(enabled, egui::Button::new("Push")).clicked() {
-                actions.push(UiAction::Push {
-                    remote: self.state.selected_remote.clone(),
-                    branch: branch.clone(),
-                    force_with_lease: self.state.remote_force_with_lease,
-                });
-            }
-            if ui.add_enabled(enabled, egui::Button::new("Pull")).clicked() {
-                actions.push(UiAction::Pull {
-                    remote: self.state.selected_remote.clone(),
-                    branch: branch.clone(),
-                });
-            }
-        });
         self.apply_actions(actions, None);
     }
 
@@ -3200,23 +3169,6 @@ impl CentolaApp {
                 }
                 UiAction::TestRemote(remote) => {
                     self.send(Command::TestRemote { repo, remote });
-                }
-                UiAction::Push {
-                    remote,
-                    branch,
-                    force_with_lease,
-                } => {
-                    self.push_branch(repo, remote, branch, force_with_lease);
-                }
-                UiAction::Pull { remote, branch } => {
-                    self.dialogs
-                        .sync
-                        .start("Pulling…", format!("{remote} → {branch}"));
-                    self.send(Command::Pull {
-                        repo,
-                        remote,
-                        branch,
-                    });
                 }
                 UiAction::UpdateSubmodule { path, remote, init } => {
                     self.send(Command::UpdateSubmodule {
