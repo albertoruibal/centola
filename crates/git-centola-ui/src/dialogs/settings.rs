@@ -303,12 +303,7 @@ impl SettingsDialog {
             .clamp(BODY_MIN_HEIGHT, BODY_MAX_HEIGHT);
         let response = super::show_modal(ctx, egui::Id::unique("settings-dialog"), |ui| {
             ui.set_width(DIALOG_WIDTH);
-            close = header(
-                ui,
-                "Settings",
-                "AI providers, review rules, the Git hosting connections, and the theme. \
-                 Tokens are stored locally in a 0600 config file and never shown again once saved.",
-            );
+            close = header(ui, "Settings", "");
             ui.horizontal(|ui| {
                 for (tab, label) in [
                     (SettingsTab::General, "General"),
@@ -378,6 +373,12 @@ impl SettingsDialog {
     }
 
     fn show_ai(&mut self, ui: &mut egui::Ui, actions: &mut Vec<DialogAction>) {
+        hint(
+            ui,
+            "AI providers connect the assistant to an OpenAI-compatible endpoint. API keys are \
+             stored locally in a 0600 config file and never shown again once saved.",
+        );
+        ui.add_space(4.0);
         if ui.button("Add provider").clicked() {
             let id = new_provider_id(&self.providers);
             self.providers.push(ProviderDraft {
@@ -596,6 +597,11 @@ impl SettingsDialog {
     }
 
     fn show_review(&mut self, ui: &mut egui::Ui) {
+        hint(
+            ui,
+            "Review rules decide how the AI reviews changes and how its comments are reported.",
+        );
+        ui.add_space(4.0);
         ui.label("Reviewer instructions");
         ui.add(
             egui::TextEdit::multiline(&mut self.instructions)
@@ -666,6 +672,12 @@ impl SettingsDialog {
     }
 
     fn show_forge(&mut self, ui: &mut egui::Ui, actions: &mut Vec<DialogAction>) {
+        hint(
+            ui,
+            "Git hosting connections link this repository to GitLab or GitHub. Tokens are stored \
+             locally in a 0600 config file and never shown again once saved.",
+        );
+        ui.add_space(4.0);
         field_row(ui, "Forge", |ui| {
             egui::ComboBox::from_id_salt("forge-preference")
                 .selected_text(match self.forge {
