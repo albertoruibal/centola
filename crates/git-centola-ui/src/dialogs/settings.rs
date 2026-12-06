@@ -328,6 +328,9 @@ impl SettingsDialog {
                 egui::vec2(ui.available_width(), body_height),
                 egui::Layout::top_down(egui::Align::Min),
                 |ui| {
+                    let scroll = ui.style().spacing.scroll;
+                    ui.style_mut().spacing.scroll.floating_allocated_width =
+                        scroll.bar_width + scroll.bar_inner_margin;
                     egui::ScrollArea::vertical()
                         .id_salt("settings-body")
                         .auto_shrink([false, false])
@@ -596,7 +599,7 @@ impl SettingsDialog {
         ui.label("Reviewer instructions");
         ui.add(
             egui::TextEdit::multiline(&mut self.instructions)
-                .desired_rows(12)
+                .desired_rows(10)
                 .desired_width(f32::INFINITY)
                 .hint_text("What should the reviewer focus on?"),
         );

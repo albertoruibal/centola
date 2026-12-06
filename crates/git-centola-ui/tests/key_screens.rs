@@ -238,6 +238,51 @@ fn settings_dialog_keeps_its_footer_at_the_bottom_right_across_tabs() {
 }
 
 #[test]
+fn settings_fields_stay_clear_of_the_scrollbar() {
+    let mut dialog = SettingsDialog::default();
+    dialog.start(Theme::Dark);
+    dialog.loaded = true;
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, dialog: &mut SettingsDialog| {
+                dialog.show(ui.ctx());
+            },
+            dialog,
+        );
+    harness.run();
+
+    harness.get_by_label("AI providers").click();
+    harness.run();
+    for _ in 0..3 {
+        harness.get_by_label("Add provider").click();
+        harness.run();
+    }
+    for _ in 0..3 {
+        harness.run();
+    }
+
+    let scrollbar = harness
+        .query_all_by_role(egui::accesskit::Role::ScrollBar)
+        .map(|node| node.rect())
+        .find(|rect| rect.height() > rect.width())
+        .expect("settings body scrollbar");
+    let fields: Vec<_> = harness
+        .query_all_by_role(egui::accesskit::Role::TextInput)
+        .map(|node| node.rect())
+        .collect();
+    assert!(!fields.is_empty(), "expected provider text fields");
+    for field in fields {
+        assert!(
+            !field.intersects(scrollbar),
+            "field {field:?} overlaps scrollbar {scrollbar:?}"
+        );
+    }
+}
+
+#[test]
 fn compare_dialog_emits_a_compare_review_action() {
     let mut dialog = CompareDialog::default();
     dialog.start("main".to_owned(), "feature".to_owned());
