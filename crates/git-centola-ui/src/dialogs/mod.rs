@@ -7,6 +7,7 @@ pub mod commit;
 pub mod compare;
 pub mod confirm;
 pub mod conflict;
+pub mod conflict_list;
 pub mod diff;
 pub mod name;
 pub mod prompt;
@@ -36,6 +37,7 @@ pub use commit::CommitDialog;
 pub use compare::CompareDialog;
 pub use confirm::{ConfirmDialog, ConfirmIntent};
 pub use conflict::ConflictDialog;
+pub use conflict_list::ConflictListDialog;
 pub use diff::DiffDialog;
 pub use name::{NameDialog, NameMode};
 pub use prompt::{PromptDialog, PromptIntent};
@@ -108,6 +110,9 @@ pub enum DialogAction {
         hash: Option<String>,
         path: String,
         old_path: Option<String>,
+    },
+    OpenConflict {
+        path: String,
     },
     ResolveConflict {
         path: String,
@@ -336,6 +341,7 @@ pub struct Dialogs {
     pub compare: CompareDialog,
     pub code: CodeDialog,
     pub conflict: ConflictDialog,
+    pub conflict_list: ConflictListDialog,
     pub ai_conflict: AiConflictDialog,
     pub submodule_log: SubmoduleLogDialog,
     pub review_log: ReviewLogDialog,
@@ -350,6 +356,7 @@ impl Dialogs {
         };
         use git_centola_types::CommandResult as R;
         match result {
+            R::Conflicts { conflicts } => self.conflict_list.load(conflicts.clone()),
             R::ConflictSides { sides } => self.conflict.load(sides.clone()),
             R::ConflictFixProposed { fix } => self.ai_conflict.load(fix.clone()),
             R::RebasePlan { plan } => self.rebase.load_plan(plan.clone()),
@@ -410,6 +417,7 @@ impl Dialogs {
         actions.extend(self.compare.show(ctx));
         actions.extend(self.code.show(ctx));
         actions.extend(self.conflict.show(ctx));
+        actions.extend(self.conflict_list.show(ctx));
         actions.extend(self.ai_conflict.show(ctx));
         actions.extend(self.submodule_log.show(ctx));
         actions.extend(self.review_log.show(ctx));

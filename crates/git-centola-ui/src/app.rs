@@ -1527,6 +1527,9 @@ impl CentolaApp {
                         });
                     }
                 }
+                DialogAction::OpenConflict { path } => {
+                    self.open_conflict(path);
+                }
                 DialogAction::ResolveConflict { path, content } => {
                     if let Some(repo) = repo {
                         self.send(Command::ResolveConflict {
@@ -1998,7 +2001,12 @@ impl CentolaApp {
         if !cache_valid {
             cached = Some(CachedHistoryLayout {
                 search: self.state.search.clone(),
-                layout: GraphLayout::from_view(commits.as_ref(), operation, &self.state.stashes),
+                layout: GraphLayout::from_view(
+                    commits.as_ref(),
+                    operation,
+                    &self.state.stashes,
+                    self.state.conflicts.len(),
+                ),
             });
         }
         let layout = &cached.as_ref().expect("history layout").layout;
@@ -2230,6 +2238,11 @@ impl CentolaApp {
                     branch: name,
                     no_ff: true,
                 });
+            }
+            GraphAction::OpenConflicts => {
+                self.dialogs
+                    .conflict_list
+                    .start(self.state.conflicts.clone());
             }
             GraphAction::ContinueOperation => {
                 self.send(Command::ContinueOperation { repo });
@@ -3890,6 +3903,62 @@ mod tests {
                 hash: "abc123".to_owned(),
                 provider_id: None,
                 rule: None,
+            }
+        );
+    }
+
+    #[test]
+    fn the_conflict_graph_status_opens_the_conflict_list() {
+        let mut workspace = Workspace::default();
+        workspace.open_path(PathBuf::from("/tmp/repo"));
+        workspace.set_active(0);
+        let (mut app, _commands) = app_with_workspace(workspace);
+        app.state.repo = Some(repo("/tmp/repo", 7));
+        app.state.conflicts = vec![
+            git_centola_types::ConflictEntry {
+                path: "src/a.rs".to_owned(),
+                status: git_centola_types::StatusEntry {
+                    index: 'U',
+                    worktree: 'U',
+                },
+            },
+            git_centola_types::ConflictEntry {
+                path: "src/b.rs".to_owned(),
+                status: git_centola_types::StatusEntry {
+                    index: 'U',
+                    worktree: 'U',
+                },
+            },
+        ];
+
+        app.handle_graph_action(GraphAction::OpenConflicts, &egui::Context::default());
+
+        assert!(app.dialogs.conflict_list.open);
+        assert_eq!(app.dialogs.conflict_list.conflicts.len(), 2);
+    }
+
+    #[test]
+    fn choosing_a_conflict_in_the_list_opens_the_resolver() {
+        let mut workspace = Workspace::default();
+        workspace.open_path(PathBuf::from("/tmp/repo"));
+        workspace.set_active(0);
+        let (mut app, mut commands) = app_with_workspace(workspace);
+        app.state.repo = Some(repo("/tmp/repo", 7));
+
+        app.handle_dialog_actions(
+            &egui::Context::default(),
+            vec![DialogAction::OpenConflict {
+                path: "src/a.rs".to_owned(),
+            }],
+        );
+
+        assert!(app.dialogs.conflict.open);
+        assert_eq!(app.dialogs.conflict.resolver.path, "src/a.rs");
+        assert_eq!(
+            commands.try_recv().expect("conflict sides command").command,
+            Command::ConflictSides {
+                repo: RepoId(7),
+                path: "src/a.rs".to_owned(),
             }
         );
     }

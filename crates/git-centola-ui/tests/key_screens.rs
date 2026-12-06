@@ -4,14 +4,14 @@ use egui_kittest::{
 };
 use git_centola_backend::Theme;
 use git_centola_types::{
-    CompareMode, DiffRefs, ForgeKind, ReviewChanges, ReviewCompareInfo, ReviewFile,
+    CompareMode, ConflictEntry, DiffRefs, ForgeKind, ReviewChanges, ReviewCompareInfo, ReviewFile,
     ReviewOutputKind, ReviewOutputSegment, ReviewPromptStep, ReviewRequest, StatusEntry,
     StatusFile,
 };
 use git_centola_ui::dialogs::review_step::{ReviewStepContent, ReviewStepDialog};
 use git_centola_ui::dialogs::{
-    AboutDialog, CommitDialog, CompareDialog, ConfirmDialog, ConfirmIntent, DialogAction,
-    DiffDialog, NameDialog, NameMode, SettingsDialog,
+    AboutDialog, CommitDialog, CompareDialog, ConfirmDialog, ConfirmIntent, ConflictListDialog,
+    DialogAction, DiffDialog, NameDialog, NameMode, SettingsDialog,
 };
 use git_centola_ui::review::MergeRequestsState;
 use git_centola_ui::toasts::{ToastKind, Toasts};
@@ -91,6 +91,34 @@ fn snapshots_the_confirmation_screen_and_emits_the_action() {
         harness.state().1.as_slice(),
         [DialogAction::Confirm(ConfirmIntent::DeleteBranch { name, force, .. })]
             if name == "feature" && *force
+    ));
+}
+
+#[test]
+fn conflict_list_dialog_opens_the_per_file_resolver() {
+    let mut dialog = ConflictListDialog::default();
+    dialog.start(vec![ConflictEntry {
+        path: "src/main.rs".to_owned(),
+        status: StatusEntry {
+            index: 'U',
+            worktree: 'U',
+        },
+    }]);
+    let mut harness = Harness::builder().allow_missing_glyphs().build_ui_state(
+        |ui, state: &mut (ConflictListDialog, Vec<DialogAction>)| {
+            state.1.extend(state.0.show(ui.ctx()));
+        },
+        (dialog, Vec::new()),
+    );
+    harness.run();
+
+    harness.get_by_label("Resolve…").click();
+    harness.run();
+
+    assert!(!harness.state().0.open);
+    assert!(matches!(
+        harness.state().1.as_slice(),
+        [DialogAction::OpenConflict { path }] if path == "src/main.rs"
     ));
 }
 

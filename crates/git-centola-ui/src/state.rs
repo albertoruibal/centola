@@ -186,7 +186,10 @@ impl AppState {
                     }
                 }
                 git_centola_types::CommandResult::Conflicts { conflicts } => {
-                    self.conflicts = conflicts;
+                    if self.conflicts != conflicts {
+                        self.conflicts = conflicts;
+                        self.history_revision = self.history_revision.wrapping_add(1);
+                    }
                 }
                 git_centola_types::CommandResult::ConflictSides { sides } => {
                     self.conflict_sides = Some(sides);

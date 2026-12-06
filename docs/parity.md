@@ -136,6 +136,7 @@ The dialogs below have native widgets in
 | Compare diff | `CompareDialog` |
 | Code | `CodeDialog` |
 | Conflict | `ConflictDialog` |
+| Conflict list | `ConflictListDialog` |
 | AI conflict | `AiConflictDialog` |
 | Submodule log | `SubmoduleLogDialog` |
 | Review log | `ReviewLogDialog` |
