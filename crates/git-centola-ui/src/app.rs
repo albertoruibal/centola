@@ -1271,7 +1271,7 @@ impl CentolaApp {
         if ui.button("Update").clicked() {
             actions.push(UiAction::UpdateSubmodule {
                 path: Some(path.to_owned()),
-                remote: true,
+                remote: false,
                 init: true,
             });
             ui.close();
@@ -2686,7 +2686,7 @@ impl CentolaApp {
             if ui.small_button("Update all").clicked() {
                 actions.push(UiAction::UpdateSubmodule {
                     path: None,
-                    remote: true,
+                    remote: false,
                     init: true,
                 });
             }
@@ -2694,6 +2694,7 @@ impl CentolaApp {
                 actions.push(UiAction::SyncSubmodules);
             }
         });
+        ui.weak("Update fetches the recorded commit; Sync rewrites URLs from .gitmodules.");
         for submodule in &submodules {
             let row = ui.horizontal(|ui| {
                 ui.add(
@@ -4269,6 +4270,76 @@ mod tests {
         harness.run();
 
         assert!(harness.query_by_label("Update").is_some());
+    }
+
+    #[test]
+    fn submodule_context_update_checks_out_the_recorded_commit() {
+        use egui_kittest::{Harness, kittest::Queryable};
+
+        let (mut app, mut commands) = app_with_workspace(Workspace::default());
+        app.state.repo = Some(repo("/tmp/repo", 7));
+        app.state.submodules = vec![git_centola_types::SubmoduleInfo {
+            path: "vendor/lib".to_owned(),
+            id: "0123456789abcdef".to_owned(),
+            state: git_centola_types::SubmoduleState::Modified,
+            describe: None,
+        }];
+
+        let mut harness = Harness::builder()
+            .with_size([320.0, 240.0])
+            .allow_missing_glyphs()
+            .with_accessibility_check(false)
+            .build_ui_state(|ui, app: &mut CentolaApp| app.submodules_panel(ui), app);
+        harness.run();
+
+        harness.get_by_label("vendor/lib").click_secondary();
+        harness.run();
+        harness.get_by_label("Update").click();
+        harness.run();
+
+        assert_eq!(
+            commands.try_recv().expect("update command").command,
+            Command::UpdateSubmodule {
+                repo: RepoId(7),
+                path: Some("vendor/lib".to_owned()),
+                remote: false,
+                init: true,
+            }
+        );
+    }
+
+    #[test]
+    fn submodule_update_all_checks_out_recorded_commits() {
+        use egui_kittest::{Harness, kittest::Queryable};
+
+        let (mut app, mut commands) = app_with_workspace(Workspace::default());
+        app.state.repo = Some(repo("/tmp/repo", 7));
+        app.state.submodules = vec![git_centola_types::SubmoduleInfo {
+            path: "vendor/lib".to_owned(),
+            id: "0123456789abcdef".to_owned(),
+            state: git_centola_types::SubmoduleState::Modified,
+            describe: None,
+        }];
+
+        let mut harness = Harness::builder()
+            .with_size([320.0, 240.0])
+            .allow_missing_glyphs()
+            .with_accessibility_check(false)
+            .build_ui_state(|ui, app: &mut CentolaApp| app.submodules_panel(ui), app);
+        harness.run();
+
+        harness.get_by_label("Update all").click();
+        harness.run();
+
+        assert_eq!(
+            commands.try_recv().expect("update command").command,
+            Command::UpdateSubmodule {
+                repo: RepoId(7),
+                path: None,
+                remote: false,
+                init: true,
+            }
+        );
     }
 
     #[test]
