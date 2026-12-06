@@ -7,8 +7,8 @@ use eframe::egui;
 use egui_dock::{DockArea, TabViewer};
 use git_centola_backend::{AppPaths, Backend, RepoWatcher, Settings, Theme, run_dispatcher};
 use git_centola_types::{
-    Command, CommandEnvelope, ConflictResolution, Event, RefKind, RepoId, RequestId, ResetMode,
-    ReviewChanges, SettingsPatch, StashEntry, UiSettingsPatch, WorktreeInfo,
+    Command, CommandEnvelope, CommandKind, ConflictResolution, Event, RefKind, RepoId, RequestId,
+    ResetMode, ReviewChanges, SettingsPatch, StashEntry, UiSettingsPatch, WorktreeInfo,
 };
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
@@ -39,6 +39,56 @@ use crate::workspace::{CachedHistoryLayout, HistorySnapshot, PanelKind, Workspac
 
 const REFRESH_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(100);
 const ACTIVITY_POLL_SECONDS: f64 = 0.75;
+
+fn pending_action_label(command: &Command) -> Option<String> {
+    let kind = command.kind();
+    if !kind.is_user_initiated() {
+        return None;
+    }
+    Some(match command {
+        Command::CheckoutBranch { name, .. } => format!("checking out {name}"),
+        Command::FastForwardBranch { name, target, .. } => {
+            format!("fast-forwarding {name} to {target}")
+        }
+        Command::Push { remote, branch, .. } => format!("pushing {branch} to {remote}"),
+        Command::Pull { remote, branch, .. } => format!("pulling {branch} from {remote}"),
+        Command::Commit { .. } => "committing".to_owned(),
+        Command::MergeBranch { branch, .. } => format!("merging {branch}"),
+        Command::Rebase { upstream, .. } => format!("rebasing onto {upstream}"),
+        Command::ExecuteRebase { onto, .. } => format!("rebasing onto {onto}"),
+        Command::CherryPick { id, .. } => format!("cherry-picking {id}"),
+        Command::Revert { id, .. } => format!("reverting {id}"),
+        Command::Reset { target, .. } => format!("resetting to {target}"),
+        Command::CreateBranch { name, .. } => format!("creating branch {name}"),
+        Command::DeleteBranch { name, .. } => format!("deleting branch {name}"),
+        Command::RenameBranch { name, new_name, .. } => {
+            format!("renaming branch {name} to {new_name}")
+        }
+        Command::RenameRemoteBranch { name, new_name, .. } => {
+            format!("renaming remote branch {name} to {new_name}")
+        }
+        Command::CreateTag { name, .. } => format!("creating tag {name}"),
+        Command::DeleteTag { name, .. } => format!("deleting tag {name}"),
+        Command::StashPush { .. } => "stashing changes".to_owned(),
+        Command::StashApply { selector, .. } => format!("applying {selector}"),
+        Command::StashPop { selector, .. } => format!("popping {selector}"),
+        Command::StashDrop { selector, .. } => format!("dropping {selector}"),
+        Command::UpdateSubmodule { path, .. } => match path {
+            Some(path) => format!("updating submodule {path}"),
+            None => "updating submodules".to_owned(),
+        },
+        Command::AddSubmodule { url, .. } => format!("adding submodule {url}"),
+        Command::DeinitSubmodule { path, .. } => format!("deinitializing submodule {path}"),
+        Command::AddWorktree { path, .. } => format!("adding worktree {}", path.display()),
+        Command::RemoveWorktree { path, .. } => format!("removing worktree {}", path.display()),
+        Command::MoveWorktree { path, to, .. } => {
+            format!("moving worktree {} to {}", path.display(), to.display())
+        }
+        Command::LockWorktree { path, .. } => format!("locking worktree {}", path.display()),
+        Command::UnlockWorktree { path, .. } => format!("unlocking worktree {}", path.display()),
+        _ => kind.as_str().to_owned(),
+    })
+}
 
 #[derive(Debug)]
 enum UiAction {
@@ -141,6 +191,8 @@ enum PendingTarget {
 struct PendingRequest {
     target: Option<PendingTarget>,
     repo: Option<RepoId>,
+    kind: CommandKind,
+    label: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -270,6 +322,8 @@ impl CentolaApp {
     fn send_with(&mut self, command: Command, target: Option<PendingTarget>) {
         let request_id = RequestId(self.next_request);
         self.next_request += 1;
+        let kind = command.kind();
+        let label = pending_action_label(&command);
         if matches!(command, Command::Cancel { .. }) {
             if let Err(error) = self
                 .commands
@@ -287,6 +341,8 @@ impl CentolaApp {
             PendingRequest {
                 target,
                 repo: self.repo_id(),
+                kind,
+                label,
             },
         );
         if let Err(error) = self
@@ -641,6 +697,22 @@ impl CentolaApp {
 
     fn repo_id(&self) -> Option<RepoId> {
         self.state.repo.as_ref().map(|repo| repo.id)
+    }
+
+    fn in_flight_action(&self) -> Option<String> {
+        let active_repo = self.repo_id();
+        self.pending
+            .iter()
+            .filter(|(_, request)| request.kind.is_user_initiated())
+            .filter(|(_, request)| request.repo.is_none() || request.repo == active_repo)
+            .filter(|(_, request)| !matches!(request.target, Some(PendingTarget::WorkspaceRepo)))
+            .max_by_key(|(request_id, _)| request_id.0)
+            .map(|(_, request)| {
+                request
+                    .label
+                    .clone()
+                    .unwrap_or_else(|| request.kind.as_str().to_owned())
+            })
     }
 
     fn selected_stash(&self) -> Option<StashEntry> {
@@ -3224,12 +3296,21 @@ impl CentolaApp {
                 .font(egui::FontId::new(13.0, theme::monospace_family()))
                 .color(color)
         };
+        let in_flight = self.in_flight_action();
         ui.horizontal(|ui| {
             if let Some(status) = &self.state.status {
                 let branch = status.branch.as_deref().unwrap_or("detached");
                 controls::chip_sized(ui, branch, palette.text_muted, 12.0);
             }
-            if let Some(error) = &self.state.error {
+            if let Some(action) = in_flight {
+                ui.add(egui::Spinner::new().size(13.0));
+                ui.label(small(action, palette.text_muted));
+                if ui.small_button("cancel").clicked() {
+                    self.send(Command::Cancel {
+                        request_id: RequestId(0),
+                    });
+                }
+            } else if let Some(error) = &self.state.error {
                 controls::chip_sized(ui, error, palette.danger, 12.0);
             } else {
                 let running = self
@@ -3678,6 +3759,8 @@ mod tests {
             PendingRequest {
                 target: None,
                 repo: Some(one.id),
+                kind: CommandKind::LogPage,
+                label: None,
             },
         );
         app.event_tx
@@ -3712,6 +3795,8 @@ mod tests {
             PendingRequest {
                 target: Some(PendingTarget::WorkspaceRepo),
                 repo: Some(one.id),
+                kind: CommandKind::OpenRepo,
+                label: None,
             },
         );
         app.event_tx
@@ -3887,6 +3972,8 @@ mod tests {
             PendingRequest {
                 target: Some(PendingTarget::MergeRequestStart { tab: 0, iid: 7 }),
                 repo: Some(repo.id),
+                kind: CommandKind::GetReviewChanges,
+                label: None,
             },
         );
         let changes = sample_changes(7);
@@ -4281,5 +4368,67 @@ mod tests {
             "a refresh inside the debounce window must be coalesced"
         );
         assert!(app.refresh_pending);
+    }
+
+    #[test]
+    fn checkout_action_reports_in_flight_feedback() {
+        let mut workspace = Workspace::default();
+        workspace.open_path(PathBuf::from("/tmp/repo"));
+        workspace.set_active(0);
+        let (mut app, mut commands) = app_with_workspace(workspace);
+        app.state.repo = Some(repo("/tmp/repo", 7));
+
+        app.handle_graph_action(
+            GraphAction::Checkout("feature/login".to_owned()),
+            &egui::Context::default(),
+        );
+
+        assert_eq!(
+            app.in_flight_action().as_deref(),
+            Some("checking out feature/login")
+        );
+        assert!(matches!(
+            commands.try_recv().expect("checkout command").command,
+            Command::CheckoutBranch { name, .. } if name == "feature/login"
+        ));
+
+        let request_id = *app.pending.keys().next().expect("pending checkout");
+        app.event_tx
+            .try_send(Event::CommandCompleted {
+                request_id,
+                result: git_centola_types::CommandResult::BranchCheckedOut {
+                    branch: "feature/login".to_owned(),
+                    auto_stashed: false,
+                    reapply_warning: None,
+                },
+            })
+            .expect("queue checkout completion");
+        app.drain_events(0.0);
+
+        assert!(app.in_flight_action().is_none());
+    }
+
+    #[test]
+    fn background_commands_do_not_report_in_flight_feedback() {
+        let (mut app, _commands) = app_with_workspace(Workspace::default());
+        app.state.repo = Some(repo("/tmp/repo", 7));
+
+        app.send_refresh_commands();
+
+        assert!(app.in_flight_action().is_none());
+    }
+
+    #[test]
+    fn background_workspace_opens_do_not_report_in_flight_feedback() {
+        let (mut app, _commands) = app_with_workspace(Workspace::default());
+
+        app.send_with(
+            Command::OpenRepo {
+                path: PathBuf::from("/tmp/repo"),
+            },
+            Some(PendingTarget::WorkspaceRepo),
+        );
+
+        assert!(app.in_flight_action().is_none());
     }
 }
