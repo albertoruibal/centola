@@ -479,7 +479,8 @@ impl CommitGraph {
                                 let target_id = menu_id.with("target");
                                 let mut interaction = HiddenRefsInteraction::default();
                                 let chip_response = chip_response.on_hover_ui(|ui| {
-                                    interaction = hidden_refs_hover(ui, &chip.hidden);
+                                    interaction =
+                                        hidden_refs_hover(ui, &chip.hidden, lane_color(row.lane));
                                 });
                                 if interaction.clicked.is_some() {
                                     result.ref_clicked = interaction.clicked;
@@ -930,10 +931,13 @@ struct HiddenRefsInteraction {
     menu: Option<String>,
 }
 
-fn hidden_refs_hover(ui: &mut egui::Ui, hidden: &[String]) -> HiddenRefsInteraction {
+fn hidden_refs_hover(
+    ui: &mut egui::Ui,
+    hidden: &[String],
+    color: Color32,
+) -> HiddenRefsInteraction {
     let mut interaction = HiddenRefsInteraction::default();
     ui.spacing_mut().item_spacing.y = 4.0;
-    let palette = theme::active_palette(ui);
     for reference in hidden {
         let width = reference_chip_width(ui.ctx(), reference);
         let (rect, response) = ui.allocate_exact_size(vec2(width, REF_CHIP_HEIGHT), Sense::click());
@@ -944,7 +948,7 @@ fn hidden_refs_hover(ui: &mut egui::Ui, hidden: &[String]) -> HiddenRefsInteract
             ui.painter(),
             reference,
             rect,
-            ref_color(reference, palette),
+            color,
             icons::is_current_branch(reference),
             false,
         );
@@ -1063,6 +1067,7 @@ fn paint_commit_row(
 ) -> Vec<PaintedChip> {
     let painter = ui.painter();
     let palette = theme::active_palette(ui);
+    let chip_color = lane_color(row.lane);
 
     let mut chips = Vec::new();
     let content_right = rect.left() + ref_width - REF_COLUMN_PADDING;
@@ -1088,7 +1093,7 @@ fn paint_commit_row(
                 painter,
                 reference,
                 chip_rect,
-                ref_color(reference, palette),
+                chip_color,
                 icons::is_current_branch(reference),
                 false,
             );
@@ -1109,7 +1114,7 @@ fn paint_commit_row(
                 painter,
                 reference,
                 chip_rect,
-                ref_color(reference, palette),
+                chip_color,
                 icons::is_current_branch(reference),
                 true,
             );
@@ -1378,16 +1383,6 @@ fn lane_stroke(lane: usize) -> Stroke {
 
 fn lane_color(lane: usize) -> Color32 {
     LANE_COLORS[lane % LANE_COLORS.len()]
-}
-
-fn ref_color(reference: &str, palette: &theme::Palette) -> Color32 {
-    match icons::ref_icon(reference) {
-        None => palette.accent,
-        Some(icons::RefIcon::Local) => palette.accent,
-        Some(icons::RefIcon::Remote) => palette.success,
-        Some(icons::RefIcon::Tag) => palette.warning,
-        Some(icons::RefIcon::Stash) => palette.danger,
-    }
 }
 
 #[cfg(test)]
