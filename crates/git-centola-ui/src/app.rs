@@ -1935,7 +1935,9 @@ impl CentolaApp {
             self.state.selected_commit = Some(id);
             self.reveal_detail = true;
         }
-        if let Some(reference) = response.ref_clicked {
+        if response.action.is_none()
+            && let Some(reference) = response.ref_clicked
+        {
             self.state.notice = Some(format!("selected ref {reference}"));
         }
         if let Some(selector) = response.stash_clicked {
@@ -2011,6 +2013,13 @@ impl CentolaApp {
                     .map(|reference| reference.kind == RefKind::RemoteBranch)
                     .unwrap_or_else(|| name.contains('/'));
                 self.send(Command::CheckoutBranch { repo, name, remote });
+            }
+            GraphAction::SyncRemoteBranch { remote, branch } => {
+                self.send(Command::FastForwardBranch {
+                    repo,
+                    name: branch.clone(),
+                    target: format!("{remote}/{branch}"),
+                });
             }
             GraphAction::CherryPick(id) => {
                 self.open_cherry_pick(id);
@@ -3751,6 +3760,38 @@ mod tests {
                 hash: "abc123".to_owned(),
                 provider_id: None,
                 rule: None,
+            }
+        );
+    }
+
+    #[test]
+    fn syncing_a_remote_branch_sends_fast_forward() {
+        let mut workspace = Workspace::default();
+        workspace.open_path(PathBuf::from("/tmp/repo"));
+        workspace.set_active(0);
+        let (mut app, mut commands) = app_with_workspace(workspace);
+        let repo = git_centola_types::RepoInfo {
+            id: RepoId(7),
+            path: PathBuf::from("/tmp/repo"),
+            git_dir: PathBuf::from("/tmp/repo/.git"),
+            name: "repo".to_owned(),
+        };
+        app.state.repo = Some(repo.clone());
+
+        app.handle_graph_action(
+            GraphAction::SyncRemoteBranch {
+                remote: "origin".to_owned(),
+                branch: "feature".to_owned(),
+            },
+            &egui::Context::default(),
+        );
+
+        assert_eq!(
+            commands.try_recv().expect("fast-forward command").command,
+            Command::FastForwardBranch {
+                repo: repo.id,
+                name: "feature".to_owned(),
+                target: "origin/feature".to_owned(),
             }
         );
     }

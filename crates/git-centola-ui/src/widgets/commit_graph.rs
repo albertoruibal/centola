@@ -278,6 +278,7 @@ impl GraphInteraction {
 pub enum GraphAction {
     ReviewWithAi(String),
     Checkout(String),
+    SyncRemoteBranch { remote: String, branch: String },
     CherryPick(String),
     Revert(String),
     ResetHard(String),
@@ -407,8 +408,28 @@ impl CommitGraph {
                                 });
                             }
                             if let Some(reference) = &chip.reference {
-                                if chip_response.clicked() {
-                                    result.ref_clicked = Some(reference.clone());
+                                let icon = icons::ref_icon(reference);
+                                let label = icons::ref_label(reference);
+                                if chip_response.double_clicked() {
+                                    if icon == Some(icons::RefIcon::Local) {
+                                        result.action =
+                                            Some(GraphAction::Checkout(label.to_owned()));
+                                    }
+                                } else if chip_response.clicked() {
+                                    if icon == Some(icons::RefIcon::Remote) {
+                                        if let Some((remote, branch)) = label.split_once('/')
+                                            && branch != "HEAD"
+                                        {
+                                            result.action = Some(GraphAction::SyncRemoteBranch {
+                                                remote: remote.to_owned(),
+                                                branch: branch.to_owned(),
+                                            });
+                                        } else {
+                                            result.ref_clicked = Some(reference.clone());
+                                        }
+                                    } else {
+                                        result.ref_clicked = Some(reference.clone());
+                                    }
                                 }
                                 let mut chip_action = None;
                                 match icons::ref_icon(reference) {
@@ -1521,6 +1542,130 @@ mod tests {
         harness.run();
 
         assert!(harness.query_by_label("Copy branch name").is_some());
+    }
+
+    #[test]
+    fn double_clicking_a_local_branch_chip_checks_it_out() {
+        use egui_kittest::{Harness, kittest::Queryable};
+
+        let mut head = commit("head", &[]);
+        head.refs = vec!["HEAD -> main".to_owned()];
+        let commits = vec![head];
+        let layout = GraphLayout::from_commits(&commits);
+        let mut harness = Harness::builder()
+            .with_size([800.0, 300.0])
+            .with_step_dt(0.05)
+            .allow_missing_glyphs()
+            .build_ui_state(
+                move |ui, state: &mut (GraphInteraction, Option<GraphAction>)| {
+                    let response = CommitGraph::show_rows(
+                        ui,
+                        &layout,
+                        &commits,
+                        None,
+                        None,
+                        0..layout.rows.len(),
+                        &mut state.0,
+                    );
+                    if response.action.is_some() {
+                        state.1 = response.action;
+                    }
+                },
+                (GraphInteraction::default(), None),
+            );
+        harness.run();
+
+        let chip = harness.get_by_label("main");
+        chip.click();
+        chip.click();
+        harness.run();
+
+        assert_eq!(
+            harness.state().1,
+            Some(GraphAction::Checkout("main".to_owned()))
+        );
+    }
+
+    #[test]
+    fn clicking_a_remote_branch_chip_syncs_its_local_branch() {
+        use egui_kittest::{Harness, kittest::Queryable};
+
+        let mut head = commit("head", &[]);
+        head.refs = vec!["HEAD -> main".to_owned(), "origin/main".to_owned()];
+        let commits = vec![head];
+        let layout = GraphLayout::from_commits(&commits);
+        let mut harness = Harness::builder()
+            .with_size([800.0, 300.0])
+            .with_step_dt(0.05)
+            .allow_missing_glyphs()
+            .build_ui_state(
+                move |ui, state: &mut (GraphInteraction, Option<GraphAction>)| {
+                    let response = CommitGraph::show_rows(
+                        ui,
+                        &layout,
+                        &commits,
+                        None,
+                        None,
+                        0..layout.rows.len(),
+                        &mut state.0,
+                    );
+                    if response.action.is_some() {
+                        state.1 = response.action;
+                    }
+                },
+                (GraphInteraction::default(), None),
+            );
+        harness.run();
+
+        harness.get_by_label("origin/main").click();
+        harness.run();
+
+        assert_eq!(
+            harness.state().1,
+            Some(GraphAction::SyncRemoteBranch {
+                remote: "origin".to_owned(),
+                branch: "main".to_owned(),
+            })
+        );
+    }
+
+    #[test]
+    fn double_clicking_a_tag_chip_does_not_check_it_out() {
+        use egui_kittest::{Harness, kittest::Queryable};
+
+        let mut head = commit("head", &[]);
+        head.refs = vec!["tag: v1.0.0".to_owned()];
+        let commits = vec![head];
+        let layout = GraphLayout::from_commits(&commits);
+        let mut harness = Harness::builder()
+            .with_size([800.0, 300.0])
+            .with_step_dt(0.05)
+            .allow_missing_glyphs()
+            .build_ui_state(
+                move |ui, state: &mut (GraphInteraction, Option<GraphAction>)| {
+                    let response = CommitGraph::show_rows(
+                        ui,
+                        &layout,
+                        &commits,
+                        None,
+                        None,
+                        0..layout.rows.len(),
+                        &mut state.0,
+                    );
+                    if response.action.is_some() {
+                        state.1 = response.action;
+                    }
+                },
+                (GraphInteraction::default(), None),
+            );
+        harness.run();
+
+        let chip = harness.get_by_label("v1.0.0");
+        chip.click();
+        chip.click();
+        harness.run();
+
+        assert_eq!(harness.state().1, None);
     }
 
     #[test]

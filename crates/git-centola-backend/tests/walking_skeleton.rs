@@ -59,6 +59,13 @@ fn git(cwd: &Path, args: &[&str]) -> Output {
     output
 }
 
+fn rev(cwd: &Path, reference: &str) -> String {
+    String::from_utf8(git(cwd, &["rev-parse", reference]).stdout)
+        .expect("utf8")
+        .trim()
+        .to_owned()
+}
+
 fn same_path(a: &Path, b: &Path) -> bool {
     match (fs::canonicalize(a), fs::canonicalize(b)) {
         (Ok(a), Ok(b)) => a == b,
@@ -1966,6 +1973,146 @@ async fn auto_stashes_and_reapplies_changes_on_checkout() {
         panic!("expected stashes");
     };
     assert!(stashes.is_empty());
+}
+
+#[tokio::test]
+async fn fast_forwards_a_local_branch_to_its_remote_without_switching() {
+    let fixture = Fixture::new();
+    fixture.write("README.md", "base\n");
+    git(&fixture.root, &["add", "README.md"]);
+    git(&fixture.root, &["commit", "-m", "Base"]);
+    git(&fixture.root, &["checkout", "-b", "feature"]);
+    fixture.write("feature.txt", "one\n");
+    git(&fixture.root, &["add", "feature.txt"]);
+    git(&fixture.root, &["commit", "-m", "Feature one"]);
+    let feature_one = rev(&fixture.root, "HEAD");
+    fixture.write("feature.txt", "two\n");
+    git(&fixture.root, &["commit", "-am", "Feature two"]);
+    let feature_two = rev(&fixture.root, "HEAD");
+    git(&fixture.root, &["checkout", "main"]);
+    fixture.write("main.txt", "main\n");
+    git(&fixture.root, &["add", "main.txt"]);
+    git(&fixture.root, &["commit", "-m", "Main"]);
+    let main_head = rev(&fixture.root, "HEAD");
+    git(&fixture.root, &["branch", "-f", "feature", &feature_one]);
+    git(
+        &fixture.root,
+        &["update-ref", "refs/remotes/origin/feature", &feature_two],
+    );
+
+    let home = tempfile::tempdir().expect("home");
+    let mut backend = backend(home.path());
+    let cancel = CancellationToken::new();
+    let repo = repo_id(
+        backend
+            .execute(
+                Command::OpenRepo {
+                    path: fixture.root.clone(),
+                },
+                &cancel,
+            )
+            .await
+            .expect("open"),
+    );
+
+    let CommandResult::BranchFastForwarded {
+        branch,
+        target,
+        updated,
+    } = backend
+        .execute(
+            Command::FastForwardBranch {
+                repo,
+                name: "feature".to_owned(),
+                target: "origin/feature".to_owned(),
+            },
+            &cancel,
+        )
+        .await
+        .expect("fast-forward")
+    else {
+        panic!("expected branch fast-forwarded");
+    };
+    assert_eq!(branch, "feature");
+    assert_eq!(target, "origin/feature");
+    assert!(updated);
+    assert_eq!(rev(&fixture.root, "refs/heads/feature"), feature_two);
+    assert_eq!(rev(&fixture.root, "HEAD"), main_head);
+
+    let CommandResult::BranchFastForwarded { updated, .. } = backend
+        .execute(
+            Command::FastForwardBranch {
+                repo,
+                name: "feature".to_owned(),
+                target: "origin/feature".to_owned(),
+            },
+            &cancel,
+        )
+        .await
+        .expect("already up to date")
+    else {
+        panic!("expected branch fast-forwarded");
+    };
+    assert!(!updated);
+
+    let CommandResult::Status { status } = backend
+        .execute(Command::Status { repo }, &cancel)
+        .await
+        .expect("status")
+    else {
+        panic!("expected status");
+    };
+    assert_eq!(status.branch.as_deref(), Some("main"));
+}
+
+#[tokio::test]
+async fn fast_forward_refuses_a_diverged_branch() {
+    let fixture = Fixture::new();
+    fixture.write("README.md", "base\n");
+    git(&fixture.root, &["add", "README.md"]);
+    git(&fixture.root, &["commit", "-m", "Base"]);
+    git(&fixture.root, &["checkout", "-b", "feature"]);
+    fixture.write("feature.txt", "feature\n");
+    git(&fixture.root, &["add", "feature.txt"]);
+    git(&fixture.root, &["commit", "-m", "Feature"]);
+    let feature_head = rev(&fixture.root, "HEAD");
+    git(&fixture.root, &["checkout", "main"]);
+    fixture.write("main.txt", "main\n");
+    git(&fixture.root, &["add", "main.txt"]);
+    git(&fixture.root, &["commit", "-m", "Main"]);
+    let main_head = rev(&fixture.root, "HEAD");
+    git(
+        &fixture.root,
+        &["update-ref", "refs/remotes/origin/feature", &main_head],
+    );
+
+    let home = tempfile::tempdir().expect("home");
+    let mut backend = backend(home.path());
+    let cancel = CancellationToken::new();
+    let repo = repo_id(
+        backend
+            .execute(
+                Command::OpenRepo {
+                    path: fixture.root.clone(),
+                },
+                &cancel,
+            )
+            .await
+            .expect("open"),
+    );
+
+    backend
+        .execute(
+            Command::FastForwardBranch {
+                repo,
+                name: "feature".to_owned(),
+                target: "origin/feature".to_owned(),
+            },
+            &cancel,
+        )
+        .await
+        .expect_err("diverged branch must not be fast-forwarded");
+    assert_eq!(rev(&fixture.root, "refs/heads/feature"), feature_head);
 }
 
 #[tokio::test]

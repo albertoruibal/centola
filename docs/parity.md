@@ -53,6 +53,7 @@ command cannot land without an entry here.
 | `pull` | Pull |
 | `create branch` | CreateBranch |
 | `checkout branch` | CheckoutBranch |
+| `fast-forward branch` | FastForwardBranch |
 | `rename branch` | RenameBranch |
 | `rename remote branch` | RenameRemoteBranch |
 | `create tag` | CreateTag |

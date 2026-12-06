@@ -1605,6 +1605,87 @@ pub async fn checkout_branch(
     Ok(outcome)
 }
 
+pub async fn fast_forward_branch(
+    path: impl AsRef<Path>,
+    name: &str,
+    target: &str,
+    cancel: &CancellationToken,
+) -> Result<bool, BackendError> {
+    validate_ref_name(name)?;
+    validate_revision(target)?;
+    let path = path.as_ref();
+
+    if !branch_exists(path, name, cancel).await? {
+        run_git_checked(
+            path,
+            &[
+                "branch".to_owned(),
+                "--track".to_owned(),
+                name.to_owned(),
+                target.to_owned(),
+            ],
+            cancel,
+        )
+        .await?;
+        return Ok(true);
+    }
+
+    if is_ancestor(path, target, name, cancel).await? {
+        return Ok(false);
+    }
+    if !is_ancestor(path, name, target, cancel).await? {
+        return Err(BackendError::InvalidInput(format!(
+            "{name} has diverged from {target}"
+        )));
+    }
+
+    if current_branch(path, cancel).await?.as_deref() == Some(name) {
+        run_git_checked(
+            path,
+            &[
+                "merge".to_owned(),
+                "--ff-only".to_owned(),
+                target.to_owned(),
+            ],
+            cancel,
+        )
+        .await?;
+    } else {
+        run_git_checked(
+            path,
+            &[
+                "branch".to_owned(),
+                "-f".to_owned(),
+                name.to_owned(),
+                target.to_owned(),
+            ],
+            cancel,
+        )
+        .await?;
+    }
+    Ok(true)
+}
+
+async fn is_ancestor(
+    path: &Path,
+    ancestor: &str,
+    descendant: &str,
+    cancel: &CancellationToken,
+) -> Result<bool, BackendError> {
+    let output = run_git(
+        path,
+        &[
+            "merge-base".to_owned(),
+            "--is-ancestor".to_owned(),
+            ancestor.to_owned(),
+            descendant.to_owned(),
+        ],
+        cancel,
+    )
+    .await?;
+    Ok(output.status.success())
+}
+
 fn remote_branch_local_name(name: &str) -> Result<&str, BackendError> {
     let (remote, branch) = name
         .split_once('/')

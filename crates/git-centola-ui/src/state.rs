@@ -322,6 +322,18 @@ impl AppState {
                     self.notice = Some(notice);
                     self.needs_refresh = true;
                 }
+                git_centola_types::CommandResult::BranchFastForwarded {
+                    branch,
+                    target,
+                    updated,
+                } => {
+                    self.notice = Some(if updated {
+                        format!("updated {branch} to {target}")
+                    } else {
+                        format!("{branch} already matches {target}")
+                    });
+                    self.needs_refresh = true;
+                }
                 git_centola_types::CommandResult::BranchRenamed { name, new_name } => {
                     self.notice = Some(format!("renamed branch {name} to {new_name}"));
                     self.needs_refresh = true;

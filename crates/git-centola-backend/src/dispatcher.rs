@@ -379,6 +379,15 @@ impl Backend {
                     reapply_warning: outcome.reapply_warning,
                 })
             }
+            Command::FastForwardBranch { repo, name, target } => {
+                let info = self.registry.get(repo)?.clone();
+                let updated = repo::fast_forward_branch(&info.path, &name, &target, cancel).await?;
+                Ok(CommandResult::BranchFastForwarded {
+                    branch: name,
+                    target,
+                    updated,
+                })
+            }
             Command::RenameBranch {
                 repo,
                 name,

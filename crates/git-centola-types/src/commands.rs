@@ -209,6 +209,11 @@ pub enum Command {
         name: String,
         remote: bool,
     },
+    FastForwardBranch {
+        repo: RepoId,
+        name: String,
+        target: String,
+    },
     RenameBranch {
         repo: RepoId,
         name: String,
@@ -496,6 +501,7 @@ pub enum CommandKind {
     Pull,
     CreateBranch,
     CheckoutBranch,
+    FastForwardBranch,
     RenameBranch,
     RenameRemoteBranch,
     CreateTag,
@@ -598,6 +604,7 @@ impl CommandKind {
         Self::Pull,
         Self::CreateBranch,
         Self::CheckoutBranch,
+        Self::FastForwardBranch,
         Self::RenameBranch,
         Self::RenameRemoteBranch,
         Self::CreateTag,
@@ -700,6 +707,7 @@ impl CommandKind {
             Self::Pull => "pull",
             Self::CreateBranch => "create branch",
             Self::CheckoutBranch => "checkout branch",
+            Self::FastForwardBranch => "fast-forward branch",
             Self::RenameBranch => "rename branch",
             Self::RenameRemoteBranch => "rename remote branch",
             Self::CreateTag => "create tag",
@@ -768,6 +776,7 @@ impl CommandKind {
                 | Self::Pull
                 | Self::CreateBranch
                 | Self::CheckoutBranch
+                | Self::FastForwardBranch
                 | Self::RenameBranch
                 | Self::RenameRemoteBranch
                 | Self::CreateTag
@@ -870,6 +879,7 @@ impl Command {
             Self::Pull { .. } => CommandKind::Pull,
             Self::CreateBranch { .. } => CommandKind::CreateBranch,
             Self::CheckoutBranch { .. } => CommandKind::CheckoutBranch,
+            Self::FastForwardBranch { .. } => CommandKind::FastForwardBranch,
             Self::RenameBranch { .. } => CommandKind::RenameBranch,
             Self::RenameRemoteBranch { .. } => CommandKind::RenameRemoteBranch,
             Self::CreateTag { .. } => CommandKind::CreateTag,
