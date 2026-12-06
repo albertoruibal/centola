@@ -716,32 +716,35 @@ impl SettingsDialog {
                 }
             });
         });
-        field_row(ui, "GitLab base URL", |ui| {
-            ui.add(
-                egui::TextEdit::singleline(&mut self.gitlab_base_url)
-                    .hint_text("https://gitlab.com")
-                    .desired_width(FIELD_WIDTH),
-            );
-        });
-        field_row(ui, "Personal access token (api scope)", |ui| {
-            ui.add(
-                egui::TextEdit::singleline(&mut self.gitlab_token)
-                    .password(true)
-                    .hint_text("Leave blank to keep the saved token")
-                    .desired_width(FIELD_WIDTH),
-            );
-        });
-        field_row(ui, "Project id or path", |ui| {
-            ui.add(
-                egui::TextEdit::singleline(&mut self.gitlab_project)
-                    .hint_text("group/project (derived from origin when empty)")
-                    .desired_width(FIELD_WIDTH),
-            );
-        });
-        ui.weak(if self.gitlab_has_token {
-            "A token is saved. Leave the field blank to keep it."
-        } else {
-            "No token saved yet."
+        ui.spacing_mut().indent = 32.0;
+        ui.indent("gitlab-fields", |ui| {
+            field_row(ui, "GitLab base URL", |ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.gitlab_base_url)
+                        .hint_text("https://gitlab.com")
+                        .desired_width(FIELD_WIDTH),
+                );
+            });
+            field_row(ui, "Personal access token (api scope)", |ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.gitlab_token)
+                        .password(true)
+                        .hint_text("Leave blank to keep the saved token")
+                        .desired_width(FIELD_WIDTH),
+                );
+            });
+            field_row(ui, "Project id or path", |ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.gitlab_project)
+                        .hint_text("group/project (derived from origin when empty)")
+                        .desired_width(FIELD_WIDTH),
+                );
+            });
+            ui.weak(if self.gitlab_has_token {
+                "A token is saved. Leave the field blank to keep it."
+            } else {
+                "No token saved yet."
+            });
         });
 
         ui.add_space(8.0);
@@ -760,32 +763,35 @@ impl SettingsDialog {
                 }
             });
         });
-        field_row(ui, "GitHub API base URL", |ui| {
-            ui.add(
-                egui::TextEdit::singleline(&mut self.github_base_url)
-                    .hint_text("https://api.github.com")
-                    .desired_width(FIELD_WIDTH),
-            );
-        });
-        field_row(ui, "Personal access token", |ui| {
-            ui.add(
-                egui::TextEdit::singleline(&mut self.github_token)
-                    .password(true)
-                    .hint_text("Leave blank to keep the saved token")
-                    .desired_width(FIELD_WIDTH),
-            );
-        });
-        field_row(ui, "Repository", |ui| {
-            ui.add(
-                egui::TextEdit::singleline(&mut self.github_repo)
-                    .hint_text("owner/name (derived from origin when empty)")
-                    .desired_width(FIELD_WIDTH),
-            );
-        });
-        ui.weak(if self.github_has_token {
-            "A token is saved. Leave the field blank to keep it."
-        } else {
-            "No token saved yet."
+        ui.spacing_mut().indent = 32.0;
+        ui.indent("github-fields", |ui| {
+            field_row(ui, "GitHub API base URL", |ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.github_base_url)
+                        .hint_text("https://api.github.com")
+                        .desired_width(FIELD_WIDTH),
+                );
+            });
+            field_row(ui, "Personal access token", |ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.github_token)
+                        .password(true)
+                        .hint_text("Leave blank to keep the saved token")
+                        .desired_width(FIELD_WIDTH),
+                );
+            });
+            field_row(ui, "Repository", |ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.github_repo)
+                        .hint_text("owner/name (derived from origin when empty)")
+                        .desired_width(FIELD_WIDTH),
+                );
+            });
+            ui.weak(if self.github_has_token {
+                "A token is saved. Leave the field blank to keep it."
+            } else {
+                "No token saved yet."
+            });
         });
     }
 
