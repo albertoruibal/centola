@@ -107,6 +107,16 @@ fn hint(ui: &mut egui::Ui, text: &str) {
     ui.add(egui::Label::new(egui::RichText::new(text).small().weak()).wrap());
 }
 
+/// A form row with the label pinned left and the field flush to the right edge.
+/// Widgets are added in the nested right-to-left layout, so pass composite
+/// fields in reverse visual order.
+fn field_row(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui)) {
+    ui.horizontal(|ui| {
+        ui.label(label);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), add);
+    });
+}
+
 #[derive(Debug, Default)]
 pub struct SettingsDialog {
     pub open: bool,
@@ -416,13 +426,7 @@ impl SettingsDialog {
                 });
                 ui.spacing_mut().indent = 32.0;
                 ui.indent(("provider-fields", provider_id.as_str()), |ui| {
-                    ui.horizontal(|ui| {
-                        ui.label("Model");
-                        ui.add(
-                            egui::TextEdit::singleline(&mut provider.model)
-                                .hint_text("Model (e.g. qwen2.5-coder:7b)")
-                                .desired_width(260.0),
-                        );
+                    field_row(ui, "Model", |ui| {
                         if let Some(models) = provider_models {
                             egui::ComboBox::from_id_salt(("provider-model", provider_id.as_str()))
                                 .selected_text("Retrieved")
@@ -446,110 +450,105 @@ impl SettingsDialog {
                                     }
                                 });
                         }
+                        ui.add(
+                            egui::TextEdit::singleline(&mut provider.model)
+                                .hint_text("Model (e.g. qwen2.5-coder:7b)")
+                                .desired_width(260.0),
+                        );
                     });
-                    egui::Grid::new(("provider", provider_id.as_str()))
-                        .num_columns(2)
-                        .spacing([8.0, 6.0])
-                        .show(ui, |ui| {
-                            ui.label("Base URL");
-                            ui.add(
-                                egui::TextEdit::singleline(&mut provider.base_url)
-                                    .hint_text("Base URL (…/v1)"),
-                            );
-                            ui.end_row();
-                            ui.label("API key");
-                            let hint_text = if provider.has_key {
-                                "Token saved — leave blank to keep"
-                            } else {
-                                "API token (optional for local models)"
-                            };
-                            ui.add(
-                                egui::TextEdit::singleline(&mut provider.new_key)
-                                    .password(true)
-                                    .hint_text(hint_text),
-                            );
-                            ui.end_row();
-                            ui.label("Context (K)");
-                            let mut context_k = to_k(provider.context_window);
-                            if ui
-                                .add(
-                                    egui::DragValue::new(&mut context_k)
-                                        .range(0.5..=4_000_000.0)
-                                        .speed(0.1)
-                                        .suffix(" K"),
-                                )
-                                .changed()
-                            {
-                                provider.context_window =
-                                    from_k(context_k, provider.context_window);
-                            }
-                            ui.end_row();
-                            ui.label("Max tokens (K)");
-                            ui.horizontal(|ui| {
-                                let mut max_k = to_k(if provider.max_tokens == 0 {
-                                    1024
-                                } else {
-                                    provider.max_tokens
-                                });
-                                if ui
-                                    .add_enabled(
-                                        !provider.unlimited_tokens,
-                                        egui::DragValue::new(&mut max_k)
-                                            .range(0.1..=4_000_000.0)
-                                            .speed(0.1)
-                                            .suffix(" K"),
-                                    )
-                                    .changed()
-                                {
-                                    provider.max_tokens = from_k(max_k, 1024);
-                                }
-                                if ui
-                                    .checkbox(&mut provider.unlimited_tokens, "Unlimited")
-                                    .changed()
-                                    && !provider.unlimited_tokens
-                                    && provider.max_tokens == 0
-                                {
-                                    provider.max_tokens = 1024;
-                                }
-                            });
-                            ui.end_row();
-                            ui.label("Result chars (K)");
-                            ui.horizontal(|ui| {
-                                let mut chars_k = to_k(if provider.tool_result_chars == 0 {
-                                    2048
-                                } else {
-                                    provider.tool_result_chars
-                                });
-                                if ui
-                                    .add_enabled(
-                                        !provider.unlimited_chars,
-                                        egui::DragValue::new(&mut chars_k)
-                                            .range(0.2..=4_000_000.0)
-                                            .speed(0.1)
-                                            .suffix(" K"),
-                                    )
-                                    .changed()
-                                {
-                                    provider.tool_result_chars = from_k(chars_k, 2048);
-                                }
-                                if ui
-                                    .checkbox(&mut provider.unlimited_chars, "Unlimited")
-                                    .changed()
-                                    && !provider.unlimited_chars
-                                    && provider.tool_result_chars == 0
-                                {
-                                    provider.tool_result_chars = 2048;
-                                }
-                            });
-                            ui.end_row();
-                            ui.label("Temperature");
-                            ui.add(
-                                egui::DragValue::new(&mut provider.temperature)
-                                    .range(0.0..=2.0)
-                                    .speed(0.05),
-                            );
-                            ui.end_row();
+                    field_row(ui, "Base URL", |ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut provider.base_url)
+                                .hint_text("Base URL (…/v1)"),
+                        );
+                    });
+                    field_row(ui, "API key", |ui| {
+                        let hint_text = if provider.has_key {
+                            "Token saved — leave blank to keep"
+                        } else {
+                            "API token (optional for local models)"
+                        };
+                        ui.add(
+                            egui::TextEdit::singleline(&mut provider.new_key)
+                                .password(true)
+                                .hint_text(hint_text),
+                        );
+                    });
+                    field_row(ui, "Context (K)", |ui| {
+                        let mut context_k = to_k(provider.context_window);
+                        if ui
+                            .add(
+                                egui::DragValue::new(&mut context_k)
+                                    .range(0.5..=4_000_000.0)
+                                    .speed(0.1)
+                                    .suffix(" K"),
+                            )
+                            .changed()
+                        {
+                            provider.context_window = from_k(context_k, provider.context_window);
+                        }
+                    });
+                    field_row(ui, "Max tokens (K)", |ui| {
+                        let mut max_k = to_k(if provider.max_tokens == 0 {
+                            1024
+                        } else {
+                            provider.max_tokens
                         });
+                        if ui
+                            .checkbox(&mut provider.unlimited_tokens, "Unlimited")
+                            .changed()
+                            && !provider.unlimited_tokens
+                            && provider.max_tokens == 0
+                        {
+                            provider.max_tokens = 1024;
+                        }
+                        if ui
+                            .add_enabled(
+                                !provider.unlimited_tokens,
+                                egui::DragValue::new(&mut max_k)
+                                    .range(0.1..=4_000_000.0)
+                                    .speed(0.1)
+                                    .suffix(" K"),
+                            )
+                            .changed()
+                        {
+                            provider.max_tokens = from_k(max_k, 1024);
+                        }
+                    });
+                    field_row(ui, "Result chars (K)", |ui| {
+                        let mut chars_k = to_k(if provider.tool_result_chars == 0 {
+                            2048
+                        } else {
+                            provider.tool_result_chars
+                        });
+                        if ui
+                            .checkbox(&mut provider.unlimited_chars, "Unlimited")
+                            .changed()
+                            && !provider.unlimited_chars
+                            && provider.tool_result_chars == 0
+                        {
+                            provider.tool_result_chars = 2048;
+                        }
+                        if ui
+                            .add_enabled(
+                                !provider.unlimited_chars,
+                                egui::DragValue::new(&mut chars_k)
+                                    .range(0.2..=4_000_000.0)
+                                    .speed(0.1)
+                                    .suffix(" K"),
+                            )
+                            .changed()
+                        {
+                            provider.tool_result_chars = from_k(chars_k, 2048);
+                        }
+                    });
+                    field_row(ui, "Temperature", |ui| {
+                        ui.add(
+                            egui::DragValue::new(&mut provider.temperature)
+                                .range(0.0..=2.0)
+                                .speed(0.05),
+                        );
+                    });
                 });
             });
         }
@@ -598,31 +597,26 @@ impl SettingsDialog {
                 .desired_width(f32::INFINITY)
                 .hint_text("What should the reviewer focus on?"),
         );
-        egui::Grid::new("review-limits")
-            .num_columns(2)
-            .spacing([8.0, 6.0])
-            .show(ui, |ui| {
-                ui.label("Minimum severity");
-                egui::ComboBox::from_id_salt("review-severity")
-                    .selected_text(format!("{:?}", self.severity).to_lowercase())
-                    .show_ui(ui, |ui| {
-                        for severity in [
-                            ReviewSeverity::Info,
-                            ReviewSeverity::Warning,
-                            ReviewSeverity::Error,
-                        ] {
-                            ui.selectable_value(
-                                &mut self.severity,
-                                severity,
-                                format!("{severity:?}").to_lowercase(),
-                            );
-                        }
-                    });
-                ui.end_row();
-                ui.label("Max comments (0 = unlimited)");
-                ui.add(egui::DragValue::new(&mut self.max_comments).range(0..=u32::MAX));
-                ui.end_row();
-            });
+        field_row(ui, "Minimum severity", |ui| {
+            egui::ComboBox::from_id_salt("review-severity")
+                .selected_text(format!("{:?}", self.severity).to_lowercase())
+                .show_ui(ui, |ui| {
+                    for severity in [
+                        ReviewSeverity::Info,
+                        ReviewSeverity::Warning,
+                        ReviewSeverity::Error,
+                    ] {
+                        ui.selectable_value(
+                            &mut self.severity,
+                            severity,
+                            format!("{severity:?}").to_lowercase(),
+                        );
+                    }
+                });
+        });
+        field_row(ui, "Max comments (0 = unlimited)", |ui| {
+            ui.add(egui::DragValue::new(&mut self.max_comments).range(0..=u32::MAX));
+        });
         ui.label("Ignore globs (one per line)");
         ui.add(
             egui::TextEdit::multiline(&mut self.ignore_globs)
@@ -630,12 +624,12 @@ impl SettingsDialog {
                 .desired_width(f32::INFINITY)
                 .hint_text("**/dist/**\n**/node_modules/**"),
         );
-        ui.label("Comment prefix");
-        ui.add(
-            egui::TextEdit::singleline(&mut self.comment_prefix)
-                .desired_width(f32::INFINITY)
-                .hint_text("Text placed directly before every AI-generated comment"),
-        );
+        field_row(ui, "Comment prefix", |ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut self.comment_prefix)
+                    .hint_text("Text placed directly before every AI-generated comment"),
+            );
+        });
         ui.checkbox(
             &mut self.batch_by_file,
             "Batch changed files to fit small context windows",
@@ -650,8 +644,7 @@ impl SettingsDialog {
                 .desired_width(f32::INFINITY)
                 .hint_text("How should commit messages read?"),
         );
-        ui.horizontal(|ui| {
-            ui.label("Max diff characters");
+        field_row(ui, "Max diff characters", |ui| {
             ui.add(egui::DragValue::new(&mut self.max_diff_chars).range(1000..=u32::MAX));
         });
         ui.checkbox(
@@ -666,8 +659,7 @@ impl SettingsDialog {
     }
 
     fn show_forge(&mut self, ui: &mut egui::Ui, actions: &mut Vec<DialogAction>) {
-        ui.horizontal(|ui| {
-            ui.label("Forge");
+        field_row(ui, "Forge", |ui| {
             egui::ComboBox::from_id_salt("forge-preference")
                 .selected_text(match self.forge {
                     ForgePreference::Auto => "Auto (from origin)",
@@ -705,30 +697,25 @@ impl SettingsDialog {
                 }
             });
         });
-        egui::Grid::new("gitlab-settings")
-            .num_columns(2)
-            .spacing([8.0, 6.0])
-            .show(ui, |ui| {
-                ui.label("GitLab base URL");
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.gitlab_base_url)
-                        .hint_text("https://gitlab.com"),
-                );
-                ui.end_row();
-                ui.label("Personal access token (api scope)");
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.gitlab_token)
-                        .password(true)
-                        .hint_text("Leave blank to keep the saved token"),
-                );
-                ui.end_row();
-                ui.label("Project id or path");
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.gitlab_project)
-                        .hint_text("group/project (derived from origin when empty)"),
-                );
-                ui.end_row();
-            });
+        field_row(ui, "GitLab base URL", |ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut self.gitlab_base_url)
+                    .hint_text("https://gitlab.com"),
+            );
+        });
+        field_row(ui, "Personal access token (api scope)", |ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut self.gitlab_token)
+                    .password(true)
+                    .hint_text("Leave blank to keep the saved token"),
+            );
+        });
+        field_row(ui, "Project id or path", |ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut self.gitlab_project)
+                    .hint_text("group/project (derived from origin when empty)"),
+            );
+        });
         ui.weak(if self.gitlab_has_token {
             "A token is saved. Leave the field blank to keep it."
         } else {
@@ -751,30 +738,25 @@ impl SettingsDialog {
                 }
             });
         });
-        egui::Grid::new("github-settings")
-            .num_columns(2)
-            .spacing([8.0, 6.0])
-            .show(ui, |ui| {
-                ui.label("GitHub API base URL");
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.github_base_url)
-                        .hint_text("https://api.github.com"),
-                );
-                ui.end_row();
-                ui.label("Personal access token");
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.github_token)
-                        .password(true)
-                        .hint_text("Leave blank to keep the saved token"),
-                );
-                ui.end_row();
-                ui.label("Repository");
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.github_repo)
-                        .hint_text("owner/name (derived from origin when empty)"),
-                );
-                ui.end_row();
-            });
+        field_row(ui, "GitHub API base URL", |ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut self.github_base_url)
+                    .hint_text("https://api.github.com"),
+            );
+        });
+        field_row(ui, "Personal access token", |ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut self.github_token)
+                    .password(true)
+                    .hint_text("Leave blank to keep the saved token"),
+            );
+        });
+        field_row(ui, "Repository", |ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut self.github_repo)
+                    .hint_text("owner/name (derived from origin when empty)"),
+            );
+        });
         ui.weak(if self.github_has_token {
             "A token is saved. Leave the field blank to keep it."
         } else {
@@ -783,20 +765,21 @@ impl SettingsDialog {
     }
 
     fn show_general(&mut self, ui: &mut egui::Ui) {
-        ui.label("Diff layout");
+        field_row(ui, "Diff layout", |ui| {
+            ui.radio_value(
+                &mut self.diff_view,
+                DiffView::Split,
+                DiffView::Split.label(),
+            );
+            ui.radio_value(
+                &mut self.diff_view,
+                DiffView::Unified,
+                DiffView::Unified.label(),
+            );
+        });
         hint(
             ui,
             "Choose how diffs are shown. This layout is shared by every diff view in the app.",
-        );
-        ui.radio_value(
-            &mut self.diff_view,
-            DiffView::Unified,
-            DiffView::Unified.label(),
-        );
-        ui.radio_value(
-            &mut self.diff_view,
-            DiffView::Split,
-            DiffView::Split.label(),
         );
     }
 
