@@ -3374,8 +3374,6 @@ impl CentolaApp {
                         request_id: RequestId(0),
                     });
                 }
-            } else if let Some(error) = &self.state.error {
-                controls::chip_sized(ui, error, palette.danger, 12.0);
             } else {
                 let running = self
                     .state
@@ -4650,6 +4648,39 @@ mod tests {
 
         assert!(!app.dialogs.confirm.open);
         assert!(app.state.error.is_some());
+    }
+
+    #[test]
+    fn errors_are_queued_as_toasts_and_stay_out_of_the_status_bar() {
+        use egui_kittest::{Harness, kittest::Queryable};
+
+        let (mut app, _commands) = app_with_workspace(Workspace::default());
+        app.event_tx
+            .try_send(Event::CommandFailed {
+                request_id: RequestId(1),
+                command: CommandKind::Status,
+                error: git_centola_types::ErrorPayload::new(
+                    "failed",
+                    "fatal: repository not found",
+                    "",
+                ),
+            })
+            .expect("queue failure");
+        app.drain_events(0.0);
+
+        let mut harness = Harness::builder()
+            .with_size([800.0, 200.0])
+            .allow_missing_glyphs()
+            .with_accessibility_check(false)
+            .build_ui_state(|ui, app: &mut CentolaApp| app.status_bar(ui), app);
+        harness.run();
+
+        assert_eq!(harness.state().toasts.len(), 1);
+        assert!(
+            harness
+                .query_by_label("fatal: repository not found")
+                .is_none()
+        );
     }
 
     #[test]
