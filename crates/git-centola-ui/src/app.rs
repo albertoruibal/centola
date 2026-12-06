@@ -901,6 +901,38 @@ impl CentolaApp {
         self.persist_workspace();
     }
 
+    fn terminal_open_at(&self, index: usize) -> bool {
+        self.workspace.tabs().get(index).is_some_and(|tab| {
+            tab.dock
+                .main_surface()
+                .find_tab(&PanelKind::Terminal)
+                .is_some()
+        })
+    }
+
+    fn terminal_open(&self) -> bool {
+        self.workspace
+            .active_index()
+            .is_some_and(|index| self.terminal_open_at(index))
+    }
+
+    fn close_terminal_at(&mut self, index: usize) {
+        {
+            let Some(tab) = self.workspace.tabs_mut().get_mut(index) else {
+                return;
+            };
+            let Some((node, tab_index)) = tab.dock.main_surface().find_tab(&PanelKind::Terminal)
+            else {
+                return;
+            };
+            let _ = tab.dock.main_surface_mut().remove_tab((node, tab_index));
+            tab.terminals.clear();
+            tab.terminal_failed.clear();
+            tab.active_terminal = None;
+        }
+        self.persist_workspace();
+    }
+
     fn open_commit(&mut self) {
         let files = self
             .state
@@ -1588,6 +1620,16 @@ impl CentolaApp {
         let mut pull = false;
         let has_repo = self.repo_id().is_some();
         let palette = theme::active_palette(ui);
+        let active_index = self.workspace.active_index();
+        let terminal_open = self.terminal_open();
+        let dismiss_terminal = terminal_open
+            && ui.input(|input| {
+                input.pointer.any_click()
+                    && input
+                        .pointer
+                        .interact_pos()
+                        .is_some_and(|pos| ui.max_rect().contains(pos))
+            });
 
         ui.horizontal(|ui| {
             ui.set_min_height(30.0);
@@ -1602,6 +1644,7 @@ impl CentolaApp {
                 ui.add_space(4.0);
                 if controls::toolbar_button(ui, Icon::Terminal, "Terminal", "Terminal", has_repo)
                     .clicked()
+                    && !terminal_open
                 {
                     self.start_terminal();
                 }
@@ -1708,6 +1751,9 @@ impl CentolaApp {
                 branch: self.branch(),
             });
         }
+        if dismiss_terminal && let Some(index) = active_index {
+            self.close_terminal_at(index);
+        }
     }
 
     fn repo_tab_strip(&mut self, ui: &mut egui::Ui) {
@@ -1775,11 +1821,12 @@ impl CentolaApp {
             std::mem::replace(&mut self.workspace.tabs_mut()[index].dock, default_dock());
         let had_terminal = dock.main_surface().find_tab(&PanelKind::Terminal).is_some();
         let palette = *theme::active_palette(ui);
-        {
+        let close_terminal = {
             let mut viewer = RepoDockViewer {
                 app: self,
                 tab_index: index,
                 palette,
+                close_terminal: false,
             };
             DockArea::new(&mut dock)
                 .style(crate::workspace::dock_style(ui))
@@ -1789,6 +1836,12 @@ impl CentolaApp {
                 .show_leaf_close_all_buttons(false)
                 .show_leaf_collapse_buttons(false)
                 .show_inside(ui, &mut viewer);
+            viewer.close_terminal
+        };
+        if close_terminal
+            && let Some((node, tab)) = dock.main_surface().find_tab(&PanelKind::Terminal)
+        {
+            let _ = dock.main_surface_mut().remove_tab((node, tab));
         }
         if std::mem::take(&mut self.reveal_detail)
             && let Some((node, tab)) = dock.main_surface().find_tab(&PanelKind::Commit)
@@ -3219,6 +3272,7 @@ struct RepoDockViewer<'a> {
     app: &'a mut CentolaApp,
     tab_index: usize,
     palette: theme::Palette,
+    close_terminal: bool,
 }
 
 impl TabViewer for RepoDockViewer<'_> {
@@ -3281,6 +3335,12 @@ impl TabViewer for RepoDockViewer<'_> {
 
     fn is_closeable(&self, tab: &Self::Tab) -> bool {
         matches!(tab, PanelKind::Terminal)
+    }
+
+    fn on_tab_button(&mut self, tab: &mut Self::Tab, response: &egui::Response) {
+        if matches!(*tab, PanelKind::Terminal) && response.clicked() {
+            self.close_terminal = true;
+        }
     }
 
     fn allowed_in_windows(&self, _tab: &mut Self::Tab) -> bool {
@@ -4028,6 +4088,85 @@ mod tests {
                 .query_by_label("Unable to start a terminal for this repository.")
                 .is_some()
         );
+    }
+
+    #[test]
+    fn closing_the_terminal_releases_its_tab() {
+        let mut workspace = Workspace::default();
+        let index = workspace.open_repo(repo("/tmp/wt-one", 1));
+        workspace.reveal_terminal(index);
+        let (mut app, _commands) = app_with_workspace(workspace);
+
+        assert!(app.terminal_open());
+
+        app.close_terminal_at(index);
+
+        assert!(!app.terminal_open());
+        assert!(app.workspace.tabs()[index].terminals.is_empty());
+        assert!(app.workspace.tabs()[index].active_terminal.is_none());
+    }
+
+    #[test]
+    fn clicking_the_top_bar_closes_the_terminal() {
+        use egui_kittest::Harness;
+
+        let mut workspace = Workspace::default();
+        let index = workspace.open_repo(repo("/tmp/wt-one", 1));
+        workspace.reveal_terminal(index);
+        let (app, _commands) = app_with_workspace(workspace);
+
+        let mut harness = Harness::builder()
+            .with_size([800.0, 80.0])
+            .allow_missing_glyphs()
+            .with_accessibility_check(false)
+            .build_ui_state(
+                |ui, state: &mut (CentolaApp, Option<egui::Rect>)| {
+                    state.1 = Some(ui.max_rect());
+                    state.0.toolbar(ui);
+                },
+                (app, None),
+            );
+        harness.run();
+
+        let bar = harness.state().1.expect("toolbar rect");
+        let pos = bar.left_top() + egui::vec2(1.0, 1.0);
+        harness.hover_at(pos);
+        for pressed in [true, false] {
+            harness.event(egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::default(),
+            });
+        }
+        harness.run();
+
+        assert!(!harness.state().0.terminal_open());
+    }
+
+    #[test]
+    fn clicking_the_terminal_tab_closes_the_panel() {
+        use egui_kittest::{Harness, kittest::Queryable};
+
+        let mut workspace = Workspace::default();
+        let index = workspace.open_repo(repo("/tmp/wt-one", 1));
+        workspace.reveal_terminal(index);
+        workspace.tabs_mut()[index]
+            .terminal_failed
+            .insert(PathBuf::from("/tmp/wt-one"));
+        let (app, _commands) = app_with_workspace(workspace);
+
+        let mut harness = Harness::builder()
+            .with_size([800.0, 600.0])
+            .allow_missing_glyphs()
+            .with_accessibility_check(false)
+            .build_ui_state(|ui, app: &mut CentolaApp| app.repo_content(ui), app);
+        harness.run();
+
+        harness.get_by_label("💻 Terminal").click();
+        harness.run();
+
+        assert!(!harness.state().terminal_open());
     }
 
     fn ref_info(name: &str, full_name: &str, kind: RefKind) -> git_centola_types::RefInfo {
