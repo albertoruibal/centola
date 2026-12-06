@@ -13,6 +13,7 @@ use git_centola_ui::dialogs::{
     AboutDialog, CommitDialog, CompareDialog, ConfirmDialog, ConfirmIntent, DialogAction,
     DiffDialog, NameDialog, NameMode, SettingsDialog,
 };
+use git_centola_ui::review::MergeRequestsState;
 use git_centola_ui::toasts::{ToastKind, Toasts};
 use serde_json::{Value, json};
 
@@ -497,4 +498,52 @@ fn review_step_dialog_keeps_its_footer_at_the_bottom_right_while_loading() {
     let close = harness.get_by_label("Close").rect();
     assert!((area.right() - close.right()).abs() <= 24.0);
     assert!((area.bottom() - close.bottom()).abs() <= 24.0);
+}
+
+#[test]
+fn merge_requests_panel_renders_table_headers() {
+    let mut state = MergeRequestsState::default();
+    state.loaded = true;
+    state.requests = vec![ReviewRequest {
+        iid: 7,
+        title: "A title that is long enough to be ellipsized in the sidebar".to_owned(),
+        author: "Ada".to_owned(),
+        source_branch: "feature".to_owned(),
+        target_branch: "main".to_owned(),
+        state: "opened".to_owned(),
+        web_url: "https://example.com/merge_requests/7".to_owned(),
+        updated_at: "2026-01-01".to_owned(),
+        draft: false,
+    }];
+    let mut harness = Harness::builder()
+        .with_size([420.0, 400.0])
+        .allow_missing_glyphs()
+        .build_ui_state(
+            |ui, state: &mut MergeRequestsState| {
+                let _ = state.show(ui);
+            },
+            state,
+        );
+    harness.run();
+
+    for header in ["MR", "Title", "Author", "State"] {
+        assert!(
+            harness.query_by_label(header).is_some(),
+            "missing header {header}"
+        );
+    }
+
+    let title = harness
+        .query_by_label("A title that is long enough to be ellipsized in the sidebar")
+        .expect("title cell")
+        .rect();
+    let author = harness.query_by_label("Ada").expect("author cell").rect();
+    assert!(
+        title.right() <= author.left(),
+        "title overlaps the author column: title={title:?} author={author:?}"
+    );
+    assert!(
+        title.width() < 200.0,
+        "long title was not ellipsized: {title:?}"
+    );
 }

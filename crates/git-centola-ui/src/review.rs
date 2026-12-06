@@ -61,6 +61,48 @@ pub enum MergeRequestAction {
     },
 }
 
+struct MergeRequestColumns {
+    mr: f32,
+    title: f32,
+    author: f32,
+    state: f32,
+}
+
+impl MergeRequestColumns {
+    fn for_width(width: f32) -> Self {
+        let spacing = TABLE_SPACING * 3.0;
+        let usable = (width - spacing).max(0.0);
+        let mr = 44.0_f32.min(usable * 0.15);
+        let author = 100.0_f32.min(usable * 0.30);
+        let state = 64.0_f32.min(usable * 0.20);
+        let title = (usable - mr - author - state).max(0.0);
+        Self {
+            mr,
+            title,
+            author,
+            state,
+        }
+    }
+}
+
+fn merge_requests_header(ui: &mut egui::Ui, columns: &MergeRequestColumns, height: f32) {
+    let response = table_row(ui, height, false, false, egui::Sense::hover(), |row| {
+        for (label, width) in [
+            ("MR", columns.mr),
+            ("Title", columns.title),
+            ("Author", columns.author),
+            ("State", columns.state),
+        ] {
+            table_cell(row, width, height, egui::RichText::new(label).strong());
+        }
+    });
+    ui.painter().hline(
+        response.rect.x_range(),
+        response.rect.bottom(),
+        egui::Stroke::new(1.0, theme::active_palette(ui).border),
+    );
+}
+
 #[derive(Default)]
 pub struct MergeRequestsState {
     pub requests: Vec<ReviewRequest>,
@@ -83,7 +125,7 @@ impl MergeRequestsState {
                 {
                     self.selected_iid = Some(first.iid);
                 }
-                self.status = format!("{} request(s)", self.requests.len());
+                self.status.clear();
                 true
             }
             R::ReviewApproved => {
@@ -110,15 +152,51 @@ impl MergeRequestsState {
         if self.requests.is_empty() {
             ui.weak("No merge requests loaded.");
         } else {
+            let status_height = if self.status.is_empty() { 0.0 } else { 26.0 };
             egui::ScrollArea::vertical()
                 .id_salt("merge-requests-list")
                 .auto_shrink([false, false])
-                .max_height((ui.available_height() - 70.0).max(80.0))
+                .max_height((ui.available_height() - status_height).max(80.0))
                 .show(ui, |ui| {
-                    for request in &self.requests {
+                    let columns = MergeRequestColumns::for_width(ui.available_width());
+                    let row_height = ui.spacing().interact_size.y.max(28.0);
+                    merge_requests_header(ui, &columns, row_height);
+                    for (index, request) in self.requests.iter().enumerate() {
                         let selected = self.selected_iid == Some(request.iid);
-                        let response = ui.add(
-                            egui::Button::selectable(selected, request_label(request)).truncate(),
+                        let response = table_row(
+                            ui,
+                            row_height,
+                            index % 2 == 1,
+                            selected,
+                            egui::Sense::click(),
+                            |row| {
+                                table_cell(
+                                    row,
+                                    columns.mr,
+                                    row_height,
+                                    egui::RichText::new(format!("#{}", request.iid)).monospace(),
+                                );
+                                table_cell(
+                                    row,
+                                    columns.title,
+                                    row_height,
+                                    egui::RichText::new(request.title.as_str()),
+                                )
+                                .on_hover_text(&request.title);
+                                table_cell(
+                                    row,
+                                    columns.author,
+                                    row_height,
+                                    egui::RichText::new(request.author.as_str()),
+                                )
+                                .on_hover_text(&request.author);
+                                table_cell(
+                                    row,
+                                    columns.state,
+                                    row_height,
+                                    egui::RichText::new(request.state.as_str()),
+                                );
+                            },
                         );
                         if response.clicked() {
                             self.selected_iid = Some(request.iid);
@@ -164,46 +242,10 @@ impl MergeRequestsState {
                 });
         }
 
-        if let Some(request) = self.selected_request().cloned() {
-            ui.add_space(6.0);
-            ui.horizontal_wrapped(|ui| {
-                if ui.button("Review with AI").clicked() {
-                    actions.push(MergeRequestAction::Review(request.iid));
-                }
-                if ui
-                    .add_enabled(
-                        crate::host::is_openable_url(&request.web_url),
-                        egui::Button::new("Open in browser"),
-                    )
-                    .clicked()
-                {
-                    actions.push(MergeRequestAction::OpenUrl(request.web_url.clone()));
-                }
-                if ui.button("Approve").clicked() {
-                    actions.push(MergeRequestAction::Approve {
-                        iid: request.iid,
-                        forge: None,
-                    });
-                }
-                if ui.button("Checkout branch").clicked() {
-                    actions.push(MergeRequestAction::Checkout {
-                        iid: request.iid,
-                        kind: None,
-                        branch: request.source_branch.clone(),
-                    });
-                }
-            });
-        }
-
         if !self.status.is_empty() {
             ui.weak(&self.status);
         }
         actions
-    }
-
-    fn selected_request(&self) -> Option<&ReviewRequest> {
-        let iid = self.selected_iid?;
-        self.requests.iter().find(|request| request.iid == iid)
     }
 }
 
@@ -843,7 +885,7 @@ impl AgentWindowState {
     }
 }
 
-const SAVED_SESSIONS_SPACING: f32 = 14.0;
+const TABLE_SPACING: f32 = 14.0;
 
 struct SavedSessionColumns {
     session: f32,
@@ -857,7 +899,7 @@ struct SavedSessionColumns {
 
 impl SavedSessionColumns {
     fn for_width(width: f32) -> Self {
-        let spacing = SAVED_SESSIONS_SPACING * 6.0;
+        let spacing = TABLE_SPACING * 6.0;
         let fixed = [120.0, 44.0, 64.0, 72.0, 132.0, 132.0];
         let fixed_width: f32 = fixed.iter().sum();
         let title_min = 80.0;
@@ -876,35 +918,38 @@ impl SavedSessionColumns {
     }
 }
 
-fn saved_sessions_row(
+fn table_row(
     ui: &mut egui::Ui,
     height: f32,
     striped: bool,
+    selected: bool,
+    sense: egui::Sense,
     add_contents: impl FnOnce(&mut egui::Ui),
-) {
-    let (rect, _) = ui.allocate_exact_size(
-        egui::vec2(ui.available_width(), height),
-        egui::Sense::hover(),
-    );
-    if striped {
-        ui.painter()
-            .rect_filled(rect, 2.0, ui.visuals().grid_stripe_fill());
+) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), height), sense);
+    let fill = if selected {
+        Some(ui.visuals().selection.bg_fill)
+    } else if sense.senses_click() && response.hovered() {
+        Some(ui.visuals().widgets.hovered.weak_bg_fill)
+    } else if striped {
+        Some(ui.visuals().grid_stripe_fill())
+    } else {
+        None
+    };
+    if let Some(fill) = fill {
+        ui.painter().rect_filled(rect, 2.0, fill);
     }
     let mut row = ui.new_child(
         egui::UiBuilder::new()
             .max_rect(rect)
             .layout(egui::Layout::left_to_right(egui::Align::Center)),
     );
-    row.spacing_mut().item_spacing.x = SAVED_SESSIONS_SPACING;
+    row.spacing_mut().item_spacing.x = TABLE_SPACING;
     add_contents(&mut row);
+    response
 }
 
-fn saved_sessions_cell(
-    row: &mut egui::Ui,
-    width: f32,
-    height: f32,
-    text: egui::RichText,
-) -> egui::Response {
+fn table_cell(row: &mut egui::Ui, width: f32, height: f32, text: egui::RichText) -> egui::Response {
     row.allocate_ui_with_layout(
         egui::vec2(width, height),
         egui::Layout::left_to_right(egui::Align::Center),
@@ -916,7 +961,7 @@ fn saved_sessions_cell(
     .inner
 }
 
-fn saved_sessions_actions(
+fn table_actions(
     row: &mut egui::Ui,
     width: f32,
     height: f32,
@@ -933,7 +978,7 @@ fn saved_sessions_actions(
 }
 
 fn saved_sessions_header(ui: &mut egui::Ui, columns: &SavedSessionColumns, height: f32) {
-    saved_sessions_row(ui, height, false, |row| {
+    let _ = table_row(ui, height, false, false, egui::Sense::hover(), |row| {
         for (label, width) in [
             ("Session", columns.session),
             ("MR", columns.mr),
@@ -942,9 +987,9 @@ fn saved_sessions_header(ui: &mut egui::Ui, columns: &SavedSessionColumns, heigh
             ("Comments", columns.comments),
             ("Updated", columns.updated),
         ] {
-            saved_sessions_cell(row, width, height, egui::RichText::new(label).strong());
+            table_cell(row, width, height, egui::RichText::new(label).strong());
         }
-        saved_sessions_actions(row, columns.actions, height, |_| {});
+        table_actions(row, columns.actions, height, |_| {});
     });
 }
 
@@ -1018,59 +1063,61 @@ fn show_saved_sessions_dialog(
                     let row_height = ui.spacing().interact_size.y.max(28.0);
                     saved_sessions_header(ui, &columns, row_height);
                     for (index, session) in state.saved_sessions.iter().enumerate() {
-                        saved_sessions_row(ui, row_height, index % 2 == 1, |row| {
-                            saved_sessions_cell(
-                                row,
-                                columns.session,
-                                row_height,
-                                egui::RichText::new(session.id.as_str()).monospace(),
-                            )
-                            .on_hover_text(&session.id);
-                            let mr = if session.iid == 0 {
-                                String::new()
-                            } else {
-                                format!("#{}", session.iid)
-                            };
-                            saved_sessions_cell(
-                                row,
-                                columns.mr,
-                                row_height,
-                                egui::RichText::new(mr),
-                            );
-                            saved_sessions_cell(
-                                row,
-                                columns.title,
-                                row_height,
-                                egui::RichText::new(session.title.as_str()),
-                            )
-                            .on_hover_text(&session.title);
-                            saved_sessions_cell(
-                                row,
-                                columns.state,
-                                row_height,
-                                egui::RichText::new(format!("{:?}", session.state)),
-                            );
-                            saved_sessions_cell(
-                                row,
-                                columns.comments,
-                                row_height,
-                                egui::RichText::new(session.comment_count.to_string()),
-                            );
-                            saved_sessions_cell(
-                                row,
-                                columns.updated,
-                                row_height,
-                                egui::RichText::new(format_timestamp(session.updated_at)),
-                            );
-                            saved_sessions_actions(row, columns.actions, row_height, |ui| {
-                                if ui.button("Open").clicked() {
-                                    open_requested = Some(session.id.clone());
-                                }
-                                if ui.button("Delete").clicked() {
-                                    delete_requested = Some(session.id.clone());
-                                }
-                            });
-                        });
+                        let _ = table_row(
+                            ui,
+                            row_height,
+                            index % 2 == 1,
+                            false,
+                            egui::Sense::hover(),
+                            |row| {
+                                table_cell(
+                                    row,
+                                    columns.session,
+                                    row_height,
+                                    egui::RichText::new(session.id.as_str()).monospace(),
+                                )
+                                .on_hover_text(&session.id);
+                                let mr = if session.iid == 0 {
+                                    String::new()
+                                } else {
+                                    format!("#{}", session.iid)
+                                };
+                                table_cell(row, columns.mr, row_height, egui::RichText::new(mr));
+                                table_cell(
+                                    row,
+                                    columns.title,
+                                    row_height,
+                                    egui::RichText::new(session.title.as_str()),
+                                )
+                                .on_hover_text(&session.title);
+                                table_cell(
+                                    row,
+                                    columns.state,
+                                    row_height,
+                                    egui::RichText::new(format!("{:?}", session.state)),
+                                );
+                                table_cell(
+                                    row,
+                                    columns.comments,
+                                    row_height,
+                                    egui::RichText::new(session.comment_count.to_string()),
+                                );
+                                table_cell(
+                                    row,
+                                    columns.updated,
+                                    row_height,
+                                    egui::RichText::new(format_timestamp(session.updated_at)),
+                                );
+                                table_actions(row, columns.actions, row_height, |ui| {
+                                    if ui.button("Open").clicked() {
+                                        open_requested = Some(session.id.clone());
+                                    }
+                                    if ui.button("Delete").clicked() {
+                                        delete_requested = Some(session.id.clone());
+                                    }
+                                });
+                            },
+                        );
                     }
                 });
         }
@@ -1108,18 +1155,6 @@ fn show_panel_tabs(ui: &mut egui::Ui, panel: &mut ReviewPanelTab, comments: usiz
         ui.selectable_value(panel, ReviewPanelTab::Comments, label);
     });
     ui.add_space(6.0);
-}
-
-fn request_label(request: &ReviewRequest) -> String {
-    format!(
-        "#{} {} [{}] · {} · {} → {}",
-        request.iid,
-        request.title,
-        request.state,
-        request.author,
-        request.source_branch,
-        request.target_branch
-    )
 }
 
 /// Format a Unix timestamp in milliseconds as a UTC date and time.

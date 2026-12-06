@@ -541,9 +541,7 @@ impl CentolaApp {
                         .and_then(|tab| tab.repo.as_ref())
                         .map(|repo| repo.id);
                     if let Some(repo) = repo {
-                        if let Some(tab) = self.workspace.tabs_mut().get_mut(*tab) {
-                            tab.merge_requests.status = format!("starting review of #{iid}");
-                        }
+                        self.state.notice = Some(format!("starting review of #{iid}"));
                         self.send_with(
                             Command::StartReview {
                                 repo,
@@ -3901,6 +3899,14 @@ mod tests {
                 },
             },
             pending,
+        );
+
+        assert_eq!(app.state.notice.as_deref(), Some("starting review of #7"));
+        assert!(
+            !app.workspace.tabs()[0]
+                .merge_requests
+                .status
+                .contains("starting review")
         );
 
         let envelope = commands.try_recv().expect("start review command");
