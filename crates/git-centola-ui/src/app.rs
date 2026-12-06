@@ -324,6 +324,32 @@ impl CentolaApp {
         self.send_with(command, None);
     }
 
+    fn push_branch(
+        &mut self,
+        repo: RepoId,
+        remote: String,
+        branch: String,
+        force_with_lease: bool,
+    ) {
+        self.dialogs
+            .sync
+            .start("Pushing…", format!("{branch} → {remote}"));
+        self.send_with(
+            Command::Push {
+                repo,
+                remote: remote.clone(),
+                branch: branch.clone(),
+                set_upstream: false,
+                force_with_lease,
+            },
+            Some(PendingTarget::Push {
+                remote,
+                branch,
+                force_with_lease,
+            }),
+        );
+    }
+
     fn send_with(&mut self, command: Command, target: Option<PendingTarget>) {
         let request_id = RequestId(self.next_request);
         self.next_request += 1;
@@ -1849,13 +1875,7 @@ impl CentolaApp {
             self.refresh();
         }
         if push && let Some(repo) = self.repo_id() {
-            self.send(Command::Push {
-                repo,
-                remote: "origin".to_owned(),
-                branch: self.branch(),
-                set_upstream: false,
-                force_with_lease: false,
-            });
+            self.push_branch(repo, "origin".to_owned(), self.branch(), false);
         }
         if pull && let Some(repo) = self.repo_id() {
             self.send(Command::Pull {
@@ -3185,23 +3205,7 @@ impl CentolaApp {
                     branch,
                     force_with_lease,
                 } => {
-                    self.dialogs
-                        .sync
-                        .start("Pushing…", format!("{branch} → {remote}"));
-                    self.send_with(
-                        Command::Push {
-                            repo,
-                            remote: remote.clone(),
-                            branch: branch.clone(),
-                            set_upstream: false,
-                            force_with_lease,
-                        },
-                        Some(PendingTarget::Push {
-                            remote,
-                            branch,
-                            force_with_lease,
-                        }),
-                    );
+                    self.push_branch(repo, remote, branch, force_with_lease);
                 }
                 UiAction::Pull { remote, branch } => {
                     self.dialogs
@@ -4575,6 +4579,41 @@ mod tests {
             })
             .expect("queue rejected push");
         app.drain_events(0.0);
+    }
+
+    #[test]
+    fn the_toolbar_push_offers_a_force_push_after_rejection() {
+        let mut workspace = Workspace::default();
+        workspace.open_path(PathBuf::from("/tmp/repo"));
+        workspace.set_active(0);
+        let (mut app, mut commands) = app_with_workspace(workspace);
+        let info = repo("/tmp/repo", 7);
+        app.state.repo = Some(info.clone());
+
+        app.push_branch(info.id, "origin".to_owned(), "main".to_owned(), false);
+        let request_id = commands.try_recv().expect("push command").request_id;
+
+        app.event_tx
+            .try_send(Event::CommandFailed {
+                request_id,
+                command: CommandKind::Push,
+                error: git_centola_types::ErrorPayload::new(
+                    "push_rejected",
+                    "the remote rejected the push because it has commits you do not have",
+                    " ! [rejected]        main -> main (non-fast-forward)",
+                ),
+            })
+            .expect("queue rejected push");
+        app.drain_events(0.0);
+
+        assert!(app.dialogs.confirm.open);
+        assert_eq!(
+            app.dialogs.confirm.intent,
+            Some(ConfirmIntent::ForcePush {
+                remote: "origin".to_owned(),
+                branch: "main".to_owned(),
+            })
+        );
     }
 
     #[test]
