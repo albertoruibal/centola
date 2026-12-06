@@ -967,34 +967,19 @@ fn table_cell(row: &mut egui::Ui, width: f32, height: f32, text: egui::RichText)
 }
 
 fn author_cell(row: &mut egui::Ui, width: f32, height: f32, name: &str) -> egui::Response {
-    row.allocate_ui_with_layout(
-        egui::vec2(width, height),
-        egui::Layout::left_to_right(egui::Align::Center),
-        |ui| {
-            ui.set_min_size(egui::vec2(width, height));
-            ui.spacing_mut().item_spacing.x = 6.0;
-            let (avatar_rect, _) =
-                ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::hover());
-            let center = avatar_rect.center();
-            let color = crate::icons::avatar_color(name);
-            ui.painter()
-                .circle_filled(center, 8.5, color.gamma_multiply(0.85));
-            ui.painter().text(
-                center,
-                egui::Align2::CENTER_CENTER,
-                crate::icons::initials(name),
-                egui::FontId::proportional(8.5),
-                egui::Color32::from_rgb(16, 18, 22),
-            );
-            ui.add(
-                egui::Label::new(egui::RichText::new(name))
-                    .truncate()
-                    .halign(egui::Align::LEFT)
-                    .selectable(false),
-            )
-        },
-    )
-    .inner
+    let (rect, response) = row.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
+    let center = egui::pos2(rect.left() + 9.0, rect.center().y);
+    let color = crate::icons::avatar_color(name);
+    row.painter()
+        .circle_filled(center, 8.5, color.gamma_multiply(0.85));
+    row.painter().text(
+        center,
+        egui::Align2::CENTER_CENTER,
+        crate::icons::initials(name),
+        egui::FontId::proportional(8.5),
+        egui::Color32::from_rgb(16, 18, 22),
+    );
+    response
 }
 
 fn table_actions(

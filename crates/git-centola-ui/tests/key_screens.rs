@@ -622,7 +622,10 @@ fn merge_requests_panel_renders_table_headers() {
         .query_by_label("A title that is long enough to be ellipsized in the sidebar")
         .expect("title cell")
         .rect();
-    let author = harness.query_by_label("Ada").expect("author cell").rect();
+    let author = harness
+        .query_by_label("Author")
+        .expect("author header")
+        .rect();
     assert!(
         title.right() <= author.left(),
         "title overlaps the author column: title={title:?} author={author:?}"
