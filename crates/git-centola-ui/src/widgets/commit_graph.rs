@@ -945,6 +945,7 @@ fn hidden_refs_hover(ui: &mut egui::Ui, hidden: &[String]) -> HiddenRefsInteract
             reference,
             rect,
             ref_color(reference, palette),
+            icons::is_current_branch(reference),
             false,
         );
         let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -1014,9 +1015,19 @@ fn paint_reference_chip(
     reference: &str,
     chip_rect: Rect,
     color: Color32,
+    is_current: bool,
     elide: bool,
 ) {
-    painter.rect_filled(chip_rect, 8.0, color.gamma_multiply(0.16));
+    let fill = if is_current { 0.28 } else { 0.16 };
+    painter.rect_filled(chip_rect, 8.0, color.gamma_multiply(fill));
+    if is_current {
+        painter.rect_stroke(
+            chip_rect,
+            8.0,
+            Stroke::new(1.0, color),
+            egui::StrokeKind::Inside,
+        );
+    }
     let mut text_left = chip_rect.min.x + 5.0;
     if let Some(kind) = icons::ref_icon(reference) {
         let icon_rect = Rect::from_center_size(
@@ -1078,6 +1089,7 @@ fn paint_commit_row(
                 reference,
                 chip_rect,
                 ref_color(reference, palette),
+                icons::is_current_branch(reference),
                 false,
             );
             chips.push(PaintedChip {
@@ -1098,6 +1110,7 @@ fn paint_commit_row(
                 reference,
                 chip_rect,
                 ref_color(reference, palette),
+                icons::is_current_branch(reference),
                 true,
             );
             chips.push(PaintedChip {

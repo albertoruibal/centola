@@ -129,6 +129,10 @@ pub fn ref_chip_label(reference: &str) -> &str {
     label.strip_prefix("origin/").unwrap_or(label)
 }
 
+pub fn is_current_branch(reference: &str) -> bool {
+    reference.trim().starts_with("HEAD -> ")
+}
+
 pub fn ref_icon_widget(ui: &mut egui::Ui, icon: RefIcon, size: f32, color: Color32) {
     let (rect, _) = ui.allocate_exact_size(vec2(size, size), Sense::hover());
     paint_ref(ui.painter(), rect, icon, color);
@@ -1012,6 +1016,12 @@ mod tests {
         assert_eq!(ref_chip_label("refs/remotes/origin/main"), "main");
         assert_eq!(ref_chip_label("HEAD -> main"), "main");
         assert_eq!(ref_chip_label("upstream/main"), "upstream/main");
+
+        assert!(is_current_branch("HEAD -> main"));
+        assert!(is_current_branch(" HEAD -> feature/x "));
+        assert!(!is_current_branch("main"));
+        assert!(!is_current_branch("origin/main"));
+        assert!(!is_current_branch("origin/HEAD -> origin/main"));
     }
 
     #[test]
