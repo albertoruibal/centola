@@ -3875,6 +3875,43 @@ mod tests {
     }
 
     #[test]
+    fn long_branch_name_keeps_the_context_menu_header_on_one_line() {
+        use egui_kittest::{Harness, kittest::Queryable};
+
+        let name = "feature/a-very-long-branch-name-that-must-not-wrap-the-context-menu-header";
+        let (mut app, _commands) = app_with_workspace(Workspace::default());
+        app.state.refs = vec![ref_info(
+            name,
+            "refs/heads/feature/a-very-long-branch-name-that-must-not-wrap-the-context-menu-header",
+            RefKind::Branch,
+        )];
+
+        let mut harness = Harness::builder()
+            .with_size([800.0, 400.0])
+            .allow_missing_glyphs()
+            .with_accessibility_check(false)
+            .build_ui_state(|ui, app: &mut CentolaApp| app.branches_panel(ui), app);
+        harness.run();
+
+        harness.get_by_label(name).click_secondary();
+        harness.run();
+
+        let header_label = format!("Branch {name}");
+        let header = harness.get_by_label(&header_label);
+        let rect = header.rect();
+        assert!(
+            rect.height() <= 24.0,
+            "header wrapped to {}px",
+            rect.height()
+        );
+        assert!(
+            rect.width() <= theme::MENU_WIDTH + 1.0,
+            "header widened the menu to {}px",
+            rect.width()
+        );
+    }
+
+    #[test]
     fn tag_row_opens_a_context_menu_on_right_click() {
         use egui_kittest::{Harness, kittest::Queryable};
 

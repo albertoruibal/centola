@@ -704,7 +704,15 @@ pub fn dots_menu_button<R>(
 
 /// Draws the heading shown at the top of a context menu, e.g. `Commit abc123`.
 pub fn menu_title(ui: &mut egui::Ui, title: impl Into<String>) {
-    ui.label(egui::RichText::new(title.into()).monospace().strong());
+    let title = title.into();
+    ui.scope(|ui| {
+        ui.set_max_width(MENU_WIDTH);
+        ui.add(
+            egui::Label::new(egui::RichText::new(title).monospace().strong())
+                .truncate()
+                .selectable(false),
+        );
+    });
     ui.add_space(8.0);
 }
 
