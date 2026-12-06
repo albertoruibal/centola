@@ -336,6 +336,9 @@ impl CommitGraph {
         }
 
         ui.spacing_mut().item_spacing.y = 0.0;
+        let row_start = rows.start;
+        let row_end = rows.end;
+        let mut base_rect: Option<Rect> = None;
         for index in rows {
             let Some(row) = layout.rows.get(index) else {
                 continue;
@@ -344,6 +347,9 @@ impl CommitGraph {
 
             let (rect, response) =
                 ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
+            if base_rect.is_none() {
+                base_rect = Some(rect);
+            }
             let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
             if response.dragged() {
                 interaction.pan_by(response.drag_delta().x);
@@ -369,16 +375,7 @@ impl CommitGraph {
             match row.kind {
                 GraphNodeKind::Commit => {
                     if let Some(commit) = commit {
-                        let chips = paint_commit_row(
-                            ui,
-                            rect,
-                            row,
-                            commit,
-                            ref_width,
-                            graph_width,
-                            lane_width,
-                            interaction.pan_x,
-                        );
+                        let chips = paint_commit_row(ui, rect, row, commit, ref_width, graph_width);
                         for chip in &chips {
                             let sense = if chip.reference.is_some() {
                                 Sense::click()
@@ -561,15 +558,7 @@ impl CommitGraph {
                     }
                 }
                 GraphNodeKind::Stash => {
-                    paint_stash_row(
-                        ui,
-                        rect,
-                        row,
-                        ref_width,
-                        graph_width,
-                        lane_width,
-                        interaction.pan_x,
-                    );
+                    paint_stash_row(ui, rect, row, ref_width, graph_width);
                     if response.clicked() {
                         result.stash_clicked = row
                             .commit_id
@@ -578,6 +567,39 @@ impl CommitGraph {
                             .or_else(|| Some(row.label.clone()));
                     }
                 }
+            }
+        }
+
+        if let Some(base) = base_rect {
+            let graph_left = base.left() + ref_width;
+            let clip = Rect::from_min_max(
+                pos2(graph_left, ui.clip_rect().top()),
+                pos2(graph_left + graph_width, ui.clip_rect().bottom()),
+            )
+            .intersect(ui.clip_rect());
+            let painter = ui.painter().with_clip_rect(clip);
+            let draw_start = row_start.saturating_sub(1);
+            let draw_end = (row_end + 1).min(layout.rows.len());
+            for index in draw_start..draw_end {
+                let Some(row) = layout.rows.get(index) else {
+                    continue;
+                };
+                if row.kind == GraphNodeKind::Operation {
+                    continue;
+                }
+                let top = base.top() + (index as f32 - row_start as f32) * ROW_HEIGHT;
+                let rect = Rect::from_min_size(pos2(base.left(), top), base.size());
+                let prev_row = index.checked_sub(1).and_then(|prev| layout.rows.get(prev));
+                let has_next = index + 1 < layout.rows.len();
+                draw_graph_row(
+                    &painter,
+                    rect,
+                    row,
+                    prev_row,
+                    has_next,
+                    lane_width,
+                    interaction.pan_x,
+                );
             }
         }
 
@@ -1005,8 +1027,6 @@ fn paint_commit_row(
     commit: &Commit,
     ref_width: f32,
     graph_width: f32,
-    lane_width: f32,
-    pan_x: f32,
 ) -> Vec<PaintedChip> {
     let painter = ui.painter();
     let palette = theme::active_palette(ui);
@@ -1091,18 +1111,6 @@ fn paint_commit_row(
     }
 
     let graph_left = rect.left() + ref_width;
-    let graph_rect = Rect::from_min_size(
-        pos2(graph_left, rect.top()),
-        vec2(graph_width, rect.height()),
-    );
-    draw_graph_row(
-        &painter.with_clip_rect(graph_rect.intersect(rect)),
-        graph_rect,
-        row,
-        lane_width,
-        pan_x,
-    );
-
     let content_left = graph_left + graph_width + 4.0;
     let avatar_center = pos2(content_left + 9.0, rect.center().y);
     let avatar_color = icons::avatar_color(&commit.author_name);
@@ -1168,8 +1176,6 @@ fn paint_stash_row(
     row: &GraphRow,
     ref_width: f32,
     graph_width: f32,
-    lane_width: f32,
-    pan_x: f32,
 ) {
     let painter = ui.painter();
     let palette = theme::active_palette(ui);
@@ -1177,18 +1183,6 @@ fn paint_stash_row(
     painter.rect_filled(rect, 2.0, color.gamma_multiply(0.08));
 
     let graph_left = rect.left() + ref_width;
-    let graph_rect = Rect::from_min_size(
-        pos2(graph_left, rect.top()),
-        vec2(graph_width, rect.height()),
-    );
-    draw_graph_row(
-        &painter.with_clip_rect(graph_rect.intersect(rect)),
-        graph_rect,
-        row,
-        lane_width,
-        pan_x,
-    );
-
     let content_left = graph_left + graph_width + 4.0;
     let icon_center = pos2(content_left + 9.0, rect.center().y);
     painter.rect_stroke(
@@ -1210,42 +1204,94 @@ fn paint_stash_row(
     );
 }
 
+fn lanes_entered_from_above(prev_row: Option<&GraphRow>, lane_count: usize) -> Vec<bool> {
+    let mut entered = vec![false; lane_count];
+    if let Some(prev) = prev_row {
+        for &parent_lane in &prev.parents {
+            if parent_lane != prev.lane
+                && let Some(slot) = entered.get_mut(parent_lane)
+            {
+                *slot = true;
+            }
+        }
+    }
+    entered
+}
+
+fn lanes_continuing_from_above(prev_row: Option<&GraphRow>, lane_count: usize) -> Vec<bool> {
+    let mut continuing = vec![false; lane_count];
+    if let Some(prev) = prev_row {
+        for (lane, flag) in continuing.iter_mut().enumerate() {
+            if lane == prev.lane {
+                if prev.parents.contains(&lane) {
+                    *flag = true;
+                }
+            } else if prev
+                .lanes_above
+                .get(lane)
+                .and_then(Option::as_ref)
+                .is_some()
+            {
+                *flag = true;
+            }
+        }
+    }
+    continuing
+}
+
 fn draw_graph_row(
     painter: &egui::Painter,
     rect: Rect,
     row: &GraphRow,
+    prev_row: Option<&GraphRow>,
+    has_next: bool,
     lane_width: f32,
     pan_x: f32,
 ) {
     let lane_x = |lane: usize| rect.left() + pan_x + lane_width * (lane as f32 + 0.5);
-    let node = pos2(lane_x(row.lane), rect.center().y);
+    let center = rect.center();
+    let node = pos2(lane_x(row.lane), center.y);
     let top = rect.top();
     let bottom = rect.bottom();
+    let next_center_y = center.y + ROW_HEIGHT;
+    let entered = lanes_entered_from_above(prev_row, row.lanes_above.len());
+    let continuing = lanes_continuing_from_above(prev_row, row.lanes_above.len());
+    let spline_only = |lane: usize| {
+        entered.get(lane).copied().unwrap_or(false)
+            && !continuing.get(lane).copied().unwrap_or(false)
+    };
 
     for (lane, expected) in row.lanes_above.iter().enumerate() {
         if lane == row.lane || expected.is_none() {
             continue;
         }
+        let start_y = if spline_only(lane) { center.y } else { top };
         painter.line_segment(
-            [pos2(lane_x(lane), top), pos2(lane_x(lane), bottom)],
+            [pos2(lane_x(lane), start_y), pos2(lane_x(lane), bottom)],
             lane_stroke(lane),
         );
     }
 
-    if row
-        .lanes_above
-        .get(row.lane)
-        .and_then(Option::as_ref)
-        .is_some()
+    if !spline_only(row.lane)
+        && row
+            .lanes_above
+            .get(row.lane)
+            .and_then(Option::as_ref)
+            .is_some()
     {
         painter.line_segment([pos2(lane_x(row.lane), top), node], lane_stroke(row.lane));
     }
 
     for parent_lane in &row.parents {
+        let end_y = if *parent_lane != row.lane && has_next {
+            next_center_y
+        } else {
+            bottom
+        };
         paint_lane_edge(
             painter,
             node,
-            pos2(lane_x(*parent_lane), bottom),
+            pos2(lane_x(*parent_lane), end_y),
             lane_stroke(*parent_lane),
         );
     }
@@ -1648,6 +1694,37 @@ mod tests {
         assert_eq!(points[1], pos2(10.0, 56.0));
         assert_eq!(points[2], pos2(46.0, 56.0));
         assert!(lane_edge_points(from, pos2(10.0, 64.0)).is_none());
+    }
+
+    #[test]
+    fn marks_lanes_entered_by_a_cross_lane_parent() {
+        let commits = vec![
+            commit("merge", &["left", "right"]),
+            commit("left", &["root"]),
+            commit("right", &["root"]),
+            commit("root", &[]),
+        ];
+        let layout = GraphLayout::from_commits(&commits);
+        let lane_count = layout.rows[1].lanes_above.len();
+
+        let entered = lanes_entered_from_above(Some(&layout.rows[0]), lane_count);
+        assert!(!entered[0], "the first parent stays in the same lane");
+        assert!(entered[1], "the second parent opens a new lane");
+
+        let continuing = lanes_continuing_from_above(Some(&layout.rows[0]), lane_count);
+        assert!(continuing[0], "the first parent continues straight down");
+        assert!(!continuing[1], "the new lane only arrives as a spline");
+
+        assert!(
+            lanes_entered_from_above(None, lane_count)
+                .iter()
+                .all(|lane| !lane)
+        );
+        assert!(
+            lanes_continuing_from_above(None, lane_count)
+                .iter()
+                .all(|lane| !lane)
+        );
     }
 
     #[test]
