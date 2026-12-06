@@ -389,7 +389,7 @@ impl CommitGraph {
                                 sense,
                             );
                             if let Some(reference) = &chip.reference {
-                                let label = icons::ref_label(reference).to_owned();
+                                let label = icons::ref_chip_label(reference).to_owned();
                                 chip_response.widget_info(|| {
                                     egui::WidgetInfo::labeled(
                                         egui::Role::Button,
@@ -811,7 +811,7 @@ fn reference_icon_width(reference: &str) -> f32 {
 fn reference_chip_width(ctx: &egui::Context, reference: &str) -> f32 {
     let galley = ctx.fonts_mut(|fonts| {
         fonts.layout_no_wrap(
-            icons::ref_label(reference).to_owned(),
+            icons::ref_chip_label(reference).to_owned(),
             FontId::proportional(10.0),
             Color32::WHITE,
         )
@@ -838,7 +838,7 @@ fn reference_galley(
 ) -> std::sync::Arc<egui::Galley> {
     let mut job = egui::text::LayoutJob::default();
     job.append(
-        icons::ref_label(reference),
+        icons::ref_chip_label(reference),
         0.0,
         egui::TextFormat {
             font_id: FontId::proportional(10.0),
@@ -937,7 +937,7 @@ fn hidden_refs_hover(ui: &mut egui::Ui, hidden: &[String]) -> HiddenRefsInteract
     for reference in hidden {
         let width = reference_chip_width(ui.ctx(), reference);
         let (rect, response) = ui.allocate_exact_size(vec2(width, REF_CHIP_HEIGHT), Sense::click());
-        let label = icons::ref_label(reference).to_owned();
+        let label = icons::ref_chip_label(reference).to_owned();
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
         paint_reference_chip(
             ui.ctx(),
@@ -1032,7 +1032,7 @@ fn paint_reference_chip(
     } else {
         ctx.fonts_mut(|fonts| {
             fonts.layout_no_wrap(
-                icons::ref_label(reference).to_owned(),
+                icons::ref_chip_label(reference).to_owned(),
                 FontId::proportional(10.0),
                 color,
             )
@@ -1592,7 +1592,7 @@ mod tests {
         use egui_kittest::{Harness, kittest::Queryable};
 
         let mut head = commit("head", &[]);
-        head.refs = vec!["HEAD -> main".to_owned(), "origin/main".to_owned()];
+        head.refs = vec!["origin/main".to_owned()];
         let commits = vec![head];
         let layout = GraphLayout::from_commits(&commits);
         let mut harness = Harness::builder()
@@ -1618,7 +1618,7 @@ mod tests {
             );
         harness.run();
 
-        harness.get_by_label("origin/main").click();
+        harness.get_by_label("main").click();
         harness.run();
 
         assert_eq!(

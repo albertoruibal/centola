@@ -124,6 +124,11 @@ pub fn ref_label(reference: &str) -> &str {
         .unwrap_or(reference)
 }
 
+pub fn ref_chip_label(reference: &str) -> &str {
+    let label = ref_label(reference);
+    label.strip_prefix("origin/").unwrap_or(label)
+}
+
 pub fn ref_icon_widget(ui: &mut egui::Ui, icon: RefIcon, size: f32, color: Color32) {
     let (rect, _) = ui.allocate_exact_size(vec2(size, size), Sense::hover());
     paint_ref(ui.painter(), rect, icon, color);
@@ -1002,6 +1007,11 @@ mod tests {
         assert_eq!(ref_label("HEAD -> main"), "main");
         assert_eq!(ref_label("tag: v1"), "v1");
         assert_eq!(ref_label("refs/remotes/origin/main"), "origin/main");
+
+        assert_eq!(ref_chip_label("origin/main"), "main");
+        assert_eq!(ref_chip_label("refs/remotes/origin/main"), "main");
+        assert_eq!(ref_chip_label("HEAD -> main"), "main");
+        assert_eq!(ref_chip_label("upstream/main"), "upstream/main");
     }
 
     #[test]
