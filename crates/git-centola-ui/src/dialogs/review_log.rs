@@ -1,5 +1,5 @@
 use eframe::egui;
-use git_centola_types::{ReviewJob, ReviewPromptStep, ReviewTraceStep};
+use git_centola_types::{ReviewJob, ReviewJobState, ReviewPromptStep, ReviewTraceStep};
 
 use super::review_step::{ReviewStepContent, ReviewStepDialog};
 use super::{DialogAction, header_body};
@@ -25,6 +25,12 @@ impl ReviewLogDialog {
             self.viewer = ReviewStepDialog::default();
         }
         self.job = Some(job);
+    }
+
+    pub fn set_state(&mut self, state: ReviewJobState) {
+        if let Some(job) = self.job.as_mut() {
+            job.state = state;
+        }
     }
 
     pub fn load(&mut self, prompt: ReviewPromptStep) {
@@ -243,7 +249,10 @@ fn show_prompt(
                 actions,
             );
         }
-        if job.state == git_centola_types::ReviewJobState::Paused {
+        if matches!(
+            job.state,
+            ReviewJobState::Paused | ReviewJobState::Error | ReviewJobState::Cancelled
+        ) {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.button("Resume from here").clicked() {
                     actions.push(DialogAction::ResumeReviewAtStep {

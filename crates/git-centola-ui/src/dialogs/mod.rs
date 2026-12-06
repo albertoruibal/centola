@@ -25,7 +25,8 @@ pub mod worktree_input;
 use std::path::PathBuf;
 
 use git_centola_types::{
-    ConflictFixKind, ConflictResolution, Event, ForgeKind, RebaseTodoItem, ResetMode, SettingsPatch,
+    ConflictFixKind, ConflictResolution, Event, ForgeKind, RebaseTodoItem, ResetMode,
+    ReviewJobState, SettingsPatch,
 };
 
 pub use about::AboutDialog;
@@ -394,6 +395,13 @@ impl Dialogs {
                 self.review_log.set_job(job.clone())
             }
             R::ReviewStatus { job } => self.review_log.set_job(job.clone()),
+            R::ReviewResumed { job } => self.review_log.set_job(job.clone()),
+            R::ReviewPaused { paused } if *paused => {
+                self.review_log.set_state(ReviewJobState::Paused);
+            }
+            R::ReviewCancelled { cancelled } if *cancelled => {
+                self.review_log.set_state(ReviewJobState::Cancelled);
+            }
             _ => {}
         }
     }

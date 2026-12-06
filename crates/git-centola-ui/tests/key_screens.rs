@@ -5,13 +5,13 @@ use egui_kittest::{
 use git_centola_backend::Theme;
 use git_centola_types::{
     CompareMode, ConflictEntry, DiffRefs, ForgeKind, ReviewChanges, ReviewCompareInfo, ReviewFile,
-    ReviewOutputKind, ReviewOutputSegment, ReviewPromptStep, ReviewRequest, StatusEntry,
-    StatusFile,
+    ReviewJob, ReviewJobState, ReviewOutputKind, ReviewOutputSegment, ReviewPromptStep,
+    ReviewRequest, StatusEntry, StatusFile,
 };
 use git_centola_ui::dialogs::review_step::{ReviewStepContent, ReviewStepDialog};
 use git_centola_ui::dialogs::{
     AboutDialog, CommitDialog, CompareDialog, ConfirmDialog, ConfirmIntent, ConflictListDialog,
-    DialogAction, DiffDialog, NameDialog, NameMode, SettingsDialog,
+    DialogAction, DiffDialog, NameDialog, NameMode, ReviewLogDialog, SettingsDialog,
 };
 use git_centola_ui::review::MergeRequestsState;
 use git_centola_ui::toasts::{ToastKind, Toasts};
@@ -526,6 +526,63 @@ fn review_step_dialog_keeps_its_footer_at_the_bottom_right_while_loading() {
     let close = harness.get_by_label("Close").rect();
     assert!((area.right() - close.right()).abs() <= 24.0);
     assert!((area.bottom() - close.bottom()).abs() <= 24.0);
+}
+
+fn review_job(state: ReviewJobState) -> ReviewJob {
+    ReviewJob {
+        id: "job-1".to_owned(),
+        state,
+        batch_index: 1,
+        batch_total: 1,
+        batch_step: 1,
+        trace: Vec::new(),
+        prompts: vec![review_prompt("output".to_owned())],
+        llm_duration_ms: 0,
+        comments: Vec::new(),
+        error: None,
+        stalled_batch: None,
+    }
+}
+
+fn review_log_harness(state: ReviewJobState) -> Harness<'static, ReviewLogDialog> {
+    let mut dialog = ReviewLogDialog::default();
+    dialog.start(Some(review_job(state)));
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 800.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, dialog: &mut ReviewLogDialog| {
+                dialog.show(ui.ctx());
+            },
+            dialog,
+        );
+    harness.run();
+    harness
+}
+
+#[test]
+fn review_log_offers_resume_from_here_for_stopped_reviews() {
+    for state in [
+        ReviewJobState::Paused,
+        ReviewJobState::Error,
+        ReviewJobState::Cancelled,
+    ] {
+        let harness = review_log_harness(state);
+        assert!(
+            harness.query_by_label("Resume from here").is_some(),
+            "missing resume button for {state:?}"
+        );
+    }
+}
+
+#[test]
+fn review_log_hides_resume_from_here_while_running() {
+    let harness = review_log_harness(ReviewJobState::Running);
+    assert!(
+        harness.query_by_label("Resume from here").is_none(),
+        "resume button should be hidden while the review is running"
+    );
 }
 
 #[test]
