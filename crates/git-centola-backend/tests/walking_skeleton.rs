@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command as ProcessCommand, Output};
 use std::time::{Duration, SystemTime};
 
-use git_centola_backend::{AppPaths, Backend};
+use git_centola_backend::{AppPaths, Backend, BackendError};
 use git_centola_types::{
     Command, CommandEnvelope, CommandResult, Event, OperationKind, RefKind, RequestId,
 };
@@ -2200,7 +2200,7 @@ async fn pushes_with_force_lease_after_fetching_diverged_remote() {
             &cancel,
         )
         .await;
-    assert!(rejected.is_err());
+    assert!(matches!(rejected, Err(BackendError::PushRejected(_))));
 
     git(&fixture.root, &["fetch", "origin"]);
     backend

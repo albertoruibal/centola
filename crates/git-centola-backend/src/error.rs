@@ -21,6 +21,8 @@ pub enum BackendError {
     InvalidInput(String),
     #[error("{0}")]
     Conflict(String),
+    #[error("push rejected: {}", .0.message)]
+    PushRejected(GitError),
     #[error("operation cancelled")]
     Cancelled,
     #[error("HTTP request failed: {0}")]
@@ -53,6 +55,15 @@ impl From<BackendError> for ErrorPayload {
                 Self::new("invalid_input", message.clone(), message)
             }
             BackendError::Conflict(message) => Self::new("conflict", message.clone(), message),
+            BackendError::PushRejected(git) => Self::new(
+                "push_rejected",
+                "the remote rejected the push because it has commits you do not have",
+                if git.stderr.is_empty() {
+                    format!("{}\nexit code: {}", git.message, git.code)
+                } else {
+                    format!("{}\nexit code: {}", git.stderr, git.code)
+                },
+            ),
             BackendError::Cancelled => Self::new("cancelled", "operation cancelled", String::new()),
             BackendError::Http(error) => {
                 Self::new("http_error", error.to_string(), error.to_string())

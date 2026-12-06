@@ -1483,8 +1483,23 @@ pub async fn push(
     }
     args.push(remote.to_owned());
     args.push(branch.to_owned());
-    run_git_checked(path, &args, cancel).await?;
-    Ok(())
+    match run_git_checked(path, &args, cancel).await {
+        Ok(_) => Ok(()),
+        Err(BackendError::Git(git)) if push_rejected(&git.stderr) => {
+            Err(BackendError::PushRejected(git))
+        }
+        Err(error) => Err(error),
+    }
+}
+
+fn push_rejected(stderr: &str) -> bool {
+    const MARKERS: [&str; 4] = [
+        "non-fast-forward",
+        "fetch first",
+        "stale info",
+        "Updates were rejected because",
+    ];
+    MARKERS.iter().any(|marker| stderr.contains(marker))
 }
 
 pub async fn pull(
@@ -2671,6 +2686,26 @@ mod tests {
             .await
             .expect_err("pull must reject option-like branch");
         assert!(matches!(pull_error, BackendError::InvalidInput(_)));
+    }
+
+    #[test]
+    fn classifies_non_fast_forward_push_rejections() {
+        assert!(push_rejected(
+            " ! [rejected]        main -> main (non-fast-forward)"
+        ));
+        assert!(push_rejected(
+            " ! [rejected]        main -> main (fetch first)"
+        ));
+        assert!(push_rejected(
+            " ! [rejected]        main -> main (stale info)"
+        ));
+        assert!(push_rejected(
+            "error: failed to push some refs\nhint: Updates were rejected because the remote contains work"
+        ));
+        assert!(!push_rejected(
+            " ! [remote rejected] main -> main (pre-receive hook declined)"
+        ));
+        assert!(!push_rejected("remote: Permission to repo denied"));
     }
 
     #[cfg(unix)]
