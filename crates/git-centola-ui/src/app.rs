@@ -2711,25 +2711,57 @@ impl CentolaApp {
             }
         });
         ui.weak("Update fetches the recorded commit; Sync rewrites URLs from .gitmodules.");
-        for submodule in &submodules {
-            let row = ui.horizontal(|ui| {
-                ui.add(
-                    egui::Label::new(egui::RichText::new(&submodule.path).monospace())
-                        .selectable(false),
-                );
-                ui.weak(format!("{:?}", submodule.state));
-            });
-            let response = ui.interact(
-                row.response.rect,
-                row.response.id.with(("submodule-row", &submodule.path)),
-                egui::Sense::click(),
-            );
-            theme::context_menu(&response, |ui| {
-                self.submodule_menu(ui, &submodule.path, &mut actions);
-            });
-        }
         if submodules.is_empty() {
             ui.label("No submodules.");
+        } else {
+            egui::ScrollArea::vertical()
+                .id_salt("submodules-list")
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    let columns = SubmoduleColumns::for_width(ui.available_width());
+                    let row_height = ui.spacing().interact_size.y.max(28.0);
+                    submodules_header(ui, &columns, row_height);
+                    let palette = theme::active_palette(ui);
+                    for (index, submodule) in submodules.iter().enumerate() {
+                        let response = table_row(
+                            ui,
+                            row_height,
+                            index % 2 == 1,
+                            false,
+                            egui::Sense::click(),
+                            |row| {
+                                table_cell(
+                                    row,
+                                    columns.path,
+                                    row_height,
+                                    egui::RichText::new(submodule.path.as_str()).monospace(),
+                                )
+                                .on_hover_text(&submodule.path);
+                                let commit = submodule.id.chars().take(8).collect::<String>();
+                                table_cell(
+                                    row,
+                                    columns.commit,
+                                    row_height,
+                                    egui::RichText::new(commit).monospace(),
+                                );
+                                table_cell(
+                                    row,
+                                    columns.state,
+                                    row_height,
+                                    submodule_state_text(submodule, palette),
+                                );
+                                let describe = match submodule.describe.as_deref() {
+                                    Some(describe) => egui::RichText::new(describe),
+                                    None => egui::RichText::new("—").weak(),
+                                };
+                                table_cell(row, columns.describe, row_height, describe);
+                            },
+                        );
+                        theme::context_menu(&response, |ui| {
+                            self.submodule_menu(ui, &submodule.path, &mut actions);
+                        });
+                    }
+                });
         }
         if let Some((path, commits)) = &self.state.submodule_log {
             ui.add_space(8.0);
@@ -3694,6 +3726,62 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     eframe::run_native(host::APP_NAME, options, creator)?;
     drop(instance);
     Ok(())
+}
+
+struct SubmoduleColumns {
+    path: f32,
+    commit: f32,
+    state: f32,
+    describe: f32,
+}
+
+impl SubmoduleColumns {
+    fn for_width(width: f32) -> Self {
+        let spacing = TABLE_SPACING * 3.0;
+        let usable = (width - spacing).max(0.0);
+        let commit = 90.0_f32.min(usable * 0.15);
+        let state = 100.0_f32.min(usable * 0.18);
+        let describe = 140.0_f32.min(usable * 0.24);
+        let path = (usable - commit - state - describe).max(0.0);
+        Self {
+            path,
+            commit,
+            state,
+            describe,
+        }
+    }
+}
+
+fn submodules_header(ui: &mut egui::Ui, columns: &SubmoduleColumns, height: f32) {
+    let response = table_row(ui, height, false, false, egui::Sense::hover(), |row| {
+        for (label, width) in [
+            ("Path", columns.path),
+            ("Commit", columns.commit),
+            ("State", columns.state),
+            ("Describe", columns.describe),
+        ] {
+            table_cell(row, width, height, egui::RichText::new(label).strong());
+        }
+    });
+    ui.painter().hline(
+        response.rect.x_range(),
+        response.rect.bottom(),
+        egui::Stroke::new(1.0, theme::active_palette(ui).border),
+    );
+}
+
+fn submodule_state_text(
+    submodule: &git_centola_types::SubmoduleInfo,
+    palette: &theme::Palette,
+) -> egui::RichText {
+    use git_centola_types::SubmoduleState;
+    let color = match submodule.state {
+        SubmoduleState::Current => palette.success,
+        SubmoduleState::Modified => palette.warning,
+        SubmoduleState::Conflict => palette.danger,
+        SubmoduleState::Uninitialized | SubmoduleState::Unknown => palette.text_muted,
+    };
+    egui::RichText::new(format!("{:?}", submodule.state)).color(color)
 }
 
 struct WorktreeColumns {
