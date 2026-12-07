@@ -439,9 +439,9 @@ pub fn dock_style(ui: &eframe::egui::Ui) -> egui_dock::Style {
     style.tab_bar.show_scroll_bar_on_overflow = false;
 
     let active = egui_dock::TabInteractionStyle {
-        outline_color: Color32::TRANSPARENT,
+        outline_color: palette.accent,
         corner_radius: CornerRadius::same(6),
-        bg_fill: palette.elevated,
+        bg_fill: palette.tab_selected(),
         text_color: palette.text,
     };
     let inactive = egui_dock::TabInteractionStyle {

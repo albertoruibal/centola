@@ -98,6 +98,16 @@ impl Palette {
         self.control().lerp_to_gamma(self.text_faint, 0.16)
     }
 
+    /// Background for the selected tab.
+    ///
+    /// Tints the raised surface with the theme accent so the selected tab stays
+    /// visible when `elevated` sits close to the tab bar (`panel`) or window
+    /// (`overlay`), as it does in Phosphor or Monokai.
+    pub fn tab_selected(&self) -> Color32 {
+        let tint = if self.dark { 0.30 } else { 0.20 };
+        self.elevated.lerp_to_gamma(self.accent, tint)
+    }
+
     pub fn shadow(&self) -> Color32 {
         if self.dark {
             Color32::from_rgba_unmultiplied(0, 0, 0, 140)
@@ -904,6 +914,25 @@ mod tests {
                 assert!(
                     contrast >= 1.2,
                     "idle control contrast {contrast} too low against {surface:?} for {palette:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn selected_tabs_stand_out_from_every_surface() {
+        for palette in all_palettes() {
+            let tab = palette.tab_selected();
+            for surface in [
+                palette.canvas,
+                palette.panel,
+                palette.elevated,
+                palette.overlay,
+            ] {
+                let contrast = contrast_ratio(tab, surface);
+                assert!(
+                    contrast >= 1.2,
+                    "selected tab contrast {contrast} too low against {surface:?} for {palette:?}"
                 );
             }
         }
