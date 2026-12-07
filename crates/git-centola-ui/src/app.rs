@@ -1125,6 +1125,12 @@ impl CentolaApp {
         self.dialogs.rebase.start(onto);
     }
 
+    fn rebase_onto(&mut self, upstream: String) {
+        if let Some(repo) = self.repo_id() {
+            self.send(Command::Rebase { repo, upstream });
+        }
+    }
+
     fn open_reset(&mut self, target: String) {
         self.dialogs.reset.start(target);
     }
@@ -1191,7 +1197,11 @@ impl CentolaApp {
             self.open_cherry_pick(target.to_owned());
             ui.close();
         }
-        if ui.button("Rebase…").clicked() {
+        if ui.button("Rebase onto this tag").clicked() {
+            self.rebase_onto(target.to_owned());
+            ui.close();
+        }
+        if ui.button("Interactive rebase…").clicked() {
             self.open_rebase(target.to_owned());
             ui.close();
         }
@@ -1235,6 +1245,14 @@ impl CentolaApp {
         }
         if ui.button("Compare with this branch").clicked() {
             actions.push(UiAction::CompareWithBranch(name.to_owned()));
+            ui.close();
+        }
+        if ui.button("Rebase onto this branch").clicked() {
+            self.rebase_onto(name.to_owned());
+            ui.close();
+        }
+        if ui.button("Interactive rebase…").clicked() {
+            self.open_rebase(name.to_owned());
             ui.close();
         }
         ui.add_space(8.0);
@@ -2234,7 +2252,10 @@ impl CentolaApp {
             GraphAction::CreateWorktree(target) => {
                 self.open_worktree(target);
             }
-            GraphAction::Rebase(target) => {
+            GraphAction::RebaseNonInteractive(target) => {
+                self.rebase_onto(target);
+            }
+            GraphAction::RebaseInteractive(target) => {
                 self.open_rebase(target);
             }
             GraphAction::Reset(target) => {
@@ -4574,6 +4595,8 @@ mod tests {
         harness.run();
 
         assert!(harness.query_by_label("Copy branch name").is_some());
+        assert!(harness.query_by_label("Rebase onto this branch").is_some());
+        assert!(harness.query_by_label("Interactive rebase…").is_some());
     }
 
     #[test]
@@ -4685,6 +4708,8 @@ mod tests {
         harness.run();
 
         assert!(harness.query_by_label("Copy tag name").is_some());
+        assert!(harness.query_by_label("Rebase onto this tag").is_some());
+        assert!(harness.query_by_label("Interactive rebase…").is_some());
     }
 
     #[test]
@@ -5035,6 +5060,50 @@ mod tests {
         app.drain_events(0.0);
 
         assert!(app.in_flight_action().is_none());
+    }
+
+    #[test]
+    fn non_interactive_rebase_action_sends_the_rebase_command() {
+        let mut workspace = Workspace::default();
+        workspace.open_path(PathBuf::from("/tmp/repo"));
+        workspace.set_active(0);
+        let (mut app, mut commands) = app_with_workspace(workspace);
+        app.state.repo = Some(repo("/tmp/repo", 7));
+
+        app.handle_graph_action(
+            GraphAction::RebaseNonInteractive("origin/main".to_owned()),
+            &egui::Context::default(),
+        );
+
+        assert_eq!(
+            app.in_flight_action().as_deref(),
+            Some("rebasing onto origin/main")
+        );
+        assert!(matches!(
+            commands.try_recv().expect("rebase command").command,
+            Command::Rebase { upstream, .. } if upstream == "origin/main"
+        ));
+    }
+
+    #[test]
+    fn interactive_rebase_action_opens_the_plan_dialog() {
+        let mut workspace = Workspace::default();
+        workspace.open_path(PathBuf::from("/tmp/repo"));
+        workspace.set_active(0);
+        let (mut app, mut commands) = app_with_workspace(workspace);
+        app.state.repo = Some(repo("/tmp/repo", 7));
+
+        app.handle_graph_action(
+            GraphAction::RebaseInteractive("origin/main".to_owned()),
+            &egui::Context::default(),
+        );
+
+        assert!(app.dialogs.rebase.open);
+        assert_eq!(app.dialogs.rebase.onto, "origin/main");
+        assert!(
+            commands.try_recv().is_err(),
+            "the plan is only requested from the dialog"
+        );
     }
 
     #[test]

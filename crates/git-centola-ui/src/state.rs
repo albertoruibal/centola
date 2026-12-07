@@ -384,7 +384,7 @@ impl AppState {
                     self.needs_refresh = true;
                 }
                 git_centola_types::CommandResult::RebaseStarted { upstream } => {
-                    self.notice = Some(format!("rebasing onto {upstream}"));
+                    self.notice = Some(format!("rebased onto {upstream}"));
                     self.needs_refresh = true;
                 }
                 git_centola_types::CommandResult::RebaseExecuted { output } => {

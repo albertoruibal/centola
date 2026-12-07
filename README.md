@@ -6,9 +6,10 @@ Tauri. The `egui`/`eframe` desktop app talks to an in-process backend that
 shells out to the `git` CLI, so git behavior stays the same while the UI and
 host are native on Linux, Windows, and macOS.
 
-It supports a commit graph, commit / merge / interactive rebase / cherry-pick /
-revert, tags, branches and remotes, stash, file-level conflict resolution,
-submodules, worktrees, an embedded terminal, and multiple repositories in tabs.
+It supports a commit graph, commit / merge / rebase (interactive and
+non-interactive) / cherry-pick / revert, tags, branches and remotes, stash,
+file-level conflict resolution, submodules, worktrees, an embedded terminal, and
+multiple repositories in tabs.
 Its Axente Centola agent provides forge-agnostic (GitLab / GitHub) review of
 merge requests, pull requests, individual commits, and branch diffs, with
 AI-drafted comments and commit messages.

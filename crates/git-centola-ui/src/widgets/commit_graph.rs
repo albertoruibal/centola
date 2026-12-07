@@ -308,7 +308,8 @@ pub enum GraphAction {
     Revert(String),
     ResetHard(String),
     Reset(String),
-    Rebase(String),
+    RebaseNonInteractive(String),
+    RebaseInteractive(String),
     CreateBranch(String),
     CreateTag(String),
     CreateWorktree(String),
@@ -723,8 +724,12 @@ fn menu_commit(
         *action = Some(GraphAction::Revert(commit.id.clone()));
         ui.close();
     }
-    if ui.button("Rebase…").clicked() {
-        *action = Some(GraphAction::Rebase(commit.id.clone()));
+    if ui.button("Rebase onto this commit").clicked() {
+        *action = Some(GraphAction::RebaseNonInteractive(commit.id.clone()));
+        ui.close();
+    }
+    if ui.button("Interactive rebase…").clicked() {
+        *action = Some(GraphAction::RebaseInteractive(commit.id.clone()));
         ui.close();
     }
     if ui.button("Reset…").clicked() {
@@ -775,8 +780,12 @@ fn menu_tag(ui: &mut egui::Ui, name: &str, target: &str, action: &mut Option<Gra
         *action = Some(GraphAction::CherryPick(target.to_owned()));
         ui.close();
     }
-    if ui.button("Rebase…").clicked() {
-        *action = Some(GraphAction::Rebase(target.to_owned()));
+    if ui.button("Rebase onto this tag").clicked() {
+        *action = Some(GraphAction::RebaseNonInteractive(target.to_owned()));
+        ui.close();
+    }
+    if ui.button("Interactive rebase…").clicked() {
+        *action = Some(GraphAction::RebaseInteractive(target.to_owned()));
         ui.close();
     }
     if ui.button("Reset…").clicked() {
@@ -832,8 +841,12 @@ fn menu_branch(
         *action = Some(GraphAction::MergeBranch(name.to_owned()));
         ui.close();
     }
-    if ui.button("Rebase onto this branch…").clicked() {
-        *action = Some(GraphAction::Rebase(name.to_owned()));
+    if ui.button("Rebase onto this branch").clicked() {
+        *action = Some(GraphAction::RebaseNonInteractive(name.to_owned()));
+        ui.close();
+    }
+    if ui.button("Interactive rebase…").clicked() {
+        *action = Some(GraphAction::RebaseInteractive(name.to_owned()));
         ui.close();
     }
     ui.add_space(8.0);
@@ -1735,6 +1748,8 @@ mod tests {
         harness.run();
 
         assert!(harness.query_by_label("Copy branch name").is_some());
+        assert!(harness.query_by_label("Rebase onto this branch").is_some());
+        assert!(harness.query_by_label("Interactive rebase…").is_some());
     }
 
     #[test]
@@ -2064,6 +2079,65 @@ mod tests {
         assert_eq!(
             harness.state().2,
             Some(GraphAction::ReviewWithAi("head".to_owned()))
+        );
+    }
+
+    #[test]
+    fn commit_context_menu_offers_both_rebase_modes() {
+        use egui_kittest::{Harness, kittest::Queryable};
+
+        let commits = vec![commit("head", &[])];
+        let layout = GraphLayout::from_commits(&commits);
+        let mut harness =
+            Harness::builder()
+                .with_size([800.0, 300.0])
+                .allow_missing_glyphs()
+                .build_ui_state(
+                    move |ui,
+                          state: &mut (
+                        GraphInteraction,
+                        Option<egui::Pos2>,
+                        Option<GraphAction>,
+                    )| {
+                        state.1 = Some(ui.cursor().min);
+                        let response = CommitGraph::show_rows(
+                            ui,
+                            &layout,
+                            &commits,
+                            None,
+                            None,
+                            0..layout.rows.len(),
+                            &mut state.0,
+                        );
+                        if response.action.is_some() {
+                            state.2 = response.action;
+                        }
+                    },
+                    (GraphInteraction::default(), None, None),
+                );
+        harness.run();
+
+        let start = harness.state().1.expect("row start");
+        let pos = start + vec2(700.0, ROW_HEIGHT / 2.0);
+        harness.hover_at(pos);
+        for pressed in [true, false] {
+            harness.event(egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Secondary,
+                pressed,
+                modifiers: egui::Modifiers::default(),
+            });
+        }
+        harness.run();
+
+        assert!(harness.query_by_label("Rebase onto this commit").is_some());
+        assert!(harness.query_by_label("Interactive rebase…").is_some());
+        harness.get_by_label("Rebase onto this commit").click();
+        harness.run();
+
+        assert_eq!(
+            harness.state().2,
+            Some(GraphAction::RebaseNonInteractive("head".to_owned()))
         );
     }
 
