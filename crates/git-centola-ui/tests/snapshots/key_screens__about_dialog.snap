@@ -51,11 +51,11 @@ expression: tree
                       "children": [
                         {
                           "role": "TextRun",
-                          "value": "A minimal native local git GUI with AI-assisted code review."
+                          "value": "A native local git GUI with AI-assisted code review."
                         }
                       ],
                       "role": "Label",
-                      "value": "A minimal native local git GUI with AI-assisted code review."
+                      "value": "A native local git GUI with AI-assisted code review."
                     }
                   ],
                   "role": "GenericContainer"
@@ -74,11 +74,11 @@ expression: tree
                   "children": [
                     {
                       "role": "TextRun",
-                      "value": "History"
+                      "value": "Features"
                     }
                   ],
                   "role": "Label",
-                  "value": "History"
+                  "value": "Features"
                 },
                 {
                   "children": [
@@ -114,31 +114,11 @@ expression: tree
                   "children": [
                     {
                       "role": "TextRun",
-                      "value": "• Multiple repositories, each in its own tab"
+                      "value": "• File-level conflict resolution (current / incoming, line by line)"
                     }
                   ],
                   "role": "Label",
-                  "value": "• Multiple repositories, each in its own tab"
-                },
-                {
-                  "children": [
-                    {
-                      "role": "TextRun",
-                      "value": "Conflicts & submodules"
-                    }
-                  ],
-                  "role": "Label",
-                  "value": "Conflicts & submodules"
-                },
-                {
-                  "children": [
-                    {
-                      "role": "TextRun",
-                      "value": "• File-level conflict resolution (current / incoming, line by line) with Fix with AI"
-                    }
-                  ],
-                  "role": "Label",
-                  "value": "• File-level conflict resolution (current / incoming, line by line) with Fix with AI"
+                  "value": "• File-level conflict resolution (current / incoming, line by line)"
                 },
                 {
                   "children": [
@@ -149,6 +129,16 @@ expression: tree
                   ],
                   "role": "Label",
                   "value": "• Submodule status, history, update, sync, and deinit"
+                },
+                {
+                  "children": [
+                    {
+                      "role": "TextRun",
+                      "value": "• Multiple repositories, each in its own tab"
+                    }
+                  ],
+                  "role": "Label",
+                  "value": "• Multiple repositories, each in its own tab"
                 },
                 {
                   "children": [
@@ -184,21 +174,21 @@ expression: tree
                   "children": [
                     {
                       "role": "TextRun",
-                      "value": "• AI conflict resolution for merge and rebase conflicts"
+                      "value": "• Fix merge and rebase conflicts with AI"
                     }
                   ],
                   "role": "Label",
-                  "value": "• AI conflict resolution for merge and rebase conflicts"
+                  "value": "• Fix merge and rebase conflicts with AI"
                 },
                 {
                   "children": [
                     {
                       "role": "TextRun",
-                      "value": "• AI-drafted commit messages from the selected changes"
+                      "value": "• Generate commit messages with AI"
                     }
                   ],
                   "role": "Label",
-                  "value": "• AI-drafted commit messages from the selected changes"
+                  "value": "• Generate commit messages with AI"
                 },
                 {
                   "children": [

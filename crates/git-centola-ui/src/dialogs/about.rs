@@ -35,35 +35,23 @@ impl AboutDialog {
             header_title(
                 ui,
                 "About Centola",
-                "A minimal native local git GUI with AI-assisted code review.",
+                "A native local git GUI with AI-assisted code review.",
             );
             ui.add_space(10.0);
             ui.label(format!("Version {}", env!("CARGO_PKG_VERSION")));
             ui.add_space(8.0);
-            for (heading, items) in [
-                (
-                    "History",
-                    vec![
-                        "Interactive commit graph — commit, rebase, cherry-pick, revert, reset",
-                        "Branch, tag, and stash actions from the graph and detail pane",
-                        "Unified / split diff viewer and commit search",
-                        "Multiple repositories, each in its own tab",
-                    ],
-                ),
-                (
-                    "Conflicts & submodules",
-                    vec![
-                        "File-level conflict resolution (current / incoming, line by line) with Fix with AI",
-                        "Submodule status, history, update, sync, and deinit",
-                    ],
-                ),
+            ui.strong("Features");
+            for item in [
+                "Interactive commit graph — commit, rebase, cherry-pick, revert, reset",
+                "Branch, tag, and stash actions from the graph and detail pane",
+                "Unified / split diff viewer and commit search",
+                "File-level conflict resolution (current / incoming, line by line)",
+                "Submodule status, history, update, sync, and deinit",
+                "Multiple repositories, each in its own tab",
             ] {
-                ui.strong(heading);
-                for item in items {
-                    ui.label(format!("• {item}"));
-                }
-                ui.add_space(6.0);
+                ui.label(format!("• {item}"));
             }
+            ui.add_space(6.0);
 
             let agent_logo_size = 44.0;
             let agent_logo_center = egui::pos2(
@@ -82,8 +70,8 @@ impl AboutDialog {
             for item in [
                 "Review GitLab merge requests and GitHub pull requests",
                 "Review individual commits and branch diffs",
-                "AI conflict resolution for merge and rebase conflicts",
-                "AI-drafted commit messages from the selected changes",
+                "Fix merge and rebase conflicts with AI",
+                "Generate commit messages with AI",
             ] {
                 ui.label(format!("• {item}"));
             }

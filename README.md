@@ -1,6 +1,6 @@
 # Centola
 
-Centola is a minimal, fully native local git GUI with AI-assisted code review.
+Centola is a fully native local git GUI with AI-assisted code review.
 It is a ground-up Rust implementation: no webview, no JavaScript, no Electron or
 Tauri. The `egui`/`eframe` desktop app talks to an in-process backend that
 shells out to the `git` CLI, so git behavior stays the same while the UI and
