@@ -1,7 +1,7 @@
 ; Centola NSIS installer.
-; Invoke as: makensis /DVERSION=0.1.0 /DSOURCE=<exe> /DOUTPUT=<setup.exe> /DICON=<ico> centola.nsi
+; Invoke as: makensis /DVERSION=0.2.0 /DSOURCE=<exe> /DOUTPUT=<setup.exe> /DICON=<ico> centola.nsi
 !ifndef VERSION
-  !define VERSION "0.1.0"
+  !define VERSION "0.2.0"
 !endif
 !ifndef SOURCE
   !define SOURCE "..\..\target\release\centola.exe"
