@@ -427,19 +427,19 @@ pub fn dock_style(ui: &eframe::egui::Ui) -> egui_dock::Style {
     style.separator.color_dragged = palette.accent;
 
     style.tab_bar.bg_fill = palette.panel;
-    style.tab_bar.height = 30.0;
+    style.tab_bar.height = 36.0;
     style.tab_bar.inner_margin = Margin {
         left: 6,
         right: 6,
-        top: 0,
-        bottom: 0,
+        top: 3,
+        bottom: 3,
     };
     style.tab_bar.corner_radius = CornerRadius::same(8);
     style.tab_bar.hline_color = Color32::TRANSPARENT;
     style.tab_bar.show_scroll_bar_on_overflow = false;
 
     let active = egui_dock::TabInteractionStyle {
-        outline_color: palette.accent,
+        outline_color: Color32::TRANSPARENT,
         corner_radius: CornerRadius::same(6),
         bg_fill: palette.tab_selected(),
         text_color: palette.text,

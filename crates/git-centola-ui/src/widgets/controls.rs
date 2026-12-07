@@ -155,12 +155,6 @@ pub fn view_tab(
 
     if active {
         painter.rect_filled(rect, CornerRadius::same(7), palette.tab_selected());
-        painter.rect_stroke(
-            rect,
-            CornerRadius::same(7),
-            Stroke::new(1.0, palette.accent),
-            egui::StrokeKind::Inside,
-        );
     } else if response.hovered() {
         painter.rect_filled(rect, CornerRadius::same(7), palette.hover);
     }

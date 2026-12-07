@@ -305,6 +305,7 @@ impl SettingsDialog {
             ui.set_width(DIALOG_WIDTH);
             close = header(ui, "Settings", "");
             ui.horizontal(|ui| {
+                let selected_fill = crate::theme::active_palette(ui).tab_selected();
                 for (tab, label) in [
                     (SettingsTab::General, "General"),
                     (SettingsTab::Theme, "Theme"),
@@ -313,7 +314,12 @@ impl SettingsDialog {
                     (SettingsTab::Commit, "Commit"),
                     (SettingsTab::Forge, "Git hosting"),
                 ] {
-                    if ui.selectable_label(self.tab == Some(tab), label).clicked() {
+                    let selected = self.tab == Some(tab);
+                    let mut button = egui::Button::selectable(selected, label);
+                    if selected {
+                        button = button.fill(selected_fill);
+                    }
+                    if ui.add(button).clicked() {
                         self.tab = Some(tab);
                     }
                 }
