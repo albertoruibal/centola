@@ -2391,36 +2391,56 @@ impl CentolaApp {
                 .show(ui, |ui| {
                     for conflict in &conflicts {
                         ui.horizontal(|ui| {
-                            ui.monospace(&conflict.path);
-                            if ui.small_button("Ours").clicked() {
-                                actions.push(UiAction::ResolveSide {
-                                    path: conflict.path.clone(),
-                                    side: ConflictResolution::Ours,
-                                });
-                            }
-                            if ui.small_button("Theirs").clicked() {
-                                actions.push(UiAction::ResolveSide {
-                                    path: conflict.path.clone(),
-                                    side: ConflictResolution::Theirs,
-                                });
-                            }
-                            if ui
-                                .small_button("Open…")
-                                .on_hover_text("Open the merge conflict dialog for this file")
-                                .clicked()
-                            {
-                                actions.push(UiAction::LoadConflictSides(conflict.path.clone()));
-                            }
-                            if ui.small_button("AI fix").clicked() {
-                                self.dialogs.ai_conflict.start(conflict.path.clone());
-                                if let Some(repo) = self.repo_id() {
-                                    self.send(Command::ProposeConflictFix {
-                                        repo,
-                                        path: conflict.path.clone(),
-                                        provider_id: None,
-                                    });
-                                }
-                            }
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if ui
+                                        .small_button("Resolve…")
+                                        .on_hover_text(
+                                            "Resolve this conflict in the merge conflict dialog",
+                                        )
+                                        .clicked()
+                                    {
+                                        actions.push(UiAction::LoadConflictSides(
+                                            conflict.path.clone(),
+                                        ));
+                                    }
+                                    if ui.small_button("AI fix").clicked() {
+                                        self.dialogs.ai_conflict.start(conflict.path.clone());
+                                        if let Some(repo) = self.repo_id() {
+                                            self.send(Command::ProposeConflictFix {
+                                                repo,
+                                                path: conflict.path.clone(),
+                                                provider_id: None,
+                                            });
+                                        }
+                                    }
+                                    if ui.small_button("Theirs").clicked() {
+                                        actions.push(UiAction::ResolveSide {
+                                            path: conflict.path.clone(),
+                                            side: ConflictResolution::Theirs,
+                                        });
+                                    }
+                                    if ui.small_button("Ours").clicked() {
+                                        actions.push(UiAction::ResolveSide {
+                                            path: conflict.path.clone(),
+                                            side: ConflictResolution::Ours,
+                                        });
+                                    }
+                                    ui.with_layout(
+                                        egui::Layout::left_to_right(egui::Align::Center),
+                                        |ui| {
+                                            ui.add(
+                                                egui::Label::new(
+                                                    egui::RichText::new(&conflict.path).monospace(),
+                                                )
+                                                .truncate()
+                                                .selectable(false),
+                                            );
+                                        },
+                                    );
+                                },
+                            );
                         });
                     }
                 });
