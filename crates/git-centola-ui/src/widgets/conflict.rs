@@ -1,9 +1,10 @@
-use std::collections::HashMap;
-
-use eframe::egui::{self, FontId};
+use eframe::egui::{self, Align, Color32, FontId};
+use git_centola_types::OperationKind;
+use similar::{ChangeTag, TextDiff};
 
 use crate::widgets::code_editor;
-use crate::widgets::highlight::{HighlightPalette, append_highlighted, language_for_path};
+use crate::widgets::diff::{self, DiffHunk, DiffLine, LineKind, Side};
+use crate::widgets::highlight::{HighlightPalette, Language, language_for_path};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConflictSide {
@@ -152,67 +153,250 @@ pub fn splice_conflict(
     output.join("\n")
 }
 
-/// Map a side file line index to the conflict block it belongs to.
-fn map_side_lines(
-    blocks: &[ConflictBlock],
-    text: Option<&str>,
-    side: ConflictSide,
-) -> HashMap<usize, usize> {
-    let mut map = HashMap::new();
-    let Some(text) = text else {
-        return map;
-    };
-    let file_lines: Vec<&str> = text
-        .split('\n')
+/// A line inside a conflict block, paired with its index in the stage file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IndexedLine {
+    pub index: usize,
+    pub line: DiffLine,
+}
+
+/// One aligned row of a conflict block: current (`ours`) on the left, incoming on the right.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BlockRow {
+    pub ours: Option<IndexedLine>,
+    pub theirs: Option<IndexedLine>,
+}
+
+/// One row of the two-pane display. `block` is `None` for content outside the markers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DisplayRow {
+    pub block: Option<usize>,
+    pub row: BlockRow,
+}
+
+/// Which stage-2 (`ours`) and stage-3 (`theirs`) lines are picked for the result.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BlockSelection {
+    pub ours: Vec<bool>,
+    pub theirs: Vec<bool>,
+}
+
+fn trimmed_text(lines: &[String]) -> String {
+    lines
+        .iter()
         .map(|line| line.trim_end_matches('\r'))
-        .collect();
-    let mut cursor = 0usize;
-    for (block_index, block) in blocks.iter().enumerate() {
-        let wanted: Vec<&str> = match side {
-            ConflictSide::Ours => block
-                .ours
-                .iter()
-                .map(|line| line.trim_end_matches('\r'))
-                .collect(),
-            ConflictSide::Theirs => block
-                .theirs
-                .iter()
-                .map(|line| line.trim_end_matches('\r'))
-                .collect(),
-            ConflictSide::Base => block
-                .base
-                .as_ref()
-                .map(|lines| {
-                    lines
-                        .iter()
-                        .map(|line| line.trim_end_matches('\r'))
-                        .collect()
-                })
-                .unwrap_or_default(),
-        };
-        if wanted.is_empty() {
-            continue;
-        }
-        let mut found = None;
-        if wanted.len() <= file_lines.len() {
-            'outer: for start in cursor..=file_lines.len() - wanted.len() {
-                for offset in 0..wanted.len() {
-                    if file_lines[start + offset] != wanted[offset] {
-                        continue 'outer;
-                    }
-                }
-                found = Some(start);
-                break;
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn indexed_line(mut line: DiffLine, ours: bool) -> IndexedLine {
+    let index = if ours { line.old_no } else { line.new_no }.unwrap_or(0) as usize;
+    line.old_no = None;
+    line.new_no = None;
+    IndexedLine { index, line }
+}
+
+/// Align a conflict block's two sides the way the split diff does: equal lines are
+/// context rows, and removed/added lines are paired by position.
+fn pair_block_lines(ours: &[String], theirs: &[String]) -> Vec<BlockRow> {
+    let ours_text = trimmed_text(ours);
+    let theirs_text = trimmed_text(theirs);
+    let diff = TextDiff::from_lines(&ours_text, &theirs_text);
+    let mut lines = Vec::new();
+    let mut ours_index = 0u32;
+    let mut theirs_index = 0u32;
+    for change in diff.iter_all_changes() {
+        let text = change.value().trim_end_matches(['\n', '\r']).to_owned();
+        match change.tag() {
+            ChangeTag::Equal => {
+                lines.push(DiffLine {
+                    kind: LineKind::Context,
+                    old_no: Some(ours_index),
+                    new_no: Some(theirs_index),
+                    text,
+                });
+                ours_index += 1;
+                theirs_index += 1;
             }
-        }
-        if let Some(start) = found {
-            for offset in 0..wanted.len() {
-                map.insert(start + offset, block_index);
+            ChangeTag::Delete => {
+                lines.push(DiffLine {
+                    kind: LineKind::Del,
+                    old_no: Some(ours_index),
+                    new_no: None,
+                    text,
+                });
+                ours_index += 1;
             }
-            cursor = start + wanted.len();
+            ChangeTag::Insert => {
+                lines.push(DiffLine {
+                    kind: LineKind::Add,
+                    old_no: None,
+                    new_no: Some(theirs_index),
+                    text,
+                });
+                theirs_index += 1;
+            }
         }
     }
-    map
+    let hunk = DiffHunk {
+        header: String::new(),
+        old_start: 1,
+        new_start: 1,
+        lines,
+    };
+    diff::pair_hunk(&hunk)
+        .into_iter()
+        .map(|(ours_line, theirs_line)| BlockRow {
+            ours: ours_line.map(|line| indexed_line(line, true)),
+            theirs: theirs_line.map(|line| indexed_line(line, false)),
+        })
+        .collect()
+}
+
+fn common_row(line: &str) -> DisplayRow {
+    let text = line.trim_end_matches('\r').to_owned();
+    let line = DiffLine {
+        kind: LineKind::Context,
+        old_no: None,
+        new_no: None,
+        text,
+    };
+    DisplayRow {
+        block: None,
+        row: BlockRow {
+            ours: Some(IndexedLine {
+                index: 0,
+                line: line.clone(),
+            }),
+            theirs: Some(IndexedLine { index: 0, line }),
+        },
+    }
+}
+
+/// Show the whole file in both panes: content outside the markers is shared, and
+/// each marker block contributes its paired rows.
+fn build_display(
+    original: &str,
+    blocks: &[ConflictBlock],
+    block_rows: &[Vec<BlockRow>],
+) -> Vec<DisplayRow> {
+    let lines: Vec<&str> = original.split('\n').collect();
+    let mut display = Vec::new();
+    let mut cursor = 0usize;
+    for (index, block) in blocks.iter().enumerate() {
+        if block.start_line < cursor || block.end_line > lines.len() {
+            continue;
+        }
+        display.extend(
+            lines[cursor..block.start_line]
+                .iter()
+                .map(|line| common_row(line)),
+        );
+        if let Some(rows) = block_rows.get(index) {
+            display.extend(rows.iter().cloned().map(|row| DisplayRow {
+                block: Some(index),
+                row,
+            }));
+        }
+        cursor = block.end_line;
+    }
+    display.extend(lines[cursor..].iter().map(|line| common_row(line)));
+    display
+}
+
+fn display_pair(row: &BlockRow) -> (Option<DiffLine>, Option<DiffLine>) {
+    (
+        row.ours.as_ref().map(|line| line.line.clone()),
+        row.theirs.as_ref().map(|line| line.line.clone()),
+    )
+}
+
+fn is_context_row(row: &BlockRow) -> bool {
+    row.ours
+        .as_ref()
+        .is_some_and(|line| line.line.kind == LineKind::Context)
+        && row
+            .theirs
+            .as_ref()
+            .is_some_and(|line| line.line.kind == LineKind::Context)
+}
+
+fn is_selected(selection: Option<&BlockSelection>, side: ConflictSide, index: usize) -> bool {
+    match (selection, side) {
+        (Some(selection), ConflictSide::Ours) => {
+            selection.ours.get(index).copied().unwrap_or(false)
+        }
+        (Some(selection), ConflictSide::Theirs) => {
+            selection.theirs.get(index).copied().unwrap_or(false)
+        }
+        _ => false,
+    }
+}
+
+fn is_activated(selection: &BlockSelection) -> bool {
+    selection
+        .ours
+        .iter()
+        .chain(selection.theirs.iter())
+        .any(|picked| *picked)
+}
+
+/// Build the result from per-line picks. A block with no picks keeps its markers,
+/// so an untouched conflict stays unresolved.
+pub fn splice_selected(
+    text: &str,
+    blocks: &[ConflictBlock],
+    rows: &[Vec<BlockRow>],
+    selections: &[BlockSelection],
+) -> String {
+    let lines: Vec<&str> = text.split('\n').collect();
+    let mut output: Vec<String> = Vec::new();
+    let mut cursor = 0usize;
+    for (index, block) in blocks.iter().enumerate() {
+        if block.start_line < cursor || block.end_line > lines.len() {
+            continue;
+        }
+        output.extend(
+            lines[cursor..block.start_line]
+                .iter()
+                .map(|line| (*line).to_owned()),
+        );
+        let selection = selections.get(index);
+        let keep_markers = selection.is_none_or(|selection| !is_activated(selection));
+        if keep_markers {
+            output.extend(
+                lines[block.start_line..block.end_line]
+                    .iter()
+                    .map(|line| (*line).to_owned()),
+            );
+        } else {
+            for row in rows.get(index).into_iter().flatten() {
+                if is_context_row(row) {
+                    if let Some(ours) = &row.ours
+                        && let Some(line) = block.ours.get(ours.index)
+                    {
+                        output.push(line.clone());
+                    }
+                    continue;
+                }
+                if let Some(ours) = &row.ours
+                    && is_selected(selection, ConflictSide::Ours, ours.index)
+                    && let Some(line) = block.ours.get(ours.index)
+                {
+                    output.push(line.clone());
+                }
+                if let Some(theirs) = &row.theirs
+                    && is_selected(selection, ConflictSide::Theirs, theirs.index)
+                    && let Some(line) = block.theirs.get(theirs.index)
+                {
+                    output.push(line.clone());
+                }
+            }
+        }
+        cursor = block.end_line;
+    }
+    output.extend(lines[cursor..].iter().map(|line| (*line).to_owned()));
+    output.join("\n")
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -234,8 +418,11 @@ pub struct ConflictResolver {
     pub result: String,
     pub binary: bool,
     pub blocks: Vec<ConflictBlock>,
-    pub choices: Vec<Option<ConflictSide>>,
+    pub selections: Vec<BlockSelection>,
+    block_rows: Vec<Vec<BlockRow>>,
+    display: Vec<DisplayRow>,
     pub active: usize,
+    pane_scroll_y: f32,
 }
 
 impl ConflictResolver {
@@ -249,8 +436,11 @@ impl ConflictResolver {
         self.result.clear();
         self.binary = false;
         self.blocks.clear();
-        self.choices.clear();
+        self.selections.clear();
+        self.block_rows.clear();
+        self.display.clear();
         self.active = 0;
+        self.pane_scroll_y = 0.0;
     }
 
     pub fn load(
@@ -268,28 +458,91 @@ impl ConflictResolver {
         self.ours = ours;
         self.theirs = theirs;
         self.original = result.into();
-        self.result = self.original.clone();
         self.binary = binary;
         self.blocks = parse_conflict_blocks(&self.original);
-        self.choices = vec![None; self.blocks.len()];
+        self.block_rows = self
+            .blocks
+            .iter()
+            .map(|block| pair_block_lines(&block.ours, &block.theirs))
+            .collect();
+        self.display = build_display(&self.original, &self.blocks, &self.block_rows);
+        self.selections = self
+            .blocks
+            .iter()
+            .map(|block| BlockSelection {
+                ours: vec![false; block.ours.len()],
+                theirs: vec![false; block.theirs.len()],
+            })
+            .collect();
         self.active = 0;
+        self.pane_scroll_y = 0.0;
+        self.recompute();
     }
 
     pub fn editable(&self) -> bool {
         !self.binary && !self.blocks.is_empty()
     }
 
+    fn recompute(&mut self) {
+        self.result = splice_selected(
+            &self.original,
+            &self.blocks,
+            &self.block_rows,
+            &self.selections,
+        );
+    }
+
+    pub fn toggle_line(&mut self, block: usize, side: ConflictSide, index: usize) {
+        let Some(selection) = self.selections.get_mut(block) else {
+            return;
+        };
+        let picked = match side {
+            ConflictSide::Ours => selection.ours.get_mut(index),
+            ConflictSide::Theirs => selection.theirs.get_mut(index),
+            ConflictSide::Base => None,
+        };
+        let Some(picked) = picked else {
+            return;
+        };
+        *picked = !*picked;
+        self.active = block;
+        self.recompute();
+    }
+
     pub fn choose(&mut self, block: usize, side: ConflictSide) {
-        if let Some(choice) = self.choices.get_mut(block) {
-            *choice = Some(side);
-            self.result = splice_conflict(&self.original, &self.blocks, &self.choices);
-            self.active = block;
+        let Some(selection) = self.selections.get_mut(block) else {
+            return;
+        };
+        match side {
+            ConflictSide::Ours => {
+                selection.ours.fill(true);
+                selection.theirs.fill(false);
+            }
+            ConflictSide::Theirs => {
+                selection.theirs.fill(true);
+                selection.ours.fill(false);
+            }
+            ConflictSide::Base => return,
         }
+        self.active = block;
+        self.recompute();
     }
 
     pub fn choose_all(&mut self, side: ConflictSide) {
-        self.choices.fill(Some(side));
-        self.result = splice_conflict(&self.original, &self.blocks, &self.choices);
+        for selection in &mut self.selections {
+            match side {
+                ConflictSide::Ours => {
+                    selection.ours.fill(true);
+                    selection.theirs.fill(false);
+                }
+                ConflictSide::Theirs => {
+                    selection.theirs.fill(true);
+                    selection.ours.fill(false);
+                }
+                ConflictSide::Base => return,
+            }
+        }
+        self.recompute();
     }
 
     pub fn choose_active(&mut self, side: ConflictSide) {
@@ -309,11 +562,16 @@ impl ConflictResolver {
         self.active = self.active.saturating_sub(1);
     }
 
-    pub fn show_body(&mut self, ui: &mut egui::Ui) -> Option<ConflictOutcome> {
+    pub fn show_body(
+        &mut self,
+        ui: &mut egui::Ui,
+        operation: Option<OperationKind>,
+    ) -> Option<ConflictOutcome> {
         let language = language_for_path(&self.path);
         let palette = HighlightPalette::for_visuals(ui.visuals());
         let base_color = ui.visuals().text_color();
         let font = FontId::monospace(12.0);
+        let (current_label, current_hint, incoming_label, incoming_hint) = side_labels(operation);
 
         if self.blocks.is_empty() {
             ui.label(if self.binary {
@@ -339,122 +597,193 @@ impl ConflictResolver {
                 {
                     self.next_block();
                 }
-                if ui.small_button("All ours").clicked() {
+                if ui.small_button("All current").clicked() {
                     self.choose_all(ConflictSide::Ours);
                 }
-                if ui.small_button("All theirs").clicked() {
+                if ui.small_button("All incoming").clicked() {
                     self.choose_all(ConflictSide::Theirs);
                 }
             });
         }
 
-        let ours_map = map_side_lines(&self.blocks, self.ours.as_deref(), ConflictSide::Ours);
-        let theirs_map = map_side_lines(&self.blocks, self.theirs.as_deref(), ConflictSide::Theirs);
-        let base_map = map_side_lines(&self.blocks, self.base.as_deref(), ConflictSide::Base);
-
-        let mut chosen = None;
-        type Pane = (
-            &'static str,
-            Option<String>,
-            HashMap<usize, usize>,
-            Option<ConflictSide>,
-        );
-        let panes: Vec<Pane> = vec![
-            (
-                "Base",
-                self.base.clone(),
-                base_map,
-                Some(ConflictSide::Base),
-            ),
-            (
-                "Ours",
-                self.ours.clone(),
-                ours_map,
-                Some(ConflictSide::Ours),
-            ),
-            (
-                "Theirs",
-                self.theirs.clone(),
-                theirs_map,
-                Some(ConflictSide::Theirs),
-            ),
-        ];
-
         let content_height = ui.ctx().content_rect().height();
-        let height = (content_height * 0.35).clamp(140.0, 360.0);
-        egui::ScrollArea::both()
-            .id_salt("conflict-panes")
-            .max_height(height)
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                let width = (ui.available_width() - 16.0).max(240.0) / 3.0;
-                ui.horizontal_top(|ui| {
-                    for (label, content, line_map, side) in panes {
-                        ui.allocate_ui_with_layout(
-                            egui::vec2(width, height),
-                            egui::Layout::top_down(egui::Align::Min),
-                            |ui| {
-                                ui.strong(label);
-                                match content.as_deref() {
-                                    None => {
-                                        ui.weak("(deleted)");
-                                    }
-                                    Some(text) => {
-                                        for (index, line) in text.split('\n').enumerate() {
-                                            let line = line.trim_end_matches('\r');
-                                            let mapped = line_map.get(&index).copied();
-                                            let selected = mapped.is_some_and(|block| {
-                                                self.choices.get(block).copied().flatten() == side
-                                            });
-                                            let mut job = egui::text::LayoutJob::default();
-                                            append_highlighted(
-                                                &mut job, line, language, &font, palette,
-                                                base_color,
-                                            );
-                                            let response = ui.add(
-                                                egui::Button::new(job)
-                                                    .selected(selected)
-                                                    .frame(false),
-                                            );
-                                            if response.clicked()
-                                                && let (Some(block), Some(side)) = (mapped, side)
-                                            {
-                                                chosen = Some((block, side));
-                                            }
-                                        }
-                                    }
-                                }
-                            },
-                        );
-                    }
-                });
+        let pane_height = (content_height * 0.35).clamp(140.0, 360.0);
+
+        if !self.blocks.is_empty() && !self.display.is_empty() {
+            ui.horizontal_top(|ui| {
+                let width = (ui.available_width() - 12.0).max(240.0) / 2.0;
+                ui.allocate_ui_with_layout(
+                    egui::vec2(width, 0.0),
+                    egui::Layout::top_down(Align::Min),
+                    |ui| {
+                        ui.strong(current_label).on_hover_text(current_hint);
+                    },
+                );
+                ui.allocate_ui_with_layout(
+                    egui::vec2(width, 0.0),
+                    egui::Layout::top_down(Align::Min),
+                    |ui| {
+                        ui.strong(incoming_label).on_hover_text(incoming_hint);
+                    },
+                );
             });
-        if let Some((block, side)) = chosen {
-            self.choose(block, side);
+            ui.add_space(4.0);
+
+            let mut shared_scroll = self.pane_scroll_y;
+            let mut toggled = None;
+            ui.horizontal_top(|ui| {
+                let width = (ui.available_width() - 12.0).max(240.0) / 2.0;
+                let left = ui.allocate_ui_with_layout(
+                    egui::vec2(width, pane_height),
+                    egui::Layout::top_down(Align::Min),
+                    |ui| {
+                        egui::ScrollArea::both()
+                            .id_salt("conflict-current-pane")
+                            .auto_shrink([false, false])
+                            .vertical_scroll_offset(shared_scroll)
+                            .show(ui, |ui| {
+                                show_side(
+                                    ui,
+                                    &self.display,
+                                    &self.selections,
+                                    Side::Old,
+                                    language,
+                                    &palette,
+                                    base_color,
+                                    &font,
+                                    &mut toggled,
+                                );
+                            })
+                    },
+                );
+                let left_scroll = left.inner.state.clamped_offset().y;
+                if (left_scroll - shared_scroll).abs() > 0.5 {
+                    shared_scroll = left_scroll;
+                }
+
+                let right = ui.allocate_ui_with_layout(
+                    egui::vec2(width, pane_height),
+                    egui::Layout::top_down(Align::Min),
+                    |ui| {
+                        egui::ScrollArea::both()
+                            .id_salt("conflict-incoming-pane")
+                            .auto_shrink([false, false])
+                            .vertical_scroll_offset(shared_scroll)
+                            .show(ui, |ui| {
+                                show_side(
+                                    ui,
+                                    &self.display,
+                                    &self.selections,
+                                    Side::New,
+                                    language,
+                                    &palette,
+                                    base_color,
+                                    &font,
+                                    &mut toggled,
+                                );
+                            })
+                    },
+                );
+                let right_scroll = right.inner.state.clamped_offset().y;
+                if (right_scroll - shared_scroll).abs() > 0.5 {
+                    shared_scroll = right_scroll;
+                    ui.ctx().request_repaint();
+                }
+            });
+            self.pane_scroll_y = shared_scroll;
+            if let Some((block, side, index)) = toggled {
+                self.toggle_line(block, side, index);
+            }
         }
 
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             ui.strong("Result — edit to resolve");
             if !self.blocks.is_empty() {
-                if ui.small_button("Use ours").clicked() {
+                if ui.small_button("Use current lines").clicked() {
                     self.choose_active(ConflictSide::Ours);
                 }
-                if ui.small_button("Use theirs").clicked() {
+                if ui.small_button("Use incoming lines").clicked() {
                     self.choose_active(ConflictSide::Theirs);
                 }
             }
         });
         let before = self.result.clone();
-        let editor_height = (content_height - height - 220.0).clamp(120.0, 320.0);
+        let editor_height = (content_height - pane_height - 220.0).clamp(120.0, 320.0);
         ui.allocate_ui(egui::vec2(ui.available_width(), editor_height), |ui| {
             code_editor::show_editable(ui, &mut self.result, 10);
         });
         if before != self.result {
-            self.choices.clear();
-            self.choices.resize(self.blocks.len(), None);
+            for selection in &mut self.selections {
+                selection.ours.fill(false);
+                selection.theirs.fill(false);
+            }
         }
         None
+    }
+}
+
+fn side_labels(
+    operation: Option<OperationKind>,
+) -> (&'static str, &'static str, &'static str, &'static str) {
+    let (current_hint, incoming_hint) = match operation {
+        Some(OperationKind::Merge) => ("Current branch", "Branch being merged"),
+        Some(OperationKind::Rebase) => ("Onto / upstream", "Commit being replayed"),
+        Some(OperationKind::CherryPick) => ("Current branch", "Cherry-picked commit"),
+        Some(OperationKind::Revert) => ("Current branch", "Reverted commit"),
+        None => ("Ours (stage 2)", "Theirs (stage 3)"),
+    };
+    (
+        "Current (ours)",
+        current_hint,
+        "Incoming (theirs)",
+        incoming_hint,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn show_side(
+    ui: &mut egui::Ui,
+    display: &[DisplayRow],
+    selections: &[BlockSelection],
+    side: Side,
+    language: Language,
+    palette: &HighlightPalette,
+    base: Color32,
+    font: &FontId,
+    toggled: &mut Option<(usize, ConflictSide, usize)>,
+) {
+    let conflict_side = match side {
+        Side::Old => ConflictSide::Ours,
+        Side::New => ConflictSide::Theirs,
+    };
+    for display_row in display {
+        let pair = display_pair(&display_row.row);
+        let indexed = match side {
+            Side::Old => display_row.row.ours.as_ref(),
+            Side::New => display_row.row.theirs.as_ref(),
+        };
+        let clickable = display_row.block.is_some()
+            && indexed.is_some_and(|line| diff::is_change_kind(line.line.kind));
+        if clickable {
+            let block = display_row.block.expect("clickable rows belong to a block");
+            let line = indexed.expect("clickable rows have a line");
+            let selected = is_selected(selections.get(block), conflict_side, line.index);
+            let job = diff::split_row_job(&pair, side, language, palette, base, font);
+            let response = ui
+                .add(egui::Button::new(job).selected(selected).frame(false))
+                .on_hover_text("Click to include or exclude this line");
+            if response.clicked() {
+                *toggled = Some((block, conflict_side, line.index));
+            }
+        } else {
+            let job = if indexed.is_some() {
+                diff::split_row_job(&pair, side, language, palette, base, font)
+            } else {
+                diff::split_filler(font)
+            };
+            ui.add(egui::Label::new(job).wrap_mode(egui::TextWrapMode::Extend));
+        }
     }
 }
 
@@ -463,6 +792,23 @@ mod tests {
     use super::*;
 
     const MARKED: &str = "one\n<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> branch\nthree\n";
+
+    fn selections_for(blocks: &[ConflictBlock]) -> Vec<BlockSelection> {
+        blocks
+            .iter()
+            .map(|block| BlockSelection {
+                ours: vec![false; block.ours.len()],
+                theirs: vec![false; block.theirs.len()],
+            })
+            .collect()
+    }
+
+    fn rows_for(blocks: &[ConflictBlock]) -> Vec<Vec<BlockRow>> {
+        blocks
+            .iter()
+            .map(|block| pair_block_lines(&block.ours, &block.theirs))
+            .collect()
+    }
 
     #[test]
     fn parses_two_way_conflict_blocks() {
@@ -514,10 +860,103 @@ mod tests {
     }
 
     #[test]
-    fn maps_side_lines_to_blocks() {
+    fn pairs_context_and_changed_lines() {
+        let rows = pair_block_lines(
+            &["same".to_owned(), "old".to_owned()],
+            &["same".to_owned(), "new".to_owned(), "extra".to_owned()],
+        );
+        assert_eq!(rows.len(), 3);
+        assert!(is_context_row(&rows[0]));
+        assert_eq!(rows[1].ours.as_ref().unwrap().line.kind, LineKind::Del);
+        assert_eq!(rows[1].theirs.as_ref().unwrap().line.kind, LineKind::Add);
+        assert!(rows[2].ours.is_none());
+        assert_eq!(rows[2].theirs.as_ref().unwrap().line.kind, LineKind::Add);
+    }
+
+    #[test]
+    fn keeps_markers_until_a_line_is_picked() {
         let blocks = parse_conflict_blocks(MARKED);
-        let map = map_side_lines(&blocks, Some("one\nours\nthree\n"), ConflictSide::Ours);
-        assert_eq!(map.get(&1), Some(&0));
-        assert_eq!(map.get(&0), None);
+        let rows = rows_for(&blocks);
+        let selections = selections_for(&blocks);
+        assert_eq!(splice_selected(MARKED, &blocks, &rows, &selections), MARKED);
+    }
+
+    #[test]
+    fn picks_individual_lines_from_either_side() {
+        let text = "one\n<<<<<<< HEAD\na\nb\n=======\nx\n>>>>>>> branch\nthree\n";
+        let blocks = parse_conflict_blocks(text);
+        let rows = rows_for(&blocks);
+        let mut selections = selections_for(&blocks);
+
+        selections[0].ours[1] = true;
+        assert_eq!(
+            splice_selected(text, &blocks, &rows, &selections),
+            "one\nb\nthree\n"
+        );
+
+        selections[0].theirs[0] = true;
+        assert_eq!(
+            splice_selected(text, &blocks, &rows, &selections),
+            "one\nx\nb\nthree\n"
+        );
+    }
+
+    #[test]
+    fn picks_both_sides_of_the_same_row_in_order() {
+        let text = "<<<<<<< HEAD\na\n=======\nx\n>>>>>>> branch\n";
+        let blocks = parse_conflict_blocks(text);
+        let rows = rows_for(&blocks);
+        let mut selections = selections_for(&blocks);
+        selections[0].ours[0] = true;
+        selections[0].theirs[0] = true;
+        assert_eq!(splice_selected(text, &blocks, &rows, &selections), "a\nx\n");
+    }
+
+    #[test]
+    fn includes_shared_lines_once_when_a_block_is_activated() {
+        let text = "<<<<<<< HEAD\nsame\nours\n=======\nsame\ntheirs\n>>>>>>> branch\n";
+        let blocks = parse_conflict_blocks(text);
+        let rows = rows_for(&blocks);
+        let mut selections = selections_for(&blocks);
+        selections[0].theirs[1] = true;
+        assert_eq!(
+            splice_selected(text, &blocks, &rows, &selections),
+            "same\ntheirs\n"
+        );
+    }
+
+    #[test]
+    fn choosing_a_side_selects_all_of_its_lines() {
+        let text = "one\n<<<<<<< HEAD\na\nb\n=======\nx\n>>>>>>> branch\nthree\n";
+        let mut resolver = ConflictResolver::default();
+        resolver.load(
+            "src/main.rs",
+            None,
+            Some("one\na\nb\nthree\n".to_owned()),
+            Some("one\nx\nthree\n".to_owned()),
+            text,
+            false,
+        );
+        resolver.choose(0, ConflictSide::Ours);
+        assert_eq!(resolver.result, "one\na\nb\nthree\n");
+        resolver.choose(0, ConflictSide::Theirs);
+        assert_eq!(resolver.result, "one\nx\nthree\n");
+    }
+
+    #[test]
+    fn toggling_a_line_mixes_sides() {
+        let text = "one\n<<<<<<< HEAD\na\nb\n=======\nx\n>>>>>>> branch\nthree\n";
+        let mut resolver = ConflictResolver::default();
+        resolver.load(
+            "src/main.rs",
+            None,
+            Some("one\na\nb\nthree\n".to_owned()),
+            Some("one\nx\nthree\n".to_owned()),
+            text,
+            false,
+        );
+        resolver.toggle_line(0, ConflictSide::Ours, 0);
+        resolver.toggle_line(0, ConflictSide::Theirs, 0);
+        assert_eq!(resolver.result, "one\na\nx\nthree\n");
     }
 }

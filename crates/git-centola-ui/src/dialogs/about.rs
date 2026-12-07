@@ -53,7 +53,7 @@ impl AboutDialog {
                 (
                     "Conflicts & submodules",
                     vec![
-                        "File-level conflict resolution (base / ours / theirs) with Fix with AI",
+                        "File-level conflict resolution (current / incoming, line by line) with Fix with AI",
                         "Submodule status, history, update, sync, and deinit",
                     ],
                 ),

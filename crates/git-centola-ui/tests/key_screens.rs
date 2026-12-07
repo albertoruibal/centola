@@ -138,6 +138,47 @@ fn conflict_resolver_dialog_keeps_a_stable_height() {
 }
 
 #[test]
+fn conflict_resolver_offers_two_panes_and_cherry_picks_lines() {
+    let mut dialog = ConflictDialog::default();
+    dialog.start("src/main.rs".to_owned());
+    dialog.load(ConflictSides {
+        path: "src/main.rs".to_owned(),
+        base: None,
+        ours: Some("let value = ours;\n".to_owned()),
+        theirs: Some("let value = theirs;\n".to_owned()),
+        result: "<<<<<<< HEAD\nlet value = ours;\n=======\nlet value = theirs;\n>>>>>>> branch\n"
+            .to_owned(),
+        binary: false,
+    });
+    let mut harness = Harness::builder()
+        .with_size([900.0, 700.0])
+        .with_accessibility_check(false)
+        .allow_missing_glyphs()
+        .build_ui_state(
+            |ui, dialog: &mut ConflictDialog| {
+                dialog.show(ui.ctx());
+            },
+            dialog,
+        );
+    harness.run();
+
+    assert!(harness.query_by_label("Current (ours)").is_some());
+    assert!(harness.query_by_label("Incoming (theirs)").is_some());
+    assert!(harness.query_by_label("Base").is_none());
+
+    harness.get_by_label_contains("let value = theirs;").click();
+    harness.run();
+    assert_eq!(harness.state().resolver.result, "let value = theirs;\n");
+
+    harness.get_by_label_contains("let value = ours;").click();
+    harness.run();
+    assert_eq!(
+        harness.state().resolver.result,
+        "let value = ours;\nlet value = theirs;\n"
+    );
+}
+
+#[test]
 fn snapshots_the_name_screen() {
     let mut dialog = NameDialog::default();
     dialog.start(NameMode::Branch, "0123456789abcdef".to_owned());

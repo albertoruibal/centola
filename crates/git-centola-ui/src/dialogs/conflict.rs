@@ -1,5 +1,5 @@
 use eframe::egui;
-use git_centola_types::{ConflictResolution, ConflictSides};
+use git_centola_types::{ConflictResolution, ConflictSides, OperationKind};
 
 use super::{DialogAction, header};
 use crate::widgets::conflict::ConflictResolver;
@@ -9,6 +9,7 @@ pub struct ConflictDialog {
     pub open: bool,
     pub resolver: ConflictResolver,
     pub status: String,
+    pub operation: Option<OperationKind>,
 }
 
 impl ConflictDialog {
@@ -47,7 +48,7 @@ impl ConflictDialog {
                 format!("{} conflict block(s)", self.resolver.blocks.len())
             };
             close = header(ui, &self.resolver.path, &subtitle);
-            self.resolver.show_body(ui);
+            self.resolver.show_body(ui, self.operation);
             if !self.status.is_empty() {
                 ui.weak(&self.status);
             }
@@ -67,14 +68,14 @@ impl ConflictDialog {
                     self.open = false;
                 }
                 let path = self.resolver.path.clone();
-                if ui.button("Use theirs").clicked() {
+                if ui.button("Use incoming file").clicked() {
                     actions.push(DialogAction::ResolveSide {
                         path: path.clone(),
                         side: ConflictResolution::Theirs,
                     });
                     self.open = false;
                 }
-                if ui.button("Use ours").clicked() {
+                if ui.button("Use current file").clicked() {
                     actions.push(DialogAction::ResolveSide {
                         path,
                         side: ConflictResolution::Ours,

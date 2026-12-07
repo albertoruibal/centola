@@ -1346,6 +1346,11 @@ impl CentolaApp {
     }
 
     fn open_conflict(&mut self, path: String) {
+        self.dialogs.conflict.operation = self
+            .state
+            .status
+            .as_ref()
+            .and_then(|status| status.operation);
         self.dialogs.conflict.start(path.clone());
         if let Some(repo) = self.repo_id() {
             self.send(Command::ConflictSides { repo, path });

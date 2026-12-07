@@ -228,7 +228,7 @@ pub fn hunk_count(sections: &[DiffSection]) -> usize {
     sections.iter().map(|section| section.hunks.len()).sum()
 }
 
-fn is_change_kind(kind: LineKind) -> bool {
+pub(crate) fn is_change_kind(kind: LineKind) -> bool {
     matches!(kind, LineKind::Add | LineKind::Del)
 }
 
@@ -690,7 +690,7 @@ impl DiffViewer {
 }
 
 #[derive(Clone, Copy)]
-enum Side {
+pub(crate) enum Side {
     Old,
     New,
 }
@@ -863,7 +863,7 @@ fn show_split_row(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn split_row_job(
+pub(crate) fn split_row_job(
     row: &(Option<DiffLine>, Option<DiffLine>),
     side: Side,
     language: Language,
@@ -902,7 +902,7 @@ fn side_is_old(side: Side) -> bool {
     matches!(side, Side::Old)
 }
 
-fn split_filler(font: &FontId) -> egui::text::LayoutJob {
+pub(crate) fn split_filler(font: &FontId) -> egui::text::LayoutJob {
     let mut job = egui::text::LayoutJob::default();
     job.append(
         " ",

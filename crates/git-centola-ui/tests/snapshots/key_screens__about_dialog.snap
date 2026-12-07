@@ -134,11 +134,11 @@ expression: tree
                   "children": [
                     {
                       "role": "TextRun",
-                      "value": "• File-level conflict resolution (base / ours / theirs) with Fix with AI"
+                      "value": "• File-level conflict resolution (current / incoming, line by line) with Fix with AI"
                     }
                   ],
                   "role": "Label",
-                  "value": "• File-level conflict resolution (base / ours / theirs) with Fix with AI"
+                  "value": "• File-level conflict resolution (current / incoming, line by line) with Fix with AI"
                 },
                 {
                   "children": [
