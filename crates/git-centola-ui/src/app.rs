@@ -3428,19 +3428,25 @@ impl CentolaApp {
         let palette = theme::active_palette(ui);
         let small = |text: String, color: egui::Color32| {
             egui::RichText::new(text)
-                .font(egui::FontId::new(13.0, theme::monospace_family()))
+                .font(egui::FontId::new(
+                    theme::STATUS_FONT_SIZE,
+                    theme::monospace_family(),
+                ))
                 .color(color)
         };
         let in_flight = self.in_flight_action();
         ui.horizontal(|ui| {
             if let Some(status) = &self.state.status {
                 let branch = status.branch.as_deref().unwrap_or("detached");
-                controls::chip_sized(ui, branch, palette.text_muted, 12.0);
+                controls::chip_sized(ui, branch, palette.text_muted, theme::STATUS_FONT_SIZE);
             }
             if let Some(action) = in_flight {
-                ui.add(egui::Spinner::new().size(13.0));
+                ui.add(egui::Spinner::new().size(theme::STATUS_FONT_SIZE));
                 ui.label(small(action, palette.text_muted));
-                if ui.small_button("cancel").clicked() {
+                if ui
+                    .small_button(egui::RichText::new("cancel").size(theme::STATUS_FONT_SIZE))
+                    .clicked()
+                {
                     self.send(Command::Cancel {
                         request_id: RequestId(0),
                     });
@@ -3453,9 +3459,12 @@ impl CentolaApp {
                     .and_then(|activity| activity.running.as_ref())
                     .map(|running| running.command.clone());
                 if let Some(command) = running {
-                    ui.add(egui::Spinner::new().size(13.0));
+                    ui.add(egui::Spinner::new().size(theme::STATUS_FONT_SIZE));
                     ui.label(small(format!("running {command}"), palette.text_muted));
-                    if ui.small_button("cancel").clicked() {
+                    if ui
+                        .small_button(egui::RichText::new("cancel").size(theme::STATUS_FONT_SIZE))
+                        .clicked()
+                    {
                         self.send(Command::Cancel {
                             request_id: RequestId(0),
                         });
@@ -3465,7 +3474,12 @@ impl CentolaApp {
                 {
                     let ok = last.success == Some(true);
                     let color = if ok { palette.success } else { palette.danger };
-                    controls::chip_sized(ui, if ok { "ok" } else { "failed" }, color, 12.0);
+                    controls::chip_sized(
+                        ui,
+                        if ok { "ok" } else { "failed" },
+                        color,
+                        theme::STATUS_FONT_SIZE,
+                    );
                     ui.label(small(last.command.clone(), palette.text_faint));
                 }
             }
@@ -3475,7 +3489,7 @@ impl CentolaApp {
                 } else {
                     (format!("{} changed", status.files.len()), palette.warning)
                 };
-                controls::chip_sized(ui, &label, color, 12.0);
+                controls::chip_sized(ui, &label, color, theme::STATUS_FONT_SIZE);
             }
             if let Some(notice) = &self.state.notice {
                 ui.label(small(notice.clone(), palette.text_faint));

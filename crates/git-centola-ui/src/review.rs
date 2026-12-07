@@ -243,7 +243,7 @@ impl MergeRequestsState {
         }
 
         if !self.status.is_empty() {
-            ui.weak(&self.status);
+            ui.weak(egui::RichText::new(&self.status).size(theme::STATUS_FONT_SIZE));
         }
         actions
     }
@@ -850,9 +850,13 @@ impl AgentWindowState {
                         ui.set_min_width(ui.available_width());
                         ui.horizontal(|ui| {
                             if status.is_empty() {
-                                ui.weak("Ready");
+                                ui.weak(
+                                    egui::RichText::new("Ready").size(theme::STATUS_FONT_SIZE),
+                                );
                             } else {
-                                ui.weak(&status);
+                                ui.weak(
+                                    egui::RichText::new(&status).size(theme::STATUS_FONT_SIZE),
+                                );
                             }
                         });
                     });
@@ -1074,7 +1078,7 @@ fn show_saved_sessions_dialog(
                 response.sessions_repo = state.saved_repo;
             }
             if !state.saved_status.is_empty() {
-                ui.weak(&state.saved_status);
+                ui.weak(egui::RichText::new(&state.saved_status).size(theme::STATUS_FONT_SIZE));
             }
         });
         if state.saved_sessions.is_empty() {

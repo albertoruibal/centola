@@ -478,6 +478,9 @@ pub fn monospace_family() -> FontFamily {
 /// Font size shared by the top-bar controls: logo, menus, buttons, and search.
 pub const CONTROL_FONT_SIZE: f32 = 13.0;
 
+/// Font size shared by every status-bar message, chip, and control.
+pub const STATUS_FONT_SIZE: f32 = 12.0;
+
 /// Font shared by the top-bar controls, so they render at one weight and size.
 pub fn control_font() -> FontId {
     FontId::new(CONTROL_FONT_SIZE, medium_family())
