@@ -380,7 +380,8 @@ impl ConflictResolver {
             ),
         ];
 
-        let height = (ui.available_height() * 0.45).clamp(140.0, 360.0);
+        let content_height = ui.ctx().content_rect().height();
+        let height = (content_height * 0.35).clamp(140.0, 360.0);
         egui::ScrollArea::both()
             .id_salt("conflict-panes")
             .max_height(height)
@@ -445,7 +446,10 @@ impl ConflictResolver {
             }
         });
         let before = self.result.clone();
-        code_editor::show_editable(ui, &mut self.result, 10);
+        let editor_height = (content_height - height - 220.0).clamp(120.0, 320.0);
+        ui.allocate_ui(egui::vec2(ui.available_width(), editor_height), |ui| {
+            code_editor::show_editable(ui, &mut self.result, 10);
+        });
         if before != self.result {
             self.choices.clear();
             self.choices.resize(self.blocks.len(), None);

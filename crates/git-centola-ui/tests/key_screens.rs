@@ -4,14 +4,15 @@ use egui_kittest::{
 };
 use git_centola_backend::Theme;
 use git_centola_types::{
-    CompareMode, ConflictEntry, DiffRefs, ForgeKind, ReviewChanges, ReviewCompareInfo, ReviewFile,
-    ReviewJob, ReviewJobState, ReviewOutputKind, ReviewOutputSegment, ReviewPromptStep,
-    ReviewRequest, StatusEntry, StatusFile,
+    CompareMode, ConflictEntry, ConflictSides, DiffRefs, ForgeKind, ReviewChanges,
+    ReviewCompareInfo, ReviewFile, ReviewJob, ReviewJobState, ReviewOutputKind,
+    ReviewOutputSegment, ReviewPromptStep, ReviewRequest, StatusEntry, StatusFile,
 };
 use git_centola_ui::dialogs::review_step::{ReviewStepContent, ReviewStepDialog};
 use git_centola_ui::dialogs::{
-    AboutDialog, CommitDialog, CompareDialog, ConfirmDialog, ConfirmIntent, ConflictListDialog,
-    DialogAction, DiffDialog, NameDialog, NameMode, ReviewLogDialog, SettingsDialog,
+    AboutDialog, CommitDialog, CompareDialog, ConfirmDialog, ConfirmIntent, ConflictDialog,
+    ConflictListDialog, DialogAction, DiffDialog, NameDialog, NameMode, ReviewLogDialog,
+    SettingsDialog,
 };
 use git_centola_ui::review::{MergeRequestAction, MergeRequestsState};
 use git_centola_ui::toasts::{ToastKind, Toasts};
@@ -155,6 +156,49 @@ fn conflict_list_rows_keep_long_paths_clear_of_the_buttons() {
             "path {path_rect:?} overlaps the {label:?} button at {button_rect:?}"
         );
     }
+}
+
+#[test]
+fn conflict_resolver_dialog_keeps_a_stable_height() {
+    let mut dialog = ConflictDialog::default();
+    dialog.start("src/main.rs".to_owned());
+    dialog.load(ConflictSides {
+        path: "src/main.rs".to_owned(),
+        base: Some("base\n".to_owned()),
+        ours: Some("let value = ours;\n".to_owned()),
+        theirs: Some("let value = theirs;\n".to_owned()),
+        result: "<<<<<<< HEAD\nlet value = ours;\n=======\nlet value = theirs;\n>>>>>>> branch\n"
+            .to_owned(),
+        binary: false,
+    });
+    let mut harness = Harness::builder()
+        .with_size([900.0, 700.0])
+        .with_accessibility_check(false)
+        .allow_missing_glyphs()
+        .build_ui_state(
+            |ui, dialog: &mut ConflictDialog| {
+                dialog.show(ui.ctx());
+            },
+            dialog,
+        );
+    let id = egui::Id::unique("conflict-dialog");
+    let mut heights = Vec::new();
+    for _ in 0..12 {
+        harness.step();
+        heights.push(
+            harness
+                .ctx
+                .memory(|memory| memory.area_rect(id))
+                .expect("conflict dialog area")
+                .height(),
+        );
+    }
+
+    let tail = &heights[4..];
+    assert!(
+        tail.windows(2).all(|pair| (pair[0] - pair[1]).abs() < 0.5),
+        "conflict dialog keeps growing: {heights:?}"
+    );
 }
 
 #[test]
