@@ -122,9 +122,9 @@ fn field_row(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui)) {
 fn toggle_row(ui: &mut egui::Ui, label: &str, value: &mut bool) {
     ui.horizontal(|ui| {
         let label = ui.label(label);
+        ui.add(egui::WidgetAtom::new(crate::icons::agent_icon(16.0)));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.checkbox(value, crate::icons::agent_icon(16.0))
-                .labelled_by(label.id);
+            ui.checkbox(value, "").labelled_by(label.id);
         });
     });
 }
