@@ -73,7 +73,7 @@ impl MergeRequestColumns {
         let spacing = TABLE_SPACING * 3.0;
         let usable = (width - spacing).max(0.0);
         let mr = 44.0_f32.min(usable * 0.15);
-        let author = 100.0_f32.min(usable * 0.30);
+        let author = 64.0_f32.min(usable * 0.20);
         let state = 64.0_f32.min(usable * 0.20);
         let title = (usable - mr - author - state).max(0.0);
         Self {
