@@ -26,6 +26,11 @@ pub fn commit_matches(commit: &Commit, query: &str) -> bool {
         .any(|value| value.to_lowercase().contains(&query))
 }
 
+pub fn branch_matches(name: &str, query: &str) -> bool {
+    let query = query.trim();
+    query.is_empty() || name.to_lowercase().contains(&query.to_lowercase())
+}
+
 pub fn filter_commits<'a>(commits: &'a [Commit], query: &str) -> Cow<'a, [Commit]> {
     if query.trim().is_empty() {
         return Cow::Borrowed(commits);
@@ -76,5 +81,22 @@ mod tests {
         let commits = vec![commit(), commit()];
         assert_eq!(filter_commits(&commits, "agent").len(), 2);
         assert!(filter_commits(&commits, "nothing").is_empty());
+    }
+
+    #[test]
+    fn branch_search_matches_names_case_insensitively() {
+        assert!(branch_matches("feature/login", "LOGIN"));
+        assert!(branch_matches("main", "  ma  "));
+    }
+
+    #[test]
+    fn empty_branch_search_keeps_everything() {
+        assert!(branch_matches("main", ""));
+        assert!(branch_matches("main", "   "));
+    }
+
+    #[test]
+    fn branch_search_rejects_non_matches() {
+        assert!(!branch_matches("feature/login", "hotfix"));
     }
 }

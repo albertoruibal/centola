@@ -23,7 +23,7 @@ use crate::review::{
     AgentSession, AgentWindowResponse, AgentWindowState, MergeRequestAction, ReviewAction,
     TABLE_SPACING, table_cell, table_row,
 };
-use crate::search::filter_commits;
+use crate::search::{branch_matches, filter_commits};
 use crate::state::{AppState, HISTORY_PAGE_SIZE};
 use crate::theme;
 use crate::toasts::{ToastKind, Toasts};
@@ -532,6 +532,7 @@ impl CentolaApp {
             self.state.selected_commit = selection.selected_commit.clone();
             self.state.diff_path = selection.diff_path.clone();
             self.state.search = selection.search;
+            self.state.branch_search = selection.branch_search;
             self.graph.zoom = selection.graph_zoom;
             self.graph.pan_x = selection.graph_pan_x;
             self.state.needs_refresh = true;
@@ -823,11 +824,13 @@ impl CentolaApp {
         let selected_commit = self.state.selected_commit.clone();
         let diff_path = self.state.diff_path.clone();
         let search = self.state.search.clone();
+        let branch_search = self.state.branch_search.clone();
         let graph = self.graph.clone();
         if let Some(tab) = self.workspace.active_tab_mut() {
             tab.selection.selected_commit = selected_commit;
             tab.selection.diff_path = diff_path;
             tab.selection.search = search;
+            tab.selection.branch_search = branch_search;
             tab.selection.graph_zoom = graph.zoom;
             tab.selection.graph_pan_x = graph.pan_x;
             if let Some((_, panel)) = tab.dock.find_active_focused() {
@@ -912,6 +915,7 @@ impl CentolaApp {
         self.state.repo = repo.clone();
         self.state.repo_path = path.display().to_string();
         self.state.search = selection.search;
+        self.state.branch_search = selection.branch_search;
         self.state.selected_commit = selection.selected_commit.clone();
         self.state.diff_path = selection.diff_path.clone();
         self.state.commit_details = None;
@@ -980,6 +984,7 @@ impl CentolaApp {
         self.state.repo = repo.clone();
         self.state.repo_path = path.display().to_string();
         self.state.search = selection.search;
+        self.state.branch_search = selection.branch_search;
         self.state.selected_commit = selection.selected_commit;
         self.state.diff_path = selection.diff_path;
         self.graph.zoom = selection.graph_zoom;
@@ -2618,14 +2623,53 @@ impl CentolaApp {
 
     fn branches_panel(&mut self, ui: &mut egui::Ui) {
         let mut actions = Vec::new();
+        let palette = theme::active_palette(ui);
+        egui::Frame::new()
+            .fill(palette.elevated)
+            .corner_radius(egui::CornerRadius::same(7))
+            .inner_margin(egui::Margin {
+                left: 8,
+                right: 8,
+                top: 3,
+                bottom: 3,
+            })
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    let (icon_rect, _) =
+                        ui.allocate_exact_size(egui::vec2(15.0, 15.0), egui::Sense::hover());
+                    icons::paint(ui.painter(), icon_rect, Icon::Search, palette.text_faint);
+                    let width = (ui.available_width() - 32.0).max(40.0);
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.state.branch_search)
+                            .id_salt("branch-search")
+                            .frame(egui::Frame::NONE)
+                            .align(egui::Align2::LEFT_CENTER)
+                            .font(theme::control_font())
+                            .hint_text("Search branches")
+                            .desired_width(width),
+                    );
+                    if !self.state.branch_search.is_empty()
+                        && icons::small_button(ui, Icon::Close, "Clear branch search", true)
+                            .clicked()
+                    {
+                        self.state.branch_search.clear();
+                    }
+                });
+            });
+        ui.add_space(4.0);
+
         let refs = self.state.refs.clone();
+        let query = self.state.branch_search.trim().to_owned();
         let current = self
             .state
             .status
             .as_ref()
             .and_then(|status| status.branch.clone());
 
-        for reference in refs.iter().filter(|item| item.kind == RefKind::Branch) {
+        for reference in refs
+            .iter()
+            .filter(|item| item.kind == RefKind::Branch && branch_matches(&item.name, &query))
+        {
             let row = ui.horizontal(|ui| {
                 paint_ref_kind_icon(ui, reference.kind);
                 let is_current = current.as_deref() == Some(reference.name.as_str());
@@ -2642,7 +2686,7 @@ impl CentolaApp {
         }
         for reference in refs
             .iter()
-            .filter(|item| item.kind == RefKind::RemoteBranch)
+            .filter(|item| item.kind == RefKind::RemoteBranch && branch_matches(&item.name, &query))
         {
             let row = ui.horizontal(|ui| {
                 paint_ref_kind_icon(ui, reference.kind);
@@ -2657,11 +2701,17 @@ impl CentolaApp {
                 self.branch_menu(ui, &reference.name, true, &mut actions);
             });
         }
-        if refs
+        let has_branches = refs
             .iter()
-            .all(|item| !matches!(item.kind, RefKind::Branch | RefKind::RemoteBranch))
-        {
+            .any(|item| matches!(item.kind, RefKind::Branch | RefKind::RemoteBranch));
+        let has_visible = refs.iter().any(|item| {
+            matches!(item.kind, RefKind::Branch | RefKind::RemoteBranch)
+                && branch_matches(&item.name, &query)
+        });
+        if !has_branches {
             ui.label("No branches.");
+        } else if !has_visible {
+            ui.label("No branches match the search.");
         }
         self.apply_actions(actions, None);
     }
@@ -4524,6 +4574,57 @@ mod tests {
         harness.run();
 
         assert!(harness.query_by_label("Copy branch name").is_some());
+    }
+
+    #[test]
+    fn branches_search_filters_rows_by_name() {
+        use egui_kittest::{Harness, kittest::Queryable};
+
+        let (mut app, _commands) = app_with_workspace(Workspace::default());
+        app.state.refs = vec![
+            ref_info("main", "refs/heads/main", RefKind::Branch),
+            ref_info("feature/login", "refs/heads/feature/login", RefKind::Branch),
+            ref_info(
+                "origin/main",
+                "refs/remotes/origin/main",
+                RefKind::RemoteBranch,
+            ),
+        ];
+        app.state.branch_search = "FEATURE".to_owned();
+
+        let mut harness = Harness::builder()
+            .with_size([320.0, 240.0])
+            .allow_missing_glyphs()
+            .with_accessibility_check(false)
+            .build_ui_state(|ui, app: &mut CentolaApp| app.branches_panel(ui), app);
+        harness.run();
+
+        assert!(harness.query_by_label("feature/login").is_some());
+        assert!(harness.query_by_label("main").is_none());
+        assert!(harness.query_by_label("origin/main").is_none());
+    }
+
+    #[test]
+    fn branches_search_reports_no_matches() {
+        use egui_kittest::{Harness, kittest::Queryable};
+
+        let (mut app, _commands) = app_with_workspace(Workspace::default());
+        app.state.refs = vec![ref_info("main", "refs/heads/main", RefKind::Branch)];
+        app.state.branch_search = "missing".to_owned();
+
+        let mut harness = Harness::builder()
+            .with_size([320.0, 240.0])
+            .allow_missing_glyphs()
+            .with_accessibility_check(false)
+            .build_ui_state(|ui, app: &mut CentolaApp| app.branches_panel(ui), app);
+        harness.run();
+
+        assert!(harness.query_by_label("main").is_none());
+        assert!(
+            harness
+                .query_by_label("No branches match the search.")
+                .is_some()
+        );
     }
 
     #[test]
