@@ -189,16 +189,92 @@ fn trimmed_text(lines: &[String]) -> String {
         .join("\n")
 }
 
-fn indexed_line(mut line: DiffLine, ours: bool) -> IndexedLine {
+/// Map each conflict block's lines back to their 1-based line numbers in the
+/// full side file. Falls back to block-relative numbers when a run cannot be found.
+fn side_line_numbers(
+    blocks: &[ConflictBlock],
+    text: Option<&str>,
+    side: ConflictSide,
+) -> Vec<Vec<u32>> {
+    let mut numbers = vec![Vec::new(); blocks.len()];
+    let Some(text) = text else {
+        return numbers;
+    };
+    let file_lines: Vec<&str> = text
+        .split('\n')
+        .map(|line| line.trim_end_matches('\r'))
+        .collect();
+    let mut cursor = 0usize;
+    for (block_index, block) in blocks.iter().enumerate() {
+        let wanted: Vec<&str> = match side {
+            ConflictSide::Ours => block
+                .ours
+                .iter()
+                .map(|line| line.trim_end_matches('\r'))
+                .collect(),
+            ConflictSide::Theirs => block
+                .theirs
+                .iter()
+                .map(|line| line.trim_end_matches('\r'))
+                .collect(),
+            ConflictSide::Base => block
+                .base
+                .as_ref()
+                .map(|lines| {
+                    lines
+                        .iter()
+                        .map(|line| line.trim_end_matches('\r'))
+                        .collect()
+                })
+                .unwrap_or_default(),
+        };
+        if wanted.is_empty() {
+            continue;
+        }
+        let mut found = None;
+        if wanted.len() <= file_lines.len() {
+            'outer: for start in cursor..=file_lines.len() - wanted.len() {
+                for offset in 0..wanted.len() {
+                    if file_lines[start + offset] != wanted[offset] {
+                        continue 'outer;
+                    }
+                }
+                found = Some(start);
+                break;
+            }
+        }
+        let start = found.unwrap_or(cursor.min(file_lines.len()));
+        numbers[block_index] = (0..wanted.len())
+            .map(|offset| (start + offset + 1) as u32)
+            .collect();
+        if found.is_some() {
+            cursor = start + wanted.len();
+        }
+    }
+    numbers
+}
+
+fn indexed_line(mut line: DiffLine, ours: bool, numbers: &[u32]) -> IndexedLine {
     let index = if ours { line.old_no } else { line.new_no }.unwrap_or(0) as usize;
-    line.old_no = None;
-    line.new_no = None;
+    let number = numbers.get(index).copied().unwrap_or((index + 1) as u32);
+    if ours {
+        line.old_no = Some(number);
+        line.new_no = None;
+    } else {
+        line.new_no = Some(number);
+        line.old_no = None;
+    }
     IndexedLine { index, line }
 }
 
 /// Align a conflict block's two sides the way the split diff does: equal lines are
 /// context rows, and removed/added lines are paired by position.
-fn pair_block_lines(ours: &[String], theirs: &[String]) -> Vec<BlockRow> {
+fn pair_block_lines(
+    ours: &[String],
+    theirs: &[String],
+    ours_numbers: &[u32],
+    theirs_numbers: &[u32],
+) -> Vec<BlockRow> {
     let ours_text = trimmed_text(ours);
     let theirs_text = trimmed_text(theirs);
     let diff = TextDiff::from_lines(&ours_text, &theirs_text);
@@ -247,18 +323,24 @@ fn pair_block_lines(ours: &[String], theirs: &[String]) -> Vec<BlockRow> {
     diff::pair_hunk(&hunk)
         .into_iter()
         .map(|(ours_line, theirs_line)| BlockRow {
-            ours: ours_line.map(|line| indexed_line(line, true)),
-            theirs: theirs_line.map(|line| indexed_line(line, false)),
+            ours: ours_line.map(|line| indexed_line(line, true, ours_numbers)),
+            theirs: theirs_line.map(|line| indexed_line(line, false, theirs_numbers)),
         })
         .collect()
 }
 
-fn common_row(line: &str) -> DisplayRow {
+fn common_row(line: &str, number: u32) -> DisplayRow {
     let text = line.trim_end_matches('\r').to_owned();
-    let line = DiffLine {
+    let ours = DiffLine {
+        kind: LineKind::Context,
+        old_no: Some(number),
+        new_no: None,
+        text: text.clone(),
+    };
+    let theirs = DiffLine {
         kind: LineKind::Context,
         old_no: None,
-        new_no: None,
+        new_no: Some(number),
         text,
     };
     DisplayRow {
@@ -266,9 +348,12 @@ fn common_row(line: &str) -> DisplayRow {
         row: BlockRow {
             ours: Some(IndexedLine {
                 index: 0,
-                line: line.clone(),
+                line: ours,
             }),
-            theirs: Some(IndexedLine { index: 0, line }),
+            theirs: Some(IndexedLine {
+                index: 0,
+                line: theirs,
+            }),
         },
     }
 }
@@ -287,11 +372,9 @@ fn build_display(
         if block.start_line < cursor || block.end_line > lines.len() {
             continue;
         }
-        display.extend(
-            lines[cursor..block.start_line]
-                .iter()
-                .map(|line| common_row(line)),
-        );
+        for (offset, line) in lines[cursor..block.start_line].iter().enumerate() {
+            display.push(common_row(line, (cursor + offset + 1) as u32));
+        }
         if let Some(rows) = block_rows.get(index) {
             display.extend(rows.iter().cloned().map(|row| DisplayRow {
                 block: Some(index),
@@ -300,7 +383,9 @@ fn build_display(
         }
         cursor = block.end_line;
     }
-    display.extend(lines[cursor..].iter().map(|line| common_row(line)));
+    for (offset, line) in lines[cursor..].iter().enumerate() {
+        display.push(common_row(line, (cursor + offset + 1) as u32));
+    }
     display
 }
 
@@ -460,10 +545,22 @@ impl ConflictResolver {
         self.original = result.into();
         self.binary = binary;
         self.blocks = parse_conflict_blocks(&self.original);
+        let ours_numbers =
+            side_line_numbers(&self.blocks, self.ours.as_deref(), ConflictSide::Ours);
+        let theirs_numbers =
+            side_line_numbers(&self.blocks, self.theirs.as_deref(), ConflictSide::Theirs);
         self.block_rows = self
             .blocks
             .iter()
-            .map(|block| pair_block_lines(&block.ours, &block.theirs))
+            .enumerate()
+            .map(|(index, block)| {
+                pair_block_lines(
+                    &block.ours,
+                    &block.theirs,
+                    &ours_numbers[index],
+                    &theirs_numbers[index],
+                )
+            })
             .collect();
         self.display = build_display(&self.original, &self.blocks, &self.block_rows);
         self.selections = self
@@ -814,10 +911,21 @@ mod tests {
             .collect()
     }
 
+    fn numbers(len: usize) -> Vec<u32> {
+        (1..=len as u32).collect()
+    }
+
     fn rows_for(blocks: &[ConflictBlock]) -> Vec<Vec<BlockRow>> {
         blocks
             .iter()
-            .map(|block| pair_block_lines(&block.ours, &block.theirs))
+            .map(|block| {
+                pair_block_lines(
+                    &block.ours,
+                    &block.theirs,
+                    &numbers(block.ours.len()),
+                    &numbers(block.theirs.len()),
+                )
+            })
             .collect()
     }
 
@@ -875,6 +983,8 @@ mod tests {
         let rows = pair_block_lines(
             &["same".to_owned(), "old".to_owned()],
             &["same".to_owned(), "new".to_owned(), "extra".to_owned()],
+            &numbers(2),
+            &numbers(3),
         );
         assert_eq!(rows.len(), 3);
         assert!(is_context_row(&rows[0]));
@@ -882,6 +992,31 @@ mod tests {
         assert_eq!(rows[1].theirs.as_ref().unwrap().line.kind, LineKind::Add);
         assert!(rows[2].ours.is_none());
         assert_eq!(rows[2].theirs.as_ref().unwrap().line.kind, LineKind::Add);
+    }
+
+    #[test]
+    fn uses_side_file_line_numbers() {
+        let text = "one\n<<<<<<< HEAD\na\nb\n=======\nx\n>>>>>>> branch\nthree\n";
+        let mut resolver = ConflictResolver::default();
+        resolver.load(
+            "src/main.rs",
+            None,
+            Some("zero\none\na\nb\nthree\n".to_owned()),
+            Some("zero\none\nx\nthree\n".to_owned()),
+            text,
+            false,
+        );
+        let row = &resolver.block_rows[0][0];
+        assert_eq!(row.ours.as_ref().unwrap().line.old_no, Some(3));
+        assert_eq!(row.theirs.as_ref().unwrap().line.new_no, Some(3));
+        assert_eq!(
+            resolver.display[0].row.ours.as_ref().unwrap().line.old_no,
+            Some(1)
+        );
+        assert_eq!(
+            resolver.display[0].row.theirs.as_ref().unwrap().line.new_no,
+            Some(1)
+        );
     }
 
     #[test]
