@@ -955,6 +955,7 @@ mod tests {
                 repo: RepoId(1),
                 name: "topic".to_owned(),
                 remote: false,
+                update: false,
             },
             Command::FastForwardBranch {
                 repo: RepoId(1),

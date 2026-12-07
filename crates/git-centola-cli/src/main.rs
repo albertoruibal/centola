@@ -354,6 +354,7 @@ async fn run(
             repo: repo.id,
             name,
             remote: false,
+            update: false,
         },
         Action::RenameBranch { name, new_name } => Command::RenameBranch {
             repo: repo.id,

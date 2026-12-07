@@ -604,6 +604,7 @@ async fn creates_branches_tags_and_manages_stashes() {
                 repo,
                 name: "topic".to_owned(),
                 remote: false,
+                update: false,
             },
             &cancel,
         )
@@ -1932,6 +1933,7 @@ async fn auto_stashes_and_reapplies_changes_on_checkout() {
                 repo,
                 name: "feature".to_owned(),
                 remote: false,
+                update: false,
             },
             &cancel,
         )
@@ -2113,6 +2115,67 @@ async fn fast_forward_refuses_a_diverged_branch() {
         .await
         .expect_err("diverged branch must not be fast-forwarded");
     assert_eq!(rev(&fixture.root, "refs/heads/feature"), feature_head);
+}
+
+#[tokio::test]
+async fn checking_out_a_remote_branch_updates_the_local_branch() {
+    let fixture = Fixture::new();
+    fixture.write("README.md", "base\n");
+    git(&fixture.root, &["add", "README.md"]);
+    git(&fixture.root, &["commit", "-m", "Base"]);
+    let base = rev(&fixture.root, "HEAD");
+    git(&fixture.root, &["branch", "feature"]);
+    fixture.write("feature.txt", "one\n");
+    git(&fixture.root, &["add", "feature.txt"]);
+    git(&fixture.root, &["commit", "-m", "Feature"]);
+    let feature_head = rev(&fixture.root, "HEAD");
+    git(
+        &fixture.root,
+        &["update-ref", "refs/remotes/origin/feature", &feature_head],
+    );
+    git(&fixture.root, &["branch", "-f", "feature", &base]);
+
+    let home = tempfile::tempdir().expect("home");
+    let mut backend = backend(home.path());
+    let cancel = CancellationToken::new();
+    let repo = repo_id(
+        backend
+            .execute(
+                Command::OpenRepo {
+                    path: fixture.root.clone(),
+                },
+                &cancel,
+            )
+            .await
+            .expect("open"),
+    );
+
+    let CommandResult::BranchCheckedOut { branch, .. } = backend
+        .execute(
+            Command::CheckoutBranch {
+                repo,
+                name: "origin/feature".to_owned(),
+                remote: true,
+                update: true,
+            },
+            &cancel,
+        )
+        .await
+        .expect("checkout and update remote branch")
+    else {
+        panic!("expected checkout result");
+    };
+    assert_eq!(branch, "origin/feature");
+    assert_eq!(rev(&fixture.root, "refs/heads/feature"), feature_head);
+
+    let CommandResult::Status { status } = backend
+        .execute(Command::Status { repo }, &cancel)
+        .await
+        .expect("status")
+    else {
+        panic!("expected status");
+    };
+    assert_eq!(status.branch.as_deref(), Some("feature"));
 }
 
 #[tokio::test]
@@ -2385,6 +2448,7 @@ async fn renames_a_remote_branch_and_retargets_the_local_branch() {
                 repo,
                 name: "renamed".to_owned(),
                 remote: false,
+                update: false,
             },
             &cancel,
         )
@@ -3760,6 +3824,7 @@ async fn checks_out_and_deletes_remote_branches() {
                 repo,
                 name: "origin/feature".to_owned(),
                 remote: true,
+                update: false,
             },
             &cancel,
         )

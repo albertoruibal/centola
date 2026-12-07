@@ -370,9 +370,15 @@ impl Backend {
                 repo::create_branch(&info.path, &name, start_point.as_deref(), cancel).await?;
                 Ok(CommandResult::BranchCreated { name })
             }
-            Command::CheckoutBranch { repo, name, remote } => {
+            Command::CheckoutBranch {
+                repo,
+                name,
+                remote,
+                update,
+            } => {
                 let info = self.registry.get(repo)?.clone();
-                let outcome = repo::checkout_branch(&info.path, &name, remote, cancel).await?;
+                let outcome =
+                    repo::checkout_branch(&info.path, &name, remote, update, cancel).await?;
                 Ok(CommandResult::BranchCheckedOut {
                     branch: name,
                     auto_stashed: outcome.auto_stashed,

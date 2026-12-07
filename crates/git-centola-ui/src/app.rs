@@ -2154,7 +2154,20 @@ impl CentolaApp {
                     .find(|reference| reference.name == name)
                     .map(|reference| reference.kind == RefKind::RemoteBranch)
                     .unwrap_or_else(|| name.contains('/'));
-                self.send(Command::CheckoutBranch { repo, name, remote });
+                self.send(Command::CheckoutBranch {
+                    repo,
+                    name,
+                    remote,
+                    update: false,
+                });
+            }
+            GraphAction::CheckoutRemoteBranch { remote, branch } => {
+                self.send(Command::CheckoutBranch {
+                    repo,
+                    name: format!("{remote}/{branch}"),
+                    remote: true,
+                    update: true,
+                });
             }
             GraphAction::SyncRemoteBranch { remote, branch } => {
                 self.send(Command::FastForwardBranch {
@@ -3152,7 +3165,12 @@ impl CentolaApp {
                     self.open_conflict(path);
                 }
                 UiAction::CheckoutBranch { name, remote } => {
-                    self.send(Command::CheckoutBranch { repo, name, remote });
+                    self.send(Command::CheckoutBranch {
+                        repo,
+                        name,
+                        remote,
+                        update: false,
+                    });
                 }
                 UiAction::DeleteBranch {
                     name,
@@ -3965,6 +3983,39 @@ mod tests {
                 repo: repo.id,
                 name: "feature".to_owned(),
                 target: "origin/feature".to_owned(),
+            }
+        );
+    }
+
+    #[test]
+    fn double_clicking_a_remote_branch_checks_out_and_updates_it() {
+        let mut workspace = Workspace::default();
+        workspace.open_path(PathBuf::from("/tmp/repo"));
+        workspace.set_active(0);
+        let (mut app, mut commands) = app_with_workspace(workspace);
+        let repo = git_centola_types::RepoInfo {
+            id: RepoId(7),
+            path: PathBuf::from("/tmp/repo"),
+            git_dir: PathBuf::from("/tmp/repo/.git"),
+            name: "repo".to_owned(),
+        };
+        app.state.repo = Some(repo.clone());
+
+        app.handle_graph_action(
+            GraphAction::CheckoutRemoteBranch {
+                remote: "origin".to_owned(),
+                branch: "feature".to_owned(),
+            },
+            &egui::Context::default(),
+        );
+
+        assert_eq!(
+            commands.try_recv().expect("checkout command").command,
+            Command::CheckoutBranch {
+                repo: repo.id,
+                name: "origin/feature".to_owned(),
+                remote: true,
+                update: true,
             }
         );
     }

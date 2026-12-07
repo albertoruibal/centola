@@ -299,6 +299,7 @@ impl GraphInteraction {
 pub enum GraphAction {
     ReviewWithAi(String),
     Checkout(String),
+    CheckoutRemoteBranch { remote: String, branch: String },
     SyncRemoteBranch { remote: String, branch: String },
     CherryPick(String),
     Revert(String),
@@ -433,9 +434,23 @@ impl CommitGraph {
                                 let icon = icons::ref_icon(reference);
                                 let label = icons::ref_label(reference);
                                 if chip_response.double_clicked() {
-                                    if icon == Some(icons::RefIcon::Local) {
-                                        result.action =
-                                            Some(GraphAction::Checkout(label.to_owned()));
+                                    match icon {
+                                        Some(icons::RefIcon::Local) => {
+                                            result.action =
+                                                Some(GraphAction::Checkout(label.to_owned()));
+                                        }
+                                        Some(icons::RefIcon::Remote) => {
+                                            if let Some((remote, branch)) = label.split_once('/')
+                                                && branch != "HEAD"
+                                            {
+                                                result.action =
+                                                    Some(GraphAction::CheckoutRemoteBranch {
+                                                        remote: remote.to_owned(),
+                                                        branch: branch.to_owned(),
+                                                    });
+                                            }
+                                        }
+                                        _ => {}
                                     }
                                 } else if chip_response.clicked() {
                                     if icon == Some(icons::RefIcon::Remote) {
@@ -1713,6 +1728,51 @@ mod tests {
         assert_eq!(
             harness.state().1,
             Some(GraphAction::Checkout("main".to_owned()))
+        );
+    }
+
+    #[test]
+    fn double_clicking_a_remote_branch_chip_checks_out_and_updates_it() {
+        use egui_kittest::{Harness, kittest::Queryable};
+
+        let mut head = commit("head", &[]);
+        head.refs = vec!["origin/main".to_owned()];
+        let commits = vec![head];
+        let layout = GraphLayout::from_commits(&commits);
+        let mut harness = Harness::builder()
+            .with_size([800.0, 300.0])
+            .with_step_dt(0.05)
+            .allow_missing_glyphs()
+            .build_ui_state(
+                move |ui, state: &mut (GraphInteraction, Option<GraphAction>)| {
+                    let response = CommitGraph::show_rows(
+                        ui,
+                        &layout,
+                        &commits,
+                        None,
+                        None,
+                        0..layout.rows.len(),
+                        &mut state.0,
+                    );
+                    if response.action.is_some() {
+                        state.1 = response.action;
+                    }
+                },
+                (GraphInteraction::default(), None),
+            );
+        harness.run();
+
+        let chip = harness.get_by_label("main");
+        chip.click();
+        chip.click();
+        harness.run();
+
+        assert_eq!(
+            harness.state().1,
+            Some(GraphAction::CheckoutRemoteBranch {
+                remote: "origin".to_owned(),
+                branch: "main".to_owned(),
+            })
         );
     }
 

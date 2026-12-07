@@ -1574,12 +1574,18 @@ pub async fn checkout_branch(
     path: impl AsRef<Path>,
     name: &str,
     remote: bool,
+    update: bool,
     cancel: &CancellationToken,
 ) -> Result<CheckoutOutcome, BackendError> {
     if remote {
         remote_branch_local_name(name)?;
     } else {
         validate_ref_name(name)?;
+    }
+    if update && !remote {
+        return Err(BackendError::InvalidInput(
+            "only remote branches can be updated on checkout".to_owned(),
+        ));
     }
     let path = path.as_ref();
     let dirty = !status(path, cancel).await?.clean;
@@ -1599,6 +1605,17 @@ pub async fn checkout_branch(
         )
         .await?;
         outcome.auto_stashed = true;
+    }
+
+    if update {
+        let local = remote_branch_local_name(name)?;
+        if let Err(error) = fast_forward_branch(path, local, name, cancel).await {
+            if outcome.auto_stashed {
+                let _ =
+                    run_git_checked(path, &["stash".to_owned(), "pop".to_owned()], cancel).await;
+            }
+            return Err(error);
+        }
     }
 
     if let Err(error) = switch_branch(path, name, remote, cancel).await {

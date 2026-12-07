@@ -208,6 +208,10 @@ pub enum Command {
         repo: RepoId,
         name: String,
         remote: bool,
+        /// Fast-forward an existing local branch to the remote branch before
+        /// switching to it.
+        #[serde(default)]
+        update: bool,
     },
     FastForwardBranch {
         repo: RepoId,
