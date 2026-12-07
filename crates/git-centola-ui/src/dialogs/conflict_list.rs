@@ -46,7 +46,6 @@ impl ConflictListDialog {
                     .show(ui, |ui| {
                         for conflict in &self.conflicts {
                             ui.horizontal(|ui| {
-                                ui.monospace(&conflict.path);
                                 ui.with_layout(
                                     egui::Layout::right_to_left(egui::Align::Center),
                                     |ui| {
@@ -74,6 +73,19 @@ impl ConflictListDialog {
                                                 side: ConflictResolution::Ours,
                                             });
                                         }
+                                        ui.with_layout(
+                                            egui::Layout::left_to_right(egui::Align::Center),
+                                            |ui| {
+                                                ui.add(
+                                                    egui::Label::new(
+                                                        egui::RichText::new(&conflict.path)
+                                                            .monospace(),
+                                                    )
+                                                    .truncate()
+                                                    .selectable(false),
+                                                );
+                                            },
+                                        );
                                     },
                                 );
                             });
