@@ -118,6 +118,17 @@ fn field_row(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui)) {
     });
 }
 
+/// A boolean row with the label pinned left and the check flush to the right edge.
+fn toggle_row(ui: &mut egui::Ui, label: &str, value: &mut bool) {
+    ui.horizontal(|ui| {
+        let label = ui.label(label);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.checkbox(value, crate::icons::agent_icon(16.0))
+                .labelled_by(label.id);
+        });
+    });
+}
+
 #[derive(Debug, Default)]
 pub struct SettingsDialog {
     pub open: bool,
@@ -823,10 +834,7 @@ impl SettingsDialog {
     }
 
     fn show_general(&mut self, ui: &mut egui::Ui) {
-        ui.checkbox(
-            &mut self.ai_enabled,
-            (crate::icons::agent_icon(16.0), "Enable AI features"),
-        );
+        toggle_row(ui, "Enable AI features", &mut self.ai_enabled);
         hint(
             ui,
             "Show AI actions such as the review agent, AI-drafted commit messages, and conflict \

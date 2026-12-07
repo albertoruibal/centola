@@ -80,10 +80,7 @@ impl AiConflictDialog {
                     self.open = false;
                 }
                 if ui
-                    .add(egui::Button::new((
-                        crate::icons::agent_icon(16.0),
-                        "Regenerate",
-                    )))
+                    .add(egui::Button::new((crate::icons::agent_icon(16.0), "Regenerate")).gap(6.0))
                     .clicked()
                 {
                     actions.push(DialogAction::ProposeConflictFix {

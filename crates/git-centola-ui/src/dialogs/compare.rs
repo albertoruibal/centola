@@ -90,7 +90,8 @@ impl CompareDialog {
                                 egui::Button::new((
                                     crate::icons::agent_icon(16.0),
                                     "Review with AI",
-                                )),
+                                ))
+                                .gap(6.0),
                             )
                             .clicked()
                     {

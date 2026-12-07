@@ -92,7 +92,8 @@ impl CommitDialog {
                     && ui
                         .add_enabled(
                             !self.generating,
-                            egui::Button::new((crate::icons::agent_icon(16.0), "Generate with AI")),
+                            egui::Button::new((crate::icons::agent_icon(16.0), "Generate with AI"))
+                                .gap(6.0),
                         )
                         .clicked()
                     && let Some(action) = self.generate()

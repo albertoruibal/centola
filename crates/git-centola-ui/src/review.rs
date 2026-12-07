@@ -206,10 +206,13 @@ impl MergeRequestsState {
                             theme::menu_title(ui, format!("Merge request #{}", request.iid));
                             if ai_enabled
                                 && ui
-                                    .add(egui::Button::new((
-                                        crate::icons::agent_icon(16.0),
-                                        "Review with AI",
-                                    )))
+                                    .add(
+                                        egui::Button::new((
+                                            crate::icons::agent_icon(16.0),
+                                            "Review with AI",
+                                        ))
+                                        .gap(6.0),
+                                    )
                                     .clicked()
                             {
                                 menu_action = Some(MergeRequestAction::Review(request.iid));

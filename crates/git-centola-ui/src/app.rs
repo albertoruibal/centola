@@ -2556,10 +2556,9 @@ impl CentolaApp {
                 ));
                 if self.ai_enabled
                     && ui
-                        .add(egui::Button::new((
-                            icons::agent_icon(16.0),
-                            "Review with AI",
-                        )))
+                        .add(
+                            egui::Button::new((icons::agent_icon(16.0), "Review with AI")).gap(6.0),
+                        )
                         .clicked()
                 {
                     actions.push(UiAction::ReviewWithAi(details.commit.id.clone()));

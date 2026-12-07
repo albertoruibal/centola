@@ -703,10 +703,7 @@ fn menu_commit(
     theme::menu_title(ui, format!("Commit {}", commit.short_id));
     if ai_enabled
         && ui
-            .add(egui::Button::new((
-                icons::agent_icon(16.0),
-                "Review with AI",
-            )))
+            .add(egui::Button::new((icons::agent_icon(16.0), "Review with AI")).gap(6.0))
             .clicked()
     {
         *action = Some(GraphAction::ReviewWithAi(commit.id.clone()));
