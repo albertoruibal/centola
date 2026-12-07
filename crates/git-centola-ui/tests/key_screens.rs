@@ -400,8 +400,8 @@ fn settings_toggle_hides_ai_tabs_and_disables_ai() {
     harness.run();
 
     assert!(harness.query_by_label("AI providers").is_none());
-    assert!(harness.query_by_label("Review rules").is_none());
-    assert!(harness.query_by_label("Commit").is_none());
+    assert!(harness.query_by_label("AI review rules").is_none());
+    assert!(harness.query_by_label("AI commit").is_none());
 
     harness.get_by_label("Save").click();
     harness.run();
@@ -439,10 +439,10 @@ fn settings_dialog_keeps_its_footer_at_the_bottom_right_across_tabs() {
     for tab in [
         "General",
         "Theme",
-        "AI providers",
-        "Review rules",
-        "Commit",
         "Git hosting",
+        "AI providers",
+        "AI review rules",
+        "AI commit",
     ] {
         harness.get_by_label(tab).click();
         harness.run();

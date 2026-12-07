@@ -333,10 +333,10 @@ impl SettingsDialog {
                 for (tab, label) in [
                     (SettingsTab::General, "General"),
                     (SettingsTab::Theme, "Theme"),
-                    (SettingsTab::Ai, "AI providers"),
-                    (SettingsTab::Review, "Review rules"),
-                    (SettingsTab::Commit, "Commit"),
                     (SettingsTab::Forge, "Git hosting"),
+                    (SettingsTab::Ai, "AI providers"),
+                    (SettingsTab::Review, "AI review rules"),
+                    (SettingsTab::Commit, "AI commit"),
                 ]
                 .into_iter()
                 .filter(|(tab, _)| {
@@ -637,7 +637,7 @@ impl SettingsDialog {
     fn show_review(&mut self, ui: &mut egui::Ui) {
         hint(
             ui,
-            "Review rules decide how the AI reviews changes and how its comments are reported.",
+            "AI review rules decide how the AI reviews changes and how its comments are reported.",
         );
         ui.add_space(4.0);
         ui.label("Reviewer instructions");
