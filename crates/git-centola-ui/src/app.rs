@@ -7,7 +7,7 @@ use eframe::egui;
 use egui_dock::{DockArea, DockState, TabViewer};
 use git_centola_backend::{AppPaths, Backend, RepoWatcher, Settings, Theme, run_dispatcher};
 use git_centola_types::{
-    Command, CommandEnvelope, CommandKind, ConflictResolution, Event, RefKind, RepoId, RequestId,
+    Command, CommandEnvelope, CommandKind, Event, RefKind, RepoId, RequestId,
     ResetMode, ReviewChanges, SettingsPatch, StashEntry, UiSettingsPatch, WorktreeInfo,
 };
 use tokio::runtime::Runtime;
@@ -95,10 +95,6 @@ enum UiAction {
     ContinueOperation,
     SkipOperation,
     AbortOperation,
-    ResolveSide {
-        path: String,
-        side: ConflictResolution,
-    },
     LoadConflictSides(String),
     CheckoutBranch {
         name: String,
@@ -2410,28 +2406,6 @@ impl CentolaApp {
                                             conflict.path.clone(),
                                         ));
                                     }
-                                    if ui.small_button("AI fix").clicked() {
-                                        self.dialogs.ai_conflict.start(conflict.path.clone());
-                                        if let Some(repo) = self.repo_id() {
-                                            self.send(Command::ProposeConflictFix {
-                                                repo,
-                                                path: conflict.path.clone(),
-                                                provider_id: None,
-                                            });
-                                        }
-                                    }
-                                    if ui.small_button("Theirs").clicked() {
-                                        actions.push(UiAction::ResolveSide {
-                                            path: conflict.path.clone(),
-                                            side: ConflictResolution::Theirs,
-                                        });
-                                    }
-                                    if ui.small_button("Ours").clicked() {
-                                        actions.push(UiAction::ResolveSide {
-                                            path: conflict.path.clone(),
-                                            side: ConflictResolution::Ours,
-                                        });
-                                    }
                                     ui.with_layout(
                                         egui::Layout::left_to_right(egui::Align::Center),
                                         |ui| {
@@ -3182,9 +3156,6 @@ impl CentolaApp {
                 }
                 UiAction::AbortOperation => {
                     self.send(Command::AbortOperation { repo });
-                }
-                UiAction::ResolveSide { path, side } => {
-                    self.send(Command::ResolveConflictSide { repo, path, side });
                 }
                 UiAction::LoadConflictSides(path) => {
                     self.open_conflict(path);
