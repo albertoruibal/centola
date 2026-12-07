@@ -729,8 +729,8 @@ fn merge_requests_panel_renders_table_headers() {
         .expect("author header")
         .rect();
     assert!(
-        title.right() <= author.left(),
-        "title overlaps the author column: title={title:?} author={author:?}"
+        author.right() <= title.left(),
+        "author overlaps the title column: title={title:?} author={author:?}"
     );
     assert!(
         title.width() < 200.0,

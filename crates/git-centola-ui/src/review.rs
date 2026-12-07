@@ -89,8 +89,8 @@ fn merge_requests_header(ui: &mut egui::Ui, columns: &MergeRequestColumns, heigh
     let response = table_row(ui, height, false, false, egui::Sense::hover(), |row| {
         for (label, width) in [
             ("MR", columns.mr),
-            ("Title", columns.title),
             ("Author", columns.author),
+            ("Title", columns.title),
             ("State", columns.state),
         ] {
             table_cell(row, width, height, egui::RichText::new(label).strong());
@@ -176,13 +176,6 @@ impl MergeRequestsState {
                                     row_height,
                                     egui::RichText::new(format!("#{}", request.iid)).monospace(),
                                 );
-                                table_cell(
-                                    row,
-                                    columns.title,
-                                    row_height,
-                                    egui::RichText::new(request.title.as_str()),
-                                )
-                                .on_hover_text(&request.title);
                                 author_cell(
                                     row,
                                     columns.author,
@@ -190,6 +183,13 @@ impl MergeRequestsState {
                                     request.author.as_str(),
                                 )
                                 .on_hover_text(&request.author);
+                                table_cell(
+                                    row,
+                                    columns.title,
+                                    row_height,
+                                    egui::RichText::new(request.title.as_str()),
+                                )
+                                .on_hover_text(&request.title);
                                 table_cell(
                                     row,
                                     columns.state,
