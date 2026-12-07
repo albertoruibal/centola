@@ -82,6 +82,7 @@ impl AboutDialog {
             for item in [
                 "Review GitLab merge requests and GitHub pull requests",
                 "Review individual commits and branch diffs",
+                "AI conflict resolution for merge and rebase conflicts",
                 "AI-drafted commit messages from the selected changes",
             ] {
                 ui.label(format!("• {item}"));

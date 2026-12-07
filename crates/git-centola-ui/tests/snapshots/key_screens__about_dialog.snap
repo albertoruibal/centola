@@ -184,6 +184,16 @@ expression: tree
                   "children": [
                     {
                       "role": "TextRun",
+                      "value": "• AI conflict resolution for merge and rebase conflicts"
+                    }
+                  ],
+                  "role": "Label",
+                  "value": "• AI conflict resolution for merge and rebase conflicts"
+                },
+                {
+                  "children": [
+                    {
+                      "role": "TextRun",
                       "value": "• AI-drafted commit messages from the selected changes"
                     }
                   ],
