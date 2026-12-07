@@ -25,11 +25,22 @@ pub struct Settings {
     pub forge: ForgePreference,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AiSettings {
+    pub enabled: bool,
     pub providers: Vec<StoredProvider>,
     pub active_provider_id: Option<String>,
+}
+
+impl Default for AiSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            providers: Vec::new(),
+            active_provider_id: None,
+        }
+    }
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -240,6 +251,9 @@ impl Settings {
         }
 
         if let Some(ai) = patch.ai {
+            if let Some(enabled) = ai.enabled {
+                self.ai.enabled = enabled;
+            }
             if let Some(providers) = ai.providers {
                 let existing: std::collections::HashMap<String, StoredProvider> = self
                     .ai
@@ -386,6 +400,7 @@ impl Settings {
                 diff_view: self.ui.diff_view,
             },
             ai: PublicAiSettings {
+                enabled: self.ai.enabled,
                 providers: self
                     .ai
                     .providers
@@ -523,6 +538,38 @@ mod tests {
     }
 
     #[test]
+    fn ai_features_default_to_enabled_and_round_trip() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let path = directory.path().join("config.json");
+        let mut settings = Settings::default();
+        assert!(settings.ai.enabled);
+        assert!(settings.public().ai.enabled);
+
+        settings.apply_patch(SettingsPatch {
+            ai: Some(AiSettingsPatch {
+                enabled: Some(false),
+                ..AiSettingsPatch::default()
+            }),
+            ..SettingsPatch::default()
+        });
+        settings.save_to(&path).expect("save");
+
+        let loaded = Settings::load_from(&path).expect("load");
+        assert!(!loaded.ai.enabled);
+        assert!(!loaded.public().ai.enabled);
+    }
+
+    #[test]
+    fn configs_without_ai_enabled_stay_enabled() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let path = directory.path().join("config.json");
+        fs::write(&path, br#"{"ai":{"providers":[]}}"#).expect("write");
+
+        let settings = Settings::load_from(&path).expect("load");
+        assert!(settings.ai.enabled);
+    }
+
+    #[test]
     fn corrupt_file_falls_back_to_defaults_and_is_preserved() {
         let directory = tempfile::tempdir().expect("tempdir");
         let path = directory.path().join("config.json");
@@ -616,6 +663,7 @@ mod tests {
         let mut settings = Settings::default();
         settings.apply_patch(SettingsPatch {
             ai: Some(AiSettingsPatch {
+                enabled: None,
                 providers: Some(vec![ProviderPatch {
                     id: Some("p1".to_owned()),
                     name: Some("OpenAI".to_owned()),
@@ -642,6 +690,7 @@ mod tests {
 
         settings.apply_patch(SettingsPatch {
             ai: Some(AiSettingsPatch {
+                enabled: None,
                 providers: Some(vec![ProviderPatch {
                     id: Some("p1".to_owned()),
                     name: Some("Renamed".to_owned()),
@@ -677,6 +726,7 @@ mod tests {
 
         settings.apply_patch(SettingsPatch {
             ai: Some(AiSettingsPatch {
+                enabled: None,
                 providers: Some(vec![ProviderPatch {
                     id: Some("p1".to_owned()),
                     api_key: Some(String::new()),
@@ -750,6 +800,7 @@ mod tests {
         let mut settings = Settings::default();
         settings.apply_patch(SettingsPatch {
             ai: Some(AiSettingsPatch {
+                enabled: None,
                 providers: Some(vec![ProviderPatch {
                     name: Some("First".to_owned()),
                     ..ProviderPatch::default()

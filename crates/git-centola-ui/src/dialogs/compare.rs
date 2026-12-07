@@ -41,7 +41,7 @@ impl CompareDialog {
         self.status.clear();
     }
 
-    pub fn show(&mut self, ctx: &egui::Context) -> Vec<DialogAction> {
+    pub fn show(&mut self, ctx: &egui::Context, ai_enabled: bool) -> Vec<DialogAction> {
         if !self.open {
             return Vec::new();
         }
@@ -83,9 +83,16 @@ impl CompareDialog {
                     ui.weak(&self.status);
                 }
                 ui.horizontal_wrapped(|ui| {
-                    if ui
-                        .add_enabled(self.changes.is_some(), egui::Button::new("Review with AI"))
-                        .clicked()
+                    if ai_enabled
+                        && ui
+                            .add_enabled(
+                                self.changes.is_some(),
+                                egui::Button::new((
+                                    crate::icons::agent_icon(16.0),
+                                    "Review with AI",
+                                )),
+                            )
+                            .clicked()
                     {
                         actions.push(DialogAction::StartCompareReview {
                             base: self.base.clone(),

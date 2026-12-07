@@ -113,7 +113,7 @@ fn conflict_resolver_dialog_keeps_a_stable_height() {
         .allow_missing_glyphs()
         .build_ui_state(
             |ui, dialog: &mut ConflictDialog| {
-                dialog.show(ui.ctx());
+                dialog.show(ui.ctx(), true);
             },
             dialog,
         );
@@ -156,7 +156,7 @@ fn conflict_resolver_dialog_can_be_resized() {
         .allow_missing_glyphs()
         .build_ui_state(
             |ui, dialog: &mut ConflictDialog| {
-                dialog.show(ui.ctx());
+                dialog.show(ui.ctx(), true);
             },
             dialog,
         );
@@ -202,7 +202,7 @@ fn conflict_resolver_offers_two_panes_and_cherry_picks_lines() {
         .allow_missing_glyphs()
         .build_ui_state(
             |ui, dialog: &mut ConflictDialog| {
-                dialog.show(ui.ctx());
+                dialog.show(ui.ctx(), true);
             },
             dialog,
         );
@@ -211,6 +211,7 @@ fn conflict_resolver_offers_two_panes_and_cherry_picks_lines() {
     assert!(harness.query_by_label("Current (ours)").is_some());
     assert!(harness.query_by_label("Incoming (theirs)").is_some());
     assert!(harness.query_by_label("Base").is_none());
+    assert!(harness.query_by_label("Fix with AI").is_some());
 
     harness.get_by_label_contains("let value = theirs;").click();
     harness.run();
@@ -222,6 +223,34 @@ fn conflict_resolver_offers_two_panes_and_cherry_picks_lines() {
         harness.state().resolver.result,
         "let value = ours;\nlet value = theirs;\n"
     );
+}
+
+#[test]
+fn conflict_resolver_hides_fix_with_ai_when_disabled() {
+    let mut dialog = ConflictDialog::default();
+    dialog.start("src/main.rs".to_owned());
+    dialog.load(ConflictSides {
+        path: "src/main.rs".to_owned(),
+        base: None,
+        ours: Some("let value = ours;\n".to_owned()),
+        theirs: Some("let value = theirs;\n".to_owned()),
+        result: "<<<<<<< HEAD\nlet value = ours;\n=======\nlet value = theirs;\n>>>>>>> branch\n"
+            .to_owned(),
+        binary: false,
+    });
+    let mut harness = Harness::builder()
+        .with_size([900.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, dialog: &mut ConflictDialog| {
+                dialog.show(ui.ctx(), false);
+            },
+            dialog,
+        );
+    harness.run();
+
+    assert!(harness.query_by_label("Fix with AI").is_none());
 }
 
 #[test]
@@ -262,7 +291,7 @@ fn commit_dialog_stays_the_same_size_across_frames() {
         .with_accessibility_check(false)
         .build_ui_state(
             |ui, dialog: &mut CommitDialog| {
-                dialog.show(ui.ctx());
+                dialog.show(ui.ctx(), true);
             },
             dialog,
         );
@@ -279,6 +308,32 @@ fn commit_dialog_stays_the_same_size_across_frames() {
         harness.run();
     }
     assert_eq!(area(&harness), first);
+}
+
+#[test]
+fn commit_dialog_hides_generate_with_ai_when_disabled() {
+    let mut dialog = CommitDialog::default();
+    dialog.open(vec![StatusFile {
+        path: "src/main.rs".to_owned(),
+        old_path: None,
+        status: StatusEntry {
+            index: ' ',
+            worktree: 'M',
+        },
+    }]);
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 800.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, dialog: &mut CommitDialog| {
+                dialog.show(ui.ctx(), false);
+            },
+            dialog,
+        );
+    harness.run();
+
+    assert!(harness.query_by_label("Generate with AI").is_none());
 }
 
 #[test]
@@ -322,6 +377,39 @@ fn settings_save_emits_a_patch_and_keeps_the_dialog_open() {
         harness.state().1.as_slice(),
         [DialogAction::UpdateSettings { .. }]
     ));
+}
+
+#[test]
+fn settings_toggle_hides_ai_tabs_and_disables_ai() {
+    let mut dialog = SettingsDialog::default();
+    dialog.start(Theme::Dark);
+    dialog.loaded = true;
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 900.0])
+        .allow_missing_glyphs()
+        .build_ui_state(
+            |ui, state: &mut (SettingsDialog, Vec<DialogAction>)| {
+                state.1.extend(state.0.show(ui.ctx()));
+            },
+            (dialog, Vec::new()),
+        );
+    harness.run();
+
+    assert!(harness.query_by_label("AI providers").is_some());
+    harness.get_by_label("Enable AI features").click();
+    harness.run();
+
+    assert!(harness.query_by_label("AI providers").is_none());
+    assert!(harness.query_by_label("Review rules").is_none());
+    assert!(harness.query_by_label("Commit").is_none());
+
+    harness.get_by_label("Save").click();
+    harness.run();
+
+    let [DialogAction::UpdateSettings { patch }] = harness.state().1.as_slice() else {
+        panic!("expected one settings patch");
+    };
+    assert_eq!(patch.ai.as_ref().and_then(|ai| ai.enabled), Some(false));
 }
 
 #[test]
@@ -463,7 +551,7 @@ fn compare_dialog_emits_a_compare_review_action() {
         .allow_missing_glyphs()
         .build_ui_state(
             |ui, state: &mut (CompareDialog, Vec<DialogAction>)| {
-                state.1.extend(state.0.show(ui.ctx()));
+                state.1.extend(state.0.show(ui.ctx(), true));
             },
             (dialog, Vec::new()),
         );
@@ -477,6 +565,24 @@ fn compare_dialog_emits_a_compare_review_action() {
         [DialogAction::StartCompareReview { base, head }]
             if base == "main" && head == "feature"
     ));
+}
+
+#[test]
+fn compare_dialog_hides_review_with_ai_when_disabled() {
+    let mut dialog = CompareDialog::default();
+    dialog.start("main".to_owned(), "feature".to_owned());
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 800.0])
+        .allow_missing_glyphs()
+        .build_ui_state(
+            |ui, dialog: &mut CompareDialog| {
+                dialog.show(ui.ctx(), false);
+            },
+            dialog,
+        );
+    harness.run();
+
+    assert!(harness.query_by_label("Review with AI").is_none());
 }
 
 #[test]
@@ -707,7 +813,7 @@ fn merge_requests_panel_renders_table_headers() {
         .allow_missing_glyphs()
         .build_ui_state(
             |ui, state: &mut MergeRequestsState| {
-                let _ = state.show(ui);
+                let _ = state.show(ui, true);
             },
             state,
         );
@@ -759,7 +865,7 @@ fn merge_request_rows_keep_click_and_context_menu_actions() {
         .with_accessibility_check(false)
         .build_ui_state(
             |ui, state: &mut (MergeRequestsState, Vec<MergeRequestAction>)| {
-                state.1.extend(state.0.show(ui));
+                state.1.extend(state.0.show(ui, true));
             },
             (state, Vec::new()),
         );
@@ -778,4 +884,36 @@ fn merge_request_rows_keep_click_and_context_menu_actions() {
         harness.state().1.as_slice(),
         [MergeRequestAction::Review(7)]
     ));
+}
+
+#[test]
+fn merge_request_menu_hides_review_with_ai_when_disabled() {
+    let mut state = MergeRequestsState::default();
+    state.loaded = true;
+    state.requests = vec![ReviewRequest {
+        iid: 7,
+        title: "Fix the thing".to_owned(),
+        author: "Ada".to_owned(),
+        source_branch: "feature".to_owned(),
+        target_branch: "main".to_owned(),
+        state: "opened".to_owned(),
+        web_url: "https://example.com/merge_requests/7".to_owned(),
+        updated_at: "2026-01-01".to_owned(),
+        draft: false,
+    }];
+    let mut harness = Harness::builder()
+        .with_size([420.0, 400.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut MergeRequestsState| {
+                let _ = state.show(ui, false);
+            },
+            state,
+        );
+    harness.run();
+
+    harness.get_by_label("#7").click_secondary();
+    harness.run();
+    assert!(harness.query_by_label("Review with AI").is_none());
 }

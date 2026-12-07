@@ -65,7 +65,7 @@ impl CommitDialog {
         Some(DialogAction::GenerateCommitMessage { paths })
     }
 
-    pub fn show(&mut self, ctx: &egui::Context) -> Vec<DialogAction> {
+    pub fn show(&mut self, ctx: &egui::Context, ai_enabled: bool) -> Vec<DialogAction> {
         if !self.open {
             return Vec::new();
         }
@@ -88,9 +88,13 @@ impl CommitDialog {
                     .hint_text("What changed?"),
             );
             ui.horizontal(|ui| {
-                if ui
-                    .add_enabled(!self.generating, egui::Button::new("Generate with AI"))
-                    .clicked()
+                if ai_enabled
+                    && ui
+                        .add_enabled(
+                            !self.generating,
+                            egui::Button::new((crate::icons::agent_icon(16.0), "Generate with AI")),
+                        )
+                        .clicked()
                     && let Some(action) = self.generate()
                 {
                     actions.push(action);

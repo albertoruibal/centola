@@ -399,9 +399,9 @@ impl Dialogs {
         }
     }
 
-    pub fn show_all(&mut self, ctx: &egui::Context) -> Vec<DialogAction> {
+    pub fn show_all(&mut self, ctx: &egui::Context, ai_enabled: bool) -> Vec<DialogAction> {
         let mut actions = Vec::new();
-        actions.extend(self.commit.show(ctx));
+        actions.extend(self.commit.show(ctx, ai_enabled));
         actions.extend(self.rebase.show(ctx));
         actions.extend(self.reset.show(ctx));
         actions.extend(self.stash.show(ctx));
@@ -415,10 +415,12 @@ impl Dialogs {
         actions.extend(self.approve.show(ctx));
         actions.extend(self.settings.show(ctx));
         actions.extend(self.diff.show(ctx));
-        actions.extend(self.compare.show(ctx));
+        actions.extend(self.compare.show(ctx, ai_enabled));
         actions.extend(self.code.show(ctx));
-        actions.extend(self.conflict.show(ctx));
-        actions.extend(self.ai_conflict.show(ctx));
+        actions.extend(self.conflict.show(ctx, ai_enabled));
+        if ai_enabled {
+            actions.extend(self.ai_conflict.show(ctx));
+        }
         actions.extend(self.submodule_log.show(ctx));
         actions.extend(self.review_log.show(ctx));
         actions.extend(self.prompt.show(ctx));

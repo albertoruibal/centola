@@ -79,7 +79,13 @@ impl AiConflictDialog {
                     });
                     self.open = false;
                 }
-                if ui.button("Regenerate").clicked() {
+                if ui
+                    .add(egui::Button::new((
+                        crate::icons::agent_icon(16.0),
+                        "Regenerate",
+                    )))
+                    .clicked()
+                {
                     actions.push(DialogAction::ProposeConflictFix {
                         path: self.path.clone(),
                         provider_id: None,

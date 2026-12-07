@@ -172,6 +172,7 @@ pub struct PublicProvider {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PublicAiSettings {
+    pub enabled: bool,
     pub providers: Vec<PublicProvider>,
     pub active_provider_id: Option<String>,
 }
@@ -270,6 +271,8 @@ pub struct UiSettingsPatch {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AiSettingsPatch {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub providers: Option<Vec<ProviderPatch>>,
     #[serde(

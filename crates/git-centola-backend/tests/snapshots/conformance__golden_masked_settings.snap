@@ -10,6 +10,7 @@ expression: settings
       "diff_view": "unified"
     },
     "ai": {
+      "enabled": true,
       "providers": [
         {
           "id": "p1",

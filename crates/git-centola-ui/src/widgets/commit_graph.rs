@@ -262,6 +262,7 @@ impl GraphLayout {
 pub struct GraphInteraction {
     pub zoom: f32,
     pub pan_x: f32,
+    pub ai_enabled: bool,
 }
 
 impl Default for GraphInteraction {
@@ -269,6 +270,7 @@ impl Default for GraphInteraction {
         Self {
             zoom: 1.0,
             pan_x: 0.0,
+            ai_enabled: true,
         }
     }
 }
@@ -347,6 +349,7 @@ impl CommitGraph {
         interaction: &mut GraphInteraction,
     ) -> GraphResponse {
         let lane_width = interaction.lane_width();
+        let ai_enabled = interaction.ai_enabled;
         let graph_width =
             (layout.lane_count.max(1) as f32 * lane_width + GRAPH_PADDING).max(GRAPH_PADDING);
         let ref_width = ref_column_width(ui.ctx(), layout);
@@ -507,7 +510,7 @@ impl CommitGraph {
                                     }
                                     Some(icons::RefIcon::Stash) | None => {
                                         theme::context_menu(&chip_response, |ui| {
-                                            menu_commit(ui, commit, &mut chip_action);
+                                            menu_commit(ui, commit, &mut chip_action, ai_enabled);
                                         });
                                     }
                                 }
@@ -550,6 +553,7 @@ impl CommitGraph {
                                                 &reference,
                                                 commit,
                                                 &mut overflow_action,
+                                                ai_enabled,
                                             );
                                         })
                                         .is_some();
@@ -578,7 +582,7 @@ impl CommitGraph {
                         }
                         let mut menu_action = None;
                         theme::context_menu(&response, |ui| {
-                            menu_commit(ui, commit, &mut menu_action);
+                            menu_commit(ui, commit, &mut menu_action, ai_enabled);
                         });
                         if menu_action.is_some() {
                             result.action = menu_action;
@@ -690,9 +694,21 @@ impl CommitGraph {
     }
 }
 
-fn menu_commit(ui: &mut egui::Ui, commit: &Commit, action: &mut Option<GraphAction>) {
+fn menu_commit(
+    ui: &mut egui::Ui,
+    commit: &Commit,
+    action: &mut Option<GraphAction>,
+    ai_enabled: bool,
+) {
     theme::menu_title(ui, format!("Commit {}", commit.short_id));
-    if ui.button("Review with AI").clicked() {
+    if ai_enabled
+        && ui
+            .add(egui::Button::new((
+                icons::agent_icon(16.0),
+                "Review with AI",
+            )))
+            .clicked()
+    {
         *action = Some(GraphAction::ReviewWithAi(commit.id.clone()));
         ui.close();
     }
@@ -1045,6 +1061,7 @@ fn hidden_ref_menu(
     reference: &str,
     commit: &Commit,
     action: &mut Option<GraphAction>,
+    ai_enabled: bool,
 ) {
     match icons::ref_icon(reference) {
         Some(icons::RefIcon::Tag) => {
@@ -1057,7 +1074,7 @@ fn hidden_ref_menu(
             menu_branch(ui, reference, &commit.id, true, action);
         }
         Some(icons::RefIcon::Stash) | None => {
-            menu_commit(ui, commit, action);
+            menu_commit(ui, commit, action, ai_enabled);
         }
     }
 }
@@ -2046,6 +2063,65 @@ mod tests {
             harness.state().2,
             Some(GraphAction::ReviewWithAi("head".to_owned()))
         );
+    }
+
+    #[test]
+    fn commit_context_menu_hides_the_ai_review_when_disabled() {
+        use egui_kittest::{Harness, kittest::Queryable};
+
+        let commits = vec![commit("head", &[])];
+        let layout = GraphLayout::from_commits(&commits);
+        let mut harness =
+            Harness::builder()
+                .with_size([800.0, 300.0])
+                .allow_missing_glyphs()
+                .build_ui_state(
+                    move |ui,
+                          state: &mut (
+                        GraphInteraction,
+                        Option<egui::Pos2>,
+                        Option<GraphAction>,
+                    )| {
+                        state.1 = Some(ui.cursor().min);
+                        let response = CommitGraph::show_rows(
+                            ui,
+                            &layout,
+                            &commits,
+                            None,
+                            None,
+                            0..layout.rows.len(),
+                            &mut state.0,
+                        );
+                        if response.action.is_some() {
+                            state.2 = response.action;
+                        }
+                    },
+                    (
+                        GraphInteraction {
+                            ai_enabled: false,
+                            ..GraphInteraction::default()
+                        },
+                        None,
+                        None,
+                    ),
+                );
+        harness.run();
+
+        let start = harness.state().1.expect("row start");
+        let pos = start + vec2(700.0, ROW_HEIGHT / 2.0);
+        harness.hover_at(pos);
+        for pressed in [true, false] {
+            harness.event(egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Secondary,
+                pressed,
+                modifiers: egui::Modifiers::default(),
+            });
+        }
+        harness.run();
+
+        assert!(harness.query_by_label("Checkout").is_some());
+        assert!(harness.query_by_label("Review with AI").is_none());
     }
 
     #[test]

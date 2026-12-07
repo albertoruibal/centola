@@ -2647,6 +2647,7 @@ async fn persists_settings_and_preserves_omitted_secrets() {
 
     let patch = git_centola_types::SettingsPatch {
         ai: Some(git_centola_types::AiSettingsPatch {
+            enabled: None,
             providers: Some(vec![git_centola_types::ProviderPatch {
                 id: Some("p1".to_owned()),
                 name: Some("Local".to_owned()),
@@ -2695,6 +2696,7 @@ async fn persists_settings_and_preserves_omitted_secrets() {
 
     let patch = git_centola_types::SettingsPatch {
         ai: Some(git_centola_types::AiSettingsPatch {
+            enabled: None,
             providers: Some(vec![git_centola_types::ProviderPatch {
                 id: Some("p1".to_owned()),
                 name: Some("Renamed".to_owned()),
@@ -4224,6 +4226,7 @@ async fn proposes_and_applies_an_ai_conflict_fix() {
             Command::UpdateSettings {
                 patch: Box::new(git_centola_types::SettingsPatch {
                     ai: Some(git_centola_types::AiSettingsPatch {
+                        enabled: None,
                         providers: Some(vec![git_centola_types::ProviderPatch {
                             id: Some("p1".to_owned()),
                             name: Some("Local".to_owned()),
@@ -4446,6 +4449,7 @@ async fn runs_pauses_and_inspects_a_review_through_commands() {
             Command::UpdateSettings {
                 patch: Box::new(git_centola_types::SettingsPatch {
                     ai: Some(git_centola_types::AiSettingsPatch {
+                        enabled: None,
                         providers: Some(vec![git_centola_types::ProviderPatch {
                             id: Some("p1".to_owned()),
                             name: Some("Test".to_owned()),

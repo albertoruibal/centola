@@ -909,6 +909,13 @@ pub fn paint_agent_logo(painter: &egui::Painter, rect: Rect) {
     ));
 }
 
+/// Inline Axente Centola mark for buttons and menu items.
+pub fn agent_icon(size: f32) -> egui::Atom<'static> {
+    egui::Atom::paint(egui::vec2(size, size), |ui, args| {
+        paint_agent_logo(ui.painter(), args.rect.shrink(1.0));
+    })
+}
+
 /// Toolbar button for the agent window. Shows a spinner while a review runs.
 pub fn agent_button(ui: &mut egui::Ui, busy: bool, tooltip: &str) -> Response {
     let (rect, response) = ui.allocate_exact_size(vec2(30.0, 28.0), Sense::click());

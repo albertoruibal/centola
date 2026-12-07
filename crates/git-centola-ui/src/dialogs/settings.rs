@@ -145,6 +145,7 @@ pub struct SettingsDialog {
     pub forge: ForgePreference,
     pub theme: Theme,
     pub diff_view: DiffView,
+    pub ai_enabled: bool,
     pub models: Vec<AiModelInfo>,
     pub models_for: Option<String>,
     pub pending_models_for: Option<String>,
@@ -158,12 +159,15 @@ impl SettingsDialog {
         self.open = true;
         self.tab = Some(self.tab.unwrap_or(SettingsTab::General));
         self.theme = theme;
+        self.ai_enabled = true;
+        self.loaded = false;
         self.status = "Loading settings…".to_owned();
     }
 
     pub fn load(&mut self, settings: PublicSettings) {
         self.theme = settings.ui.theme;
         self.diff_view = settings.ui.diff_view;
+        self.ai_enabled = settings.ai.enabled;
         self.providers = settings
             .ai
             .providers
@@ -191,6 +195,14 @@ impl SettingsDialog {
         self.github_token.clear();
         self.github_repo = settings.github.repo;
         self.forge = settings.forge;
+        if !self.ai_enabled
+            && matches!(
+                self.tab,
+                Some(SettingsTab::Ai | SettingsTab::Review | SettingsTab::Commit)
+            )
+        {
+            self.tab = Some(SettingsTab::General);
+        }
         self.loaded = true;
         if self.saving {
             self.saving = false;
@@ -257,6 +269,7 @@ impl SettingsDialog {
             }),
             theme: Some(self.theme),
             ai: Some(AiSettingsPatch {
+                enabled: Some(self.ai_enabled),
                 providers: Some(providers),
                 active_provider_id: Some(self.active_provider.clone()),
             }),
@@ -313,7 +326,15 @@ impl SettingsDialog {
                     (SettingsTab::Review, "Review rules"),
                     (SettingsTab::Commit, "Commit"),
                     (SettingsTab::Forge, "Git hosting"),
-                ] {
+                ]
+                .into_iter()
+                .filter(|(tab, _)| {
+                    self.ai_enabled
+                        || !matches!(
+                            *tab,
+                            SettingsTab::Ai | SettingsTab::Review | SettingsTab::Commit
+                        )
+                }) {
                     let selected = self.tab == Some(tab);
                     let mut button = egui::Button::selectable(selected, label);
                     if selected {
@@ -802,6 +823,16 @@ impl SettingsDialog {
     }
 
     fn show_general(&mut self, ui: &mut egui::Ui) {
+        ui.checkbox(
+            &mut self.ai_enabled,
+            (crate::icons::agent_icon(16.0), "Enable AI features"),
+        );
+        hint(
+            ui,
+            "Show AI actions such as the review agent, AI-drafted commit messages, and conflict \
+             fixes. Turning this off hides every AI button and menu option.",
+        );
+        ui.add_space(10.0);
         field_row(ui, "Diff layout", |ui| {
             ui.radio_value(
                 &mut self.diff_view,
