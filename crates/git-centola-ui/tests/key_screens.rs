@@ -138,6 +138,52 @@ fn conflict_resolver_dialog_keeps_a_stable_height() {
 }
 
 #[test]
+fn conflict_resolver_dialog_can_be_resized() {
+    let mut dialog = ConflictDialog::default();
+    dialog.start("src/main.rs".to_owned());
+    dialog.load(ConflictSides {
+        path: "src/main.rs".to_owned(),
+        base: None,
+        ours: Some("let value = ours;\n".to_owned()),
+        theirs: Some("let value = theirs;\n".to_owned()),
+        result: "<<<<<<< HEAD\nlet value = ours;\n=======\nlet value = theirs;\n>>>>>>> branch\n"
+            .to_owned(),
+        binary: false,
+    });
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 800.0])
+        .with_accessibility_check(false)
+        .allow_missing_glyphs()
+        .build_ui_state(
+            |ui, dialog: &mut ConflictDialog| {
+                dialog.show(ui.ctx());
+            },
+            dialog,
+        );
+    harness.run();
+
+    let before = harness.get_by_role(egui::accesskit::Role::Window).rect();
+    let start = egui::pos2(before.right() - 2.0, before.center().y);
+    let end = egui::pos2(before.right() + 40.0, before.center().y);
+    harness.hover_at(start);
+    harness.step();
+    harness.drag_at(start);
+    harness.step();
+    harness.hover_at(start + egui::vec2(20.0, 0.0));
+    harness.step();
+    harness.hover_at(end);
+    harness.step();
+    harness.drop_at(end);
+    harness.run();
+
+    let after = harness.get_by_role(egui::accesskit::Role::Window).rect();
+    assert!(
+        after.width() > before.width(),
+        "conflict dialog did not grow: {before:?} -> {after:?}"
+    );
+}
+
+#[test]
 fn conflict_resolver_offers_two_panes_and_cherry_picks_lines() {
     let mut dialog = ConflictDialog::default();
     dialog.start("src/main.rs".to_owned());

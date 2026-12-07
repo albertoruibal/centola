@@ -606,10 +606,17 @@ impl ConflictResolver {
             });
         }
 
-        let content_height = ui.ctx().content_rect().height();
-        let pane_height = (content_height * 0.35).clamp(140.0, 360.0);
+        let has_panes = !self.blocks.is_empty() && !self.display.is_empty();
+        let body_height = ui.available_height().max(220.0);
+        let chrome_height = 96.0;
+        let flexible_height = (body_height - chrome_height).max(180.0);
+        let pane_height = if has_panes {
+            (flexible_height * 0.6).clamp(140.0, (flexible_height - 100.0).max(140.0))
+        } else {
+            0.0
+        };
 
-        if !self.blocks.is_empty() && !self.display.is_empty() {
+        if has_panes {
             ui.horizontal_top(|ui| {
                 let width = (ui.available_width() - 12.0).max(240.0) / 2.0;
                 ui.allocate_ui_with_layout(
@@ -709,7 +716,11 @@ impl ConflictResolver {
             }
         });
         let before = self.result.clone();
-        let editor_height = (content_height - pane_height - 220.0).clamp(120.0, 320.0);
+        let editor_height = if has_panes {
+            (flexible_height - pane_height).max(110.0)
+        } else {
+            (body_height - 48.0).max(110.0)
+        };
         ui.allocate_ui(egui::vec2(ui.available_width(), editor_height), |ui| {
             code_editor::show_editable(ui, &mut self.result, 10);
         });
