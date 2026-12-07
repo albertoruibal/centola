@@ -320,6 +320,9 @@ pub enum GraphAction {
     ContinueOperation,
     SkipOperation,
     AbortOperation,
+    StashApply(String),
+    StashPop(String),
+    StashDelete(String),
 }
 
 #[derive(Debug, Clone, Default)]
@@ -636,6 +639,15 @@ impl CommitGraph {
                             .map(str::to_owned)
                             .or_else(|| Some(row.label.clone()));
                     }
+                    if let Some(selector) = row.commit_id.strip_prefix("stash:") {
+                        let mut menu_action = None;
+                        theme::context_menu(&response, |ui| {
+                            menu_stash(ui, selector, &mut menu_action);
+                        });
+                        if menu_action.is_some() {
+                            result.action = menu_action;
+                        }
+                    }
                 }
             }
         }
@@ -768,6 +780,23 @@ fn menu_tag(ui: &mut egui::Ui, name: &str, target: &str, action: &mut Option<Gra
     }
     if ui.button("Delete tag").clicked() {
         *action = Some(GraphAction::DeleteTag(name.to_owned()));
+        ui.close();
+    }
+}
+
+fn menu_stash(ui: &mut egui::Ui, selector: &str, action: &mut Option<GraphAction>) {
+    theme::menu_title(ui, format!("Stash {selector}"));
+    if ui.button("Apply").clicked() {
+        *action = Some(GraphAction::StashApply(selector.to_owned()));
+        ui.close();
+    }
+    if ui.button("Pop").clicked() {
+        *action = Some(GraphAction::StashPop(selector.to_owned()));
+        ui.close();
+    }
+    ui.add_space(8.0);
+    if ui.button("Delete stash…").clicked() {
+        *action = Some(GraphAction::StashDelete(selector.to_owned()));
         ui.close();
     }
 }
@@ -1687,6 +1716,110 @@ mod tests {
         harness.run();
 
         assert!(harness.query_by_label("Copy branch name").is_some());
+    }
+
+    #[test]
+    fn stash_row_opens_a_context_menu_on_right_click() {
+        use egui_kittest::{Harness, kittest::Queryable};
+
+        let commits = vec![commit("head", &[])];
+        let stashes = vec![stash("stash@{0}", "head", "WIP fixture")];
+        let layout = GraphLayout::from_view(&commits, None, &stashes, 0, None);
+        let mut harness = Harness::builder()
+            .with_size([800.0, 300.0])
+            .allow_missing_glyphs()
+            .build_ui_state(
+                move |ui, state: &mut (GraphInteraction, Option<egui::Pos2>)| {
+                    state.1 = Some(ui.cursor().min);
+                    let _ = CommitGraph::show_rows(
+                        ui,
+                        &layout,
+                        &commits,
+                        None,
+                        None,
+                        0..layout.rows.len(),
+                        &mut state.0,
+                    );
+                },
+                (GraphInteraction::default(), None),
+            );
+        harness.run();
+
+        let start = harness.state().1.expect("row start");
+        let pos = start + vec2(12.0, ROW_HEIGHT / 2.0);
+        harness.hover_at(pos);
+        for pressed in [true, false] {
+            harness.event(egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Secondary,
+                pressed,
+                modifiers: egui::Modifiers::default(),
+            });
+        }
+        harness.run();
+
+        assert!(harness.query_by_label("Apply").is_some());
+        assert!(harness.query_by_label("Pop").is_some());
+        assert!(harness.query_by_label("Delete stash…").is_some());
+    }
+
+    #[test]
+    fn stash_context_menu_applies_the_stash() {
+        use egui_kittest::{Harness, kittest::Queryable};
+
+        let commits = vec![commit("head", &[])];
+        let stashes = vec![stash("stash@{0}", "head", "WIP fixture")];
+        let layout = GraphLayout::from_view(&commits, None, &stashes, 0, None);
+        let mut harness =
+            Harness::builder()
+                .with_size([800.0, 300.0])
+                .with_step_dt(0.05)
+                .allow_missing_glyphs()
+                .build_ui_state(
+                    move |ui,
+                          state: &mut (
+                        GraphInteraction,
+                        Option<egui::Pos2>,
+                        Option<GraphAction>,
+                    )| {
+                        state.1 = Some(ui.cursor().min);
+                        let response = CommitGraph::show_rows(
+                            ui,
+                            &layout,
+                            &commits,
+                            None,
+                            None,
+                            0..layout.rows.len(),
+                            &mut state.0,
+                        );
+                        if response.action.is_some() {
+                            state.2 = response.action;
+                        }
+                    },
+                    (GraphInteraction::default(), None, None),
+                );
+        harness.run();
+
+        let start = harness.state().1.expect("row start");
+        let pos = start + vec2(12.0, ROW_HEIGHT / 2.0);
+        harness.hover_at(pos);
+        for pressed in [true, false] {
+            harness.event(egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Secondary,
+                pressed,
+                modifiers: egui::Modifiers::default(),
+            });
+        }
+        harness.run();
+
+        harness.get_by_label("Apply").click();
+        harness.run();
+
+        assert_eq!(
+            harness.state().2,
+            Some(GraphAction::StashApply("stash@{0}".to_owned()))
+        );
     }
 
     #[test]

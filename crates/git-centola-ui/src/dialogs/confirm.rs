@@ -14,6 +14,9 @@ pub enum ConfirmIntent {
     DeleteTag {
         name: String,
     },
+    DeleteStash {
+        selector: String,
+    },
     RemoveWorktree {
         path: PathBuf,
         force: bool,

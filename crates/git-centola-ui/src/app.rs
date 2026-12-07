@@ -1661,6 +1661,9 @@ impl CentolaApp {
                         ConfirmIntent::DeleteTag { name } => {
                             self.send(Command::DeleteTag { repo, name });
                         }
+                        ConfirmIntent::DeleteStash { selector } => {
+                            self.send(Command::StashDrop { repo, selector });
+                        }
                         ConfirmIntent::RemoveWorktree { path, force } => {
                             self.send(Command::RemoveWorktree { repo, path, force });
                         }
@@ -2288,6 +2291,22 @@ impl CentolaApp {
             }
             GraphAction::AbortOperation => {
                 self.send(Command::AbortOperation { repo });
+            }
+            GraphAction::StashApply(selector) => {
+                self.send(Command::StashApply { repo, selector });
+            }
+            GraphAction::StashPop(selector) => {
+                self.send(Command::StashPop { repo, selector });
+            }
+            GraphAction::StashDelete(selector) => {
+                self.dialogs.confirm.ask(
+                    "Delete stash?",
+                    format!("Delete {selector}?"),
+                    "Delete",
+                    true,
+                    None,
+                    ConfirmIntent::DeleteStash { selector },
+                );
             }
         }
     }
