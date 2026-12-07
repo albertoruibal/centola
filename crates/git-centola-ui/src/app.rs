@@ -21,6 +21,7 @@ use crate::host;
 use crate::icons::{self, Icon};
 use crate::review::{
     AgentSession, AgentWindowResponse, AgentWindowState, MergeRequestAction, ReviewAction,
+    TABLE_SPACING, table_cell, table_row,
 };
 use crate::search::filter_commits;
 use crate::state::{AppState, HISTORY_PAGE_SIZE};
@@ -2754,30 +2755,67 @@ impl CentolaApp {
                 actions.push(UiAction::PruneWorktrees);
             }
         });
-        for worktree in &worktrees {
-            let row = ui.horizontal(|ui| {
-                ui.monospace(worktree.path.display().to_string());
-                if let Some(branch) = &worktree.branch {
-                    ui.colored_label(theme::active_palette(ui).accent, branch);
-                }
-                if worktree.locked.is_some() {
-                    ui.colored_label(theme::active_palette(ui).warning, "locked");
-                }
-                if worktree.prunable.is_some() {
-                    ui.colored_label(theme::active_palette(ui).danger, "prunable");
-                }
-            });
-            let response = ui.interact(
-                row.response.rect,
-                row.response.id.with(("worktree-row", &worktree.path)),
-                egui::Sense::click(),
-            );
-            theme::context_menu(&response, |ui| {
-                self.worktree_menu(ui, worktree, &mut actions);
-            });
-        }
         if worktrees.is_empty() {
             ui.label("No worktrees.");
+        } else {
+            egui::ScrollArea::vertical()
+                .id_salt("worktrees-list")
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    let columns = WorktreeColumns::for_width(ui.available_width());
+                    let row_height = ui.spacing().interact_size.y.max(28.0);
+                    worktrees_header(ui, &columns, row_height);
+                    let palette = theme::active_palette(ui);
+                    for (index, worktree) in worktrees.iter().enumerate() {
+                        let response = table_row(
+                            ui,
+                            row_height,
+                            index % 2 == 1,
+                            false,
+                            egui::Sense::click(),
+                            |row| {
+                                let path = worktree.path.display().to_string();
+                                table_cell(
+                                    row,
+                                    columns.path,
+                                    row_height,
+                                    egui::RichText::new(path.clone()).monospace(),
+                                )
+                                .on_hover_text(path);
+                                let branch = match &worktree.branch {
+                                    Some(branch) => {
+                                        egui::RichText::new(branch.as_str()).color(palette.accent)
+                                    }
+                                    None if worktree.detached => {
+                                        egui::RichText::new("detached").color(palette.warning)
+                                    }
+                                    None => egui::RichText::new("—").weak(),
+                                };
+                                table_cell(row, columns.branch, row_height, branch);
+                                let head = worktree
+                                    .head
+                                    .as_deref()
+                                    .map(|head| head.chars().take(8).collect::<String>())
+                                    .unwrap_or_else(|| "—".to_owned());
+                                table_cell(
+                                    row,
+                                    columns.head,
+                                    row_height,
+                                    egui::RichText::new(head).monospace(),
+                                );
+                                table_cell(
+                                    row,
+                                    columns.state,
+                                    row_height,
+                                    worktree_state_text(worktree, palette),
+                                );
+                            },
+                        );
+                        theme::context_menu(&response, |ui| {
+                            self.worktree_menu(ui, worktree, &mut actions);
+                        });
+                    }
+                });
         }
         self.apply_actions(actions, None);
     }
@@ -3656,6 +3694,76 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     eframe::run_native(host::APP_NAME, options, creator)?;
     drop(instance);
     Ok(())
+}
+
+struct WorktreeColumns {
+    path: f32,
+    branch: f32,
+    head: f32,
+    state: f32,
+}
+
+impl WorktreeColumns {
+    fn for_width(width: f32) -> Self {
+        let spacing = TABLE_SPACING * 3.0;
+        let usable = (width - spacing).max(0.0);
+        let branch = 140.0_f32.min(usable * 0.22);
+        let head = 90.0_f32.min(usable * 0.14);
+        let state = 110.0_f32.min(usable * 0.18);
+        let path = (usable - branch - head - state).max(0.0);
+        Self {
+            path,
+            branch,
+            head,
+            state,
+        }
+    }
+}
+
+fn worktrees_header(ui: &mut egui::Ui, columns: &WorktreeColumns, height: f32) {
+    let response = table_row(ui, height, false, false, egui::Sense::hover(), |row| {
+        for (label, width) in [
+            ("Path", columns.path),
+            ("Branch", columns.branch),
+            ("HEAD", columns.head),
+            ("State", columns.state),
+        ] {
+            table_cell(row, width, height, egui::RichText::new(label).strong());
+        }
+    });
+    ui.painter().hline(
+        response.rect.x_range(),
+        response.rect.bottom(),
+        egui::Stroke::new(1.0, theme::active_palette(ui).border),
+    );
+}
+
+fn worktree_state_text(worktree: &WorktreeInfo, palette: &theme::Palette) -> egui::RichText {
+    let mut parts = Vec::new();
+    if worktree.bare {
+        parts.push("bare");
+    }
+    if worktree.detached {
+        parts.push("detached");
+    }
+    if worktree.locked.is_some() {
+        parts.push("locked");
+    }
+    if worktree.prunable.is_some() {
+        parts.push("prunable");
+    }
+    if parts.is_empty() {
+        return egui::RichText::new("—").weak();
+    }
+    let text = parts.join(", ");
+    let color = if worktree.prunable.is_some() {
+        palette.danger
+    } else if worktree.locked.is_some() || worktree.detached {
+        palette.warning
+    } else {
+        palette.text_muted
+    };
+    egui::RichText::new(text).color(color)
 }
 
 #[cfg(test)]

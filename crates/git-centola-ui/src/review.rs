@@ -885,7 +885,7 @@ impl AgentWindowState {
     }
 }
 
-const TABLE_SPACING: f32 = 14.0;
+pub(crate) const TABLE_SPACING: f32 = 14.0;
 
 struct SavedSessionColumns {
     session: f32,
@@ -918,7 +918,7 @@ impl SavedSessionColumns {
     }
 }
 
-fn table_row(
+pub(crate) fn table_row(
     ui: &mut egui::Ui,
     height: f32,
     striped: bool,
@@ -949,7 +949,12 @@ fn table_row(
     response
 }
 
-fn table_cell(row: &mut egui::Ui, width: f32, height: f32, text: egui::RichText) -> egui::Response {
+pub(crate) fn table_cell(
+    row: &mut egui::Ui,
+    width: f32,
+    height: f32,
+    text: egui::RichText,
+) -> egui::Response {
     row.allocate_ui_with_layout(
         egui::vec2(width, height),
         egui::Layout::left_to_right(egui::Align::Center),
