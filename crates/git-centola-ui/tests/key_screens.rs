@@ -4,15 +4,14 @@ use egui_kittest::{
 };
 use git_centola_backend::Theme;
 use git_centola_types::{
-    CompareMode, ConflictEntry, ConflictSides, DiffRefs, ForgeKind, ReviewChanges,
-    ReviewCompareInfo, ReviewFile, ReviewJob, ReviewJobState, ReviewOutputKind,
-    ReviewOutputSegment, ReviewPromptStep, ReviewRequest, StatusEntry, StatusFile,
+    CompareMode, ConflictSides, DiffRefs, ForgeKind, ReviewChanges, ReviewCompareInfo, ReviewFile,
+    ReviewJob, ReviewJobState, ReviewOutputKind, ReviewOutputSegment, ReviewPromptStep,
+    ReviewRequest, StatusEntry, StatusFile,
 };
 use git_centola_ui::dialogs::review_step::{ReviewStepContent, ReviewStepDialog};
 use git_centola_ui::dialogs::{
     AboutDialog, CommitDialog, CompareDialog, ConfirmDialog, ConfirmIntent, ConflictDialog,
-    ConflictListDialog, DialogAction, DiffDialog, NameDialog, NameMode, ReviewLogDialog,
-    SettingsDialog,
+    DialogAction, DiffDialog, NameDialog, NameMode, ReviewLogDialog, SettingsDialog,
 };
 use git_centola_ui::review::{MergeRequestAction, MergeRequestsState};
 use git_centola_ui::toasts::{ToastKind, Toasts};
@@ -93,69 +92,6 @@ fn snapshots_the_confirmation_screen_and_emits_the_action() {
         [DialogAction::Confirm(ConfirmIntent::DeleteBranch { name, force, .. })]
             if name == "feature" && *force
     ));
-}
-
-#[test]
-fn conflict_list_dialog_opens_the_per_file_resolver() {
-    let mut dialog = ConflictListDialog::default();
-    dialog.start(vec![ConflictEntry {
-        path: "src/main.rs".to_owned(),
-        status: StatusEntry {
-            index: 'U',
-            worktree: 'U',
-        },
-    }]);
-    let mut harness = Harness::builder().allow_missing_glyphs().build_ui_state(
-        |ui, state: &mut (ConflictListDialog, Vec<DialogAction>)| {
-            state.1.extend(state.0.show(ui.ctx()));
-        },
-        (dialog, Vec::new()),
-    );
-    harness.run();
-
-    harness.get_by_label("Resolve…").click();
-    harness.run();
-
-    assert!(!harness.state().0.open);
-    assert!(matches!(
-        harness.state().1.as_slice(),
-        [DialogAction::OpenConflict { path }] if path == "src/main.rs"
-    ));
-}
-
-#[test]
-fn conflict_list_rows_keep_long_paths_clear_of_the_buttons() {
-    let path = "crates/git-centola-ui/src/some/deeply/nested/module/that/has/a/very/long/conflicted_file.rs";
-    let mut dialog = ConflictListDialog::default();
-    dialog.start(vec![ConflictEntry {
-        path: path.to_owned(),
-        status: StatusEntry {
-            index: 'U',
-            worktree: 'U',
-        },
-    }]);
-    let mut harness = Harness::builder()
-        .with_size([900.0, 600.0])
-        .allow_missing_glyphs()
-        .build_ui_state(
-            |ui, state: &mut (ConflictListDialog, Vec<DialogAction>)| {
-                state.1.extend(state.0.show(ui.ctx()));
-            },
-            (dialog, Vec::new()),
-        );
-    harness.run();
-
-    let path_rect = harness
-        .query_by_label(path)
-        .expect("conflict path label")
-        .rect();
-    for label in ["Ours", "Theirs", "Resolve…", "AI fix"] {
-        let button_rect = harness.get_by_label(label).rect();
-        assert!(
-            !path_rect.intersects(button_rect),
-            "path {path_rect:?} overlaps the {label:?} button at {button_rect:?}"
-        );
-    }
 }
 
 #[test]

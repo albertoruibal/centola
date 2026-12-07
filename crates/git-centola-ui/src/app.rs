@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use eframe::egui;
-use egui_dock::{DockArea, TabViewer};
+use egui_dock::{DockArea, DockState, TabViewer};
 use git_centola_backend::{AppPaths, Backend, RepoWatcher, Settings, Theme, run_dispatcher};
 use git_centola_types::{
     Command, CommandEnvelope, CommandKind, ConflictResolution, Event, RefKind, RepoId, RequestId,
@@ -1544,9 +1544,6 @@ impl CentolaApp {
                         });
                     }
                 }
-                DialogAction::OpenConflict { path } => {
-                    self.open_conflict(path);
-                }
                 DialogAction::ResolveConflict { path, content } => {
                     if let Some(repo) = repo {
                         self.send(Command::ResolveConflict {
@@ -1924,6 +1921,14 @@ impl CentolaApp {
         }
     }
 
+    fn reveal_detail_panel(&mut self, dock: &mut DockState<PanelKind>) {
+        if std::mem::take(&mut self.reveal_detail)
+            && let Some((node, tab)) = dock.main_surface().find_tab(&PanelKind::Commit)
+        {
+            let _ = dock.main_surface_mut().set_active_tab(node, tab);
+        }
+    }
+
     fn repo_content(&mut self, ui: &mut egui::Ui) {
         let Some(index) = self.workspace.active_index() else {
             if controls::empty_state(
@@ -1967,11 +1972,7 @@ impl CentolaApp {
         {
             let _ = dock.main_surface_mut().remove_tab((node, tab));
         }
-        if std::mem::take(&mut self.reveal_detail)
-            && let Some((node, tab)) = dock.main_surface().find_tab(&PanelKind::Commit)
-        {
-            let _ = dock.main_surface_mut().set_active_tab(node, tab);
-        }
+        self.reveal_detail_panel(&mut dock);
         let has_terminal = dock.main_surface().find_tab(&PanelKind::Terminal).is_some();
         self.workspace.tabs_mut()[index].dock = dock;
         if had_terminal && !has_terminal {
@@ -2003,6 +2004,17 @@ impl CentolaApp {
                 .as_ref()
                 .and_then(|status| status.operation)
         });
+        let conflict_anchor = self
+            .state
+            .commits
+            .iter()
+            .find(|commit| {
+                commit
+                    .refs
+                    .iter()
+                    .any(|reference| reference == "HEAD" || reference.starts_with("HEAD -> "))
+            })
+            .map(|commit| commit.id.clone());
         let repo_id = self.repo_id();
         let mut cached = self.history_layout.take();
         let cache_valid = self.history_layout_revision == self.state.history_revision
@@ -2017,6 +2029,7 @@ impl CentolaApp {
                     operation,
                     &self.state.stashes,
                     self.state.conflicts.len(),
+                    conflict_anchor.as_deref(),
                 ),
             });
         }
@@ -2251,9 +2264,7 @@ impl CentolaApp {
                 });
             }
             GraphAction::OpenConflicts => {
-                self.dialogs
-                    .conflict_list
-                    .start(self.state.conflicts.clone());
+                self.reveal_detail = true;
             }
             GraphAction::ContinueOperation => {
                 self.send(Command::ContinueOperation { repo });
@@ -2380,7 +2391,11 @@ impl CentolaApp {
                                     side: ConflictResolution::Theirs,
                                 });
                             }
-                            if ui.small_button("Resolve…").clicked() {
+                            if ui
+                                .small_button("Open…")
+                                .on_hover_text("Open the merge conflict dialog for this file")
+                                .clicked()
+                            {
                                 actions.push(UiAction::LoadConflictSides(conflict.path.clone()));
                             }
                             if ui.small_button("AI fix").clicked() {
@@ -3863,48 +3878,29 @@ mod tests {
     }
 
     #[test]
-    fn the_conflict_graph_status_opens_the_conflict_list() {
+    fn the_conflict_graph_status_reveals_the_detail_panel() {
         let mut workspace = Workspace::default();
         workspace.open_path(PathBuf::from("/tmp/repo"));
         workspace.set_active(0);
         let (mut app, _commands) = app_with_workspace(workspace);
         app.state.repo = Some(repo("/tmp/repo", 7));
-        app.state.conflicts = vec![
-            git_centola_types::ConflictEntry {
-                path: "src/a.rs".to_owned(),
-                status: git_centola_types::StatusEntry {
-                    index: 'U',
-                    worktree: 'U',
-                },
-            },
-            git_centola_types::ConflictEntry {
-                path: "src/b.rs".to_owned(),
-                status: git_centola_types::StatusEntry {
-                    index: 'U',
-                    worktree: 'U',
-                },
-            },
-        ];
 
         app.handle_graph_action(GraphAction::OpenConflicts, &egui::Context::default());
 
-        assert!(app.dialogs.conflict_list.open);
-        assert_eq!(app.dialogs.conflict_list.conflicts.len(), 2);
+        assert!(app.reveal_detail);
     }
 
     #[test]
-    fn choosing_a_conflict_in_the_list_opens_the_resolver() {
+    fn the_detail_panel_conflict_button_opens_the_resolver() {
         let mut workspace = Workspace::default();
         workspace.open_path(PathBuf::from("/tmp/repo"));
         workspace.set_active(0);
         let (mut app, mut commands) = app_with_workspace(workspace);
         app.state.repo = Some(repo("/tmp/repo", 7));
 
-        app.handle_dialog_actions(
-            &egui::Context::default(),
-            vec![DialogAction::OpenConflict {
-                path: "src/a.rs".to_owned(),
-            }],
+        app.apply_actions(
+            vec![UiAction::LoadConflictSides("src/a.rs".to_owned())],
+            None,
         );
 
         assert!(app.dialogs.conflict.open);
@@ -3916,6 +3912,29 @@ mod tests {
                 path: "src/a.rs".to_owned(),
             }
         );
+    }
+
+    #[test]
+    fn revealing_the_detail_panel_activates_the_commit_tab() {
+        let mut workspace = Workspace::default();
+        workspace.open_path(PathBuf::from("/tmp/repo"));
+        workspace.set_active(0);
+        let (mut app, _commands) = app_with_workspace(workspace);
+        let mut dock = default_dock();
+        app.reveal_detail = true;
+
+        app.reveal_detail_panel(&mut dock);
+
+        assert!(!app.reveal_detail);
+        let (node, _) = dock
+            .main_surface()
+            .find_tab(&PanelKind::Commit)
+            .expect("commit tab");
+        let leaf = match &dock.main_surface()[node] {
+            egui_dock::Node::Leaf(leaf) => leaf,
+            _ => panic!("commit tab lives in a leaf"),
+        };
+        assert_eq!(leaf.tabs.get(leaf.active.0), Some(&PanelKind::Commit));
     }
 
     #[test]

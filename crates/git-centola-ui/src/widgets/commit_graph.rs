@@ -97,10 +97,10 @@ impl NodeSpec {
         }
     }
 
-    fn conflict(count: usize) -> Self {
+    fn conflict(count: usize, anchor: Option<&str>) -> Self {
         Self {
             id: "conflict".to_owned(),
-            parents: Vec::new(),
+            parents: anchor.map(|id| vec![id.to_owned()]).unwrap_or_default(),
             kind: GraphNodeKind::Conflict,
             is_merge: false,
             label: format!(
@@ -132,7 +132,7 @@ impl NodeSpec {
 impl GraphLayout {
     #[cfg(test)]
     pub fn from_commits(commits: &[Commit]) -> Self {
-        Self::from_view(commits, None, &[], 0)
+        Self::from_view(commits, None, &[], 0, None)
     }
 
     pub fn from_view(
@@ -140,6 +140,7 @@ impl GraphLayout {
         operation: Option<OperationKind>,
         stashes: &[StashEntry],
         conflict_count: usize,
+        conflict_anchor: Option<&str>,
     ) -> Self {
         let displayed: HashMap<&str, ()> = commits
             .iter()
@@ -153,11 +154,11 @@ impl GraphLayout {
         }
 
         let mut nodes = Vec::with_capacity(commits.len() + stashes.len() + 2);
-        if conflict_count > 0 {
-            nodes.push(NodeSpec::conflict(conflict_count));
-        }
         if let Some(operation) = operation {
             nodes.push(NodeSpec::operation(operation));
+        }
+        if conflict_count > 0 {
+            nodes.push(NodeSpec::conflict(conflict_count, conflict_anchor));
         }
         for commit in commits {
             if let Some(stashes) = anchored.remove(commit.id.as_str()) {
@@ -579,7 +580,7 @@ impl CommitGraph {
                     }
                 }
                 GraphNodeKind::Conflict => {
-                    paint_pseudo_row(ui, rect, row, palette.danger, false);
+                    paint_conflict_row(ui, rect, row, ref_width, graph_width);
                     let label = row.label.clone();
                     response.widget_info(|| {
                         egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone())
@@ -638,7 +639,7 @@ impl CommitGraph {
                 let Some(row) = layout.rows.get(index) else {
                     continue;
                 };
-                if matches!(row.kind, GraphNodeKind::Operation | GraphNodeKind::Conflict) {
+                if row.kind == GraphNodeKind::Operation {
                     continue;
                 }
                 let top = base.top() + (index as f32 - row_start as f32) * ROW_HEIGHT;
@@ -1242,6 +1243,42 @@ fn paint_pseudo_row(
     );
 }
 
+fn paint_conflict_row(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    row: &GraphRow,
+    ref_width: f32,
+    graph_width: f32,
+) {
+    let palette = theme::active_palette(ui);
+    let color = palette.danger;
+    let painter = ui.painter();
+    painter.rect_filled(rect, 2.0, color.gamma_multiply(0.08));
+
+    let graph_left = rect.left() + ref_width;
+    let content_left = graph_left + graph_width + 4.0;
+    let icon_center = pos2(content_left + 9.0, rect.center().y);
+    painter.circle_stroke(icon_center, 7.0, Stroke::new(1.6, color));
+    painter.text(
+        icon_center,
+        Align2::CENTER_CENTER,
+        "!",
+        FontId::proportional(10.0),
+        color,
+    );
+    let text_clip = Rect::from_min_max(
+        pos2(content_left + 24.0, rect.top()),
+        pos2(rect.right() - 4.0, rect.bottom()),
+    );
+    painter.with_clip_rect(text_clip).text(
+        pos2(content_left + 24.0, rect.center().y),
+        Align2::LEFT_CENTER,
+        &row.label,
+        FontId::monospace(12.0),
+        color,
+    );
+}
+
 fn paint_stash_row(
     ui: &mut egui::Ui,
     rect: Rect,
@@ -1490,7 +1527,8 @@ mod tests {
     fn prefixes_the_operation_and_omits_stashes_without_a_loaded_base() {
         let commits = vec![commit("head", &[]), commit("root", &[])];
         let stashes = vec![stash("stash@{0}", "missing", "WIP fixture")];
-        let layout = GraphLayout::from_view(&commits, Some(OperationKind::Rebase), &stashes, 0);
+        let layout =
+            GraphLayout::from_view(&commits, Some(OperationKind::Rebase), &stashes, 0, None);
 
         assert_eq!(layout.rows.len(), 3);
         assert_eq!(layout.rows[0].kind, GraphNodeKind::Operation);
@@ -1507,14 +1545,17 @@ mod tests {
     }
 
     #[test]
-    fn prefixes_a_conflict_status_above_the_operation() {
+    fn places_the_conflict_status_directly_above_its_head() {
         let commits = vec![commit("head", &[])];
-        let layout = GraphLayout::from_view(&commits, Some(OperationKind::Merge), &[], 2);
+        let layout =
+            GraphLayout::from_view(&commits, Some(OperationKind::Merge), &[], 2, Some("head"));
 
         assert_eq!(layout.rows.len(), 3);
-        assert_eq!(layout.rows[0].kind, GraphNodeKind::Conflict);
-        assert_eq!(layout.rows[0].label, "2 merge conflicts");
-        assert_eq!(layout.rows[1].kind, GraphNodeKind::Operation);
+        assert_eq!(layout.rows[0].kind, GraphNodeKind::Operation);
+        assert_eq!(layout.rows[1].kind, GraphNodeKind::Conflict);
+        assert_eq!(layout.rows[1].label, "2 merge conflicts");
+        assert_eq!(layout.rows[1].lane, layout.rows[2].lane);
+        assert_eq!(layout.rows[1].parents, vec![layout.rows[2].lane]);
         assert_eq!(layout.rows[2].kind, GraphNodeKind::Commit);
     }
 
@@ -1523,7 +1564,8 @@ mod tests {
         use egui_kittest::{Harness, kittest::Queryable};
 
         let commits = vec![commit("head", &[])];
-        let layout = GraphLayout::from_view(&commits, Some(OperationKind::Merge), &[], 1);
+        let layout =
+            GraphLayout::from_view(&commits, Some(OperationKind::Merge), &[], 1, Some("head"));
         let mut harness = Harness::builder()
             .with_size([800.0, 300.0])
             .with_step_dt(0.05)
@@ -1561,7 +1603,7 @@ mod tests {
             commit("root", &[]),
         ];
         let stashes = vec![stash("stash@{0}", "base", "WIP fixture")];
-        let layout = GraphLayout::from_view(&commits, None, &stashes, 0);
+        let layout = GraphLayout::from_view(&commits, None, &stashes, 0, None);
 
         assert_eq!(layout.rows.len(), 4);
         assert_eq!(layout.rows[0].kind, GraphNodeKind::Commit);
@@ -1577,7 +1619,7 @@ mod tests {
     fn places_a_stash_directly_above_its_base_when_nothing_else_uses_the_lane() {
         let commits = vec![commit("head", &[])];
         let stashes = vec![stash("stash@{0}", "head", "WIP fixture")];
-        let layout = GraphLayout::from_view(&commits, None, &stashes, 0);
+        let layout = GraphLayout::from_view(&commits, None, &stashes, 0, None);
 
         assert_eq!(layout.rows.len(), 2);
         assert_eq!(layout.rows[0].kind, GraphNodeKind::Stash);
