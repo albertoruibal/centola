@@ -15,12 +15,13 @@ const NODE_RADIUS: f32 = 4.8;
 const GRAPH_PADDING: f32 = 10.0;
 const MIN_ZOOM: f32 = 0.6;
 const MAX_ZOOM: f32 = 2.5;
-const REF_COLUMN_MAX: f32 = 240.0;
-const REF_COLUMN_PADDING: f32 = 8.0;
-const REF_CHIP_GAP: f32 = 4.0;
-const REF_CHIP_HEIGHT: f32 = 16.0;
+const REF_COLUMN_MAX: f32 = 360.0;
+const REF_COLUMN_PADDING: f32 = 12.0;
+const REF_CHIP_GAP: f32 = 6.0;
+const REF_CHIP_HEIGHT: f32 = 20.0;
 const REF_CHIP_MIN_WIDTH: f32 = 24.0;
-const REF_ICON_SIZE: f32 = 11.0;
+const REF_CHIP_FONT_SIZE: f32 = 12.0;
+const REF_ICON_SIZE: f32 = 12.0;
 const REF_ICON_GAP: f32 = 4.0;
 
 const LANE_COLORS: [Color32; 8] = [
@@ -903,22 +904,22 @@ fn reference_chip_width(ctx: &egui::Context, reference: &str) -> f32 {
     let galley = ctx.fonts_mut(|fonts| {
         fonts.layout_no_wrap(
             icons::ref_chip_label(reference).to_owned(),
-            FontId::proportional(10.0),
+            FontId::proportional(REF_CHIP_FONT_SIZE),
             Color32::WHITE,
         )
     });
-    galley.size().x + 10.0 + reference_icon_width(reference)
+    galley.size().x + 16.0 + reference_icon_width(reference)
 }
 
 fn overflow_chip_width(ctx: &egui::Context, hidden: usize) -> f32 {
     let galley = ctx.fonts_mut(|fonts| {
         fonts.layout_no_wrap(
             format!("+{hidden}"),
-            FontId::proportional(10.0),
+            FontId::proportional(REF_CHIP_FONT_SIZE),
             Color32::WHITE,
         )
     });
-    galley.size().x + 10.0
+    galley.size().x + 16.0
 }
 
 fn reference_galley(
@@ -932,7 +933,7 @@ fn reference_galley(
         icons::ref_chip_label(reference),
         0.0,
         egui::TextFormat {
-            font_id: FontId::proportional(10.0),
+            font_id: FontId::proportional(REF_CHIP_FONT_SIZE),
             color,
             ..Default::default()
         },
@@ -1123,7 +1124,7 @@ fn paint_reference_chip(
             egui::StrokeKind::Inside,
         );
     }
-    let mut text_left = chip_rect.min.x + 5.0;
+    let mut text_left = chip_rect.min.x + 8.0;
     if let Some(kind) = icons::ref_icon(reference) {
         let icon_rect = Rect::from_center_size(
             pos2(text_left + REF_ICON_SIZE / 2.0, chip_rect.center().y),
@@ -1133,18 +1134,22 @@ fn paint_reference_chip(
         text_left += REF_ICON_SIZE + REF_ICON_GAP;
     }
     let galley = if elide {
-        let max_text_width = (chip_rect.right() - 5.0 - text_left).max(0.0);
+        let max_text_width = (chip_rect.right() - 8.0 - text_left).max(0.0);
         reference_galley(ctx, reference, color, max_text_width)
     } else {
         ctx.fonts_mut(|fonts| {
             fonts.layout_no_wrap(
                 icons::ref_chip_label(reference).to_owned(),
-                FontId::proportional(10.0),
+                FontId::proportional(REF_CHIP_FONT_SIZE),
                 color,
             )
         })
     };
-    painter.galley(pos2(text_left, chip_rect.min.y + 2.0), galley, color);
+    painter.galley(
+        pos2(text_left, chip_rect.center().y - galley.size().y / 2.0),
+        galley,
+        color,
+    );
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1229,7 +1234,7 @@ fn paint_commit_row(
                     chip_rect.center(),
                     Align2::CENTER_CENTER,
                     format!("+{}", plan.hidden),
-                    FontId::proportional(10.0),
+                    FontId::proportional(REF_CHIP_FONT_SIZE),
                     palette.text_muted,
                 );
                 chips.push(PaintedChip {
