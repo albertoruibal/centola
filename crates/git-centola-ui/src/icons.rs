@@ -951,21 +951,25 @@ pub fn agent_icon(size: f32) -> egui::Atom<'static> {
     })
 }
 
-const AGENT_BUTTON_PADDING: f32 = 4.0;
+const AGENT_BUTTON_WIDTH: f32 = 30.0;
 const AGENT_BUTTON_HEIGHT: f32 = 28.0;
 const AGENT_LOGO_SIZE: f32 = 24.0;
 const AGENT_SPINNER_SIZE: f32 = 16.0;
 const AGENT_ICON_GAP: f32 = 4.0;
 
 /// Toolbar button for the agent window. Reserves room for the spinner next to
-/// the agent mark so a running review never replaces or shifts the mark.
+/// the agent mark so a running review never replaces or shifts the mark. Hover
+/// and click feedback stays on the mark, matching the other toolbar buttons.
 pub fn agent_button(ui: &mut egui::Ui, busy: bool, tooltip: &str) -> Response {
-    let width = AGENT_BUTTON_PADDING * 2.0 + AGENT_LOGO_SIZE + AGENT_ICON_GAP + AGENT_SPINNER_SIZE;
-    let (rect, response) = ui.allocate_exact_size(vec2(width, AGENT_BUTTON_HEIGHT), Sense::click());
+    let width = AGENT_BUTTON_WIDTH + AGENT_ICON_GAP + AGENT_SPINNER_SIZE;
+    let (rect, allocated) =
+        ui.allocate_exact_size(vec2(width, AGENT_BUTTON_HEIGHT), Sense::hover());
+    let button_rect = agent_button_rect(rect);
+    let response = ui.interact(button_rect, allocated.id.with("button"), Sense::click());
     let visuals = ui.style().interact(&response);
     if response.hovered() || response.has_focus() {
         ui.painter()
-            .rect_filled(rect.shrink(2.0), 4.0, visuals.bg_fill);
+            .rect_filled(button_rect.shrink(2.0), 4.0, visuals.bg_fill);
     }
     let (logo_rect, spinner_rect) = agent_button_layout(rect, busy);
     paint_agent_logo(ui.painter(), logo_rect);
@@ -983,16 +987,17 @@ pub fn agent_button(ui: &mut egui::Ui, busy: bool, tooltip: &str) -> Response {
     response.on_hover_text(tooltip)
 }
 
+fn agent_button_rect(rect: Rect) -> Rect {
+    Rect::from_min_size(rect.min, vec2(AGENT_BUTTON_WIDTH, rect.height()))
+}
+
 fn agent_button_layout(rect: Rect, busy: bool) -> (Rect, Option<Rect>) {
-    let logo_center = pos2(
-        rect.left() + AGENT_BUTTON_PADDING + AGENT_LOGO_SIZE / 2.0,
-        rect.center().y,
-    );
-    let logo_rect = Rect::from_center_size(logo_center, Vec2::splat(AGENT_LOGO_SIZE));
+    let button_rect = agent_button_rect(rect);
+    let logo_rect = Rect::from_center_size(button_rect.center(), Vec2::splat(AGENT_LOGO_SIZE));
     let spinner_rect = busy.then(|| {
         Rect::from_center_size(
             pos2(
-                logo_rect.right() + AGENT_ICON_GAP + AGENT_SPINNER_SIZE / 2.0,
+                button_rect.right() + AGENT_ICON_GAP + AGENT_SPINNER_SIZE / 2.0,
                 rect.center().y,
             ),
             Vec2::splat(AGENT_SPINNER_SIZE),
@@ -1095,15 +1100,19 @@ mod tests {
         let rect = Rect::from_min_size(
             pos2(0.0, 0.0),
             vec2(
-                AGENT_BUTTON_PADDING * 2.0 + AGENT_LOGO_SIZE + AGENT_ICON_GAP + AGENT_SPINNER_SIZE,
+                AGENT_BUTTON_WIDTH + AGENT_ICON_GAP + AGENT_SPINNER_SIZE,
                 AGENT_BUTTON_HEIGHT,
             ),
         );
 
+        let button = agent_button_rect(rect);
+        assert_eq!(button.width(), AGENT_BUTTON_WIDTH);
+
         let (logo, spinner) = agent_button_layout(rect, true);
         let spinner = spinner.expect("spinner while busy");
-        assert!(logo.left() >= rect.left() && logo.right() <= rect.right());
-        assert!(spinner.left() >= rect.left() && spinner.right() <= rect.right());
+        assert!(logo.left() >= button.left() && logo.right() <= button.right());
+        assert!(spinner.left() >= button.right());
+        assert!(spinner.right() <= rect.right());
         assert!(logo.right() <= spinner.left());
 
         let (idle_logo, idle_spinner) = agent_button_layout(rect, false);
