@@ -589,7 +589,8 @@ pub fn icon_label(ui: &mut egui::Ui, icon: Icon, text: &str, muted: bool) -> Res
 
 #[cfg(test)]
 mod tests {
-    use super::strip_offset;
+    use super::{strip_offset, window_control};
+    use crate::icons::Icon;
 
     #[test]
     fn offsets_stay_inside_the_overflow_range() {
@@ -601,5 +602,33 @@ mod tests {
     fn offsets_clamp_at_both_ends() {
         assert_eq!(strip_offset(200.0, 120.0, -10.0), (80.0, 0.0));
         assert_eq!(strip_offset(200.0, 120.0, 200.0), (80.0, 80.0));
+    }
+
+    #[test]
+    fn temp_window_control_hover_with_drag_overlay() {
+        use egui_kittest::Harness;
+        let mut harness = Harness::builder()
+            .with_size([400.0, 80.0])
+            .allow_missing_glyphs()
+            .with_accessibility_check(false)
+            .build_ui_state(
+                |ui, state: &mut (bool, Option<egui::Rect>)| {
+                    let _drag = ui.interact(
+                        ui.max_rect(),
+                        egui::Id::unique("bg-drag"),
+                        egui::Sense::click_and_drag(),
+                    );
+                    let wc = window_control(ui, Icon::Close, "Close", true);
+                    state.1 = Some(wc.rect);
+                    state.0 = wc.hovered();
+                },
+                (false, None),
+            );
+        harness.run();
+        let rect = harness.state().1.expect("rect");
+        harness.hover_at(rect.center());
+        harness.run();
+        eprintln!("hovered = {} rect = {rect:?}", harness.state().0);
+        assert!(harness.state().0, "window control not hovered");
     }
 }
