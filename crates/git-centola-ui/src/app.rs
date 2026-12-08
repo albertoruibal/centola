@@ -2818,7 +2818,8 @@ impl CentolaApp {
             let row = ui.horizontal(|ui| {
                 paint_ref_kind_icon(ui, reference.kind);
                 let is_current = current.as_deref() == Some(reference.name.as_str());
-                let _ = ui.selectable_label(is_current, &reference.name);
+                let _ = ui
+                    .selectable_label(is_current, egui::RichText::new(&reference.name).monospace());
             });
             let response = ui.interact(
                 row.response.rect,
@@ -2835,7 +2836,8 @@ impl CentolaApp {
         {
             let row = ui.horizontal(|ui| {
                 paint_ref_kind_icon(ui, reference.kind);
-                ui.monospace(&reference.name);
+                let _ =
+                    ui.selectable_label(false, egui::RichText::new(&reference.name).monospace());
             });
             let response = ui.interact(
                 row.response.rect,
@@ -2868,10 +2870,8 @@ impl CentolaApp {
         for reference in refs.iter().filter(|item| item.kind == RefKind::Tag) {
             let row = ui.horizontal(|ui| {
                 paint_ref_kind_icon(ui, reference.kind);
-                ui.add(
-                    egui::Label::new(egui::RichText::new(&reference.name).monospace())
-                        .selectable(false),
-                );
+                let _ =
+                    ui.selectable_label(false, egui::RichText::new(&reference.name).monospace());
             });
             let response = ui.interact(
                 row.response.rect,
