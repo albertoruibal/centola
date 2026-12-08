@@ -628,6 +628,9 @@ mod tests {
                 index: ' ',
                 worktree: 'M',
             },
+            additions: 0,
+            deletions: 0,
+            binary: false,
         };
         state.apply_event(completed(CommandResult::Status {
             status: RepoStatus {

@@ -329,6 +329,69 @@ async fn status_does_not_rewrite_the_index() {
 }
 
 #[tokio::test]
+async fn status_reports_worktree_line_counts() {
+    let fixture = Fixture::new();
+    fixture.write("README.md", "one\ntwo\nthree\n");
+    git(&fixture.root, &["add", "README.md"]);
+    git(&fixture.root, &["commit", "-m", "Initial commit"]);
+    fixture.write("README.md", "one\nchanged\nthree\nfour\n");
+    fixture.write("notes.txt", "alpha\nbeta\n");
+    fixture.write("staged.txt", "new file\n");
+    fixture.write("image.bin", "abc\0def");
+    git(&fixture.root, &["add", "staged.txt"]);
+
+    let home = tempfile::tempdir().expect("home");
+    let mut backend = backend(home.path());
+    let cancel = CancellationToken::new();
+    let repo = repo_id(
+        backend
+            .execute(
+                Command::OpenRepo {
+                    path: fixture.root.clone(),
+                },
+                &cancel,
+            )
+            .await
+            .expect("open"),
+    );
+    let CommandResult::Status { status } = backend
+        .execute(Command::Status { repo }, &cancel)
+        .await
+        .expect("status")
+    else {
+        panic!("expected status");
+    };
+
+    let file = |path: &str| {
+        status
+            .files
+            .iter()
+            .find(|file| file.path == path)
+            .unwrap_or_else(|| panic!("{path} missing"))
+    };
+    let readme = file("README.md");
+    assert_eq!(
+        (readme.additions, readme.deletions, readme.binary),
+        (2, 1, false)
+    );
+    let notes = file("notes.txt");
+    assert_eq!(
+        (notes.additions, notes.deletions, notes.binary),
+        (2, 0, false)
+    );
+    let staged = file("staged.txt");
+    assert_eq!(
+        (staged.additions, staged.deletions, staged.binary),
+        (1, 0, false)
+    );
+    let image = file("image.bin");
+    assert_eq!(
+        (image.additions, image.deletions, image.binary),
+        (0, 0, true)
+    );
+}
+
+#[tokio::test]
 async fn log_includes_commits_from_diverged_branches() {
     let fixture = Fixture::new();
     fixture.write("README.md", "hello\n");

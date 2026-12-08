@@ -151,7 +151,7 @@ impl Backend {
             }
             Command::Status { repo } => {
                 let info = self.registry.get(repo)?.clone();
-                let status = repo::status(&info.path, cancel).await?;
+                let status = repo::status_with_stats(&info.path, cancel).await?;
                 Ok(CommandResult::Status { status })
             }
             Command::Refs { repo } => {

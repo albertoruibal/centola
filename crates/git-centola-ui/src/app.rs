@@ -3048,14 +3048,38 @@ impl CentolaApp {
                 )
                 .selectable(false),
             );
-            for file in &pending_files {
+            let counts: Vec<ChangeCounts> = pending_files
+                .iter()
+                .map(|file| ChangeCounts {
+                    additions: file.additions,
+                    deletions: file.deletions,
+                    binary: file.binary,
+                })
+                .collect();
+            let widths = change_count_widths(&counts);
+            let font = egui::FontId::new(
+                egui::TextStyle::Body.resolve(ui.style()).size,
+                egui::FontFamily::Monospace,
+            );
+            let palette = theme::active_palette(ui);
+            let base = ui.visuals().text_color();
+            for (file, counts) in pending_files.iter().zip(counts.iter().copied()) {
                 let selected = diff_path.as_deref() == Some(file.path.as_str());
                 let label = format!(
                     "{}{}  {}",
                     file.status.index, file.status.worktree, file.path
                 );
+                let job = change_count_job(
+                    &label,
+                    counts,
+                    widths,
+                    &font,
+                    base,
+                    palette.success,
+                    palette.danger,
+                );
                 if ui
-                    .selectable_label(selected, egui::RichText::new(label).monospace())
+                    .selectable_label(selected, job)
                     .on_hover_text("Open the working tree diff")
                     .clicked()
                 {
@@ -5318,6 +5342,9 @@ mod tests {
                     index: ' ',
                     worktree: 'M',
                 },
+                additions: 3,
+                deletions: 1,
+                binary: false,
             }],
             ..git_centola_types::RepoStatus::default()
         });
@@ -5337,7 +5364,7 @@ mod tests {
 
         assert!(harness.query_by_label("Pending changes (1)").is_some());
         assert!(harness.query_by_label("Diff").is_none());
-        harness.get_by_label(" M  src/a.rs").click();
+        harness.get_by_label("+3 -1  M  src/a.rs").click();
         harness.run();
 
         assert_eq!(

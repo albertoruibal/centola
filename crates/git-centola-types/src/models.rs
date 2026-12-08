@@ -51,6 +51,12 @@ pub struct StatusFile {
     #[serde(default)]
     pub old_path: Option<String>,
     pub status: StatusEntry,
+    #[serde(default)]
+    pub additions: u32,
+    #[serde(default)]
+    pub deletions: u32,
+    #[serde(default)]
+    pub binary: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -279,6 +279,9 @@ fn commit_dialog_stays_the_same_size_across_frames() {
             index: ' ',
             worktree: 'M',
         },
+        additions: 0,
+        deletions: 0,
+        binary: false,
     }]);
     dialog.load_diff(
         "src/main.rs".to_owned(),
@@ -320,6 +323,9 @@ fn commit_dialog_hides_generate_with_ai_when_disabled() {
             index: ' ',
             worktree: 'M',
         },
+        additions: 0,
+        deletions: 0,
+        binary: false,
     }]);
     let mut harness = Harness::builder()
         .with_size([1000.0, 800.0])
