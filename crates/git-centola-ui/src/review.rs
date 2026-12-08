@@ -858,6 +858,14 @@ impl AgentWindowState {
         diff: &mut DiffViewer,
         response: &mut AgentWindowResponse,
     ) -> bool {
+        let reserve = agent_wants_arrows(
+            ui,
+            &self.dock,
+            &self.sessions,
+            AGENT_TAB_SPACING,
+            AGENT_TAB_GUTTER,
+        )
+        .unwrap_or(false);
         let mut dock = std::mem::replace(&mut self.dock, DockState::new(Vec::new()));
         dock.translations.accessibility.add_button = "Saved sessions".to_owned();
         let order_before: Vec<AgentKey> = dock.main_surface().tabs().copied().collect();
@@ -872,7 +880,7 @@ impl AgentWindowState {
             };
             DockArea::new(&mut dock)
                 .id(egui::Id::unique("agent-session-dock"))
-                .style(agent_dock_style(ui))
+                .style(agent_dock_style(ui, reserve))
                 .allowed_splits(AllowedSplits::None)
                 .show_add_buttons(true)
                 .show_add_popup(false)
@@ -885,6 +893,7 @@ impl AgentWindowState {
             (viewer.open_saved, std::mem::take(&mut viewer.actions))
         };
         self.dock = dock;
+        agent_tab_arrows(ui, &mut self.dock, &self.sessions, reserve);
         let order_after = self.session_order();
         let removed: Vec<AgentKey> = order_before
             .iter()
@@ -1068,10 +1077,185 @@ impl AgentWindowState {
     }
 }
 
+/// Width of the reserved strips at both ends of the Axente tab bar when the
+/// session tabs overflow. Arrows are drawn inside these strips, so they never
+/// cover a tab.
+const AGENT_TAB_GUTTER: f32 = crate::workspace::SIDEBAR_TAB_GUTTER as f32;
+const AGENT_TAB_SPACING: f32 = 4.0;
+
+/// Whether the agent session tabs overflow and can fit the reserved arrow
+/// gutters. Returns `None` until the dock has been laid out at least once.
+fn agent_wants_arrows(
+    ui: &egui::Ui,
+    dock: &DockState<AgentKey>,
+    sessions: &[AgentSession],
+    spacing: f32,
+    gutter: f32,
+) -> Option<bool> {
+    let mut seen = false;
+    let mut wants = false;
+    for node in dock.main_surface().iter() {
+        let egui_dock::Node::Leaf(leaf) = node else {
+            continue;
+        };
+        if leaf.tab_bar_hidden || leaf.rect.width() <= 0.0 {
+            continue;
+        }
+        seen = true;
+        let content_width = agent_content_width(ui, sessions, &leaf.tabs, spacing);
+        let full_width = leaf.rect.width() - 12.0;
+        let usable = leaf.rect.width() - 2.0 * gutter;
+        wants |= content_width > full_width + 0.5 && usable > 40.0;
+    }
+    seen.then_some(wants)
+}
+
+fn agent_content_width(
+    ui: &egui::Ui,
+    sessions: &[AgentSession],
+    tabs: &[AgentKey],
+    spacing: f32,
+) -> f32 {
+    let mut width = 0.0;
+    for (index, key) in tabs.iter().enumerate() {
+        if index > 0 {
+            width += spacing;
+        }
+        let label = sessions
+            .iter()
+            .find(|session| session.id == *key)
+            .map(|session| {
+                if session.running_job_id().is_some() {
+                    format!("● {}", session.tab_label())
+                } else {
+                    session.tab_label()
+                }
+            })
+            .unwrap_or_default();
+        let galley = egui::WidgetText::from(label).into_galley(
+            ui,
+            None,
+            f32::INFINITY,
+            egui::TextStyle::Button,
+        );
+        width += galley.size().x + 16.0 + 24.0;
+    }
+    width
+}
+
+/// Paint the left/right chevrons over the reserved gutters of the agent tab
+/// bar, mirroring the main window's sidebar arrows.
+fn agent_tab_arrows(
+    ui: &mut egui::Ui,
+    dock: &mut DockState<AgentKey>,
+    sessions: &[AgentSession],
+    reserve: bool,
+) {
+    let style = agent_dock_style(ui, reserve);
+    let margin = style.tab_bar.inner_margin.left as f32;
+    let spacing = style.tab.spacing;
+    let bar_height = (style.tab_bar.height
+        - style.tab_bar.inner_margin.top as f32
+        - style.tab_bar.inner_margin.bottom as f32)
+        .max(0.0);
+    let bar_top = style.tab_bar.inner_margin.top as f32;
+    let gutter = AGENT_TAB_GUTTER;
+    let mut any_wants = false;
+
+    for (position, node) in dock.main_surface_mut().iter_mut().enumerate() {
+        let egui_dock::Node::Leaf(leaf) = node else {
+            continue;
+        };
+        if leaf.tab_bar_hidden || leaf.rect.width() <= 0.0 {
+            continue;
+        }
+
+        let content_width = agent_content_width(ui, sessions, &leaf.tabs, spacing);
+        let full_width = (leaf.rect.width() - 12.0).max(0.0);
+        let usable = leaf.rect.width() - 2.0 * gutter;
+        let wants = content_width > full_width + 0.5 && usable > 40.0;
+        any_wants |= wants;
+        if content_width <= full_width + 0.5 {
+            leaf.scroll = 0.0;
+            continue;
+        }
+        if !reserve || !wants {
+            continue;
+        }
+
+        let (inner, left_rect, right_rect) = agent_arrow_rects(
+            leaf.rect,
+            margin,
+            crate::widgets::controls::TAB_SCROLL_ARROW_WIDTH,
+            leaf.rect.min.y + bar_top,
+            bar_height,
+        );
+        let available = inner.width().max(1.0);
+        let overflow = (content_width - available).max(0.0);
+        leaf.scroll = leaf.scroll.clamp(-overflow, 0.0);
+
+        let arrow = crate::widgets::controls::TAB_SCROLL_ARROW_WIDTH;
+        let step = (available * 0.8).max(arrow);
+        let id = egui::Id::unique(("agent-tabs", position));
+        if crate::widgets::controls::tab_scroll_arrow(
+            ui,
+            id.with("left"),
+            left_rect,
+            crate::icons::Icon::ChevronLeft,
+            "Scroll agent tabs left",
+            leaf.scroll < -0.5,
+        )
+        .clicked()
+        {
+            leaf.scroll = (leaf.scroll + step).min(0.0);
+        }
+        if crate::widgets::controls::tab_scroll_arrow(
+            ui,
+            id.with("right"),
+            right_rect,
+            crate::icons::Icon::ChevronRight,
+            "Scroll agent tabs right",
+            leaf.scroll > -overflow + 0.5,
+        )
+        .clicked()
+        {
+            leaf.scroll = (leaf.scroll - step).max(-overflow);
+        }
+    }
+    if reserve != any_wants {
+        ui.ctx().request_repaint();
+    }
+}
+
+/// Inner tab-bar rect plus the two arrow rects, which sit in the reserved
+/// gutters outside the inner rect so they never cover a tab.
+fn agent_arrow_rects(
+    leaf: egui::Rect,
+    gutter: f32,
+    arrow: f32,
+    top: f32,
+    height: f32,
+) -> (egui::Rect, egui::Rect, egui::Rect) {
+    let inner = egui::Rect::from_min_max(
+        egui::pos2(leaf.min.x + gutter, top),
+        egui::pos2(leaf.max.x - gutter, top + height),
+    );
+    let offset = ((gutter - arrow) / 2.0).max(0.0);
+    let left = egui::Rect::from_min_size(
+        egui::pos2(leaf.min.x + offset, top),
+        egui::vec2(arrow, height),
+    );
+    let right = egui::Rect::from_min_size(
+        egui::pos2(leaf.max.x - gutter + offset, top),
+        egui::vec2(arrow, height),
+    );
+    (inner, left, right)
+}
+
 /// Dock styling for the tabs inside the Axente dialog: the tab bar and tab
 /// bodies use the dialog background so the dock does not punch a canvas-colored
 /// hole through the window.
-fn agent_dock_style(ui: &egui::Ui) -> egui_dock::Style {
+fn agent_dock_style(ui: &egui::Ui, reserve_tab_arrows: bool) -> egui_dock::Style {
     let palette = theme::active_palette(ui);
     let mut style = egui_dock::Style::from_egui(ui.style().as_ref());
     style.main_surface_border_stroke = egui::Stroke::NONE;
@@ -1084,9 +1268,14 @@ fn agent_dock_style(ui: &egui::Ui) -> egui_dock::Style {
 
     style.tab_bar.bg_fill = palette.overlay;
     style.tab_bar.height = 32.0;
+    let side_margin = if reserve_tab_arrows {
+        AGENT_TAB_GUTTER as i8
+    } else {
+        8
+    };
     style.tab_bar.inner_margin = egui::Margin {
-        left: 8,
-        right: 8,
+        left: side_margin,
+        right: side_margin,
         top: 2,
         bottom: 0,
     };
@@ -1119,7 +1308,7 @@ fn agent_dock_style(ui: &egui::Ui) -> egui_dock::Style {
     style.tab.inactive_with_kb_focus = inactive;
     style.tab.hovered = hovered.clone();
     style.tab.focused_with_kb_focus = hovered;
-    style.tab.spacing = 4.0;
+    style.tab.spacing = AGENT_TAB_SPACING;
     style.tab.minimum_width = None;
     style.tab.hline_below_active_tab_name = false;
     style.tab.tab_body = egui_dock::TabBodyStyle {
@@ -2073,11 +2262,57 @@ mod tests {
     fn the_agent_dock_uses_the_dialog_background() {
         egui::__run_test_ui(|ui| {
             let palette = crate::theme::active_palette(ui);
-            let style = agent_dock_style(ui);
+            let style = agent_dock_style(ui, false);
             assert_eq!(style.tab_bar.bg_fill, palette.overlay);
             assert_eq!(style.tab.tab_body.bg_fill, palette.overlay);
             assert_eq!(style.tab.inactive.bg_fill, palette.overlay);
+            assert_eq!(style.tab_bar.inner_margin.left, 8);
+            let reserved = agent_dock_style(ui, true);
+            assert_eq!(reserved.tab_bar.inner_margin.left, AGENT_TAB_GUTTER as i8);
         });
+    }
+
+    #[test]
+    fn agent_session_tabs_scroll_with_arrows_instead_of_a_scroll_bar() {
+        use egui_kittest::{Harness, kittest::Queryable};
+
+        let mut window = AgentWindowState::default();
+        for index in 0..12 {
+            window.add_session(AgentSession::with_job(
+                RepoId(1),
+                changes(7 + index),
+                job(&format!("session-{index}")),
+            ));
+        }
+        let mut harness = Harness::builder()
+            .with_size([1000.0, 700.0])
+            .allow_missing_glyphs()
+            .with_accessibility_check(false)
+            .build_ui_state(
+                |ui, state: &mut (AgentWindowState, DiffViewer)| {
+                    let _ = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+                },
+                (window, DiffViewer::default()),
+            );
+        harness.run_steps(2);
+
+        harness.get_by_label("Scroll agent tabs right").click();
+        harness.run_steps(2);
+
+        let scroll = harness
+            .state()
+            .0
+            .dock
+            .main_surface()
+            .iter()
+            .find_map(|node| match node {
+                egui_dock::Node::Leaf(leaf) => Some(leaf.scroll),
+                _ => None,
+            });
+        assert!(
+            scroll.is_some_and(|scroll| scroll < 0.0),
+            "the agent right arrow did not scroll the session tabs"
+        );
     }
 
     #[test]
