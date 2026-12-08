@@ -2721,7 +2721,12 @@ impl CentolaApp {
                 });
             } else {
                 let comment = ui.add(
-                    egui::Label::new(egui::RichText::new(&details.commit.summary).strong()).wrap(),
+                    egui::Label::new(
+                        egui::RichText::new(&details.commit.summary)
+                            .strong()
+                            .size(15.0),
+                    )
+                    .wrap(),
                 );
                 theme::context_menu(&comment, |ui| {
                     theme::menu_title(ui, format!("Commit {}", details.commit.short_id));
