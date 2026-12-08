@@ -728,7 +728,7 @@ fn show_unified_hunk(
             *change_index += 1;
             continue;
         }
-        let job = line_job(line, Gutter::Both, language, palette, base, font);
+        let job = line_job(line, Gutter::Unified, language, palette, base, font);
         ui.add(egui::Label::new(job).wrap_mode(egui::TextWrapMode::Extend));
         index += 1;
     }
@@ -753,7 +753,7 @@ fn show_change_block(
 
     if removed.is_empty() || added.is_empty() {
         for line in block {
-            let job = line_job(line, Gutter::Both, language, palette, base, font);
+            let job = line_job(line, Gutter::Unified, language, palette, base, font);
             ui.add(egui::Label::new(job).wrap_mode(egui::TextWrapMode::Extend));
         }
         return;
@@ -766,7 +766,7 @@ fn show_change_block(
                 old.text.as_str(),
                 new.text.as_str(),
                 WordSide::Removed,
-                Gutter::Both,
+                Gutter::Unified,
                 base,
                 font,
             );
@@ -776,16 +776,16 @@ fn show_change_block(
                 old.text.as_str(),
                 new.text.as_str(),
                 WordSide::Added,
-                Gutter::Both,
+                Gutter::Unified,
                 base,
                 font,
             );
             ui.add(egui::Label::new(new_job).wrap_mode(egui::TextWrapMode::Extend));
         } else if let Some(old) = removed.get(offset) {
-            let job = line_job(old, Gutter::Both, language, palette, base, font);
+            let job = line_job(old, Gutter::Unified, language, palette, base, font);
             ui.add(egui::Label::new(job).wrap_mode(egui::TextWrapMode::Extend));
         } else if let Some(new) = added.get(offset) {
-            let job = line_job(new, Gutter::Both, language, palette, base, font);
+            let job = line_job(new, Gutter::Unified, language, palette, base, font);
             ui.add(egui::Label::new(job).wrap_mode(egui::TextWrapMode::Extend));
         }
     }
@@ -935,6 +935,7 @@ enum Gutter {
     Both,
     Old,
     New,
+    Unified,
 }
 
 fn append_gutter(
@@ -964,6 +965,7 @@ fn append_gutter(
         }
         Gutter::Old => push(line.old_no),
         Gutter::New => push(line.new_no),
+        Gutter::Unified => push(line.new_no.or(line.old_no)),
     }
 }
 
@@ -1500,6 +1502,52 @@ mod tests {
                 "changed rows should be highlighted"
             );
         }
+    }
+
+    #[test]
+    fn unified_view_shows_one_line_number_column() {
+        let palette = HighlightPalette::for_visuals(&egui::Visuals::dark());
+        let font = FontId::monospace(12.0);
+        let base = Color32::from_rgb(232, 236, 242);
+        let line = |kind, old_no, new_no, text: &str| DiffLine {
+            kind,
+            old_no,
+            new_no,
+            text: text.to_owned(),
+        };
+
+        let context = line(LineKind::Context, Some(7), Some(7), "same");
+        let job = line_job(
+            &context,
+            Gutter::Unified,
+            Language::Plain,
+            &palette,
+            base,
+            &font,
+        );
+        assert_eq!(job.text.matches("    7").count(), 1);
+
+        let removed = line(LineKind::Del, Some(8), None, "old");
+        let job = line_job(
+            &removed,
+            Gutter::Unified,
+            Language::Plain,
+            &palette,
+            base,
+            &font,
+        );
+        assert_eq!(job.text.matches("    8").count(), 1);
+
+        let added = line(LineKind::Add, None, Some(9), "new");
+        let job = line_job(
+            &added,
+            Gutter::Unified,
+            Language::Plain,
+            &palette,
+            base,
+            &font,
+        );
+        assert_eq!(job.text.matches("    9").count(), 1);
     }
 
     #[test]
