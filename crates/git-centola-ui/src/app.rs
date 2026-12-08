@@ -1870,10 +1870,13 @@ impl CentolaApp {
                         bottom: 3,
                     })
                     .show(ui, |ui| {
-                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                            let (icon_rect, _) = ui
-                                .allocate_exact_size(egui::vec2(15.0, 15.0), egui::Sense::hover());
-                            icons::paint(ui.painter(), icon_rect, Icon::Search, palette.text_faint);
+                        ui.horizontal(|ui| {
+                            if !self.state.search.is_empty()
+                                && icons::small_button(ui, Icon::Close, "Clear search", true)
+                                    .clicked()
+                            {
+                                self.state.search.clear();
+                            }
                             ui.add(
                                 egui::TextEdit::singleline(&mut self.state.search)
                                     .frame(egui::Frame::NONE)
@@ -1882,12 +1885,9 @@ impl CentolaApp {
                                     .hint_text("Search commits")
                                     .desired_width(160.0),
                             );
-                            if !self.state.search.is_empty()
-                                && icons::small_button(ui, Icon::Close, "Clear search", true)
-                                    .clicked()
-                            {
-                                self.state.search.clear();
-                            }
+                            let (icon_rect, _) = ui
+                                .allocate_exact_size(egui::vec2(15.0, 15.0), egui::Sense::hover());
+                            icons::paint(ui.painter(), icon_rect, Icon::Search, palette.text_faint);
                         });
                     });
 
