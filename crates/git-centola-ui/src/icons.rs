@@ -27,6 +27,9 @@ pub enum Icon {
     Plus,
     Play,
     Pause,
+    WindowMinimize,
+    WindowMaximize,
+    WindowRestore,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -793,6 +796,27 @@ pub fn paint(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
                 vec![pos2(mid_x + offset, top), pos2(mid_x + offset, bottom)],
                 Stroke::new(stroke.width + 0.8, stroke.color),
             ));
+        }
+        Icon::WindowMinimize => {
+            painter.add(Shape::line(
+                vec![pos2(left + 1.0, mid_y), pos2(right - 1.0, mid_y)],
+                stroke,
+            ));
+        }
+        Icon::WindowMaximize => {
+            painter.rect_stroke(area, 1.5, stroke, egui::StrokeKind::Inside);
+        }
+        Icon::WindowRestore => {
+            let back = Rect::from_min_max(
+                pos2(left + area.width() * 0.18, top),
+                pos2(right, bottom - area.height() * 0.18),
+            );
+            painter.rect_stroke(back, 1.5, stroke, egui::StrokeKind::Inside);
+            let front = Rect::from_min_max(
+                pos2(left, top + area.height() * 0.18),
+                pos2(right - area.width() * 0.18, bottom),
+            );
+            painter.rect_stroke(front, 1.5, stroke, egui::StrokeKind::Inside);
         }
     }
 }

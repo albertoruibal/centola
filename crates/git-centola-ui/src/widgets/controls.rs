@@ -515,6 +515,34 @@ pub fn compact_icon_button(
     response.on_hover_text(tooltip)
 }
 
+/// A flush title-bar button for minimize, maximize/restore, and close.
+///
+/// The close button gets the danger treatment so it reads as destructive
+/// even when the rest of the title bar is themed lightly.
+pub fn window_control(ui: &mut egui::Ui, icon: Icon, tooltip: &str, danger: bool) -> Response {
+    let palette = active_palette(ui);
+    let (rect, response) = ui.allocate_exact_size(vec2(46.0, 30.0), Sense::click());
+    if response.hovered() || response.has_focus() {
+        let fill = if danger {
+            palette.danger
+        } else {
+            palette.hover
+        };
+        ui.painter()
+            .rect_filled(rect.shrink2(vec2(2.0, 1.0)), CornerRadius::same(4), fill);
+    }
+    let color = if (response.hovered() || response.has_focus()) && danger {
+        palette.on_danger()
+    } else if response.hovered() || response.has_focus() {
+        palette.text
+    } else {
+        palette.text_muted
+    };
+    icons::paint(ui.painter(), rect, icon, color);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tooltip));
+    response.on_hover_text(tooltip)
+}
+
 pub fn palette(ui: &egui::Ui) -> &'static Palette {
     active_palette(ui)
 }

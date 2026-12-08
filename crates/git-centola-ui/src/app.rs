@@ -45,6 +45,140 @@ use crate::workspace::{
 const REFRESH_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(100);
 const ACTIVITY_POLL_SECONDS: f64 = 0.75;
 
+/// Height of the controls inside the combined title bar / toolbar row.
+const TITLE_BAR_CONTENT_HEIGHT: f32 = 30.0;
+/// Vertical padding around the combined title bar / toolbar row.
+const TITLE_BAR_VERTICAL_MARGIN: i8 = 5;
+/// Left inset reserved by macOS for the native traffic-light buttons.
+const MACOS_TRAFFIC_LIGHTS_INSET: f32 = 78.0;
+/// Thickness of the invisible resize handles around an undecorated window.
+const WINDOW_RESIZE_BORDER: f32 = 5.0;
+
+#[derive(Clone, Copy)]
+struct ResizeBand {
+    rect: egui::Rect,
+    direction: egui::ResizeDirection,
+    cursor: egui::CursorIcon,
+}
+
+/// Edge and corner hit regions for resizing an undecorated window.
+///
+/// The bands do not overlap, so a pointer near a corner only resolves to the
+/// diagonal direction instead of both the edge and the corner.
+fn resize_bands(rect: egui::Rect, border: f32) -> Vec<ResizeBand> {
+    let mut bands = Vec::with_capacity(8);
+    if rect.width() <= border * 2.0 || rect.height() <= border * 2.0 {
+        return bands;
+    }
+    let left = rect.left();
+    let right = rect.right();
+    let top = rect.top();
+    let bottom = rect.bottom();
+    let inner_left = left + border;
+    let inner_right = right - border;
+    let inner_top = top + border;
+    let inner_bottom = bottom - border;
+
+    let edge_rect = |min: egui::Pos2, max: egui::Pos2| egui::Rect::from_min_max(min, max);
+    bands.extend([
+        ResizeBand {
+            rect: edge_rect(
+                egui::pos2(inner_left, top),
+                egui::pos2(inner_right, inner_top),
+            ),
+            direction: egui::ResizeDirection::North,
+            cursor: egui::CursorIcon::ResizeVertical,
+        },
+        ResizeBand {
+            rect: edge_rect(
+                egui::pos2(inner_left, inner_bottom),
+                egui::pos2(inner_right, bottom),
+            ),
+            direction: egui::ResizeDirection::South,
+            cursor: egui::CursorIcon::ResizeVertical,
+        },
+        ResizeBand {
+            rect: edge_rect(
+                egui::pos2(left, inner_top),
+                egui::pos2(inner_left, inner_bottom),
+            ),
+            direction: egui::ResizeDirection::West,
+            cursor: egui::CursorIcon::ResizeHorizontal,
+        },
+        ResizeBand {
+            rect: edge_rect(
+                egui::pos2(inner_right, inner_top),
+                egui::pos2(right, inner_bottom),
+            ),
+            direction: egui::ResizeDirection::East,
+            cursor: egui::CursorIcon::ResizeHorizontal,
+        },
+        ResizeBand {
+            rect: edge_rect(
+                egui::pos2(right - border, top),
+                egui::pos2(right, top + border),
+            ),
+            direction: egui::ResizeDirection::NorthEast,
+            cursor: egui::CursorIcon::ResizeNeSw,
+        },
+        ResizeBand {
+            rect: edge_rect(
+                egui::pos2(left, top),
+                egui::pos2(left + border, top + border),
+            ),
+            direction: egui::ResizeDirection::NorthWest,
+            cursor: egui::CursorIcon::ResizeNwSe,
+        },
+        ResizeBand {
+            rect: edge_rect(
+                egui::pos2(right - border, bottom - border),
+                egui::pos2(right, bottom),
+            ),
+            direction: egui::ResizeDirection::SouthEast,
+            cursor: egui::CursorIcon::ResizeNwSe,
+        },
+        ResizeBand {
+            rect: edge_rect(
+                egui::pos2(left, bottom - border),
+                egui::pos2(left + border, bottom),
+            ),
+            direction: egui::ResizeDirection::SouthWest,
+            cursor: egui::CursorIcon::ResizeNeSw,
+        },
+    ]);
+    bands
+}
+
+/// Draw invisible resize handles over the outer few pixels of the window.
+fn show_resize_handles(ctx: &egui::Context, rect: egui::Rect, enabled: bool) {
+    if !enabled {
+        return;
+    }
+    for (index, band) in resize_bands(rect, WINDOW_RESIZE_BORDER)
+        .into_iter()
+        .enumerate()
+    {
+        let area_id = egui::Id::unique(("centola-window-resize-handle", index));
+        egui::Area::new(area_id)
+            .order(egui::Order::Foreground)
+            .fixed_pos(band.rect.min)
+            .movable(false)
+            .constrain(false)
+            .interactable(true)
+            .show(ctx, |ui| {
+                ui.set_min_size(band.rect.size());
+                let response = ui.interact(band.rect, area_id.with("drag"), egui::Sense::drag());
+                if response.hovered() {
+                    ui.ctx().set_cursor_icon(band.cursor);
+                }
+                if response.drag_started_by(egui::PointerButton::Primary) {
+                    ui.ctx()
+                        .send_viewport_cmd(egui::ViewportCommand::BeginResize(band.direction));
+                }
+            });
+    }
+}
+
 fn same_path(left: &std::path::Path, right: &std::path::Path) -> bool {
     if left == right {
         return true;
@@ -1975,9 +2109,42 @@ impl CentolaApp {
                         .is_some_and(|pos| ui.max_rect().contains(pos))
             });
 
+        let viewport = ui.ctx().input(|input| input.viewport().clone());
+        let maximized = viewport.maximized.unwrap_or(false);
+        let fullscreen = viewport.fullscreen.unwrap_or(false);
+        let drag_response = ui.interact(
+            ui.max_rect(),
+            egui::Id::unique("centola-title-bar-drag"),
+            egui::Sense::click_and_drag(),
+        );
+
         ui.horizontal(|ui| {
-            ui.set_min_height(30.0);
+            ui.set_min_height(TITLE_BAR_CONTENT_HEIGHT);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if !cfg!(target_os = "macos") {
+                    if controls::window_control(ui, Icon::Close, "Close", true).clicked() {
+                        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                    let (maximize_icon, maximize_tooltip) = if maximized {
+                        (Icon::WindowRestore, "Restore")
+                    } else {
+                        (Icon::WindowMaximize, "Maximize")
+                    };
+                    if controls::window_control(ui, maximize_icon, maximize_tooltip, false)
+                        .clicked()
+                    {
+                        ui.ctx()
+                            .send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
+                    }
+                    if controls::window_control(ui, Icon::WindowMinimize, "Minimize", false)
+                        .clicked()
+                    {
+                        ui.ctx()
+                            .send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+                    }
+                    ui.add_space(6.0);
+                }
+
                 if icons::button(ui, Icon::Settings, "Settings", true).clicked() {
                     self.open_settings();
                 }
@@ -2050,7 +2217,12 @@ impl CentolaApp {
                     });
 
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    ui.add_space(8.0);
+                    let inset = if cfg!(target_os = "macos") {
+                        MACOS_TRAFFIC_LIGHTS_INSET
+                    } else {
+                        8.0
+                    };
+                    ui.add_space(inset);
                     let (logo_rect, logo_response) =
                         ui.allocate_exact_size(egui::vec2(24.0, 24.0), egui::Sense::click());
                     icons::paint_logo(ui.painter(), logo_rect);
@@ -2076,6 +2248,18 @@ impl CentolaApp {
                 });
             });
         });
+
+        if !fullscreen {
+            if drag_response.drag_started_by(egui::PointerButton::Primary) {
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
+            }
+            if drag_response.double_clicked_by(egui::PointerButton::Primary)
+                && !drag_response.dragged()
+            {
+                ui.ctx()
+                    .send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
+            }
+        }
 
         if refresh {
             self.refresh();
@@ -4406,11 +4590,16 @@ fn icon_label(icon: Icon) -> &'static str {
         Icon::Plus => "➕",
         Icon::Play => "▶",
         Icon::Pause => "⏸",
+        Icon::WindowMinimize => "−",
+        Icon::WindowMaximize => "□",
+        Icon::WindowRestore => "❐",
     }
 }
 
 impl eframe::App for CentolaApp {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        #[cfg(not(target_os = "macos"))]
+        let _ = frame;
         if let Some(theme) = self.pending_theme.take() {
             theme::apply(ui.ctx(), theme);
         }
@@ -4421,20 +4610,30 @@ impl eframe::App for CentolaApp {
         self.graph.ai_available = self.ai_available;
 
         let palette = theme::active_palette(ui);
-        egui::Panel::top("toolbar")
+        let _title_bar = egui::Panel::top("toolbar")
             .frame(
                 egui::Frame::new()
                     .fill(palette.canvas)
                     .inner_margin(egui::Margin {
                         left: 0,
-                        right: 10,
-                        top: 5,
-                        bottom: 5,
+                        right: if cfg!(target_os = "macos") { 10 } else { 0 },
+                        top: TITLE_BAR_VERTICAL_MARGIN,
+                        bottom: TITLE_BAR_VERTICAL_MARGIN,
                     }),
             )
             .show(ui, |ui| {
                 self.toolbar(ui);
             });
+
+        #[cfg(target_os = "macos")]
+        {
+            frame.set_traffic_lights_position(
+                ui.ctx(),
+                egui::Rangef::new(0.0, _title_bar.response.rect.height()),
+                12.0,
+            );
+        }
+
         egui::Panel::bottom("status-bar")
             .frame(
                 egui::Frame::new()
@@ -4457,6 +4656,12 @@ impl eframe::App for CentolaApp {
                     self.repo_tab_dock(ui);
                 }
             });
+
+        let viewport = ui.ctx().input(|input| input.viewport().clone());
+        let custom_resize = !cfg!(target_os = "macos")
+            && !viewport.maximized.unwrap_or(false)
+            && !viewport.fullscreen.unwrap_or(false);
+        show_resize_handles(ui.ctx(), ui.ctx().content_rect(), custom_resize);
 
         let ctx = ui.ctx().clone();
         let agent_repo = self.repo_id();
@@ -4507,13 +4712,32 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         return Ok(());
     }
 
+    #[allow(unused_mut)]
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_inner_size([1280.0, 820.0])
+        .with_min_inner_size([960.0, 600.0])
+        .with_title(host::APP_NAME)
+        .with_app_id(host::APP_ID)
+        .with_icon(host::window_icon());
+
+    // Windows/Linux get fully custom chrome. macOS keeps its native traffic
+    // lights, but lets the content extend into a transparent title bar.
+    #[cfg(not(target_os = "macos"))]
+    {
+        viewport = viewport.with_decorations(false);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        viewport = viewport
+            .with_fullsize_content_view(true)
+            .with_titlebar_shown(false)
+            .with_title_shown(false)
+            .with_titlebar_buttons_shown(true)
+            .with_movable_by_background(false);
+    }
+
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1280.0, 820.0])
-            .with_min_inner_size([960.0, 600.0])
-            .with_title(host::APP_NAME)
-            .with_app_id(host::APP_ID)
-            .with_icon(host::window_icon()),
+        viewport,
         ..Default::default()
     };
     let creator = Box::new(
@@ -4656,6 +4880,53 @@ fn worktree_state_text(worktree: &WorktreeInfo, palette: &theme::Palette) -> egu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resize_bands_cover_each_edge_and_corner() {
+        let rect = egui::Rect::from_min_size(egui::pos2(10.0, 20.0), egui::vec2(800.0, 600.0));
+        let bands = resize_bands(rect, 5.0);
+
+        let direction_at = |pos| {
+            bands
+                .iter()
+                .find(|band| band.rect.contains(pos))
+                .map(|band| band.direction)
+        };
+
+        assert_eq!(
+            direction_at(egui::pos2(400.0, 22.0)),
+            Some(egui::ResizeDirection::North)
+        );
+        assert_eq!(
+            direction_at(egui::pos2(400.0, 618.0)),
+            Some(egui::ResizeDirection::South)
+        );
+        assert_eq!(
+            direction_at(egui::pos2(12.0, 300.0)),
+            Some(egui::ResizeDirection::West)
+        );
+        assert_eq!(
+            direction_at(egui::pos2(808.0, 300.0)),
+            Some(egui::ResizeDirection::East)
+        );
+        assert_eq!(
+            direction_at(egui::pos2(12.0, 22.0)),
+            Some(egui::ResizeDirection::NorthWest)
+        );
+        assert_eq!(
+            direction_at(egui::pos2(808.0, 22.0)),
+            Some(egui::ResizeDirection::NorthEast)
+        );
+        assert_eq!(
+            direction_at(egui::pos2(12.0, 618.0)),
+            Some(egui::ResizeDirection::SouthWest)
+        );
+        assert_eq!(
+            direction_at(egui::pos2(808.0, 618.0)),
+            Some(egui::ResizeDirection::SouthEast)
+        );
+        assert_eq!(direction_at(egui::pos2(400.0, 300.0)), None);
+    }
 
     fn app_with_workspace(workspace: Workspace) -> (CentolaApp, mpsc::Receiver<CommandEnvelope>) {
         let (commands, command_rx) = mpsc::channel(64);
