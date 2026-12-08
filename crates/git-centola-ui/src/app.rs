@@ -766,6 +766,14 @@ impl CentolaApp {
         self.state.repo.as_ref().map(|repo| repo.id)
     }
 
+    fn pending_changes(&self) -> usize {
+        self.state
+            .status
+            .as_ref()
+            .filter(|status| !status.clean)
+            .map_or(0, |status| status.files.len())
+    }
+
     fn in_flight_action(&self) -> Option<String> {
         let active_repo = self.repo_id();
         self.pending
@@ -2145,7 +2153,8 @@ impl CentolaApp {
             return;
         }
         let commits = filter_commits(&self.state.commits, &self.state.search);
-        if commits.is_empty() {
+        let pending_changes = self.pending_changes();
+        if commits.is_empty() && pending_changes == 0 {
             ui.label(if self.state.search.is_empty() {
                 "No commits."
             } else {
@@ -2159,7 +2168,7 @@ impl CentolaApp {
                 .as_ref()
                 .and_then(|status| status.operation)
         });
-        let conflict_anchor = self
+        let head_anchor = self
             .state
             .commits
             .iter()
@@ -2184,7 +2193,8 @@ impl CentolaApp {
                     operation,
                     &self.state.stashes,
                     self.state.conflicts.len(),
-                    conflict_anchor.as_deref(),
+                    head_anchor.as_deref(),
+                    pending_changes,
                 ),
             });
         }
@@ -2440,6 +2450,9 @@ impl CentolaApp {
             GraphAction::OpenConflicts => {
                 self.reveal_detail = true;
             }
+            GraphAction::OpenPendingChanges => {
+                self.reveal_detail = true;
+            }
             GraphAction::ContinueOperation => {
                 self.send(Command::ContinueOperation { repo });
             }
@@ -2534,6 +2547,12 @@ impl CentolaApp {
             .as_ref()
             .and_then(|status| status.operation);
         let conflicts = self.state.conflicts.clone();
+        let pending_files = self
+            .state
+            .status
+            .as_ref()
+            .map(|status| status.files.clone())
+            .unwrap_or_default();
         let details = self.state.commit_details.clone();
         let stash = self.selected_stash();
         let diff_path = self.state.diff_path.clone();
@@ -2559,6 +2578,48 @@ impl CentolaApp {
                             actions.push(UiAction::AbortOperation);
                         }
                     });
+                });
+        }
+
+        if !pending_files.is_empty() {
+            egui::CollapsingHeader::new(format!("Pending changes ({})", pending_files.len()))
+                .default_open(true)
+                .show(ui, |ui| {
+                    for file in &pending_files {
+                        ui.horizontal(|ui| {
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if ui
+                                        .small_button("Diff")
+                                        .on_hover_text("Open the working tree diff for this file")
+                                        .clicked()
+                                    {
+                                        actions.push(UiAction::LoadWorktreeDiff {
+                                            path: file.path.clone(),
+                                            old_path: file.old_path.clone(),
+                                        });
+                                    }
+                                    ui.with_layout(
+                                        egui::Layout::left_to_right(egui::Align::Center),
+                                        |ui| {
+                                            ui.monospace(format!(
+                                                "{}{}",
+                                                file.status.index, file.status.worktree
+                                            ));
+                                            ui.add(
+                                                egui::Label::new(
+                                                    egui::RichText::new(&file.path).monospace(),
+                                                )
+                                                .truncate()
+                                                .selectable(false),
+                                            );
+                                        },
+                                    );
+                                },
+                            );
+                        });
+                    }
                 });
         }
 
@@ -2729,7 +2790,11 @@ impl CentolaApp {
             }
         }
 
-        if details.is_none() && conflicts.is_empty() && operation.is_none() {
+        if details.is_none()
+            && conflicts.is_empty()
+            && pending_files.is_empty()
+            && operation.is_none()
+        {
             ui.weak("Select a commit or stash to see its details.");
         }
 
@@ -4463,6 +4528,62 @@ mod tests {
         app.handle_graph_action(GraphAction::OpenConflicts, &egui::Context::default());
 
         assert!(app.reveal_detail);
+    }
+
+    #[test]
+    fn the_pending_changes_graph_status_reveals_the_detail_panel() {
+        let mut workspace = Workspace::default();
+        workspace.open_path(PathBuf::from("/tmp/repo"));
+        workspace.set_active(0);
+        let (mut app, _commands) = app_with_workspace(workspace);
+        app.state.repo = Some(repo("/tmp/repo", 7));
+
+        app.handle_graph_action(GraphAction::OpenPendingChanges, &egui::Context::default());
+
+        assert!(app.reveal_detail);
+    }
+
+    #[test]
+    fn the_detail_panel_lists_pending_changes_and_opens_their_diff() {
+        use egui_kittest::{Harness, kittest::Queryable};
+
+        let mut workspace = Workspace::default();
+        workspace.open_path(PathBuf::from("/tmp/repo"));
+        workspace.set_active(0);
+        let (mut app, mut commands) = app_with_workspace(workspace);
+        app.state.repo = Some(repo("/tmp/repo", 7));
+        app.state.status = Some(git_centola_types::RepoStatus {
+            clean: false,
+            files: vec![git_centola_types::StatusFile {
+                path: "src/a.rs".to_owned(),
+                old_path: None,
+                status: git_centola_types::StatusEntry {
+                    index: ' ',
+                    worktree: 'M',
+                },
+            }],
+            ..git_centola_types::RepoStatus::default()
+        });
+
+        let mut harness = Harness::builder()
+            .with_size([420.0, 300.0])
+            .allow_missing_glyphs()
+            .with_accessibility_check(false)
+            .build_ui_state(|ui, app: &mut CentolaApp| app.detail_panel(ui), app);
+        harness.run();
+
+        assert!(harness.query_by_label("Pending changes (1)").is_some());
+        harness.get_by_label("Diff").click();
+        harness.run();
+
+        assert_eq!(
+            commands.try_recv().expect("worktree diff command").command,
+            Command::WorktreeDiff {
+                repo: RepoId(7),
+                path: "src/a.rs".to_owned(),
+                old_path: None,
+            }
+        );
     }
 
     #[test]

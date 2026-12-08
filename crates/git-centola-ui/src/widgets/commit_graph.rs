@@ -40,6 +40,7 @@ pub enum GraphNodeKind {
     Commit,
     Operation,
     Conflict,
+    PendingChanges,
     Stash,
 }
 
@@ -113,6 +114,21 @@ impl NodeSpec {
         }
     }
 
+    fn pending_changes(count: usize, anchor: Option<&str>) -> Self {
+        Self {
+            id: "pending-changes".to_owned(),
+            parents: anchor.map(|id| vec![id.to_owned()]).unwrap_or_default(),
+            kind: GraphNodeKind::PendingChanges,
+            is_merge: false,
+            label: format!(
+                "{count} pending change{}",
+                if count == 1 { "" } else { "s" }
+            ),
+            author: None,
+            refs: Vec::new(),
+        }
+    }
+
     fn stash(stash: &StashEntry) -> Self {
         Self {
             id: format!("stash:{}", stash.selector),
@@ -133,7 +149,7 @@ impl NodeSpec {
 impl GraphLayout {
     #[cfg(test)]
     pub fn from_commits(commits: &[Commit]) -> Self {
-        Self::from_view(commits, None, &[], 0, None)
+        Self::from_view(commits, None, &[], 0, None, 0)
     }
 
     pub fn from_view(
@@ -142,6 +158,7 @@ impl GraphLayout {
         stashes: &[StashEntry],
         conflict_count: usize,
         conflict_anchor: Option<&str>,
+        pending_changes: usize,
     ) -> Self {
         let displayed: HashMap<&str, ()> = commits
             .iter()
@@ -154,9 +171,12 @@ impl GraphLayout {
             }
         }
 
-        let mut nodes = Vec::with_capacity(commits.len() + stashes.len() + 2);
+        let mut nodes = Vec::with_capacity(commits.len() + stashes.len() + 3);
         if let Some(operation) = operation {
             nodes.push(NodeSpec::operation(operation));
+        }
+        if pending_changes > 0 {
+            nodes.push(NodeSpec::pending_changes(pending_changes, conflict_anchor));
         }
         if conflict_count > 0 {
             nodes.push(NodeSpec::conflict(conflict_count, conflict_anchor));
@@ -321,6 +341,7 @@ pub enum GraphAction {
     MergeBranch(String),
     CompareWithBranch(String),
     OpenConflicts,
+    OpenPendingChanges,
     ContinueOperation,
     SkipOperation,
     AbortOperation,
@@ -393,7 +414,9 @@ impl CommitGraph {
                 }
                 GraphNodeKind::Stash => selected_stash
                     .is_some_and(|selector| row.commit_id.strip_prefix("stash:") == Some(selector)),
-                GraphNodeKind::Operation | GraphNodeKind::Conflict => false,
+                GraphNodeKind::Operation
+                | GraphNodeKind::Conflict
+                | GraphNodeKind::PendingChanges => false,
             };
             if is_selected {
                 let selected_rect = rect.shrink2(vec2(4.0, 1.0));
@@ -613,6 +636,17 @@ impl CommitGraph {
                         result.action = Some(GraphAction::OpenConflicts);
                     }
                     response.on_hover_text("Resolve merge conflicts");
+                }
+                GraphNodeKind::PendingChanges => {
+                    paint_pending_changes_row(ui, rect, row, ref_width, graph_width);
+                    let label = row.label.clone();
+                    response.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone())
+                    });
+                    if response.clicked() {
+                        result.action = Some(GraphAction::OpenPendingChanges);
+                    }
+                    response.on_hover_text("Review pending changes");
                 }
                 GraphNodeKind::Operation => {
                     paint_pseudo_row(ui, rect, row, palette.warning, true);
@@ -1355,6 +1389,36 @@ fn paint_conflict_row(
     );
 }
 
+fn paint_pending_changes_row(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    row: &GraphRow,
+    ref_width: f32,
+    graph_width: f32,
+) {
+    let palette = theme::active_palette(ui);
+    let color = palette.warning;
+    let painter = ui.painter();
+    painter.rect_filled(rect, 2.0, color.gamma_multiply(0.08));
+
+    let graph_left = rect.left() + ref_width;
+    let content_left = graph_left + graph_width + 4.0;
+    let icon_center = pos2(content_left + 9.0, rect.center().y);
+    painter.circle_stroke(icon_center, 7.0, Stroke::new(1.6, color));
+    painter.circle_filled(icon_center, 2.4, color);
+    let text_clip = Rect::from_min_max(
+        pos2(content_left + 24.0, rect.top()),
+        pos2(rect.right() - 4.0, rect.bottom()),
+    );
+    painter.with_clip_rect(text_clip).text(
+        pos2(content_left + 24.0, rect.center().y),
+        Align2::LEFT_CENTER,
+        &row.label,
+        FontId::monospace(12.0),
+        color,
+    );
+}
+
 fn paint_stash_row(
     ui: &mut egui::Ui,
     rect: Rect,
@@ -1604,7 +1668,7 @@ mod tests {
         let commits = vec![commit("head", &[]), commit("root", &[])];
         let stashes = vec![stash("stash@{0}", "missing", "WIP fixture")];
         let layout =
-            GraphLayout::from_view(&commits, Some(OperationKind::Rebase), &stashes, 0, None);
+            GraphLayout::from_view(&commits, Some(OperationKind::Rebase), &stashes, 0, None, 0);
 
         assert_eq!(layout.rows.len(), 3);
         assert_eq!(layout.rows[0].kind, GraphNodeKind::Operation);
@@ -1623,8 +1687,14 @@ mod tests {
     #[test]
     fn places_the_conflict_status_directly_above_its_head() {
         let commits = vec![commit("head", &[])];
-        let layout =
-            GraphLayout::from_view(&commits, Some(OperationKind::Merge), &[], 2, Some("head"));
+        let layout = GraphLayout::from_view(
+            &commits,
+            Some(OperationKind::Merge),
+            &[],
+            2,
+            Some("head"),
+            0,
+        );
 
         assert_eq!(layout.rows.len(), 3);
         assert_eq!(layout.rows[0].kind, GraphNodeKind::Operation);
@@ -1636,12 +1706,95 @@ mod tests {
     }
 
     #[test]
+    fn places_pending_changes_directly_above_their_head() {
+        let commits = vec![commit("head", &[])];
+        let layout = GraphLayout::from_view(&commits, None, &[], 0, Some("head"), 2);
+
+        assert_eq!(layout.rows.len(), 2);
+        assert_eq!(layout.rows[0].kind, GraphNodeKind::PendingChanges);
+        assert_eq!(layout.rows[0].label, "2 pending changes");
+        assert_eq!(layout.rows[0].lane, layout.rows[1].lane);
+        assert_eq!(layout.rows[0].parents, vec![layout.rows[1].lane]);
+        assert_eq!(layout.rows[1].kind, GraphNodeKind::Commit);
+    }
+
+    #[test]
+    fn omits_pending_changes_when_the_worktree_is_clean() {
+        let commits = vec![commit("head", &[])];
+        let layout = GraphLayout::from_view(&commits, None, &[], 0, Some("head"), 0);
+
+        assert_eq!(layout.rows.len(), 1);
+        assert_eq!(layout.rows[0].kind, GraphNodeKind::Commit);
+    }
+
+    #[test]
+    fn places_pending_changes_above_conflicts() {
+        let commits = vec![commit("head", &[])];
+        let layout = GraphLayout::from_view(
+            &commits,
+            Some(OperationKind::Merge),
+            &[],
+            1,
+            Some("head"),
+            1,
+        );
+
+        assert_eq!(layout.rows.len(), 4);
+        assert_eq!(layout.rows[0].kind, GraphNodeKind::Operation);
+        assert_eq!(layout.rows[1].kind, GraphNodeKind::PendingChanges);
+        assert_eq!(layout.rows[1].label, "1 pending change");
+        assert_eq!(layout.rows[2].kind, GraphNodeKind::Conflict);
+        assert_eq!(layout.rows[3].kind, GraphNodeKind::Commit);
+    }
+
+    #[test]
+    fn clicking_the_pending_changes_row_opens_the_detail_panel() {
+        use egui_kittest::{Harness, kittest::Queryable};
+
+        let commits = vec![commit("head", &[])];
+        let layout = GraphLayout::from_view(&commits, None, &[], 0, Some("head"), 1);
+        let mut harness = Harness::builder()
+            .with_size([800.0, 300.0])
+            .with_step_dt(0.05)
+            .allow_missing_glyphs()
+            .build_ui_state(
+                move |ui, state: &mut (GraphInteraction, Option<GraphAction>)| {
+                    let response = CommitGraph::show_rows(
+                        ui,
+                        &layout,
+                        &commits,
+                        None,
+                        None,
+                        0..layout.rows.len(),
+                        &mut state.0,
+                    );
+                    if response.action.is_some() {
+                        state.1 = response.action;
+                    }
+                },
+                (GraphInteraction::default(), None),
+            );
+        harness.run();
+
+        harness.get_by_label("1 pending change").click();
+        harness.run();
+
+        assert_eq!(harness.state().1, Some(GraphAction::OpenPendingChanges));
+    }
+
+    #[test]
     fn clicking_the_conflict_row_opens_the_resolver() {
         use egui_kittest::{Harness, kittest::Queryable};
 
         let commits = vec![commit("head", &[])];
-        let layout =
-            GraphLayout::from_view(&commits, Some(OperationKind::Merge), &[], 1, Some("head"));
+        let layout = GraphLayout::from_view(
+            &commits,
+            Some(OperationKind::Merge),
+            &[],
+            1,
+            Some("head"),
+            0,
+        );
         let mut harness = Harness::builder()
             .with_size([800.0, 300.0])
             .with_step_dt(0.05)
@@ -1679,7 +1832,7 @@ mod tests {
             commit("root", &[]),
         ];
         let stashes = vec![stash("stash@{0}", "base", "WIP fixture")];
-        let layout = GraphLayout::from_view(&commits, None, &stashes, 0, None);
+        let layout = GraphLayout::from_view(&commits, None, &stashes, 0, None, 0);
 
         assert_eq!(layout.rows.len(), 4);
         assert_eq!(layout.rows[0].kind, GraphNodeKind::Commit);
@@ -1695,7 +1848,7 @@ mod tests {
     fn places_a_stash_directly_above_its_base_when_nothing_else_uses_the_lane() {
         let commits = vec![commit("head", &[])];
         let stashes = vec![stash("stash@{0}", "head", "WIP fixture")];
-        let layout = GraphLayout::from_view(&commits, None, &stashes, 0, None);
+        let layout = GraphLayout::from_view(&commits, None, &stashes, 0, None, 0);
 
         assert_eq!(layout.rows.len(), 2);
         assert_eq!(layout.rows[0].kind, GraphNodeKind::Stash);
@@ -1758,7 +1911,7 @@ mod tests {
 
         let commits = vec![commit("head", &[])];
         let stashes = vec![stash("stash@{0}", "head", "WIP fixture")];
-        let layout = GraphLayout::from_view(&commits, None, &stashes, 0, None);
+        let layout = GraphLayout::from_view(&commits, None, &stashes, 0, None, 0);
         let mut harness = Harness::builder()
             .with_size([800.0, 300.0])
             .allow_missing_glyphs()
@@ -1803,7 +1956,7 @@ mod tests {
 
         let commits = vec![commit("head", &[])];
         let stashes = vec![stash("stash@{0}", "head", "WIP fixture")];
-        let layout = GraphLayout::from_view(&commits, None, &stashes, 0, None);
+        let layout = GraphLayout::from_view(&commits, None, &stashes, 0, None, 0);
         let mut harness =
             Harness::builder()
                 .with_size([800.0, 300.0])

@@ -171,7 +171,17 @@ impl AppState {
                     self.diff_path = Some(path);
                 }
                 git_centola_types::CommandResult::Status { status } => {
-                    if self.history_operation != status.operation {
+                    let pending_changes = if status.clean { 0 } else { status.files.len() };
+                    let previous_pending_changes = self.status.as_ref().map_or(0, |current| {
+                        if current.clean {
+                            0
+                        } else {
+                            current.files.len()
+                        }
+                    });
+                    if self.history_operation != status.operation
+                        || previous_pending_changes != pending_changes
+                    {
                         self.history_operation = status.operation;
                         self.history_revision = self.history_revision.wrapping_add(1);
                     }
@@ -597,5 +607,44 @@ mod tests {
             },
         ));
         assert_eq!(state.commits.len(), 1);
+    }
+
+    #[test]
+    fn pending_changes_refresh_the_history_layout() {
+        let mut state = AppState::default();
+        state.apply_event(completed(CommandResult::Status {
+            status: RepoStatus {
+                clean: true,
+                ..RepoStatus::default()
+            },
+        }));
+        let clean_revision = state.history_revision;
+
+        let file = |path: &str| git_centola_types::StatusFile {
+            path: path.to_owned(),
+            old_path: None,
+            status: git_centola_types::StatusEntry {
+                index: ' ',
+                worktree: 'M',
+            },
+        };
+        state.apply_event(completed(CommandResult::Status {
+            status: RepoStatus {
+                clean: false,
+                files: vec![file("a.rs")],
+                ..RepoStatus::default()
+            },
+        }));
+        assert!(state.history_revision > clean_revision);
+
+        let one_file_revision = state.history_revision;
+        state.apply_event(completed(CommandResult::Status {
+            status: RepoStatus {
+                clean: false,
+                files: vec![file("a.rs"), file("b.rs")],
+                ..RepoStatus::default()
+            },
+        }));
+        assert!(state.history_revision > one_file_revision);
     }
 }

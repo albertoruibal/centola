@@ -65,7 +65,7 @@ impl PanelKind {
     pub fn title(self) -> &'static str {
         match self {
             PanelKind::History => "History",
-            PanelKind::Commit => "Commit",
+            PanelKind::Commit => "Detail",
             PanelKind::Status => "Status",
             PanelKind::Branches => "Branches",
             PanelKind::Tags => "Tags",
@@ -543,8 +543,8 @@ mod tests {
     }
 
     #[test]
-    fn the_commit_panel_is_labelled_commit() {
-        assert_eq!(PanelKind::Commit.title(), "Commit");
+    fn the_commit_panel_is_labelled_detail() {
+        assert_eq!(PanelKind::Commit.title(), "Detail");
     }
 
     #[test]
