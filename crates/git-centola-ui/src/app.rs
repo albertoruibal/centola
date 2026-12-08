@@ -1418,18 +1418,6 @@ impl CentolaApp {
         }
     }
 
-    fn open_code(&mut self, path: String, hash: Option<String>) {
-        self.dialogs.code.start(path.clone(), hash.clone());
-        if let Some(repo) = self.repo_id() {
-            self.send(Command::FileContents {
-                repo,
-                hash,
-                path,
-                old_path: None,
-            });
-        }
-    }
-
     fn open_diff_loading(&mut self, path: String, subtitle: String) {
         self.dialogs.diff.start_loading(path, subtitle);
     }
@@ -2587,22 +2575,20 @@ impl CentolaApp {
                 .show(ui, |ui| {
                     for file in &pending_files {
                         let selected = diff_path.as_deref() == Some(file.path.as_str());
-                        ui.horizontal(|ui| {
-                            ui.monospace(format!("{}{}", file.status.index, file.status.worktree));
-                            if ui
-                                .selectable_label(
-                                    selected,
-                                    egui::RichText::new(&file.path).monospace(),
-                                )
-                                .on_hover_text("Open the working tree diff")
-                                .clicked()
-                            {
-                                actions.push(UiAction::LoadWorktreeDiff {
-                                    path: file.path.clone(),
-                                    old_path: file.old_path.clone(),
-                                });
-                            }
-                        });
+                        let label = format!(
+                            "{}{}  {}",
+                            file.status.index, file.status.worktree, file.path
+                        );
+                        if ui
+                            .selectable_label(selected, egui::RichText::new(label).monospace())
+                            .on_hover_text("Open the working tree diff")
+                            .clicked()
+                        {
+                            actions.push(UiAction::LoadWorktreeDiff {
+                                path: file.path.clone(),
+                                old_path: file.old_path.clone(),
+                            });
+                        }
                     }
                 });
         }
@@ -2765,11 +2751,6 @@ impl CentolaApp {
                             path: file.path.clone(),
                         });
                     }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.small_button("View").clicked() {
-                            self.open_code(file.path.clone(), Some(details.commit.id.clone()));
-                        }
-                    });
                 });
             }
         }
@@ -4558,7 +4539,7 @@ mod tests {
 
         assert!(harness.query_by_label("Pending changes (1)").is_some());
         assert!(harness.query_by_label("Diff").is_none());
-        harness.get_by_label("src/a.rs").click();
+        harness.get_by_label(" M  src/a.rs").click();
         harness.run();
 
         assert_eq!(
