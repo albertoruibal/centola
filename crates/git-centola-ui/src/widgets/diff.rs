@@ -366,6 +366,57 @@ pub fn change_count_job(
     job
 }
 
+/// Truncates text from the left, keeping the tail visible (such as the file
+/// name) and prefixing an ellipsis.
+pub fn ellipsize_left(text: &str, max_chars: usize) -> String {
+    let len = text.chars().count();
+    if len <= max_chars {
+        return text.to_owned();
+    }
+    if max_chars == 0 {
+        return String::new();
+    }
+    if max_chars == 1 {
+        return "…".to_owned();
+    }
+    let tail: String = text.chars().skip(len - (max_chars - 1)).collect();
+    format!("…{tail}")
+}
+
+/// Builds a change-count label whose path is left-ellipsized to fit the
+/// available width. `prefix` is rendered before the path, such as a status
+/// marker.
+#[allow(clippy::too_many_arguments)]
+pub fn change_count_job_fitted(
+    ui: &mut egui::Ui,
+    path: &str,
+    prefix: &str,
+    counts: ChangeCounts,
+    widths: ChangeCountWidths,
+    font: &egui::FontId,
+    base: egui::Color32,
+    additions_color: egui::Color32,
+    deletions_color: egui::Color32,
+) -> egui::text::LayoutJob {
+    let char_width = ui
+        .ctx()
+        .fonts_mut(|fonts| fonts.glyph_width(font, '0'))
+        .max(1.0);
+    let padding = ui.spacing().button_padding.x * 2.0 + 4.0;
+    let label_cols = ((ui.available_width() - padding).max(0.0) / char_width).floor() as usize;
+    let name_cols = label_cols.saturating_sub(widths.numbers + 1 + prefix.chars().count());
+    let name = ellipsize_left(path, name_cols);
+    change_count_job(
+        &format!("{prefix}{name}"),
+        counts,
+        widths,
+        font,
+        base,
+        additions_color,
+        deletions_color,
+    )
+}
+
 pub fn pair_hunk(hunk: &DiffHunk) -> Vec<(Option<DiffLine>, Option<DiffLine>)> {
     let mut rows = Vec::new();
     let lines = &hunk.lines;
@@ -1588,6 +1639,17 @@ mod tests {
             path_rect.right() <= next.left(),
             "file name overlaps the change arrows: name={path_rect:?} next={next:?}"
         );
+    }
+
+    #[test]
+    fn ellipsizes_long_paths_on_the_left() {
+        assert_eq!(ellipsize_left("src/lib.rs", 20), "src/lib.rs");
+        assert_eq!(
+            ellipsize_left("src/deeply/nested/file.rs", 12),
+            "…ted/file.rs"
+        );
+        assert_eq!(ellipsize_left("src/lib.rs", 1), "…");
+        assert_eq!(ellipsize_left("src/lib.rs", 0), "");
     }
 
     #[test]

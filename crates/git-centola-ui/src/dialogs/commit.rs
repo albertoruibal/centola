@@ -3,12 +3,15 @@ use std::collections::HashMap;
 use eframe::egui;
 use git_centola_types::{StatusEntry, StatusFile};
 
-use super::{DialogAction, footer, header};
+use super::{DialogAction, footer, header_in};
 use crate::theme;
 use crate::widgets::diff::{
-    ChangeCounts, DiffViewer, change_count_job, change_count_widths, diff_is_binary,
+    ChangeCounts, DiffViewer, change_count_job_fitted, change_count_widths, diff_is_binary,
     diff_line_counts,
 };
+
+const DEFAULT_SIZE: egui::Vec2 = egui::vec2(1000.0, 720.0);
+const MIN_SIZE: egui::Vec2 = egui::vec2(680.0, 420.0);
 
 #[derive(Debug, Default)]
 pub struct CommitDialog {
@@ -21,6 +24,8 @@ pub struct CommitDialog {
     pub viewer: DiffViewer,
     pub status: String,
     pub generating: bool,
+    just_opened: bool,
+    opened_frame: Option<u64>,
 }
 
 impl CommitDialog {
@@ -33,6 +38,7 @@ impl CommitDialog {
         self.viewer.reset();
         self.status.clear();
         self.generating = false;
+        self.just_opened = true;
     }
 
     pub fn load_diff(&mut self, path: String, patch: String) {
@@ -70,77 +76,134 @@ impl CommitDialog {
             return Vec::new();
         }
         let mut actions = Vec::new();
+        let frame = ctx.cumulative_frame_nr();
+        if self.just_opened {
+            self.just_opened = false;
+            self.opened_frame = Some(frame);
+        }
+        let suppress_outside_click = self.opened_frame == Some(frame);
         let mut close = false;
-        let width = (ctx.content_rect().width() - 96.0).clamp(680.0, 1100.0);
-        let body_height = (ctx.content_rect().height() - 380.0).clamp(220.0, 560.0);
-        let response = super::show_modal(ctx, egui::Id::unique("commit-dialog"), |ui| {
-            ui.set_width(width);
-            close = header(
-                ui,
-                "Create commit",
-                "Changes are committed on the checked-out branch.",
-            );
-            ui.label("Commit message");
-            ui.add(
-                egui::TextEdit::multiline(&mut self.message)
-                    .desired_rows(4)
-                    .desired_width(f32::INFINITY)
-                    .hint_text("What changed?"),
-            );
-            ui.horizontal(|ui| {
-                if ai_available
-                    && ui
-                        .add_enabled(
-                            !self.generating,
-                            egui::Button::new((crate::icons::agent_icon(16.0), "Generate with AI"))
-                                .gap(6.0),
+        let backdrop = egui::Id::unique("commit-dialog-backdrop");
+        egui::Modal::new(backdrop)
+            .area(egui::Modal::default_area(backdrop).order(egui::Order::Middle))
+            .frame(egui::Frame::NONE)
+            .show(ctx, |_| {});
+        let content = ctx.content_rect();
+        let available = content.size() * 0.9;
+        let default_size = egui::vec2(DEFAULT_SIZE.x.min(available.x), available.y).max(MIN_SIZE);
+        let window = egui::Window::new("commit-dialog")
+            .id(egui::Id::unique("commit-dialog"))
+            .title_bar(false)
+            .collapsible(false)
+            .movable(true)
+            .resizable(true)
+            .order(egui::Order::Foreground)
+            .default_pos(content.center() - default_size * 0.5)
+            .default_size(default_size)
+            .min_size(MIN_SIZE)
+            .show(ctx, |ui| {
+                let margin = ui.style().spacing.window_margin.top as f32;
+                ui.spacing_mut().item_spacing = egui::vec2(10.0, 10.0);
+                ui.spacing_mut().button_padding = egui::vec2(12.0, 6.0);
+                ui.spacing_mut().interact_size.y = ui.spacing().interact_size.y.max(30.0);
+                ui.spacing_mut().extra_text_line_spacing = 2.0;
+                close = ui
+                    .scope(|ui| {
+                        ui.style_mut().interaction.selectable_labels = false;
+                        header_in(
+                            ui,
+                            "Create commit",
+                            "Changes are committed on the checked-out branch.",
+                            margin,
                         )
-                        .clicked()
-                    && let Some(action) = self.generate()
-                {
-                    actions.push(action);
+                    })
+                    .inner;
+                ui.label("Commit message");
+                ui.add(
+                    egui::TextEdit::multiline(&mut self.message)
+                        .desired_rows(4)
+                        .desired_width(f32::INFINITY)
+                        .hint_text("What changed?"),
+                );
+                ui.horizontal(|ui| {
+                    if ai_available
+                        && ui
+                            .add_enabled(
+                                !self.generating,
+                                egui::Button::new((
+                                    crate::icons::agent_icon(16.0),
+                                    "Generate with AI",
+                                ))
+                                .gap(6.0),
+                            )
+                            .clicked()
+                        && let Some(action) = self.generate()
+                    {
+                        actions.push(action);
+                    }
+                    let mut all =
+                        !self.selected.is_empty() && self.selected.iter().all(|value| *value);
+                    if ui.checkbox(&mut all, "Select all").changed() {
+                        self.selected.fill(all);
+                    }
+                    ui.weak(format!("{} changed", self.files.len()));
+                });
+                if !self.status.is_empty() {
+                    ui.weak(&self.status);
                 }
-                let mut all = !self.selected.is_empty() && self.selected.iter().all(|value| *value);
-                if ui.checkbox(&mut all, "Select all").changed() {
-                    self.selected.fill(all);
-                }
-                ui.weak(format!("{} changed", self.files.len()));
+                let enabled = !self.message.trim().is_empty()
+                    && self.selected.iter().any(|selected| *selected);
+                ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
+                    if let Some(confirmed) = footer(ui, "Cancel", "Commit", enabled) {
+                        if confirmed {
+                            let paths: Vec<String> = self
+                                .files
+                                .iter()
+                                .zip(self.selected.iter())
+                                .filter(|(_, selected)| **selected)
+                                .map(|(file, _)| file.path.clone())
+                                .collect();
+                            actions.push(DialogAction::Commit {
+                                message: self.message.trim().to_owned(),
+                                paths,
+                            });
+                            self.message.clear();
+                            self.open = false;
+                        } else {
+                            close = true;
+                        }
+                    }
+                    ui.add_space(6.0);
+                    let size = ui.available_size();
+                    ui.allocate_ui_with_layout(
+                        size,
+                        egui::Layout::top_down(egui::Align::Min),
+                        |ui| {
+                            show_changes(
+                                ui,
+                                &self.files,
+                                &mut self.selected,
+                                &mut self.selected_file,
+                                &self.diffs,
+                                &mut self.viewer,
+                                size.y,
+                            );
+                        },
+                    );
+                });
             });
-            show_changes(
-                ui,
-                &self.files,
-                &mut self.selected,
-                &mut self.selected_file,
-                &self.diffs,
-                &mut self.viewer,
-                body_height,
-            );
-            if !self.status.is_empty() {
-                ui.weak(&self.status);
-            }
-            let enabled =
-                !self.message.trim().is_empty() && self.selected.iter().any(|selected| *selected);
-            if let Some(confirmed) = footer(ui, "Cancel", "Commit", enabled) {
-                if confirmed {
-                    let paths: Vec<String> = self
-                        .files
-                        .iter()
-                        .zip(self.selected.iter())
-                        .filter(|(_, selected)| **selected)
-                        .map(|(file, _)| file.path.clone())
-                        .collect();
-                    actions.push(DialogAction::Commit {
-                        message: self.message.trim().to_owned(),
-                        paths,
-                    });
-                    self.message.clear();
-                    self.open = false;
-                } else {
-                    close = true;
-                }
-            }
-        });
-        if close || response.should_close() {
+        let resize_margin = ctx.global_style().visuals.resize_corner_size;
+        let clicked_outside = !suppress_outside_click
+            && window.is_some_and(|window| {
+                let rect = window.response.rect.expand(resize_margin);
+                ctx.input(|input| input.pointer.any_click())
+                    && ctx
+                        .input(|input| input.pointer.interact_pos())
+                        .is_some_and(|pos| !rect.contains(pos))
+            });
+        let escape = !egui::Popup::is_any_open(ctx)
+            && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+        if close || clicked_outside || escape {
             self.open = false;
         }
         actions
@@ -185,68 +248,67 @@ fn show_changes(
     );
     let palette = theme::active_palette(ui);
     let base = ui.visuals().text_color();
-    let list_width = (ui.available_width() * 0.28).clamp(160.0, 300.0);
-    let row_width = ui.available_width();
-    ui.allocate_ui_with_layout(
-        egui::vec2(row_width, height),
-        egui::Layout::left_to_right(egui::Align::Min),
-        |ui| {
-            ui.allocate_ui_with_layout(
-                egui::vec2(list_width, height),
-                egui::Layout::top_down(egui::Align::Min),
-                |ui| {
-                    ui.strong(format!("Changes ({})", files.len()));
-                    egui::ScrollArea::vertical()
-                        .id_salt("commit-files")
-                        .auto_shrink([false, false])
-                        .show(ui, |ui| {
-                            for (index, file) in files.iter().enumerate() {
-                                ui.horizontal(|ui| {
-                                    ui.checkbox(&mut selected[index], "");
-                                    let text =
-                                        format!("{} {}", status_label(&file.status), file.path);
-                                    let label = change_count_job(
-                                        &text,
-                                        counts[index],
-                                        widths,
-                                        &font,
-                                        base,
-                                        palette.success,
-                                        palette.danger,
-                                    );
-                                    if ui
-                                        .selectable_label(*selected_file == index, label)
-                                        .clicked()
-                                    {
-                                        clicked = Some(index);
-                                    }
-                                });
+    let available_width = ui.available_width();
+    let list_default = (available_width * 0.28).clamp(160.0, 300.0);
+    let list_max = (available_width - 120.0).max(160.0);
+    egui::Panel::left("commit-files")
+        .resizable(true)
+        .frame(egui::Frame::NONE)
+        .default_size(list_default)
+        .min_size(120.0)
+        .max_size(list_max)
+        .show(ui, |ui| {
+            ui.strong(format!("Changes ({})", files.len()));
+            egui::ScrollArea::vertical()
+                .id_salt(("commit-files", "files"))
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    for (index, file) in files.iter().enumerate() {
+                        ui.horizontal(|ui| {
+                            ui.checkbox(&mut selected[index], "");
+                            let label = change_count_job_fitted(
+                                ui,
+                                &file.path,
+                                &format!("{} ", status_label(&file.status)),
+                                counts[index],
+                                widths,
+                                &font,
+                                base,
+                                palette.success,
+                                palette.danger,
+                            );
+                            if ui
+                                .add(
+                                    egui::Button::selectable(*selected_file == index, label)
+                                        .truncate(),
+                                )
+                                .clicked()
+                            {
+                                clicked = Some(index);
                             }
                         });
-                },
-            );
-            ui.separator();
-            let diff_width = (ui.available_width() - 8.0).max(120.0);
-            ui.allocate_ui_with_layout(
-                egui::vec2(diff_width, height),
-                egui::Layout::top_down(egui::Align::Min),
-                |ui| {
-                    let file = &files[*selected_file];
-                    match diffs.get(&file.path) {
-                        Some(patch) if !patch.is_empty() => {
-                            viewer.show(ui, patch, &file.path);
-                        }
-                        Some(_) => {
-                            ui.monospace(&file.path);
-                            ui.weak("No diff available.");
-                        }
-                        None => {
-                            ui.monospace(&file.path);
-                            ui.weak("Loading diff…");
-                        }
                     }
-                },
-            );
+                });
+        });
+    let diff_width = (ui.available_width() - 8.0).max(120.0);
+    ui.allocate_ui_with_layout(
+        egui::vec2(diff_width, height),
+        egui::Layout::top_down(egui::Align::Min),
+        |ui| {
+            let file = &files[*selected_file];
+            match diffs.get(&file.path) {
+                Some(patch) if !patch.is_empty() => {
+                    viewer.show(ui, patch, &file.path);
+                }
+                Some(_) => {
+                    ui.monospace(&file.path);
+                    ui.weak("No diff available.");
+                }
+                None => {
+                    ui.monospace(&file.path);
+                    ui.weak("Loading diff…");
+                }
+            }
         },
     );
     if let Some(index) = clicked {

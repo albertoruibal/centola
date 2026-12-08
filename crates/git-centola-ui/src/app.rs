@@ -33,8 +33,8 @@ use crate::widgets::commit_graph::{
 };
 use crate::widgets::controls;
 use crate::widgets::diff::{
-    ChangeCounts, DiffView, DiffViewer, change_count_job, change_count_widths, shared_layout,
-    store_layout,
+    ChangeCounts, DiffView, DiffViewer, change_count_job_fitted, change_count_widths,
+    ellipsize_left, shared_layout, store_layout,
 };
 use crate::widgets::terminal::TerminalSession;
 use crate::workspace::{
@@ -2967,10 +2967,24 @@ impl CentolaApp {
             return;
         }
         for file in &status.files {
-            ui.horizontal(|ui| {
-                ui.monospace(format!("{}{}", file.status.index, file.status.worktree));
-                ui.label(&file.path);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            egui::Sides::new().shrink_left().truncate().show(
+                ui,
+                |ui| {
+                    ui.monospace(format!("{}{}", file.status.index, file.status.worktree));
+                    let font = egui::FontId::new(
+                        egui::TextStyle::Body.resolve(ui.style()).size,
+                        egui::FontFamily::Proportional,
+                    );
+                    let char_width = ui
+                        .ctx()
+                        .fonts_mut(|fonts| fonts.glyph_width(&font, '0'))
+                        .max(1.0);
+                    let padding = ui.spacing().button_padding.x * 2.0 + 4.0;
+                    let cols =
+                        ((ui.available_width() - padding).max(0.0) / char_width).floor() as usize;
+                    ui.label(ellipsize_left(&file.path, cols));
+                },
+                |ui| {
                     if ui.small_button("stage").clicked() {
                         actions.push(UiAction::StagePaths(vec![file.path.clone()]));
                     }
@@ -2983,8 +2997,8 @@ impl CentolaApp {
                             old_path: file.old_path.clone(),
                         });
                     }
-                });
-            });
+                },
+            );
         }
         self.apply_actions(actions, None);
     }
@@ -3059,12 +3073,11 @@ impl CentolaApp {
             let base = ui.visuals().text_color();
             for (file, counts) in pending_files.iter().zip(counts.iter().copied()) {
                 let selected = diff_path.as_deref() == Some(file.path.as_str());
-                let label = format!(
-                    "{}{}  {}",
-                    file.status.index, file.status.worktree, file.path
-                );
-                let job = change_count_job(
-                    &label,
+                let prefix = format!("{}{}  ", file.status.index, file.status.worktree);
+                let job = change_count_job_fitted(
+                    ui,
+                    &file.path,
+                    &prefix,
                     counts,
                     widths,
                     &font,
@@ -3073,7 +3086,7 @@ impl CentolaApp {
                     palette.danger,
                 );
                 if ui
-                    .selectable_label(selected, job)
+                    .add(egui::Button::selectable(selected, job).truncate())
                     .on_hover_text("Open the working tree diff")
                     .clicked()
                 {
@@ -3246,17 +3259,23 @@ impl CentolaApp {
             let palette = theme::active_palette(ui);
             for (file, counts) in details.files.iter().zip(counts.iter().copied()) {
                 let selected = diff_path.as_deref() == Some(file.path.as_str());
-                let job = change_count_job(
+                let base = ui.visuals().text_color();
+                let job = change_count_job_fitted(
+                    ui,
                     &file.path,
+                    "",
                     counts,
                     widths,
                     &font,
-                    ui.visuals().text_color(),
+                    base,
                     palette.success,
                     palette.danger,
                 );
                 ui.horizontal(|ui| {
-                    if ui.selectable_label(selected, job).clicked() {
+                    if ui
+                        .add(egui::Button::selectable(selected, job).truncate())
+                        .clicked()
+                    {
                         actions.push(UiAction::LoadDiff {
                             id: details.commit.id.clone(),
                             path: file.path.clone(),
@@ -4913,6 +4932,7 @@ fn worktree_state_text(worktree: &WorktreeInfo, palette: &theme::Palette) -> egu
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::widgets::diff::change_count_job;
 
     #[test]
     fn resize_bands_cover_each_edge_and_corner() {

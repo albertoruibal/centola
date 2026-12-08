@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::theme;
 use crate::widgets::diff::{
-    ChangeCounts, DiffViewer, change_count_job, change_count_widths, diff_line_counts,
+    ChangeCounts, DiffViewer, change_count_job_fitted, change_count_widths, diff_line_counts,
     show_code_excerpt,
 };
 
@@ -1792,23 +1792,6 @@ fn civil_from_days(days: i64) -> (i64, u32, u32) {
     (if month <= 2 { year + 1 } else { year }, month, day)
 }
 
-/// Truncate `text` from the left so it has at most `max_chars` characters,
-/// prefixing the retained tail with an ellipsis.
-fn ellipsize_left(text: &str, max_chars: usize) -> String {
-    let len = text.chars().count();
-    if len <= max_chars {
-        return text.to_owned();
-    }
-    if max_chars == 0 {
-        return String::new();
-    }
-    if max_chars == 1 {
-        return "…".to_owned();
-    }
-    let tail: String = text.chars().skip(len - (max_chars - 1)).collect();
-    format!("…{tail}")
-}
-
 pub fn show_changes(
     ui: &mut egui::Ui,
     changes: &ReviewChanges,
@@ -1869,18 +1852,10 @@ pub fn show_changes(
                         } else {
                             "M"
                         };
-                        let char_width = ui
-                            .ctx()
-                            .fonts_mut(|fonts| fonts.glyph_width(&font, '0'))
-                            .max(1.0);
-                        let padding = ui.spacing().button_padding.x * 2.0 + 4.0;
-                        let label_cols = ((ui.available_width() - padding).max(0.0) / char_width)
-                            .floor() as usize;
-                        let name_cols = label_cols.saturating_sub(widths.numbers + 1 + 2);
-                        let name = ellipsize_left(&file.new_path, name_cols);
-                        let text = format!("{status} {name}");
-                        let label = change_count_job(
-                            &text,
+                        let label = change_count_job_fitted(
+                            ui,
+                            &file.new_path,
+                            &format!("{status} "),
                             counts[index],
                             widths,
                             &font,
@@ -2382,16 +2357,5 @@ mod tests {
         assert_eq!(format_timestamp(1_704_067_200_000), "2024-01-01 00:00 UTC");
         assert_eq!(format_timestamp(1_735_689_600_000), "2025-01-01 00:00 UTC");
         assert_eq!(format_timestamp(1_735_689_661_000), "2025-01-01 00:01 UTC");
-    }
-
-    #[test]
-    fn ellipsizes_long_paths_on_the_left() {
-        assert_eq!(ellipsize_left("src/lib.rs", 20), "src/lib.rs");
-        assert_eq!(
-            ellipsize_left("src/deeply/nested/file.rs", 12),
-            "…ted/file.rs"
-        );
-        assert_eq!(ellipsize_left("src/lib.rs", 1), "…");
-        assert_eq!(ellipsize_left("src/lib.rs", 0), "");
     }
 }
