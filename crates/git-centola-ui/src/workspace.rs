@@ -417,7 +417,13 @@ fn restore_dock(panels: Vec<PanelKind>, active: PanelKind) -> DockState<PanelKin
     dock
 }
 
-pub fn dock_style(ui: &eframe::egui::Ui) -> egui_dock::Style {
+/// Width of the reserved strips at both ends of the sidebar tab bar when the
+/// panel tabs overflow. Arrows are drawn inside these strips, so they never
+/// cover a tab.
+pub const SIDEBAR_TAB_GUTTER: i8 = 30;
+pub const SIDEBAR_TAB_SPACING: f32 = 4.0;
+
+pub fn dock_style(ui: &eframe::egui::Ui, reserve_tab_arrows: bool) -> egui_dock::Style {
     let palette = theme::active_palette(ui);
     let mut style = egui_dock::Style::from_egui(ui.style().as_ref());
     style.main_surface_border_stroke = Stroke::NONE;
@@ -430,9 +436,14 @@ pub fn dock_style(ui: &eframe::egui::Ui) -> egui_dock::Style {
 
     style.tab_bar.bg_fill = palette.panel;
     style.tab_bar.height = 36.0;
+    let side_margin = if reserve_tab_arrows {
+        SIDEBAR_TAB_GUTTER
+    } else {
+        6
+    };
     style.tab_bar.inner_margin = Margin {
-        left: 6,
-        right: 6,
+        left: side_margin,
+        right: side_margin,
         top: 3,
         bottom: 3,
     };
@@ -465,7 +476,7 @@ pub fn dock_style(ui: &eframe::egui::Ui) -> egui_dock::Style {
     style.tab.inactive_with_kb_focus = inactive;
     style.tab.hovered = hovered.clone();
     style.tab.focused_with_kb_focus = hovered;
-    style.tab.spacing = 4.0;
+    style.tab.spacing = SIDEBAR_TAB_SPACING;
     style.tab.minimum_width = None;
     style.tab.hline_below_active_tab_name = false;
     style.tab.tab_body = egui_dock::TabBodyStyle {
@@ -490,7 +501,7 @@ fn hide_fixed_tab_bars(dock: &mut DockState<PanelKind>) {
     for node in dock.main_surface_mut().iter_mut() {
         if let egui_dock::Node::Leaf(leaf) = node
             && leaf.tabs.len() == 1
-            && matches!(leaf.tabs[0], PanelKind::History)
+            && matches!(leaf.tabs[0], PanelKind::History | PanelKind::Terminal)
         {
             leaf.tab_bar_hidden = true;
         }
@@ -514,6 +525,7 @@ fn add_terminal_panel(dock: &mut DockState<PanelKind>) {
     }
     dock.main_surface_mut()
         .split_below(NodeIndex::root(), 0.7, vec![PanelKind::Terminal]);
+    hide_fixed_tab_bars(dock);
 }
 
 #[cfg(test)]
@@ -635,6 +647,21 @@ mod tests {
         assert_eq!(terminal_node, NodeIndex::root().right());
         assert!(surface[NodeIndex::root()].is_vertical());
         assert_eq!(history_node.parent(), Some(NodeIndex::root().left()));
+    }
+
+    #[test]
+    fn terminal_has_no_tab_bar() {
+        let mut dock = default_dock();
+        add_terminal_panel(&mut dock);
+        let (node, _) = dock
+            .main_surface()
+            .find_tab(&PanelKind::Terminal)
+            .expect("terminal");
+        let leaf = match &dock.main_surface()[node] {
+            egui_dock::Node::Leaf(leaf) => leaf,
+            _ => panic!("terminal lives in a leaf"),
+        };
+        assert!(leaf.tab_bar_hidden);
     }
 
     #[test]

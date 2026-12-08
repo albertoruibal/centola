@@ -2013,6 +2013,13 @@ impl CentolaApp {
         let mut dock =
             std::mem::replace(&mut self.workspace.tabs_mut()[index].dock, default_dock());
         let had_terminal = dock.main_surface().find_tab(&PanelKind::Terminal).is_some();
+        let reserve_tab_arrows = sidebar_wants_arrows(
+            ui,
+            &dock,
+            crate::workspace::SIDEBAR_TAB_SPACING,
+            crate::workspace::SIDEBAR_TAB_GUTTER as f32,
+        )
+        .unwrap_or(false);
         let palette = *theme::active_palette(ui);
         let close_terminal = {
             let mut viewer = RepoDockViewer {
@@ -2022,7 +2029,7 @@ impl CentolaApp {
                 close_terminal: false,
             };
             DockArea::new(&mut dock)
-                .style(crate::workspace::dock_style(ui))
+                .style(crate::workspace::dock_style(ui, reserve_tab_arrows))
                 .hidable_tab_bars(true)
                 .show_add_buttons(false)
                 .show_add_popup(false)
@@ -2031,7 +2038,7 @@ impl CentolaApp {
                 .show_inside(ui, &mut viewer);
             viewer.close_terminal
         };
-        self.sidebar_tab_arrows(ui, &mut dock);
+        Self::sidebar_tab_arrows(ui, &mut dock, reserve_tab_arrows);
         if close_terminal
             && let Some((node, tab)) = dock.main_surface().find_tab(&PanelKind::Terminal)
         {
@@ -2049,18 +2056,24 @@ impl CentolaApp {
         }
     }
 
-    fn sidebar_tab_arrows(&mut self, ui: &mut egui::Ui, dock: &mut DockState<PanelKind>) {
-        let style = crate::workspace::dock_style(ui);
-        let margin = style.tab_bar.inner_margin;
+    fn sidebar_tab_arrows(ui: &mut egui::Ui, dock: &mut DockState<PanelKind>, reserve: bool) {
+        let style = crate::workspace::dock_style(ui, reserve);
+        let margin = style.tab_bar.inner_margin.left as f32;
         let spacing = style.tab.spacing;
-        let bar_height = (style.tab_bar.height - margin.top as f32 - margin.bottom as f32).max(0.0);
-        let palette = *theme::active_palette(ui);
+        let bar_height = (style.tab_bar.height
+            - style.tab_bar.inner_margin.top as f32
+            - style.tab_bar.inner_margin.bottom as f32)
+            .max(0.0);
+        let bar_top = style.tab_bar.inner_margin.top as f32;
+        let gutter = crate::workspace::SIDEBAR_TAB_GUTTER as f32;
+        let mut any_wants = false;
 
         for (position, node) in dock.main_surface_mut().iter_mut().enumerate() {
             let egui_dock::Node::Leaf(leaf) = node else {
                 continue;
             };
             if leaf.tab_bar_hidden
+                || leaf.rect.width() <= 0.0
                 || !leaf
                     .tabs
                     .iter()
@@ -2069,80 +2082,60 @@ impl CentolaApp {
                 continue;
             }
 
-            let mut content_width = 0.0;
-            for (index, tab) in leaf.tabs.iter().enumerate() {
-                if index > 0 {
-                    content_width += spacing;
-                }
-                let galley = egui::WidgetText::from(tab.title()).into_galley(
-                    ui,
-                    None,
-                    f32::INFINITY,
-                    egui::TextStyle::Button,
-                );
-                content_width += galley.size().x + 16.0;
-            }
-
-            let inner_left = leaf.rect.min.x + margin.left as f32;
-            let inner_right = leaf.rect.max.x - margin.right as f32;
-            let inner_top = leaf.rect.min.y + margin.top as f32;
-            let available = (inner_right - inner_left).max(0.0);
-            let overflow = (content_width - available).max(0.0);
-            if overflow <= 1.0 {
+            let content_width = sidebar_content_width(ui, &leaf.tabs, spacing);
+            let full_width = (leaf.rect.width() - 12.0).max(0.0);
+            let usable = leaf.rect.width() - 2.0 * gutter;
+            let wants = content_width > full_width + 0.5 && usable > 40.0;
+            any_wants |= wants;
+            if content_width <= full_width + 0.5 {
                 leaf.scroll = 0.0;
                 continue;
             }
+            if !reserve || !wants {
+                continue;
+            }
+
+            let (inner, left_rect, right_rect) = sidebar_arrow_rects(
+                leaf.rect,
+                margin,
+                controls::TAB_SCROLL_ARROW_WIDTH,
+                leaf.rect.min.y + bar_top,
+                bar_height,
+            );
+            let available = inner.width().max(1.0);
+            let overflow = (content_width - available).max(0.0);
             leaf.scroll = leaf.scroll.clamp(-overflow, 0.0);
 
             let arrow = controls::TAB_SCROLL_ARROW_WIDTH;
             let step = (available * 0.8).max(arrow);
             let id = egui::Id::unique(("sidebar-tabs", position));
-            if leaf.scroll < -0.5 {
-                let rect = egui::Rect::from_min_size(
-                    egui::pos2(inner_left, inner_top),
-                    egui::vec2(arrow, bar_height),
-                );
-                ui.painter().rect_filled(
-                    rect.shrink(1.0),
-                    egui::CornerRadius::same(6),
-                    palette.panel,
-                );
-                if controls::tab_scroll_arrow(
-                    ui,
-                    id.with("left"),
-                    rect,
-                    Icon::ChevronLeft,
-                    "Scroll sidebar tabs left",
-                    true,
-                )
-                .clicked()
-                {
-                    leaf.scroll = (leaf.scroll + step).min(0.0);
-                }
+            if controls::tab_scroll_arrow(
+                ui,
+                id.with("left"),
+                left_rect,
+                Icon::ChevronLeft,
+                "Scroll sidebar tabs left",
+                leaf.scroll < -0.5,
+            )
+            .clicked()
+            {
+                leaf.scroll = (leaf.scroll + step).min(0.0);
             }
-            if leaf.scroll > -overflow + 0.5 {
-                let rect = egui::Rect::from_min_size(
-                    egui::pos2(inner_right - arrow, inner_top),
-                    egui::vec2(arrow, bar_height),
-                );
-                ui.painter().rect_filled(
-                    rect.shrink(1.0),
-                    egui::CornerRadius::same(6),
-                    palette.panel,
-                );
-                if controls::tab_scroll_arrow(
-                    ui,
-                    id.with("right"),
-                    rect,
-                    Icon::ChevronRight,
-                    "Scroll sidebar tabs right",
-                    true,
-                )
-                .clicked()
-                {
-                    leaf.scroll = (leaf.scroll - step).max(-overflow);
-                }
+            if controls::tab_scroll_arrow(
+                ui,
+                id.with("right"),
+                right_rect,
+                Icon::ChevronRight,
+                "Scroll sidebar tabs right",
+                leaf.scroll > -overflow + 0.5,
+            )
+            .clicked()
+            {
+                leaf.scroll = (leaf.scroll - step).max(-overflow);
             }
+        }
+        if reserve != any_wants {
+            ui.ctx().request_repaint();
         }
     }
 
@@ -3720,6 +3713,80 @@ impl CentolaApp {
     }
 }
 
+/// Whether any sidebar leaf overflows and can fit the reserved arrow gutters.
+/// Returns `None` until a sidebar leaf has been laid out at least once.
+fn sidebar_wants_arrows(
+    ui: &egui::Ui,
+    dock: &DockState<PanelKind>,
+    spacing: f32,
+    gutter: f32,
+) -> Option<bool> {
+    let mut seen = false;
+    let mut wants = false;
+    for node in dock.main_surface().iter() {
+        let egui_dock::Node::Leaf(leaf) = node else {
+            continue;
+        };
+        if leaf.tab_bar_hidden
+            || leaf.rect.width() <= 0.0
+            || !leaf
+                .tabs
+                .iter()
+                .any(|tab| PanelKind::SIDEBAR_PANELS.contains(tab))
+        {
+            continue;
+        }
+        seen = true;
+        let content_width = sidebar_content_width(ui, &leaf.tabs, spacing);
+        let full_width = leaf.rect.width() - 12.0;
+        let usable = leaf.rect.width() - 2.0 * gutter;
+        wants |= content_width > full_width + 0.5 && usable > 40.0;
+    }
+    seen.then_some(wants)
+}
+
+fn sidebar_content_width(ui: &egui::Ui, tabs: &[PanelKind], spacing: f32) -> f32 {
+    let mut width = 0.0;
+    for (index, tab) in tabs.iter().enumerate() {
+        if index > 0 {
+            width += spacing;
+        }
+        let galley = egui::WidgetText::from(tab.title()).into_galley(
+            ui,
+            None,
+            f32::INFINITY,
+            egui::TextStyle::Button,
+        );
+        width += galley.size().x + 16.0;
+    }
+    width
+}
+
+/// Inner tab-bar rect plus the two arrow rects, which sit in the reserved
+/// gutters outside the inner rect so they never cover a tab.
+fn sidebar_arrow_rects(
+    leaf: egui::Rect,
+    gutter: f32,
+    arrow: f32,
+    top: f32,
+    height: f32,
+) -> (egui::Rect, egui::Rect, egui::Rect) {
+    let inner = egui::Rect::from_min_max(
+        egui::pos2(leaf.min.x + gutter, top),
+        egui::pos2(leaf.max.x - gutter, top + height),
+    );
+    let offset = ((gutter - arrow) / 2.0).max(0.0);
+    let left = egui::Rect::from_min_size(
+        egui::pos2(leaf.min.x + offset, top),
+        egui::vec2(arrow, height),
+    );
+    let right = egui::Rect::from_min_size(
+        egui::pos2(leaf.max.x - gutter + offset, top),
+        egui::vec2(arrow, height),
+    );
+    (inner, left, right)
+}
+
 struct RepoDockViewer<'a> {
     app: &'a mut CentolaApp,
     tab_index: usize,
@@ -5035,7 +5102,7 @@ mod tests {
     }
 
     #[test]
-    fn clicking_the_terminal_tab_closes_the_panel() {
+    fn terminal_panel_has_no_tab() {
         use egui_kittest::{Harness, kittest::Queryable};
 
         let mut workspace = Workspace::default();
@@ -5053,10 +5120,13 @@ mod tests {
             .build_ui_state(|ui, app: &mut CentolaApp| app.repo_content(ui), app);
         harness.run();
 
-        harness.get_by_label("💻 Terminal").click();
-        harness.run();
-
-        assert!(!harness.state().terminal_open());
+        assert!(harness.query_by_label("💻 Terminal").is_none());
+        assert!(
+            harness
+                .query_by_label("Unable to start a terminal for this repository.")
+                .is_some()
+        );
+        assert!(harness.state().terminal_open());
     }
 
     fn sidebar_scroll(app: &CentolaApp) -> Option<f32> {
@@ -5072,6 +5142,35 @@ mod tests {
                 }
                 _ => None,
             })
+    }
+
+    fn sidebar_tab_rect(app: &CentolaApp) -> Option<egui::Rect> {
+        app.workspace
+            .tabs()
+            .first()?
+            .dock
+            .main_surface()
+            .iter()
+            .find_map(|node| match node {
+                egui_dock::Node::Leaf(leaf) if leaf.tabs.contains(&PanelKind::Branches) => {
+                    Some(leaf.rect)
+                }
+                _ => None,
+            })
+    }
+
+    #[test]
+    fn sidebar_arrows_sit_outside_the_tab_area() {
+        let leaf = egui::Rect::from_min_size(egui::pos2(10.0, 20.0), egui::vec2(300.0, 200.0));
+        let (inner, left, right) = sidebar_arrow_rects(leaf, 30.0, 22.0, 23.0, 30.0);
+
+        assert!(left.right() <= inner.left(), "left arrow overlaps the tabs");
+        assert!(
+            right.left() >= inner.right(),
+            "right arrow overlaps the tabs"
+        );
+        assert!(left.min.x >= leaf.min.x && left.max.x <= leaf.max.x);
+        assert!(right.min.x >= leaf.min.x && right.max.x <= leaf.max.x);
     }
 
     #[test]
@@ -5129,6 +5228,19 @@ mod tests {
         assert!(
             sidebar_scroll(harness.state()).is_some_and(|scroll| scroll < 0.0),
             "the sidebar right arrow did not scroll the panel tabs"
+        );
+
+        let leaf = sidebar_tab_rect(harness.state()).expect("sidebar tab bar");
+        let gutter = crate::workspace::SIDEBAR_TAB_GUTTER as f32;
+        let left = harness.get_by_label("Scroll sidebar tabs left").rect();
+        let right = harness.get_by_label("Scroll sidebar tabs right").rect();
+        assert!(
+            left.right() <= leaf.min.x + gutter,
+            "left arrow covers a tab: {left:?}"
+        );
+        assert!(
+            right.left() >= leaf.max.x - gutter,
+            "right arrow covers a tab: {right:?}"
         );
     }
 
