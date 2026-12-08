@@ -360,7 +360,7 @@ impl AgentSession {
         } else if let Some(commit) = &self.changes.commit {
             format!("{} {}", commit.short_hash, commit.subject)
         } else {
-            format!("#{} {}", self.changes.mr.iid, self.changes.mr.title)
+            self.changes.mr.title.clone()
         }
     }
 
@@ -481,58 +481,8 @@ impl AgentSession {
         let mut actions = Vec::new();
         let is_merge_request = self.is_merge_request();
 
-        ui.horizontal_wrapped(|ui| {
-            if let Some(compare) = &self.changes.compare {
-                ui.strong(self.changes.mr.title.clone());
-                ui.weak(format!(
-                    "{} → {} · {:?} · {} ahead / {} behind",
-                    compare.base_ref, compare.head_ref, compare.mode, compare.ahead, compare.behind
-                ));
-            } else if let Some(commit) = &self.changes.commit {
-                ui.strong(format!("{} {}", commit.short_hash, commit.subject));
-                ui.weak(commit.author.clone());
-            } else {
-                ui.strong(format!(
-                    "#{} {}",
-                    self.changes.mr.iid, self.changes.mr.title
-                ));
-                ui.weak(format!(
-                    "{} → {} · {:?}",
-                    self.changes.mr.source_branch,
-                    self.changes.mr.target_branch,
-                    self.changes.forge
-                ));
-            }
-            if is_merge_request {
-                if ui
-                    .add_enabled(
-                        crate::host::is_openable_url(&self.changes.mr.web_url),
-                        egui::Button::new("Open in browser"),
-                    )
-                    .clicked()
-                {
-                    actions.push(ReviewAction::OpenUrl(self.changes.mr.web_url.clone()));
-                }
-                if self.changes.mr.iid > 0 {
-                    if ui.button("Approve").clicked() {
-                        actions.push(ReviewAction::Approve {
-                            iid: self.changes.mr.iid,
-                            forge: Some(self.changes.forge),
-                        });
-                    }
-                    if ui.button("Checkout branch").clicked() {
-                        actions.push(ReviewAction::Checkout {
-                            iid: self.changes.mr.iid,
-                            kind: Some(self.changes.forge),
-                            branch: self.changes.mr.source_branch.clone(),
-                        });
-                    }
-                }
-            }
-        });
-
-        if let Some(job) = &self.job {
-            ui.horizontal_wrapped(|ui| {
+        ui.horizontal(|ui| {
+            if let Some(job) = &self.job {
                 ui.label(format!(
                     "Review {:?} · batch {} / {} · step {}",
                     job.state,
@@ -540,45 +490,95 @@ impl AgentSession {
                     job.batch_total.max(1),
                     job.batch_step.max(1)
                 ));
-                let running = job.state == ReviewJobState::Running;
-                let (toggle_icon, toggle_label, toggle_tooltip, toggle_action) = if running {
-                    (
-                        crate::icons::Icon::Pause,
-                        "Pause",
-                        "Pause review",
-                        ReviewAction::Pause(job.id.clone()),
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if is_merge_request {
+                    if self.changes.mr.iid > 0 {
+                        if crate::widgets::controls::compact_icon_button(
+                            ui,
+                            crate::icons::Icon::Branch,
+                            "Checkout branch",
+                            "Checkout the merge request branch",
+                            true,
+                        )
+                        .clicked()
+                        {
+                            actions.push(ReviewAction::Checkout {
+                                iid: self.changes.mr.iid,
+                                kind: Some(self.changes.forge),
+                                branch: self.changes.mr.source_branch.clone(),
+                            });
+                        }
+                        if crate::widgets::controls::compact_icon_button(
+                            ui,
+                            crate::icons::Icon::Review,
+                            "Approve",
+                            "Approve the merge request",
+                            true,
+                        )
+                        .clicked()
+                        {
+                            actions.push(ReviewAction::Approve {
+                                iid: self.changes.mr.iid,
+                                forge: Some(self.changes.forge),
+                            });
+                        }
+                    }
+                    if crate::widgets::controls::compact_icon_button(
+                        ui,
+                        crate::icons::Icon::Open,
+                        "Open in browser",
+                        "Open the merge request in your browser",
+                        crate::host::is_openable_url(&self.changes.mr.web_url),
                     )
-                } else {
-                    (
-                        crate::icons::Icon::Play,
-                        "Resume",
-                        "Resume review",
-                        ReviewAction::Resume(job.id.clone()),
-                    )
-                };
-                if crate::widgets::controls::compact_icon_button(
-                    ui,
-                    toggle_icon,
-                    toggle_label,
-                    toggle_tooltip,
-                    true,
-                )
-                .clicked()
-                {
-                    actions.push(toggle_action);
+                    .clicked()
+                    {
+                        actions.push(ReviewAction::OpenUrl(self.changes.mr.web_url.clone()));
+                    }
                 }
-                if crate::widgets::controls::compact_icon_button(
-                    ui,
-                    crate::icons::Icon::Document,
-                    "Model log",
-                    "Open model log",
-                    true,
-                )
-                .clicked()
-                {
-                    actions.push(ReviewAction::OpenLog(Box::new(job.clone())));
+                if let Some(job) = &self.job {
+                    if crate::widgets::controls::compact_icon_button(
+                        ui,
+                        crate::icons::Icon::Document,
+                        "Model log",
+                        "Open model log",
+                        true,
+                    )
+                    .clicked()
+                    {
+                        actions.push(ReviewAction::OpenLog(Box::new(job.clone())));
+                    }
+                    let running = job.state == ReviewJobState::Running;
+                    let (toggle_icon, toggle_label, toggle_tooltip, toggle_action) = if running {
+                        (
+                            crate::icons::Icon::Pause,
+                            "Pause",
+                            "Pause review",
+                            ReviewAction::Pause(job.id.clone()),
+                        )
+                    } else {
+                        (
+                            crate::icons::Icon::Play,
+                            "Resume",
+                            "Resume review",
+                            ReviewAction::Resume(job.id.clone()),
+                        )
+                    };
+                    if crate::widgets::controls::compact_icon_button(
+                        ui,
+                        toggle_icon,
+                        toggle_label,
+                        toggle_tooltip,
+                        true,
+                    )
+                    .clicked()
+                    {
+                        actions.push(toggle_action);
+                    }
                 }
             });
+        });
+        if let Some(job) = &self.job {
             if let Some(error) = &job.error {
                 ui.colored_label(theme::DANGER, error);
             }
@@ -589,6 +589,25 @@ impl AgentSession {
                 );
             }
         }
+
+        ui.horizontal_wrapped(|ui| {
+            if let Some(compare) = &self.changes.compare {
+                ui.weak(format!(
+                    "{} → {} · {:?} · {} ahead / {} behind",
+                    compare.base_ref, compare.head_ref, compare.mode, compare.ahead, compare.behind
+                ));
+            } else if let Some(commit) = &self.changes.commit {
+                ui.strong(format!("{} {}", commit.short_hash, commit.subject));
+                ui.weak(commit.author.clone());
+            } else {
+                ui.weak(format!(
+                    "{} → {} · {:?}",
+                    self.changes.mr.source_branch,
+                    self.changes.mr.target_branch,
+                    self.changes.forge
+                ));
+            }
+        });
 
         let iid = self.changes.mr.iid;
         let diff_refs = self.changes.diff_refs.clone();
@@ -2127,6 +2146,12 @@ mod tests {
         }));
         assert_eq!(state.selected_iid, Some(7));
         assert_eq!(state.requests.len(), 1);
+    }
+
+    #[test]
+    fn merge_request_tab_label_omits_the_id() {
+        let session = AgentSession::with_job(RepoId(1), changes(1044), job("session-1"));
+        assert_eq!(session.tab_label(), "Fix the thing");
     }
 
     #[test]
