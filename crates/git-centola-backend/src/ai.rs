@@ -1239,6 +1239,14 @@ mod tests {
         .expect("vllm");
         assert_eq!(vllm.context_size, Some(4096));
 
+        let llama_cpp = parse_context_overflow(
+            r#"{"error":{"code":400,"message":"request (65611 tokens) exceeds the available context size (65536 tokens), try increasing it","type":"exceed_context_size_error","n_prompt_tokens":65611,"n_ctx":65536}}"#,
+            400,
+        )
+        .expect("llama.cpp fields");
+        assert_eq!(llama_cpp.context_size, Some(65536));
+        assert_eq!(llama_cpp.prompt_tokens, Some(65611));
+
         assert!(parse_context_overflow("rate limit exceeded", 429).is_none());
     }
 }

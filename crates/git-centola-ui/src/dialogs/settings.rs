@@ -641,7 +641,7 @@ impl SettingsDialog {
              filled, which is how reviews stall. Temperature biases sampling: 0.2–0.4 keeps \
              tool-calling reviews deterministic, reasoning models tolerate up to 0.6. Result \
              chars (K) limits how much of each tool output (file reads, git log) reaches the \
-             model — 4 K is a good trade-off.",
+             model — 4 K is a good trade-off; Unlimited is capped at a quarter of the context.",
         );
     }
 

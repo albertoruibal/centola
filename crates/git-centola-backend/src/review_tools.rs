@@ -452,18 +452,17 @@ pub fn estimate_tokens(text: &str) -> usize {
     (text.chars().count() as f64 / 3.5).ceil() as usize + 4
 }
 
-pub fn messages_tokens(messages: &[ChatMessage]) -> usize {
-    messages
+pub fn message_tokens(message: &ChatMessage) -> usize {
+    let args = message
+        .tool_calls
         .iter()
-        .map(|message| {
-            let args = message
-                .tool_calls
-                .iter()
-                .map(|call| call.args.to_string())
-                .collect::<String>();
-            estimate_tokens(&format!("{}{args}", message.content))
-        })
-        .sum()
+        .map(|call| call.args.to_string())
+        .collect::<String>();
+    estimate_tokens(&format!("{}{args}", message.content))
+}
+
+pub fn messages_tokens(messages: &[ChatMessage]) -> usize {
+    messages.iter().map(message_tokens).sum()
 }
 
 pub fn summarize_result(result: &str) -> String {

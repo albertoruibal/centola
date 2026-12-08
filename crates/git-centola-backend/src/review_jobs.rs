@@ -3,7 +3,7 @@ use std::fs::{self, OpenOptions};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use git_centola_types::{
     ReviewChanges, ReviewComment, ReviewCommentStage, ReviewCommentStatus, ReviewFile, ReviewJob,
@@ -21,13 +21,17 @@ use crate::exec::run_git;
 use crate::review_comments::comment_from_tool;
 use crate::review_tools::{
     ChatMessage, MAX_TOKEN_DRIFT, ToolCall, ToolContext, estimate_tokens, execute_tool,
-    matches_any_glob, messages_tokens, summarize_result, tool_definitions,
+    matches_any_glob, message_tokens, messages_tokens, summarize_result, tool_definitions,
 };
 use crate::sessions::{now_ms, read, restrict_file, write};
 
 const BATCH_BUDGET_FRACTION: f64 = 0.5;
 const OUTPUT_RESERVE_FRACTION: f64 = 0.25;
-const MAX_CONTEXT_RETRIES: usize = 2;
+const MAX_CONTEXT_RETRIES: usize = 3;
+const SAFETY_MARGIN_TOKENS: usize = 512;
+const REQUEST_OVERHEAD_TOKENS: usize = 256;
+const TOOL_RESULT_CONTEXT_FRACTION: f64 = 0.25;
+const CHARS_PER_TOKEN: f64 = 3.5;
 const MAX_NUDGES: u32 = 2;
 const MAX_REPEAT_ROUNDS: usize = 3;
 const REPEAT_OVERLAP: f64 = 0.6;
@@ -1235,7 +1239,8 @@ fn plan_review(handle: &JobHandle, provider: &StoredProvider) {
     let output_reserve = output_reserve_for(provider.context_window as usize, provider);
     let configured_budget = (provider.context_window as usize)
         .saturating_sub(output_reserve)
-        .saturating_sub(256)
+        .saturating_sub(tools_tokens())
+        .saturating_sub(SAFETY_MARGIN_TOKENS)
         .max(1024);
     let mut record = handle
         .record
@@ -1329,6 +1334,16 @@ fn output_reserve_for(window: usize, provider: &StoredProvider) -> usize {
     }
 }
 
+fn tool_result_limit(provider: &StoredProvider) -> usize {
+    let configured = provider.tool_result_chars as usize;
+    if configured > 0 {
+        return configured;
+    }
+    ((provider.context_window as f64 * TOOL_RESULT_CONTEXT_FRACTION) * CHARS_PER_TOKEN)
+        .floor()
+        .max(1024.0) as usize
+}
+
 fn effective_budget(session: &StoredReviewSession) -> usize {
     ((session.budget as f64) / session.token_drift.max(1.0))
         .floor()
@@ -1379,7 +1394,7 @@ async fn run_batch(
     let context = ToolContext {
         repo_path: session.repo_path.clone(),
         head_ref: head_ref.clone(),
-        tool_result_chars: provider.tool_result_chars as usize,
+        tool_result_chars: tool_result_limit(provider),
     };
     let batch_index = session.job.batch_index.saturating_sub(1) as usize;
     let fresh = vec![
@@ -1454,6 +1469,7 @@ async fn run_batch(
             }
             let session = handle.snapshot();
             let budget = effective_budget(&session);
+            let system_budget = system_prompt_budget(&messages, budget);
             if let Some(system) = messages.first_mut()
                 && system.role == "system"
             {
@@ -1463,10 +1479,15 @@ async fn run_batch(
                     &batch,
                     session.job.batch_index as usize,
                     session.job.batch_total as usize,
-                    budget,
+                    system_budget,
                 );
             }
-            prune_messages(&mut messages, budget);
+            if !prune_messages(&mut messages, budget) {
+                return Err(BackendError::InvalidInput(format!(
+                    "review prompt is too large for the model context ({} estimated tokens including the tool schema; message budget {budget}); increase Context (K) or review a smaller change.",
+                    request_tokens(&messages)
+                )));
+            }
             {
                 let mut record = handle
                     .record
@@ -1846,11 +1867,24 @@ fn adapt_context_budget(
     if let Some(context_size) = details.context_size
         && context_size > 0
     {
-        let next = (context_size as usize)
-            .saturating_sub(output_reserve_for(context_size as usize, provider))
-            .saturating_sub(256)
+        let context_size = context_size as usize;
+        let output_reserve = output_reserve_for(context_size, provider);
+        let next = context_size
+            .saturating_sub(output_reserve)
+            .saturating_sub(tools_tokens())
+            .saturating_sub(SAFETY_MARGIN_TOKENS)
             .max(1024);
         record.budget = record.budget.min(next);
+        if let Some(prompt_tokens) = details.prompt_tokens
+            && prompt_tokens > 0
+        {
+            let target = context_size
+                .saturating_sub(output_reserve)
+                .saturating_sub(SAFETY_MARGIN_TOKENS)
+                .max(1024);
+            let scale = (target as f64 / f64::from(prompt_tokens)).clamp(0.05, 0.95);
+            record.budget = ((record.budget as f64) * scale).floor().max(1024.0) as usize;
+        }
     } else {
         record.budget = (record.budget / 2).max(1024);
     }
@@ -1947,6 +1981,29 @@ fn native_tools() -> Vec<Value> {
         .collect()
 }
 
+fn tools_tokens() -> usize {
+    static TOOLS_TOKENS: OnceLock<usize> = OnceLock::new();
+    *TOOLS_TOKENS.get_or_init(|| {
+        let tools = serde_json::to_string(&native_tools()).unwrap_or_default();
+        estimate_tokens(&tools)
+    })
+}
+
+fn request_tokens(messages: &[ChatMessage]) -> usize {
+    messages_tokens(messages)
+        .saturating_add(tools_tokens())
+        .saturating_add(REQUEST_OVERHEAD_TOKENS)
+}
+
+fn system_prompt_budget(messages: &[ChatMessage], budget: usize) -> usize {
+    let non_system = messages
+        .iter()
+        .filter(|message| message.role != "system")
+        .map(message_tokens)
+        .sum::<usize>();
+    budget.saturating_sub(non_system).max(512)
+}
+
 fn to_wire(message: &ChatMessage) -> Value {
     if message.role == "tool" {
         return json!({
@@ -2012,12 +2069,11 @@ fn messages_from_prompt(text: &str) -> Option<Vec<ChatMessage>> {
     Some(out)
 }
 
-fn prune_messages(messages: &mut [ChatMessage], budget: usize) {
-    let protect = 4;
+fn prune_messages(messages: &mut [ChatMessage], budget: usize) -> bool {
     if messages_tokens(messages) <= budget {
-        return;
+        return true;
     }
-    for message in messages.iter_mut().skip(1).rev().skip(protect).rev() {
+    for message in messages.iter_mut().skip(1) {
         if message.role == "tool" && message.content.chars().count() > 200 {
             message.content = format!(
                 "(earlier observation, condensed) {}",
@@ -2026,9 +2082,9 @@ fn prune_messages(messages: &mut [ChatMessage], budget: usize) {
         }
     }
     if messages_tokens(messages) <= budget {
-        return;
+        return true;
     }
-    for message in messages.iter_mut().skip(1).rev().skip(protect).rev() {
+    for message in messages.iter_mut().skip(1) {
         if message.role == "assistant" && message.content.chars().count() > 200 {
             message.content = format!(
                 "(earlier assistant message, condensed) {}",
@@ -2037,29 +2093,35 @@ fn prune_messages(messages: &mut [ChatMessage], budget: usize) {
         }
     }
     if messages_tokens(messages) <= budget {
-        return;
+        return true;
     }
-    for message in messages.iter_mut().skip(1).rev().skip(protect).rev() {
-        if message.role == "tool" && message.content.chars().count() > 80 {
-            message.content = "(earlier tool result omitted)".to_owned();
-        }
-    }
-    if messages_tokens(messages) <= budget {
-        return;
-    }
-    for message in messages.iter_mut().skip(2) {
+    for message in messages.iter_mut().skip(1) {
         if message.role == "tool" && !message.content.is_empty() {
             message.content = "(tool result omitted to fit the model context)".to_owned();
         }
     }
     if messages_tokens(messages) <= budget {
-        return;
+        return true;
     }
-    for message in messages.iter_mut().skip(2) {
-        if message.role == "assistant" && !message.content.is_empty() {
-            message.content = "(assistant message omitted to fit the model context)".to_owned();
+    for message in messages.iter_mut().skip(1) {
+        if message.role == "assistant" {
+            if !message.content.is_empty() {
+                message.content = "(assistant message omitted to fit the model context)".to_owned();
+            }
+            for call in &mut message.tool_calls {
+                call.args = json!({});
+            }
         }
     }
+    if messages_tokens(messages) <= budget {
+        return true;
+    }
+    for message in messages.iter_mut().skip(1) {
+        if message.content.chars().count() > 120 {
+            message.content = summarize_result(&message.content);
+        }
+    }
+    messages_tokens(messages) <= budget
 }
 
 const DIFF_TRUNCATED_SUFFIX: &str = "\n… [diff truncated to fit the model context; use read_file or search_code to inspect the rest]";
@@ -2508,6 +2570,45 @@ mod tests {
         (format!("http://{address}"), count)
     }
 
+    async fn spawn_scripted_http_server(
+        responses: Vec<(u16, &'static str, String)>,
+    ) -> (String, Arc<Mutex<Vec<String>>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let address = listener.local_addr().expect("addr");
+        let bodies = Arc::new(Mutex::new(Vec::new()));
+        let captured = bodies.clone();
+        tokio::spawn(async move {
+            let mut index = 0usize;
+            loop {
+                let Ok((mut socket, _)) = listener.accept().await else {
+                    break;
+                };
+                let mut buffer = vec![0u8; 2 * 1024 * 1024];
+                let read = socket.read(&mut buffer).await.unwrap_or(0);
+                let request = String::from_utf8_lossy(&buffer[..read]).into_owned();
+                if let Some((_, body)) = request.split_once("\r\n\r\n") {
+                    captured
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .push(body.to_owned());
+                }
+                let (status, content_type, body) = responses.get(index).cloned().unwrap_or((
+                    200,
+                    "text/event-stream",
+                    sse_comments_and_finish(),
+                ));
+                index += 1;
+                let reason = if status == 200 { "OK" } else { "Bad Request" };
+                let response = format!(
+                    "HTTP/1.1 {status} {reason}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = socket.write_all(response.as_bytes()).await;
+            }
+        });
+        (format!("http://{address}"), bodies)
+    }
+
     async fn wait_done(manager: &ReviewManager, id: &str) -> ReviewJob {
         for _ in 0..100 {
             if let Some(job) = manager.status(id)
@@ -2854,5 +2955,124 @@ mod tests {
         assert!(nudge_message(true, 1).starts_with("You are repeating yourself"));
         assert!(nudge_message(false, 0).contains("not reported anything"));
         assert!(nudge_message(false, 2).contains("without calling finish_batch"));
+    }
+
+    #[test]
+    fn request_tokens_count_the_tool_schema() {
+        let messages = vec![ChatMessage {
+            role: "user".to_owned(),
+            content: "review this".to_owned(),
+            tool_call_id: None,
+            tool_calls: Vec::new(),
+        }];
+        assert!(tools_tokens() > 0);
+        assert_eq!(
+            request_tokens(&messages),
+            messages_tokens(&messages) + tools_tokens() + REQUEST_OVERHEAD_TOKENS
+        );
+    }
+
+    #[test]
+    fn caps_unlimited_tool_results_to_the_context() {
+        let mut provider = provider("http://example");
+        provider.context_window = 8192;
+        provider.tool_result_chars = 0;
+        let cap = (8192.0 * TOOL_RESULT_CONTEXT_FRACTION * CHARS_PER_TOKEN) as usize;
+        assert_eq!(tool_result_limit(&provider), cap);
+        provider.tool_result_chars = 4096;
+        assert_eq!(tool_result_limit(&provider), 4096);
+    }
+
+    #[test]
+    fn prunes_a_large_recent_tool_result() {
+        let mut messages = vec![
+            ChatMessage {
+                role: "system".to_owned(),
+                content: "rules".to_owned(),
+                tool_call_id: None,
+                tool_calls: Vec::new(),
+            },
+            ChatMessage {
+                role: "user".to_owned(),
+                content: "review".to_owned(),
+                tool_call_id: None,
+                tool_calls: Vec::new(),
+            },
+            ChatMessage {
+                role: "assistant".to_owned(),
+                content: String::new(),
+                tool_call_id: None,
+                tool_calls: vec![ToolCall {
+                    id: "call_1".to_owned(),
+                    name: "read_file".to_owned(),
+                    args: json!({ "path": "a.txt" }),
+                }],
+            },
+            ChatMessage {
+                role: "tool".to_owned(),
+                content: "x".repeat(100_000),
+                tool_call_id: Some("call_1".to_owned()),
+                tool_calls: Vec::new(),
+            },
+        ];
+        let budget = 500;
+        assert!(messages_tokens(&messages) > budget);
+        assert!(prune_messages(&mut messages, budget));
+        assert!(messages_tokens(&messages) <= budget);
+        assert!(messages[3].content.contains("condensed"));
+    }
+
+    #[tokio::test]
+    async fn retries_after_context_overflow_and_shrinks_the_prompt() {
+        let (_directory, root, mut changes) = fixture();
+        changes.files[0].diff = "x".repeat(40_000);
+        let overflow = r#"{"error":{"code":400,"message":"request (9000 tokens) exceeds the available context size (8192 tokens), try increasing it","type":"exceed_context_size_error","n_prompt_tokens":9000,"n_ctx":8192}}"#.to_owned();
+        let (base, bodies) = spawn_scripted_http_server(vec![
+            (400, "application/json", overflow),
+            (
+                200,
+                "text/event-stream",
+                sse_tool_calls(&[("call_2", "finish_batch", "{}")]),
+            ),
+        ])
+        .await;
+        let manager = ReviewManager::new(root.join("sessions"));
+        let mut provider = provider(&base);
+        provider.context_window = 8192;
+        provider.max_tokens = 512;
+        let job = manager
+            .start(
+                root.clone(),
+                changes,
+                &provider,
+                "",
+                None,
+                &CancellationToken::new(),
+            )
+            .await
+            .expect("start");
+        let done = wait_done(&manager, &job.id).await;
+        assert_eq!(done.state, ReviewJobState::Done, "{:?}", done.error);
+
+        let bodies = bodies
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        assert!(bodies.len() >= 2, "expected an overflow retry");
+        let first = messages_from_prompt(&bodies[0]).expect("first request");
+        let second = messages_from_prompt(&bodies[1]).expect("second request");
+        assert!(
+            messages_tokens(&second) < messages_tokens(&first),
+            "retry must shrink the prompt: {} -> {}",
+            messages_tokens(&first),
+            messages_tokens(&second)
+        );
+        let ceiling =
+            provider.context_window as usize - provider.max_tokens as usize - SAFETY_MARGIN_TOKENS;
+        assert!(
+            messages_tokens(&second) + tools_tokens() <= ceiling,
+            "retry prompt {} + tools {} exceeds {ceiling}",
+            messages_tokens(&second),
+            tools_tokens()
+        );
     }
 }
