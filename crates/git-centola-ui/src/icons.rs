@@ -1,6 +1,8 @@
 use eframe::egui::{self, Color32, Pos2, Rect, Response, Sense, Shape, Stroke, Vec2, pos2, vec2};
 use git_centola_types::RefKind;
 
+use crate::theme;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Icon {
     Open,
@@ -956,14 +958,52 @@ const MARK_BUTTON_HEIGHT: f32 = 28.0;
 const MARK_SIZE: f32 = 24.0;
 const AGENT_SPINNER_SIZE: f32 = 16.0;
 const AGENT_ICON_GAP: f32 = 4.0;
+const WORDMARK: &str = "Centola";
+const WORDMARK_GAP: f32 = 6.0;
+const LOGO_BUTTON_PADDING: f32 = 4.0;
 
-/// Toolbar button for the plain Centola mark. Shares the mark button style
-/// with [`agent_button`] so both icons highlight the same way on hover.
+/// Toolbar button for the Centola wordmark and plain mark. The text and mark
+/// share one click target, so either opens About, and both highlight together.
 pub fn logo_button(ui: &mut egui::Ui, tooltip: &str) -> Response {
-    let (rect, response) =
-        ui.allocate_exact_size(vec2(MARK_BUTTON_WIDTH, MARK_BUTTON_HEIGHT), Sense::click());
-    paint_mark_button(ui, rect, &response, paint_logo);
+    let font = egui::FontId::new(theme::CONTROL_FONT_SIZE, theme::semibold_family());
+    let galley = ui
+        .painter()
+        .layout_no_wrap(WORDMARK.to_owned(), font, Color32::PLACEHOLDER);
+    let width = LOGO_BUTTON_PADDING * 2.0 + galley.size().x + WORDMARK_GAP + MARK_SIZE;
+    let (rect, response) = ui.allocate_exact_size(vec2(width, MARK_BUTTON_HEIGHT), Sense::click());
+    let visuals = ui.style().interact(&response);
+    if response.hovered() || response.has_focus() {
+        ui.painter()
+            .rect_filled(rect.shrink(2.0), 4.0, visuals.bg_fill);
+    }
+    let (text_rect, mark_rect) = logo_layout(rect, galley.size());
+    ui.painter()
+        .galley(text_rect.left_top(), galley, visuals.fg_stroke.color);
+    paint_logo(ui.painter(), mark_rect);
+    if response.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, WORDMARK));
     response.on_hover_text(tooltip)
+}
+
+/// Splits the wordmark button into its text and mark rectangles.
+fn logo_layout(rect: Rect, text_size: Vec2) -> (Rect, Rect) {
+    let text_rect = Rect::from_min_size(
+        pos2(
+            rect.left() + LOGO_BUTTON_PADDING,
+            rect.center().y - text_size.y / 2.0,
+        ),
+        text_size,
+    );
+    let mark_rect = Rect::from_center_size(
+        pos2(
+            rect.right() - LOGO_BUTTON_PADDING - MARK_SIZE / 2.0,
+            rect.center().y,
+        ),
+        Vec2::splat(MARK_SIZE),
+    );
+    (text_rect, mark_rect)
 }
 
 /// Toolbar button for the agent window. Reserves room for the spinner next to
@@ -1141,6 +1181,21 @@ mod tests {
         let (idle_logo, idle_spinner) = agent_button_layout(rect, false);
         assert_eq!(idle_logo, logo);
         assert!(idle_spinner.is_none());
+    }
+
+    #[test]
+    fn logo_button_places_wordmark_before_the_mark() {
+        let text = vec2(56.0, 16.0);
+        let width = LOGO_BUTTON_PADDING * 2.0 + text.x + WORDMARK_GAP + MARK_SIZE;
+        let rect = Rect::from_min_size(pos2(0.0, 0.0), vec2(width, MARK_BUTTON_HEIGHT));
+
+        let (text_rect, mark_rect) = logo_layout(rect, text);
+        assert!(text_rect.left() >= rect.left());
+        assert!((text_rect.right() + WORDMARK_GAP - mark_rect.left()).abs() < 0.01);
+        assert!((mark_rect.width() - MARK_SIZE).abs() < 0.01);
+        assert!(mark_rect.right() <= rect.right());
+        assert!((text_rect.center().y - rect.center().y).abs() < 0.01);
+        assert!((mark_rect.center().y - rect.center().y).abs() < 0.01);
     }
 
     #[test]
