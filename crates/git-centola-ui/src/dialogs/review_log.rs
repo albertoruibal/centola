@@ -203,8 +203,8 @@ fn show_log(
 struct ReviewLogColumns {
     step: f32,
     kind: f32,
-    details: f32,
-    tokens: f32,
+    input: f32,
+    output: f32,
     time: f32,
     actions: f32,
 }
@@ -212,16 +212,19 @@ struct ReviewLogColumns {
 impl ReviewLogColumns {
     fn for_width(width: f32) -> Self {
         let spacing = crate::review::TABLE_SPACING * 5.0;
-        let fixed = [40.0_f32, 92.0, 104.0, 56.0, 214.0];
+        // The action buttons need a fixed, generous share so all three labels
+        // fit. The kind column absorbs the remaining space, and everything is
+        // scaled down only on unusually narrow dialogs.
+        let fixed = [40.0_f32, 76.0, 82.0, 96.0, 230.0];
         let fixed_width: f32 = fixed.iter().sum();
-        let details_min = 88.0;
-        let scale = ((width - spacing - details_min) / fixed_width).clamp(0.0, 1.0);
-        let details = (width - spacing - fixed_width * scale).max(0.0);
+        let kind_min = 60.0;
+        let scale = ((width - spacing - kind_min) / fixed_width).clamp(0.0, 1.0);
+        let kind = (width - spacing - fixed_width * scale).max(kind_min);
         Self {
             step: fixed[0] * scale,
-            kind: fixed[1] * scale,
-            details,
-            tokens: fixed[2] * scale,
+            kind,
+            input: fixed[1] * scale,
+            output: fixed[2] * scale,
             time: fixed[3] * scale,
             actions: fixed[4] * scale,
         }
@@ -234,8 +237,8 @@ fn show_log_header(ui: &mut egui::Ui, columns: &ReviewLogColumns, height: f32) {
             for (label, width) in [
                 ("Step", columns.step),
                 ("Kind", columns.kind),
-                ("Details", columns.details),
-                ("Tokens", columns.tokens),
+                ("Input tok", columns.input),
+                ("Output tok", columns.output),
                 ("Time", columns.time),
                 ("Actions", columns.actions),
             ] {
@@ -288,31 +291,20 @@ fn show_prompt(
     striped: bool,
 ) {
     let prompt = &job.prompts[index];
-    let mut details = format!("{} chars", prompt.chars);
-    if prompt.truncated {
-        details.push_str(" · truncated");
-    }
-    if prompt.usage_estimated {
-        details.push_str(" · estimated usage");
-    }
-    if prompt.nudges > 0 {
-        details.push_str(&format!(
-            " · {} nudge{}",
-            prompt.nudges,
-            if prompt.nudges == 1 { "" } else { "s" }
-        ));
-    }
-    let tokens = match (prompt.prompt_tokens, prompt.completion_tokens) {
-        (Some(input), Some(output)) => format!("{input} → {output}"),
-        (Some(input), None) => format!("in {input}"),
-        (None, Some(output)) => format!("out {output}"),
-        (None, None) => String::new(),
+    let token = |value: Option<u32>| {
+        value
+            .map(|value| {
+                if prompt.usage_estimated {
+                    format!("~{value}")
+                } else {
+                    value.to_string()
+                }
+            })
+            .unwrap_or_default()
     };
-    let time = if prompt.duration_ms > 0 {
-        format!("{} ms", prompt.duration_ms)
-    } else {
-        String::new()
-    };
+    let input_tokens = token(prompt.prompt_tokens);
+    let output_tokens = token(prompt.completion_tokens);
+    let time = format_duration_ms(prompt.duration_ms);
     let can_resume = matches!(
         job.state,
         ReviewJobState::Paused | ReviewJobState::Error | ReviewJobState::Cancelled
@@ -338,14 +330,20 @@ fn show_prompt(
             );
             crate::review::table_cell(
                 row,
-                columns.details,
+                columns.input,
                 row_height,
-                egui::RichText::new(details),
+                egui::RichText::new(input_tokens),
             );
-            crate::review::table_cell(row, columns.tokens, row_height, egui::RichText::new(tokens));
+            crate::review::table_cell(
+                row,
+                columns.output,
+                row_height,
+                egui::RichText::new(output_tokens),
+            );
             crate::review::table_cell(row, columns.time, row_height, egui::RichText::new(time));
             crate::review::table_actions(row, columns.actions, row_height, |ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
+                ui.spacing_mut().button_padding = egui::vec2(6.0, 4.0);
                 if ui
                     .small_button("Input")
                     .on_hover_text("Show model input")
@@ -408,6 +406,28 @@ fn tokens_per_second(tokens: u64, duration_ms: u64) -> Option<f64> {
     Some(tokens as f64 / (duration_ms as f64 / 1000.0))
 }
 
+/// Compact duration that always fits the Time column.
+fn format_duration_ms(duration_ms: u64) -> String {
+    if duration_ms == 0 {
+        return String::new();
+    }
+    if duration_ms < 1000 {
+        return format!("{duration_ms} ms");
+    }
+    let seconds = duration_ms as f64 / 1000.0;
+    if seconds < 60.0 {
+        return format!("{seconds:.1}s");
+    }
+    let total = duration_ms / 1000;
+    let minutes = total / 60;
+    let seconds = total % 60;
+    if minutes < 60 {
+        format!("{minutes}m{seconds:02}s")
+    } else {
+        format!("{}h{:02}m", minutes / 60, minutes % 60)
+    }
+}
+
 fn show_trace(
     ui: &mut egui::Ui,
     job: &ReviewJob,
@@ -417,11 +437,7 @@ fn show_trace(
     row_height: f32,
     striped: bool,
 ) {
-    let time = if trace.duration_ms > 0 {
-        format!("{} ms", trace.duration_ms)
-    } else {
-        String::new()
-    };
+    let time = format_duration_ms(trace.duration_ms);
     let has_output = !trace.result.is_empty() || !trace.result_summary.is_empty();
     crate::review::table_row(
         ui,
@@ -430,28 +446,21 @@ fn show_trace(
         false,
         egui::Sense::hover(),
         |row| {
-            crate::review::table_cell(
-                row,
-                columns.step,
-                row_height,
-                egui::RichText::new(trace.step.to_string()),
-            );
+            // Tool calls belong to the model step directly above them; leave the
+            // step/batch field empty instead of repeating it on every call.
+            crate::review::table_cell(row, columns.step, row_height, egui::RichText::new(""));
             crate::review::table_cell(
                 row,
                 columns.kind,
                 row_height,
                 egui::RichText::new(&trace.tool).strong(),
             );
-            crate::review::table_cell(
-                row,
-                columns.details,
-                row_height,
-                egui::RichText::new(&trace.result_summary),
-            );
-            crate::review::table_cell(row, columns.tokens, row_height, egui::RichText::new(""));
+            crate::review::table_cell(row, columns.input, row_height, egui::RichText::new(""));
+            crate::review::table_cell(row, columns.output, row_height, egui::RichText::new(""));
             crate::review::table_cell(row, columns.time, row_height, egui::RichText::new(time));
             crate::review::table_actions(row, columns.actions, row_height, |ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
+                ui.spacing_mut().button_padding = egui::vec2(6.0, 4.0);
                 if ui
                     .small_button("Input")
                     .on_hover_text("Show function call input")

@@ -800,7 +800,7 @@ fn review_log_hides_resume_from_here_while_running() {
 #[test]
 fn review_log_renders_a_table() {
     let harness = review_log_harness(ReviewJobState::Done);
-    for header in ["Step", "Kind", "Details", "Tokens", "Time", "Actions"] {
+    for header in ["Step", "Kind", "Input tok", "Output tok", "Time", "Actions"] {
         assert!(
             harness.query_by_label(header).is_some(),
             "missing model-log column {header}"
