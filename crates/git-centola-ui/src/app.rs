@@ -4688,7 +4688,7 @@ impl eframe::App for CentolaApp {
             });
 
         let viewport = ui.ctx().input(|input| input.viewport().clone());
-        if !viewport.fullscreen.unwrap_or(false) {
+        if !viewport.fullscreen.unwrap_or(false) && !self.dialogs.any_open() {
             paint_window_border(ui, palette.border_strong);
         }
         let custom_resize = !cfg!(target_os = "macos")

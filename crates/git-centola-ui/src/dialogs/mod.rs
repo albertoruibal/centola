@@ -344,6 +344,32 @@ pub struct Dialogs {
 }
 
 impl Dialogs {
+    /// Whether any dialog is currently being shown, so the main window can
+    /// drop its outline behind the modal backdrop.
+    pub fn any_open(&self) -> bool {
+        self.commit.open
+            || self.rebase.open
+            || self.reset.open
+            || self.stash.open
+            || self.worktree.open
+            || self.worktree_input.open
+            || self.name.open
+            || self.cherry_pick.open
+            || self.sync.open
+            || self.confirm.open
+            || self.about.open
+            || self.approve.open
+            || self.settings.open
+            || self.diff.open
+            || self.compare.open
+            || self.code.open
+            || self.conflict.open
+            || self.ai_conflict.open
+            || self.submodule_log.open
+            || self.review_log.open
+            || self.prompt.open
+    }
+
     /// Feed backend results into the dialogs that consume them.
     pub fn handle_event(&mut self, event: &Event) {
         if let Event::CommandFailed { command, error, .. } = event {
@@ -432,5 +458,21 @@ impl Dialogs {
         actions.extend(self.review_log.show(ctx));
         actions.extend(self.prompt.show(ctx));
         actions
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tracks_whether_any_dialog_is_open() {
+        let mut dialogs = Dialogs::default();
+        assert!(!dialogs.any_open());
+        dialogs.about.open = true;
+        assert!(dialogs.any_open());
+        dialogs.about.open = false;
+        dialogs.confirm.open = true;
+        assert!(dialogs.any_open());
     }
 }
