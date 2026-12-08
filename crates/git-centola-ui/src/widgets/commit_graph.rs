@@ -414,9 +414,10 @@ impl CommitGraph {
                 }
                 GraphNodeKind::Stash => selected_stash
                     .is_some_and(|selector| row.commit_id.strip_prefix("stash:") == Some(selector)),
-                GraphNodeKind::Operation
-                | GraphNodeKind::Conflict
-                | GraphNodeKind::PendingChanges => false,
+                GraphNodeKind::Operation => false,
+                GraphNodeKind::Conflict | GraphNodeKind::PendingChanges => {
+                    selected == Some(row.commit_id.as_str())
+                }
             };
             if is_selected {
                 let selected_rect = rect.shrink2(vec2(4.0, 1.0));

@@ -194,6 +194,15 @@ enum TabAction {
     CloseRepo(usize),
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum DetailView {
+    #[default]
+    Empty,
+    Commit,
+    PendingChanges,
+    Conflicts,
+}
+
 pub struct CentolaApp {
     state: AppState,
     workspace: Workspace,
@@ -221,6 +230,7 @@ pub struct CentolaApp {
     refresh_pending: bool,
     last_refresh: Option<std::time::Instant>,
     reveal_detail: bool,
+    detail_view: DetailView,
     history_layout: Option<CachedHistoryLayout>,
     history_layout_revision: u64,
     pending: HashMap<RequestId, PendingRequest>,
@@ -279,6 +289,7 @@ impl CentolaApp {
             refresh_pending: false,
             last_refresh: None,
             reveal_detail: false,
+            detail_view: DetailView::default(),
             history_layout: None,
             history_layout_revision: 0,
             pending: HashMap::new(),
@@ -530,6 +541,11 @@ impl CentolaApp {
             self.reset_history_layout();
             self.restore_history(index);
             self.state.selected_commit = selection.selected_commit.clone();
+            self.detail_view = if selection.selected_commit.is_some() {
+                DetailView::Commit
+            } else {
+                DetailView::Empty
+            };
             self.state.diff_path = selection.diff_path.clone();
             self.state.search = selection.search;
             self.state.branch_search = selection.branch_search;
@@ -799,6 +815,13 @@ impl CentolaApp {
             .cloned()
     }
 
+    fn clear_commit_selection(&mut self) {
+        self.state.selected_commit = None;
+        self.state.commit_details = None;
+        self.state.diff = None;
+        self.state.diff_path = None;
+    }
+
     fn select_stash(&mut self, selector: &str) {
         let Some(stash) = self
             .state
@@ -814,6 +837,7 @@ impl CentolaApp {
         self.state.diff = None;
         self.state.diff_path = None;
         self.state.selected_commit = Some(stash.id.clone());
+        self.detail_view = DetailView::Commit;
         if let Some(repo) = self.repo_id() {
             self.send(Command::CommitDetails { repo, id: stash.id });
         }
@@ -932,6 +956,11 @@ impl CentolaApp {
         self.reset_history_layout();
         self.restore_history(index);
         self.state.selected_commit = selection.selected_commit.clone();
+        self.detail_view = if selection.selected_commit.is_some() {
+            DetailView::Commit
+        } else {
+            DetailView::Empty
+        };
         self.state.diff_path = selection.diff_path;
         self.graph.zoom = selection.graph_zoom;
         self.graph.pan_x = selection.graph_pan_x;
@@ -973,6 +1002,7 @@ impl CentolaApp {
         }
         let Some(active) = self.workspace.active_index() else {
             self.state = AppState::default();
+            self.detail_view = DetailView::Empty;
             self.reset_history_layout();
             self.persist_workspace();
             return;
@@ -994,6 +1024,11 @@ impl CentolaApp {
         self.state.search = selection.search;
         self.state.branch_search = selection.branch_search;
         self.state.selected_commit = selection.selected_commit;
+        self.detail_view = if self.state.selected_commit.is_some() {
+            DetailView::Commit
+        } else {
+            DetailView::Empty
+        };
         self.state.diff_path = selection.diff_path;
         self.graph.zoom = selection.graph_zoom;
         self.graph.pan_x = selection.graph_pan_x;
@@ -2189,7 +2224,11 @@ impl CentolaApp {
         let layout = &cached.as_ref().expect("history layout").layout;
         let total_rows = layout.rows.len();
 
-        let selected = self.state.selected_commit.clone();
+        let selected = match self.detail_view {
+            DetailView::PendingChanges => Some("pending-changes".to_owned()),
+            DetailView::Conflicts => Some("conflict".to_owned()),
+            DetailView::Commit | DetailView::Empty => self.state.selected_commit.clone(),
+        };
         let selected_stash = self.selected_stash().map(|stash| stash.selector);
         let loading = self.state.history_loading;
         ui.spacing_mut().item_spacing.y = 0.0;
@@ -2228,6 +2267,7 @@ impl CentolaApp {
                 });
             }
             self.state.selected_commit = Some(id);
+            self.detail_view = DetailView::Commit;
             self.reveal_detail = true;
         }
         if response.action.is_none()
@@ -2279,6 +2319,7 @@ impl CentolaApp {
             return;
         }
         self.state.selected_commit = Some(id.clone());
+        self.detail_view = DetailView::Commit;
         self.agent.open = true;
         self.send_with(
             Command::StartCommitReview {
@@ -2436,9 +2477,13 @@ impl CentolaApp {
                 });
             }
             GraphAction::OpenConflicts => {
+                self.detail_view = DetailView::Conflicts;
+                self.clear_commit_selection();
                 self.reveal_detail = true;
             }
             GraphAction::OpenPendingChanges => {
+                self.detail_view = DetailView::PendingChanges;
+                self.clear_commit_selection();
                 self.reveal_detail = true;
             }
             GraphAction::ContinueOperation => {
@@ -2544,6 +2589,9 @@ impl CentolaApp {
         let details = self.state.commit_details.clone();
         let stash = self.selected_stash();
         let diff_path = self.state.diff_path.clone();
+        let show_pending = self.detail_view == DetailView::PendingChanges;
+        let show_conflicts = self.detail_view == DetailView::Conflicts;
+        let show_details = self.detail_view == DetailView::Commit;
 
         if let Some(operation) = operation {
             egui::Frame::new()
@@ -2569,7 +2617,7 @@ impl CentolaApp {
                 });
         }
 
-        if !pending_files.is_empty() {
+        if show_pending && !pending_files.is_empty() {
             egui::CollapsingHeader::new(format!("Pending changes ({})", pending_files.len()))
                 .default_open(true)
                 .show(ui, |ui| {
@@ -2593,7 +2641,7 @@ impl CentolaApp {
                 });
         }
 
-        if !conflicts.is_empty() {
+        if show_conflicts && !conflicts.is_empty() {
             egui::CollapsingHeader::new(format!("Conflicts ({})", conflicts.len()))
                 .default_open(true)
                 .show(ui, |ui| {
@@ -2632,7 +2680,7 @@ impl CentolaApp {
                 });
         }
 
-        if let Some(details) = &details {
+        if show_details && let Some(details) = &details {
             if let Some(stash) = &stash {
                 let selector = ui.monospace(&stash.selector).on_hover_text(&stash.id);
                 theme::context_menu(&selector, |ui| {
@@ -2755,12 +2803,22 @@ impl CentolaApp {
             }
         }
 
-        if details.is_none()
-            && conflicts.is_empty()
-            && pending_files.is_empty()
-            && operation.is_none()
-        {
-            ui.weak("Select a commit or stash to see its details.");
+        match self.detail_view {
+            DetailView::PendingChanges => {
+                if pending_files.is_empty() {
+                    ui.weak("No pending changes.");
+                }
+            }
+            DetailView::Conflicts => {
+                if conflicts.is_empty() {
+                    ui.weak("No merge conflicts.");
+                }
+            }
+            DetailView::Commit | DetailView::Empty => {
+                if details.is_none() && operation.is_none() {
+                    ui.weak("Select a commit or stash to see its details.");
+                }
+            }
         }
 
         self.apply_actions(actions, None);
@@ -4221,6 +4279,7 @@ mod tests {
             refresh_pending: false,
             last_refresh: None,
             reveal_detail: false,
+            detail_view: DetailView::default(),
             history_layout: None,
             history_layout_revision: 0,
             pending: HashMap::new(),
@@ -4492,6 +4551,7 @@ mod tests {
 
         app.handle_graph_action(GraphAction::OpenConflicts, &egui::Context::default());
 
+        assert_eq!(app.detail_view, DetailView::Conflicts);
         assert!(app.reveal_detail);
     }
 
@@ -4505,6 +4565,7 @@ mod tests {
 
         app.handle_graph_action(GraphAction::OpenPendingChanges, &egui::Context::default());
 
+        assert_eq!(app.detail_view, DetailView::PendingChanges);
         assert!(app.reveal_detail);
     }
 
@@ -4537,6 +4598,12 @@ mod tests {
             .build_ui_state(|ui, app: &mut CentolaApp| app.detail_panel(ui), app);
         harness.run();
 
+        assert!(harness.query_by_label("Pending changes (1)").is_none());
+        harness
+            .state_mut()
+            .handle_graph_action(GraphAction::OpenPendingChanges, &egui::Context::default());
+        harness.run();
+
         assert!(harness.query_by_label("Pending changes (1)").is_some());
         assert!(harness.query_by_label("Diff").is_none());
         harness.get_by_label(" M  src/a.rs").click();
@@ -4550,6 +4617,60 @@ mod tests {
                 old_path: None,
             }
         );
+    }
+
+    #[test]
+    fn the_detail_panel_shows_conflicts_instead_of_the_commit_detail() {
+        use egui_kittest::{Harness, kittest::Queryable};
+
+        let mut workspace = Workspace::default();
+        workspace.open_path(PathBuf::from("/tmp/repo"));
+        workspace.set_active(0);
+        let (mut app, _commands) = app_with_workspace(workspace);
+        app.state.repo = Some(repo("/tmp/repo", 7));
+        let commit = git_centola_types::Commit {
+            id: "abc123".to_owned(),
+            short_id: "abc123".to_owned(),
+            summary: "Selected commit summary".to_owned(),
+            author_name: "Ada".to_owned(),
+            author_email: "ada@example.com".to_owned(),
+            authored_at: "2024-01-01".to_owned(),
+            parents: Vec::new(),
+            refs: Vec::new(),
+        };
+        app.state.selected_commit = Some(commit.id.clone());
+        app.state.commit_details = Some(git_centola_types::CommitDetails {
+            commit,
+            files: Vec::new(),
+        });
+        app.state.conflicts = vec![git_centola_types::ConflictEntry {
+            path: "src/a.rs".to_owned(),
+            status: git_centola_types::StatusEntry {
+                index: 'U',
+                worktree: 'U',
+            },
+        }];
+        app.detail_view = DetailView::Commit;
+
+        let mut harness = Harness::builder()
+            .with_size([420.0, 300.0])
+            .allow_missing_glyphs()
+            .with_accessibility_check(false)
+            .build_ui_state(|ui, app: &mut CentolaApp| app.detail_panel(ui), app);
+        harness.run();
+
+        assert!(harness.query_by_label("Selected commit summary").is_some());
+        assert!(harness.query_by_label("Conflicts (1)").is_none());
+
+        harness
+            .state_mut()
+            .handle_graph_action(GraphAction::OpenConflicts, &egui::Context::default());
+        harness.run();
+
+        assert!(harness.query_by_label("Selected commit summary").is_none());
+        assert!(harness.query_by_label("Conflicts (1)").is_some());
+        assert!(harness.state().state.selected_commit.is_none());
+        assert!(harness.state().state.commit_details.is_none());
     }
 
     #[test]
