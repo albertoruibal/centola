@@ -221,7 +221,7 @@ pub struct CentolaApp {
     agent: AgentWindowState,
     toasts: Toasts,
     theme: Theme,
-    ai_enabled: bool,
+    ai_available: bool,
     pending_theme: Option<Theme>,
     ui_state_path: PathBuf,
     last_notice: Option<String>,
@@ -244,7 +244,7 @@ impl CentolaApp {
         let paths = AppPaths::discover()?;
         let settings = Settings::load(&paths).unwrap_or_default();
         let diff_view = settings.ui.diff_view;
-        let ai_enabled = settings.ai.enabled;
+        let ai_available = settings.public().ai.is_configured();
         let ui_state_path = paths.state_dir().join("ui-state.json");
         let workspace = Workspace::load(&ui_state_path);
         theme::apply(&creation_context.egui_ctx, settings.ui.theme);
@@ -280,7 +280,7 @@ impl CentolaApp {
             agent: AgentWindowState::default(),
             toasts: Toasts::default(),
             theme: settings.ui.theme,
-            ai_enabled,
+            ai_available,
             pending_theme: None,
             ui_state_path,
             last_notice: None,
@@ -491,7 +491,7 @@ impl CentolaApp {
                 ..
             } = &event
             {
-                self.set_ai_enabled(settings.ai.enabled);
+                self.set_ai_available(settings.ai.is_configured());
             }
             self.route_review_event(&event, pending);
             self.dialogs.handle_event(&event);
@@ -1055,14 +1055,14 @@ impl CentolaApp {
     }
 
     fn open_agent(&mut self) {
-        if self.ai_enabled {
+        if self.ai_available {
             self.agent.open = true;
         }
     }
 
-    fn set_ai_enabled(&mut self, enabled: bool) {
-        self.ai_enabled = enabled;
-        if !enabled {
+    fn set_ai_available(&mut self, available: bool) {
+        self.ai_available = available;
+        if !available {
             self.agent.open = false;
             self.dialogs.ai_conflict.open = false;
         }
@@ -1513,7 +1513,7 @@ impl CentolaApp {
                     }
                 }
                 DialogAction::GenerateCommitMessage { paths } => {
-                    if !self.ai_enabled {
+                    if !self.ai_available {
                         continue;
                     }
                     if let Some(repo) = repo {
@@ -1646,7 +1646,7 @@ impl CentolaApp {
                     }
                 }
                 DialogAction::ProposeConflictFix { path, provider_id } => {
-                    if !self.ai_enabled {
+                    if !self.ai_available {
                         continue;
                     }
                     self.dialogs.ai_conflict.start(path.clone());
@@ -1715,7 +1715,7 @@ impl CentolaApp {
                     }
                 }
                 DialogAction::StartCompareReview { base, head } => {
-                    if !self.ai_enabled {
+                    if !self.ai_available {
                         continue;
                     }
                     if let Some(repo) = repo {
@@ -1940,7 +1940,7 @@ impl CentolaApp {
                         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                     }
                     ui.add_space(8.0);
-                    if self.ai_enabled {
+                    if self.ai_available {
                         let review_running = self.agent.has_running_review();
                         let agent_tooltip = if review_running {
                             "Axente Centola · review in progress"
@@ -2321,7 +2321,7 @@ impl CentolaApp {
     }
 
     fn review_commit(&mut self, repo: RepoId, id: String) {
-        if !self.ai_enabled {
+        if !self.ai_available {
             return;
         }
         self.state.selected_commit = Some(id.clone());
@@ -2778,7 +2778,7 @@ impl CentolaApp {
                         }
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if self.ai_enabled
+                        if self.ai_available
                             && ui
                                 .add(
                                     egui::Button::new((icons::agent_icon(16.0), "Review with AI"))
@@ -3339,7 +3339,7 @@ impl CentolaApp {
         if needs_load {
             state.loading = true;
         }
-        let actions = state.show(ui, self.ai_enabled);
+        let actions = state.show(ui, self.ai_available);
         self.workspace.tabs_mut()[tab_index].merge_requests = state;
         if needs_load && let Some(repo) = repo {
             self.send_with(
@@ -3367,7 +3367,7 @@ impl CentolaApp {
                     );
                 }
                 MergeRequestAction::Review(iid) => {
-                    if !self.ai_enabled {
+                    if !self.ai_available {
                         continue;
                     }
                     self.send_with(
@@ -4085,7 +4085,7 @@ impl eframe::App for CentolaApp {
         self.drain_events(now);
         self.poll_activity(ui);
         self.poll_review_jobs(ui);
-        self.graph.ai_enabled = self.ai_enabled;
+        self.graph.ai_available = self.ai_available;
 
         let palette = theme::active_palette(ui);
         egui::Panel::top("toolbar")
@@ -4134,12 +4134,12 @@ impl eframe::App for CentolaApp {
         {
             self.agent.open_repos.push(repo.clone());
         }
-        if self.ai_enabled {
+        if self.ai_available {
             let agent_response = self.agent.show(&ctx, &mut self.diff_viewer, agent_repo);
             self.handle_agent_response(&ctx, agent_response);
         }
 
-        let actions = self.dialogs.show_all(ui.ctx(), self.ai_enabled);
+        let actions = self.dialogs.show_all(ui.ctx(), self.ai_available);
         self.handle_dialog_actions(ui.ctx(), actions);
         self.sync_diff_view(ui.ctx());
         self.toasts.show(ui);
@@ -4341,7 +4341,7 @@ mod tests {
             agent: AgentWindowState::default(),
             toasts: Toasts::default(),
             theme: Theme::default(),
-            ai_enabled: true,
+            ai_available: true,
             pending_theme: None,
             ui_state_path: state_dir.path().join("ui-state.json"),
             last_notice: None,
@@ -4577,7 +4577,7 @@ mod tests {
         workspace.set_active(0);
         let (mut app, mut commands) = app_with_workspace(workspace);
         app.state.repo = Some(repo("/tmp/repo", 7));
-        app.ai_enabled = false;
+        app.ai_available = false;
 
         app.handle_graph_action(
             GraphAction::ReviewWithAi("abc123".to_owned()),
@@ -4608,9 +4608,41 @@ mod tests {
             .expect("queue settings event");
         app.drain_events(0.0);
 
-        assert!(!app.ai_enabled);
+        assert!(!app.ai_available);
         assert!(!app.agent.open);
         assert!(!app.dialogs.ai_conflict.open);
+    }
+
+    #[test]
+    fn enabling_ai_without_a_configured_model_keeps_ai_actions_hidden() {
+        let mut workspace = Workspace::default();
+        workspace.open_path(PathBuf::from("/tmp/repo"));
+        workspace.set_active(0);
+        let (mut app, mut commands) = app_with_workspace(workspace);
+        app.state.repo = Some(repo("/tmp/repo", 7));
+        app.agent.open = true;
+        let settings = Settings::default();
+
+        app.event_tx
+            .try_send(Event::CommandCompleted {
+                request_id: RequestId(7),
+                result: git_centola_types::CommandResult::SettingsUpdated {
+                    settings: settings.public(),
+                },
+            })
+            .expect("queue settings event");
+        app.drain_events(0.0);
+
+        assert!(!app.ai_available);
+        assert!(!app.agent.open);
+
+        app.handle_graph_action(
+            GraphAction::ReviewWithAi("abc123".to_owned()),
+            &egui::Context::default(),
+        );
+
+        assert!(app.state.selected_commit.is_none());
+        assert!(commands.try_recv().is_err());
     }
 
     #[test]

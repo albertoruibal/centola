@@ -140,7 +140,7 @@ impl MergeRequestsState {
         }
     }
 
-    pub fn show(&mut self, ui: &mut egui::Ui, ai_enabled: bool) -> Vec<MergeRequestAction> {
+    pub fn show(&mut self, ui: &mut egui::Ui, ai_available: bool) -> Vec<MergeRequestAction> {
         let mut actions = Vec::new();
         ui.horizontal_wrapped(|ui| {
             ui.strong("Merge requests");
@@ -204,7 +204,7 @@ impl MergeRequestsState {
                         let mut menu_action = None;
                         theme::context_menu(&response, |ui| {
                             theme::menu_title(ui, format!("Merge request #{}", request.iid));
-                            if ai_enabled
+                            if ai_available
                                 && ui
                                     .add(
                                         egui::Button::new((

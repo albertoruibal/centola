@@ -283,7 +283,7 @@ impl GraphLayout {
 pub struct GraphInteraction {
     pub zoom: f32,
     pub pan_x: f32,
-    pub ai_enabled: bool,
+    pub ai_available: bool,
 }
 
 impl Default for GraphInteraction {
@@ -291,7 +291,7 @@ impl Default for GraphInteraction {
         Self {
             zoom: 1.0,
             pan_x: 0.0,
-            ai_enabled: true,
+            ai_available: true,
         }
     }
 }
@@ -372,7 +372,7 @@ impl CommitGraph {
         interaction: &mut GraphInteraction,
     ) -> GraphResponse {
         let lane_width = interaction.lane_width();
-        let ai_enabled = interaction.ai_enabled;
+        let ai_available = interaction.ai_available;
         let graph_width =
             (layout.lane_count.max(1) as f32 * lane_width + GRAPH_PADDING).max(GRAPH_PADDING);
         let ref_width = ref_column_width(ui.ctx(), layout);
@@ -536,7 +536,7 @@ impl CommitGraph {
                                     }
                                     Some(icons::RefIcon::Stash) | None => {
                                         theme::context_menu(&chip_response, |ui| {
-                                            menu_commit(ui, commit, &mut chip_action, ai_enabled);
+                                            menu_commit(ui, commit, &mut chip_action, ai_available);
                                         });
                                     }
                                 }
@@ -579,7 +579,7 @@ impl CommitGraph {
                                                 &reference,
                                                 commit,
                                                 &mut overflow_action,
-                                                ai_enabled,
+                                                ai_available,
                                             );
                                         })
                                         .is_some();
@@ -608,7 +608,7 @@ impl CommitGraph {
                         }
                         let mut menu_action = None;
                         theme::context_menu(&response, |ui| {
-                            menu_commit(ui, commit, &mut menu_action, ai_enabled);
+                            menu_commit(ui, commit, &mut menu_action, ai_available);
                         });
                         if menu_action.is_some() {
                             result.action = menu_action;
@@ -735,10 +735,10 @@ fn menu_commit(
     ui: &mut egui::Ui,
     commit: &Commit,
     action: &mut Option<GraphAction>,
-    ai_enabled: bool,
+    ai_available: bool,
 ) {
     theme::menu_title(ui, format!("Commit {}", commit.short_id));
-    if ai_enabled
+    if ai_available
         && ui
             .add(egui::Button::new((icons::agent_icon(16.0), "Review with AI")).gap(6.0))
             .clicked()
@@ -1107,7 +1107,7 @@ fn hidden_ref_menu(
     reference: &str,
     commit: &Commit,
     action: &mut Option<GraphAction>,
-    ai_enabled: bool,
+    ai_available: bool,
 ) {
     match icons::ref_icon(reference) {
         Some(icons::RefIcon::Tag) => {
@@ -1120,7 +1120,7 @@ fn hidden_ref_menu(
             menu_branch(ui, reference, &commit.id, true, action);
         }
         Some(icons::RefIcon::Stash) | None => {
-            menu_commit(ui, commit, action, ai_enabled);
+            menu_commit(ui, commit, action, ai_available);
         }
     }
 }
@@ -2328,7 +2328,7 @@ mod tests {
                     },
                     (
                         GraphInteraction {
-                            ai_enabled: false,
+                            ai_available: false,
                             ..GraphInteraction::default()
                         },
                         None,

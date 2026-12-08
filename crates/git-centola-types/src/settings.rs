@@ -177,6 +177,28 @@ pub struct PublicAiSettings {
     pub active_provider_id: Option<String>,
 }
 
+impl PublicAiSettings {
+    /// The provider that would serve AI requests: the active provider, or the first.
+    pub fn active_provider(&self) -> Option<&PublicProvider> {
+        match self.active_provider_id.as_deref() {
+            Some(id) => self
+                .providers
+                .iter()
+                .find(|provider| provider.id == id)
+                .or_else(|| self.providers.first()),
+            None => self.providers.first(),
+        }
+    }
+
+    /// AI features are enabled and the provider that would serve requests has a model.
+    pub fn is_configured(&self) -> bool {
+        self.enabled
+            && self
+                .active_provider()
+                .is_some_and(|provider| !provider.model.trim().is_empty())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PublicGitLab {
     pub base_url: String,
@@ -397,5 +419,52 @@ mod tests {
         assert!(encoded.contains("\"active_provider_id\":null"), "{encoded}");
         let decoded: AiSettingsPatch = serde_json::from_str(&encoded).expect("deserialize");
         assert_eq!(decoded.active_provider_id, Some(None));
+    }
+
+    fn provider(id: &str, model: &str) -> PublicProvider {
+        PublicProvider {
+            id: id.to_owned(),
+            name: id.to_owned(),
+            base_url: "http://localhost:11434/v1".to_owned(),
+            model: model.to_owned(),
+            has_key: false,
+            context_window: 8192,
+            max_tokens: 1024,
+            temperature: 0.1,
+            tool_result_chars: 2048,
+        }
+    }
+
+    fn ai(providers: Vec<PublicProvider>, active: Option<&str>) -> PublicAiSettings {
+        PublicAiSettings {
+            enabled: true,
+            providers,
+            active_provider_id: active.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn ai_is_not_configured_without_a_model() {
+        let mut disabled = ai(vec![provider("a", "model")], None);
+        disabled.enabled = false;
+        assert!(!disabled.is_configured());
+        assert!(!ai(Vec::new(), None).is_configured());
+        assert!(!ai(vec![provider("a", "")], None).is_configured());
+        assert!(!ai(vec![provider("a", "   ")], None).is_configured());
+    }
+
+    #[test]
+    fn ai_is_configured_with_an_active_model() {
+        assert!(ai(vec![provider("a", "model")], None).is_configured());
+        assert!(ai(vec![provider("a", "model")], Some("a")).is_configured());
+    }
+
+    #[test]
+    fn ai_uses_the_active_provider_with_a_first_provider_fallback() {
+        let providers = vec![provider("a", ""), provider("b", "model")];
+        assert!(!ai(providers.clone(), Some("a")).is_configured());
+        assert!(ai(providers.clone(), Some("b")).is_configured());
+        assert!(!ai(providers.clone(), Some("missing")).is_configured());
+        assert!(!ai(providers, None).is_configured());
     }
 }

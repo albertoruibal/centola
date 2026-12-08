@@ -41,7 +41,7 @@ impl CompareDialog {
         self.status.clear();
     }
 
-    pub fn show(&mut self, ctx: &egui::Context, ai_enabled: bool) -> Vec<DialogAction> {
+    pub fn show(&mut self, ctx: &egui::Context, ai_available: bool) -> Vec<DialogAction> {
         if !self.open {
             return Vec::new();
         }
@@ -83,7 +83,7 @@ impl CompareDialog {
                     ui.weak(&self.status);
                 }
                 ui.horizontal_wrapped(|ui| {
-                    if ai_enabled
+                    if ai_available
                         && ui
                             .add_enabled(
                                 self.changes.is_some(),

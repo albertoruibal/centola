@@ -40,7 +40,7 @@ impl ConflictDialog {
         self.status.clear();
     }
 
-    pub fn show(&mut self, ctx: &egui::Context, ai_enabled: bool) -> Vec<DialogAction> {
+    pub fn show(&mut self, ctx: &egui::Context, ai_available: bool) -> Vec<DialogAction> {
         if !self.open {
             return Vec::new();
         }
@@ -112,7 +112,7 @@ impl ConflictDialog {
                                 });
                                 self.open = false;
                             }
-                            if ai_enabled
+                            if ai_available
                                 && ui
                                     .add(
                                         egui::Button::new((
