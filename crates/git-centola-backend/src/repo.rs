@@ -120,8 +120,10 @@ pub async fn log_page(
         path,
         &[
             "log".to_owned(),
-            "--exclude=refs/stash".to_owned(),
-            "--all".to_owned(),
+            "--branches".to_owned(),
+            "--remotes".to_owned(),
+            "--tags".to_owned(),
+            "HEAD".to_owned(),
             "--date-order".to_owned(),
             format!("--skip={skip}"),
             format!("--max-count={limit}"),

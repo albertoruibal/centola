@@ -378,6 +378,58 @@ async fn log_includes_commits_from_diverged_branches() {
 }
 
 #[tokio::test]
+async fn log_ignores_commits_only_reachable_from_internal_refs() {
+    let fixture = Fixture::new();
+    fixture.write("README.md", "hello\n");
+    git(&fixture.root, &["add", "README.md"]);
+    git(&fixture.root, &["commit", "-m", "Initial commit"]);
+    git(&fixture.root, &["checkout", "-b", "rewritten-away"]);
+    fixture.write("lost.txt", "lost\n");
+    git(&fixture.root, &["add", "lost.txt"]);
+    git(&fixture.root, &["commit", "-m", "Rewritten away"]);
+    let lost = rev(&fixture.root, "HEAD");
+    git(&fixture.root, &["checkout", "main"]);
+    git(&fixture.root, &["branch", "-D", "rewritten-away"]);
+    git(
+        &fixture.root,
+        &["update-ref", "refs/original/refs/heads/main", &lost],
+    );
+    fixture.write("main.txt", "main\n");
+    git(&fixture.root, &["add", "main.txt"]);
+    git(&fixture.root, &["commit", "-m", "Main work"]);
+
+    let home = tempfile::tempdir().expect("home");
+    let mut backend = backend(home.path());
+    let cancel = CancellationToken::new();
+    let repo = repo_id(
+        backend
+            .execute(
+                Command::OpenRepo {
+                    path: fixture.root.clone(),
+                },
+                &cancel,
+            )
+            .await
+            .expect("open"),
+    );
+
+    let CommandResult::Log { commits } = backend
+        .execute(Command::Log { repo, limit: 10 }, &cancel)
+        .await
+        .expect("log")
+    else {
+        panic!("expected log");
+    };
+
+    assert!(commits.iter().any(|commit| commit.summary == "Main work"));
+    assert!(
+        !commits
+            .iter()
+            .any(|commit| commit.summary == "Rewritten away")
+    );
+}
+
+#[tokio::test]
 async fn pages_through_log_history() {
     let fixture = Fixture::new();
     fixture.write("README.md", "one\n");
