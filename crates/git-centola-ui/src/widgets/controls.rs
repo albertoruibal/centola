@@ -538,7 +538,7 @@ pub fn window_control(ui: &mut egui::Ui, icon: Icon, tooltip: &str, danger: bool
     } else {
         palette.text_muted
     };
-    let icon_rect = Rect::from_center_size(rect.center(), Vec2::splat(12.0));
+    let icon_rect = Rect::from_center_size(rect.center(), Vec2::splat(14.0));
     icons::paint(ui.painter(), icon_rect, icon, color);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tooltip));
     response.on_hover_text(tooltip)
