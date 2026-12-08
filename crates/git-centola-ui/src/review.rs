@@ -870,12 +870,14 @@ impl AgentWindowState {
         dock.translations.accessibility.add_button = "Saved sessions".to_owned();
         let order_before: Vec<AgentKey> = dock.main_surface().tabs().copied().collect();
         let active_before = self.active;
+        let palette = *theme::active_palette(ui);
         let (open_saved, actions) = {
             let mut viewer = AgentDockViewer {
                 sessions: &mut self.sessions,
                 active: &mut self.active,
                 diff,
                 actions: Vec::new(),
+                palette,
                 open_saved: false,
             };
             DockArea::new(&mut dock)
@@ -1082,6 +1084,22 @@ impl AgentWindowState {
 /// cover a tab.
 const AGENT_TAB_GUTTER: f32 = crate::workspace::SIDEBAR_TAB_GUTTER as f32;
 const AGENT_TAB_SPACING: f32 = 4.0;
+/// Blank lead-in reserved for the busy spinner so the tab title never shifts
+/// when a review starts or stops.
+const AGENT_TAB_SPINNER_SLOT: &str = "    ";
+/// Width reserved by `egui_dock` for the tab close button.
+const AGENT_TAB_CLOSE_SLOT: f32 = 24.0;
+
+/// Tab caption for a session, reserving room for the spinner while a review is
+/// running. The same string is used for measuring and rendering, so the tab
+/// width stays stable.
+fn agent_tab_label(session: &AgentSession) -> String {
+    if session.running_job_id().is_some() {
+        format!("{AGENT_TAB_SPINNER_SLOT}{}", session.tab_label())
+    } else {
+        session.tab_label()
+    }
+}
 
 /// Whether the agent session tabs overflow and can fit the reserved arrow
 /// gutters. Returns `None` until the dock has been laid out at least once.
@@ -1124,13 +1142,7 @@ fn agent_content_width(
         let label = sessions
             .iter()
             .find(|session| session.id == *key)
-            .map(|session| {
-                if session.running_job_id().is_some() {
-                    format!("● {}", session.tab_label())
-                } else {
-                    session.tab_label()
-                }
-            })
+            .map(agent_tab_label)
             .unwrap_or_default();
         let galley = egui::WidgetText::from(label).into_galley(
             ui,
@@ -1337,6 +1349,7 @@ struct AgentDockViewer<'a> {
     active: &'a mut Option<usize>,
     diff: &'a mut DiffViewer,
     actions: Vec<(usize, ReviewAction)>,
+    palette: theme::Palette,
     open_saved: bool,
 }
 
@@ -1351,12 +1364,7 @@ impl TabViewer for AgentDockViewer<'_> {
         let Some(session) = self.sessions.iter().find(|session| session.id == *tab) else {
             return egui::WidgetText::default();
         };
-        let label = if session.running_job_id().is_some() {
-            format!("● {}", session.tab_label())
-        } else {
-            session.tab_label()
-        };
-        egui::RichText::new(label).into()
+        egui::RichText::new(agent_tab_label(session)).into()
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, tab: &mut Self::Tab) {
@@ -1367,6 +1375,16 @@ impl TabViewer for AgentDockViewer<'_> {
         let actions = self.sessions[index].show(ui, self.diff);
         self.actions
             .extend(actions.into_iter().map(|action| (index, action)));
+    }
+
+    fn on_tab_button(&mut self, tab: &mut Self::Tab, response: &egui::Response) {
+        let Some(session) = self.sessions.iter().find(|session| session.id == *tab) else {
+            return;
+        };
+        if session.running_job_id().is_none() {
+            return;
+        }
+        paint_agent_tab_spinner(response, &agent_tab_label(session), self.palette);
     }
 
     fn is_closeable(&self, _tab: &Self::Tab) -> bool {
@@ -1384,6 +1402,49 @@ impl TabViewer for AgentDockViewer<'_> {
     fn scroll_bars(&self, _tab: &Self::Tab) -> [bool; 2] {
         [false, false]
     }
+}
+
+/// Paint the animated busy spinner in the blank lead-in reserved by
+/// [`agent_tab_label`]. `egui_dock` tab titles only accept text, so the spinner
+/// is drawn over the tab button from [`TabViewer::on_tab_button`].
+fn paint_agent_tab_spinner(response: &egui::Response, label: &str, palette: theme::Palette) {
+    let ctx = &response.ctx;
+    let painter = ctx.layer_painter(response.layer_id);
+    let font_id = ctx
+        .global_style()
+        .text_styles
+        .get(&egui::TextStyle::Button)
+        .cloned()
+        .unwrap_or_else(|| egui::FontId::proportional(14.0));
+    let galley = painter.layout_no_wrap(label.to_owned(), font_id.clone(), palette.text);
+    let slot = painter
+        .layout_no_wrap(AGENT_TAB_SPINNER_SLOT.to_owned(), font_id, palette.text)
+        .size()
+        .x;
+    // `egui_dock` centers the title in the tab minus the close button.
+    let mut text_rect = response.rect;
+    text_rect.set_width((text_rect.width() - AGENT_TAB_CLOSE_SLOT).max(0.0));
+    let text_pos = egui::Align2::CENTER_CENTER
+        .pos_in_rect(&text_rect.shrink2(egui::vec2(8.0, 0.0)))
+        - galley.size() / 2.0;
+    let size = (response.rect.height() - 16.0)
+        .clamp(8.0, 14.0)
+        .min(slot.max(8.0));
+    let rect = egui::Rect::from_center_size(
+        egui::pos2(text_pos.x + slot / 2.0, text_pos.y + galley.size().y / 2.0),
+        egui::Vec2::splat(size),
+    );
+    let mut overlay = egui::Ui::new(
+        ctx.clone(),
+        response.id.with("busy-spinner"),
+        egui::UiBuilder::new()
+            .layer_id(response.layer_id)
+            .max_rect(response.rect),
+    );
+    overlay.put(
+        rect,
+        egui::Spinner::new().size(size).color(palette.text_muted),
+    );
 }
 
 pub(crate) const TABLE_SPACING: f32 = 14.0;

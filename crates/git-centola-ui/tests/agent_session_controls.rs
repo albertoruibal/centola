@@ -95,6 +95,63 @@ fn session_controls_follow_the_review_state() {
     }
 }
 
+fn tab_spinner_count(state: ReviewJobState) -> usize {
+    let mut window = AgentWindowState::default();
+    window.add_session(AgentSession::with_job(RepoId(1), changes(), job(state)));
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (AgentWindowState, DiffViewer)| {
+                let _ = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+            },
+            (window, DiffViewer::default()),
+        );
+    harness.run_steps(3);
+    harness
+        .query_all_by_role(egui::accesskit::Role::ProgressIndicator)
+        .count()
+}
+
+#[test]
+fn running_session_tab_shows_a_spinner() {
+    assert_eq!(tab_spinner_count(ReviewJobState::Paused), 0);
+    assert_eq!(tab_spinner_count(ReviewJobState::Done), 0);
+
+    let mut window = AgentWindowState::default();
+    window.add_session(AgentSession::with_job(
+        RepoId(1),
+        changes(),
+        job(ReviewJobState::Running),
+    ));
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (AgentWindowState, DiffViewer)| {
+                let _ = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+            },
+            (window, DiffViewer::default()),
+        );
+    harness.run_steps(3);
+    let spinner = harness
+        .query_all_by_role(egui::accesskit::Role::ProgressIndicator)
+        .next()
+        .expect("busy spinner in the running session tab")
+        .rect();
+    let tab = harness
+        .query_all_by_role(egui::accesskit::Role::Tab)
+        .next()
+        .expect("session tab")
+        .rect();
+    assert!(
+        spinner.left() >= tab.left() && spinner.right() <= tab.center().x,
+        "spinner should sit in the leading slot: spinner={spinner:?} tab={tab:?}"
+    );
+}
+
 fn saved_session(id: &str) -> ReviewSession {
     ReviewSession {
         id: id.to_owned(),
