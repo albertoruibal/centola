@@ -259,6 +259,52 @@ impl JobHandle {
             .clone()
     }
 
+    /// Read one field without cloning the full session. Reviews grow large, so
+    /// the hot paths must not copy every prompt and tool result just to inspect
+    /// a counter or a batch index.
+    fn with_record<T>(&self, read: impl FnOnce(&StoredReviewSession) -> T) -> T {
+        let record = self
+            .record
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        read(&record)
+    }
+
+    fn batch_index(&self) -> u32 {
+        self.with_record(|record| record.job.batch_index)
+    }
+
+    fn prompt(&self, index: usize) -> Option<ReviewPromptStep> {
+        self.with_record(|record| record.job.prompts.get(index).cloned())
+    }
+
+    fn budget_context(&self) -> (usize, u32, u32) {
+        self.with_record(|record| {
+            (
+                effective_budget(record),
+                record.job.batch_index,
+                record.job.batch_total,
+            )
+        })
+    }
+
+    fn batch_plan(&self) -> (usize, usize) {
+        self.with_record(|record| {
+            (
+                record.job.batch_index.saturating_sub(1) as usize,
+                record.batches.len(),
+            )
+        })
+    }
+
+    fn max_comments(&self) -> usize {
+        self.with_record(|record| record.rule.max_comments as usize)
+    }
+
+    fn comments_len(&self) -> usize {
+        self.with_record(|record| record.job.comments.len())
+    }
+
     fn summary(&self) -> (PathBuf, ReviewSession) {
         let record = self
             .record
@@ -274,12 +320,17 @@ impl JobHandle {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             record.updated_at = now_ms();
-            let prompts = record.job.prompts.clone();
             let summary = (record.repo_path.clone(), public_session(&record));
+            // Prompt texts live in the journal, not the session file. Move them
+            // out while serializing so a long review does not serialize every
+            // request (which grows with the whole conversation) just to drop it.
+            let prompts = std::mem::take(&mut record.job.prompts);
             let mut stored = to_stored_session(&record);
+            record.job.prompts = prompts;
             if let Some(stored) = stored.as_mut() {
                 drop_prompts(stored);
             }
+            let prompts = record.job.prompts.clone();
             (stored, prompts, summary)
         };
         let ops = {
@@ -523,7 +574,7 @@ impl ReviewManager {
 
     pub fn log(&self, id: &str, index: usize) -> Option<ReviewPromptStep> {
         let handle = self.handle_for(id)?;
-        handle.snapshot().job.prompts.get(index).cloned()
+        handle.prompt(index)
     }
 
     pub fn pause(&self, id: &str) -> bool {
@@ -905,10 +956,20 @@ fn lean_job_ref(job: &ReviewJob) -> ReviewJob {
                 completion_tokens: prompt.completion_tokens,
                 usage_estimated: prompt.usage_estimated,
                 nudges: prompt.nudges,
+                // The renderer only needs to know whether a step produced any
+                // output before fetching it on demand. Keep a text-free copy of
+                // the segments as that marker instead of the full response.
                 segments: if index == last {
                     prompt.segments.clone()
                 } else {
-                    Vec::new()
+                    prompt
+                        .segments
+                        .iter()
+                        .map(|segment| ReviewOutputSegment {
+                            kind: segment.kind,
+                            text: String::new(),
+                        })
+                        .collect()
                 },
             })
             .collect(),
@@ -1082,13 +1143,7 @@ async fn run_review(
     }
     plan_review(&handle, &provider);
 
-    let (start, total) = {
-        let session = handle.snapshot();
-        (
-            session.job.batch_index.saturating_sub(1) as usize,
-            session.batches.len(),
-        )
-    };
+    let (start, total) = handle.batch_plan();
 
     for index in start..total {
         if handle.generation() != generation
@@ -1097,17 +1152,15 @@ async fn run_review(
         {
             return Ok(());
         }
-        let (indices, batches) = {
+        let indices = {
             let mut record = handle
                 .record
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             record.job.batch_index = (index + 1) as u32;
             record.job.batch_step = 0;
-            let indices = record.batches.get(index).cloned().unwrap_or_default();
-            (indices, record.batches.clone())
+            record.batches.get(index).cloned().unwrap_or_default()
         };
-        let _ = batches;
 
         if prepare_batch_checkpoint(&handle, index) {
             continue;
@@ -1140,8 +1193,8 @@ async fn run_review(
         }
         sync_comments(&handle, outcome.0, ReviewCommentStage::Parsed);
         handle.persist();
-        let max_comments = handle.snapshot().rule.max_comments as usize;
-        if max_comments > 0 && handle.snapshot().job.comments.len() >= max_comments {
+        let max_comments = handle.max_comments();
+        if max_comments > 0 && handle.comments_len() >= max_comments {
             break;
         }
     }
@@ -1467,8 +1520,7 @@ async fn run_batch(
             if handle.cancelled.load(Ordering::SeqCst) || handle.paused.load(Ordering::SeqCst) {
                 return Ok((batch_comments, false));
             }
-            let session = handle.snapshot();
-            let budget = effective_budget(&session);
+            let (budget, job_batch_index, job_batch_total) = handle.budget_context();
             let system_budget = system_prompt_budget(&messages, budget);
             if let Some(system) = messages.first_mut()
                 && system.role == "system"
@@ -1477,8 +1529,8 @@ async fn run_batch(
                     &rule,
                     &changes,
                     &batch,
-                    session.job.batch_index as usize,
-                    session.job.batch_total as usize,
+                    job_batch_index as usize,
+                    job_batch_total as usize,
                     system_budget,
                 );
             }
@@ -1657,7 +1709,7 @@ async fn run_batch(
                 );
             }
             let trace = ReviewTraceStep {
-                batch_index: handle.snapshot().job.batch_index,
+                batch_index: handle.batch_index(),
                 step: step as u32,
                 tool: call.name.clone(),
                 args: call.args.clone(),
@@ -1710,8 +1762,7 @@ fn handle_add_comment(
     args: &Value,
     batch_comments: &mut Vec<ReviewComment>,
 ) -> String {
-    let session = handle.snapshot();
-    if rule.max_comments > 0 && session.job.comments.len() >= rule.max_comments as usize {
+    if rule.max_comments > 0 && handle.comments_len() >= rule.max_comments as usize {
         return format!(
             "comment limit reached ({}); stop adding comments and call finish_batch",
             rule.max_comments
@@ -1758,7 +1809,7 @@ fn record_prompt(handle: &JobHandle, step: usize, request: &Value, nudges: u32) 
     let text = serde_json::to_string_pretty(request).unwrap_or_default();
     let chars = text.chars().count();
     let entry = ReviewPromptStep {
-        batch_index: handle.snapshot().job.batch_index,
+        batch_index: handle.batch_index(),
         step: step as u32,
         text,
         chars: chars as u32,

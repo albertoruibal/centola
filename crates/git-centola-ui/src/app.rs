@@ -1682,6 +1682,7 @@ impl CentolaApp {
                     }
                 }
                 DialogAction::ReviewLog { job_id, index } => {
+                    let repo = self.dialogs.review_log.repo().or(repo);
                     if let Some(repo) = repo {
                         self.send(Command::ReviewLog {
                             repo,
@@ -3455,7 +3456,7 @@ impl CentolaApp {
             .map(|session_id| PendingTarget::AgentSession { session_id });
         match action {
             ReviewAction::OpenLog(job) => {
-                self.dialogs.review_log.start(Some(*job));
+                self.dialogs.review_log.start_for_repo(repo, Some(*job));
             }
             ReviewAction::OpenUrl(url) => {
                 host::open_external(ctx, &url);

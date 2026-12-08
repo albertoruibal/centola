@@ -1,6 +1,25 @@
+use std::borrow::Cow;
+
 use eframe::egui::{self, Color32, FontId, TextStyle};
 
 use crate::widgets::highlight::{HighlightPalette, append_highlighted, language_for_path};
+
+/// Model logs embed whole diffs as JSON strings, so a single logical line can
+/// be megabytes long. Laying out such a line freezes egui; clip it for display
+/// while keeping the full text available to the rest of the app.
+const MAX_DISPLAY_LINE_CHARS: usize = 4096;
+const MAX_DISPLAY_LINE_BYTES: usize = MAX_DISPLAY_LINE_CHARS * 4;
+
+fn display_line(line: &str) -> Cow<'_, str> {
+    if line.len() <= MAX_DISPLAY_LINE_BYTES {
+        return Cow::Borrowed(line);
+    }
+    let clipped: String = line.chars().take(MAX_DISPLAY_LINE_CHARS).collect();
+    let remaining = line.chars().count().saturating_sub(MAX_DISPLAY_LINE_CHARS);
+    Cow::Owned(format!(
+        "{clipped} … [line clipped, {remaining} more chars]"
+    ))
+}
 
 #[derive(Debug, Clone, Default)]
 pub struct CodeViewer {
@@ -51,6 +70,7 @@ pub fn show_readonly(ui: &mut egui::Ui, path: &str, content: &str, binary: bool)
         .show_rows(ui, row_height, lines.len(), |ui, range| {
             for index in range {
                 let line = lines.get(index).copied().unwrap_or_default();
+                let display = display_line(line);
                 let mut job = egui::text::LayoutJob::default();
                 job.append(
                     &format!("{:>width$}  ", index + 1, width = gutter_width),
@@ -61,7 +81,7 @@ pub fn show_readonly(ui: &mut egui::Ui, path: &str, content: &str, binary: bool)
                         ..Default::default()
                     },
                 );
-                append_highlighted(&mut job, line, language, &font, palette, base);
+                append_highlighted(&mut job, &display, language, &font, palette, base);
                 if job.sections.is_empty() {
                     job.append(
                         " ",

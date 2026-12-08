@@ -1,5 +1,5 @@
 use eframe::egui;
-use git_centola_types::{ReviewJob, ReviewJobState, ReviewPromptStep, ReviewTraceStep};
+use git_centola_types::{RepoId, ReviewJob, ReviewJobState, ReviewPromptStep, ReviewTraceStep};
 
 use super::review_step::{ReviewStepContent, ReviewStepDialog};
 use super::{DialogAction, header_body};
@@ -8,21 +8,44 @@ use super::{DialogAction, header_body};
 pub struct ReviewLogDialog {
     pub open: bool,
     pub job: Option<ReviewJob>,
+    repo: Option<RepoId>,
     viewer: ReviewStepDialog,
     pub status: String,
 }
 
 impl ReviewLogDialog {
     pub fn start(&mut self, job: Option<ReviewJob>) {
+        self.start_with_repo(None, job);
+    }
+
+    /// Open the log for a job that may belong to a repository other than the
+    /// active tab. The on-demand step request must use this repository.
+    pub fn start_for_repo(&mut self, repo: RepoId, job: Option<ReviewJob>) {
+        self.start_with_repo(Some(repo), job);
+    }
+
+    fn start_with_repo(&mut self, repo: Option<RepoId>, job: Option<ReviewJob>) {
         self.open = true;
+        self.repo = repo;
         self.job = job;
         self.viewer = ReviewStepDialog::default();
         self.status.clear();
     }
 
+    pub fn repo(&self) -> Option<RepoId> {
+        self.repo
+    }
+
+    /// Keep an open log in sync with its own job. Background updates for other
+    /// jobs must not replace it while the user is reading the timeline.
     pub fn set_job(&mut self, job: ReviewJob) {
-        if self.job.as_ref().map(|current| current.id.as_str()) != Some(job.id.as_str()) {
-            self.viewer = ReviewStepDialog::default();
+        if self.open
+            && self
+                .job
+                .as_ref()
+                .is_some_and(|current| current.id != job.id)
+        {
+            return;
         }
         self.job = Some(job);
     }
@@ -34,10 +57,17 @@ impl ReviewLogDialog {
     }
 
     pub fn load(&mut self, prompt: ReviewPromptStep) {
-        if let Some(job) = &self.job {
-            self.viewer.load(&job.id, prompt);
+        let loaded = self
+            .job
+            .as_ref()
+            .is_some_and(|job| self.viewer.load(&job.id, prompt));
+        if loaded {
+            self.status.clear();
         }
-        self.status.clear();
+    }
+
+    pub fn fail(&mut self, message: impl Into<String>) {
+        self.viewer.fail(message);
     }
 
     pub fn show(&mut self, ctx: &egui::Context) -> Vec<DialogAction> {
@@ -49,13 +79,12 @@ impl ReviewLogDialog {
         let content = ctx.content_rect();
         let width = (content.width() - 64.0).clamp(480.0, 1120.0);
         let body_height = (content.height() - 220.0).clamp(200.0, 760.0);
-        let job = self.job.clone();
-        let status = self.status.clone();
         let mut viewer = std::mem::take(&mut self.viewer);
+        let job = self.job.as_ref();
+        let status = self.status.as_str();
         let response = super::show_modal(ctx, egui::Id::unique("review-log-dialog"), |ui| {
             ui.set_width(width);
             let subtitle = job
-                .as_ref()
                 .map(|job| {
                     let (input_tokens, output_tokens) =
                         job.prompts.iter().fold((0u64, 0u64), |(input, output), prompt| {
@@ -78,7 +107,7 @@ impl ReviewLogDialog {
                 })
                 .unwrap_or_default();
             close = header_body(ui, "Model log", &subtitle);
-            let Some(job) = job.as_ref() else {
+            let Some(job) = job else {
                 ui.weak("No review job selected.");
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.button("Close").clicked() {
@@ -100,7 +129,7 @@ impl ReviewLogDialog {
                 },
             );
             if !status.is_empty() {
-                ui.weak(&status);
+                ui.weak(status);
             }
             ui.add_space(8.0);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -130,6 +159,10 @@ fn show_log(
         return;
     }
 
+    let columns = ReviewLogColumns::for_width(ui.available_width());
+    let row_height = ui.spacing().interact_size.y.max(28.0);
+    show_log_header(ui, &columns, row_height);
+
     let mut entries: Vec<(u32, u32, u8, usize, bool)> = Vec::new();
     for (index, prompt) in job.prompts.iter().enumerate() {
         entries.push((prompt.batch_index, prompt.step, 0, index, true));
@@ -140,20 +173,80 @@ fn show_log(
     entries.sort_by_key(|(batch, step, order, _, _)| (*batch, *step, *order));
 
     let mut current_batch = None;
-    for (batch, _, _, index, is_prompt) in entries {
+    for (row_index, (batch, _, _, index, is_prompt)) in entries.into_iter().enumerate() {
         if current_batch != Some(batch) {
             if current_batch.is_some() {
-                ui.add_space(10.0);
+                ui.add_space(8.0);
             }
             show_batch_header(ui, job, batch);
             current_batch = Some(batch);
         }
+        let striped = row_index % 2 == 1;
         if is_prompt {
-            show_prompt(ui, job, index, viewer, actions);
+            show_prompt(
+                ui, job, index, viewer, actions, &columns, row_height, striped,
+            );
         } else {
-            show_trace(ui, job, &job.trace[index], viewer);
+            show_trace(
+                ui,
+                job,
+                &job.trace[index],
+                viewer,
+                &columns,
+                row_height,
+                striped,
+            );
         }
     }
+}
+
+struct ReviewLogColumns {
+    step: f32,
+    kind: f32,
+    details: f32,
+    tokens: f32,
+    time: f32,
+    actions: f32,
+}
+
+impl ReviewLogColumns {
+    fn for_width(width: f32) -> Self {
+        let spacing = crate::review::TABLE_SPACING * 5.0;
+        let fixed = [40.0_f32, 92.0, 104.0, 56.0, 214.0];
+        let fixed_width: f32 = fixed.iter().sum();
+        let details_min = 88.0;
+        let scale = ((width - spacing - details_min) / fixed_width).clamp(0.0, 1.0);
+        let details = (width - spacing - fixed_width * scale).max(0.0);
+        Self {
+            step: fixed[0] * scale,
+            kind: fixed[1] * scale,
+            details,
+            tokens: fixed[2] * scale,
+            time: fixed[3] * scale,
+            actions: fixed[4] * scale,
+        }
+    }
+}
+
+fn show_log_header(ui: &mut egui::Ui, columns: &ReviewLogColumns, height: f32) {
+    let response =
+        crate::review::table_row(ui, height, false, false, egui::Sense::hover(), |row| {
+            for (label, width) in [
+                ("Step", columns.step),
+                ("Kind", columns.kind),
+                ("Details", columns.details),
+                ("Tokens", columns.tokens),
+                ("Time", columns.time),
+                ("Actions", columns.actions),
+            ] {
+                crate::review::table_cell(row, width, height, egui::RichText::new(label).strong());
+            }
+        });
+    ui.painter().hline(
+        response.rect.x_range(),
+        response.rect.bottom(),
+        egui::Stroke::new(1.0, crate::theme::active_palette(ui).border),
+    );
 }
 
 fn show_batch_header(ui: &mut egui::Ui, job: &ReviewJob, batch: u32) {
@@ -183,86 +276,114 @@ fn show_batch_header(ui: &mut egui::Ui, job: &ReviewJob, batch: u32) {
     ui.separator();
 }
 
+#[allow(clippy::too_many_arguments)]
 fn show_prompt(
     ui: &mut egui::Ui,
     job: &ReviewJob,
     index: usize,
     viewer: &mut ReviewStepDialog,
     actions: &mut Vec<DialogAction>,
+    columns: &ReviewLogColumns,
+    row_height: f32,
+    striped: bool,
 ) {
     let prompt = &job.prompts[index];
-    ui.horizontal_wrapped(|ui| {
-        ui.strong(format!("Step {}", prompt.step));
-        ui.weak(format!("{} chars", prompt.chars));
-        if prompt.truncated {
-            ui.weak("truncated");
-        }
-        if prompt.duration_ms > 0 {
-            ui.weak(format!("{} ms", prompt.duration_ms));
-        }
-        if let Some(tokens) = prompt.prompt_tokens {
-            ui.weak(format!("input {tokens} tok"));
-        }
-        if let Some(tokens) = prompt.completion_tokens {
-            ui.weak(format!("output {tokens} tok"));
-        }
-        if let Some(tokens) = prompt.completion_tokens
-            && let Some(rate) = tokens_per_second(u64::from(tokens), prompt.duration_ms)
-        {
-            ui.weak(format!("{rate:.1} tok/s"));
-        }
-        if prompt.usage_estimated {
-            ui.weak("estimated usage");
-        }
-        if prompt.nudges > 0 {
-            ui.weak(format!(
-                "{} nudge{}",
-                prompt.nudges,
-                if prompt.nudges == 1 { "" } else { "s" }
-            ));
-        }
-        if ui
-            .small_button("Input")
-            .on_hover_text("Show model input")
-            .clicked()
-        {
-            open_step(
-                viewer,
-                job,
-                index,
-                prompt,
-                ReviewStepContent::Input,
-                actions,
+    let mut details = format!("{} chars", prompt.chars);
+    if prompt.truncated {
+        details.push_str(" · truncated");
+    }
+    if prompt.usage_estimated {
+        details.push_str(" · estimated usage");
+    }
+    if prompt.nudges > 0 {
+        details.push_str(&format!(
+            " · {} nudge{}",
+            prompt.nudges,
+            if prompt.nudges == 1 { "" } else { "s" }
+        ));
+    }
+    let tokens = match (prompt.prompt_tokens, prompt.completion_tokens) {
+        (Some(input), Some(output)) => format!("{input} → {output}"),
+        (Some(input), None) => format!("in {input}"),
+        (None, Some(output)) => format!("out {output}"),
+        (None, None) => String::new(),
+    };
+    let time = if prompt.duration_ms > 0 {
+        format!("{} ms", prompt.duration_ms)
+    } else {
+        String::new()
+    };
+    let can_resume = matches!(
+        job.state,
+        ReviewJobState::Paused | ReviewJobState::Error | ReviewJobState::Cancelled
+    );
+    crate::review::table_row(
+        ui,
+        row_height,
+        striped,
+        false,
+        egui::Sense::hover(),
+        |row| {
+            crate::review::table_cell(
+                row,
+                columns.step,
+                row_height,
+                egui::RichText::new(prompt.step.to_string()),
             );
-        }
-        if ui
-            .small_button("Output")
-            .on_hover_text("Show model output")
-            .clicked()
-        {
-            open_step(
-                viewer,
-                job,
-                index,
-                prompt,
-                ReviewStepContent::Output,
-                actions,
+            crate::review::table_cell(
+                row,
+                columns.kind,
+                row_height,
+                egui::RichText::new("Model").strong(),
             );
-        }
-        if matches!(
-            job.state,
-            ReviewJobState::Paused | ReviewJobState::Error | ReviewJobState::Cancelled
-        ) {
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("Resume from here").clicked() {
+            crate::review::table_cell(
+                row,
+                columns.details,
+                row_height,
+                egui::RichText::new(details),
+            );
+            crate::review::table_cell(row, columns.tokens, row_height, egui::RichText::new(tokens));
+            crate::review::table_cell(row, columns.time, row_height, egui::RichText::new(time));
+            crate::review::table_actions(row, columns.actions, row_height, |ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                if ui
+                    .small_button("Input")
+                    .on_hover_text("Show model input")
+                    .clicked()
+                {
+                    open_step(
+                        viewer,
+                        job,
+                        index,
+                        prompt,
+                        ReviewStepContent::Input,
+                        actions,
+                    );
+                }
+                if !prompt.segments.is_empty()
+                    && ui
+                        .small_button("Output")
+                        .on_hover_text("Show model output")
+                        .clicked()
+                {
+                    open_step(
+                        viewer,
+                        job,
+                        index,
+                        prompt,
+                        ReviewStepContent::Output,
+                        actions,
+                    );
+                }
+                if can_resume && ui.small_button("Resume from here").clicked() {
                     actions.push(DialogAction::ResumeReviewAtStep {
                         job_id: job.id.clone(),
                         index,
                     });
                 }
             });
-        }
-    });
+        },
+    );
 }
 
 fn open_step(
@@ -292,26 +413,61 @@ fn show_trace(
     job: &ReviewJob,
     trace: &ReviewTraceStep,
     viewer: &mut ReviewStepDialog,
+    columns: &ReviewLogColumns,
+    row_height: f32,
+    striped: bool,
 ) {
-    ui.horizontal_wrapped(|ui| {
-        ui.strong(&trace.tool);
-        ui.weak(format!("step {}", trace.step));
-        if trace.duration_ms > 0 {
-            ui.weak(format!("{} ms", trace.duration_ms));
-        }
-        if ui
-            .small_button("Input")
-            .on_hover_text("Show function call input")
-            .clicked()
-        {
-            viewer.open_trace(&job.id, trace, ReviewStepContent::Input);
-        }
-        if ui
-            .small_button("Output")
-            .on_hover_text("Show function call output")
-            .clicked()
-        {
-            viewer.open_trace(&job.id, trace, ReviewStepContent::Output);
-        }
-    });
+    let time = if trace.duration_ms > 0 {
+        format!("{} ms", trace.duration_ms)
+    } else {
+        String::new()
+    };
+    let has_output = !trace.result.is_empty() || !trace.result_summary.is_empty();
+    crate::review::table_row(
+        ui,
+        row_height,
+        striped,
+        false,
+        egui::Sense::hover(),
+        |row| {
+            crate::review::table_cell(
+                row,
+                columns.step,
+                row_height,
+                egui::RichText::new(trace.step.to_string()),
+            );
+            crate::review::table_cell(
+                row,
+                columns.kind,
+                row_height,
+                egui::RichText::new(&trace.tool).strong(),
+            );
+            crate::review::table_cell(
+                row,
+                columns.details,
+                row_height,
+                egui::RichText::new(&trace.result_summary),
+            );
+            crate::review::table_cell(row, columns.tokens, row_height, egui::RichText::new(""));
+            crate::review::table_cell(row, columns.time, row_height, egui::RichText::new(time));
+            crate::review::table_actions(row, columns.actions, row_height, |ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                if ui
+                    .small_button("Input")
+                    .on_hover_text("Show function call input")
+                    .clicked()
+                {
+                    viewer.open_trace(&job.id, trace, ReviewStepContent::Input);
+                }
+                if has_output
+                    && ui
+                        .small_button("Output")
+                        .on_hover_text("Show function call output")
+                        .clicked()
+                {
+                    viewer.open_trace(&job.id, trace, ReviewStepContent::Output);
+                }
+            });
+        },
+    );
 }

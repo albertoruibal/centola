@@ -1009,7 +1009,7 @@ fn author_cell(row: &mut egui::Ui, width: f32, height: f32, name: &str) -> egui:
     response
 }
 
-fn table_actions(
+pub(crate) fn table_actions(
     row: &mut egui::Ui,
     width: f32,
     height: f32,

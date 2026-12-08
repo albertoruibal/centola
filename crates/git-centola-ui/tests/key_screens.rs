@@ -6,7 +6,7 @@ use git_centola_backend::Theme;
 use git_centola_types::{
     CompareMode, ConflictSides, DiffRefs, ForgeKind, ReviewChanges, ReviewCompareInfo, ReviewFile,
     ReviewJob, ReviewJobState, ReviewOutputKind, ReviewOutputSegment, ReviewPromptStep,
-    ReviewRequest, StatusEntry, StatusFile,
+    ReviewRequest, ReviewTraceStep, StatusEntry, StatusFile,
 };
 use git_centola_ui::dialogs::review_step::{ReviewStepContent, ReviewStepDialog};
 use git_centola_ui::dialogs::{
@@ -752,9 +752,9 @@ fn review_job(state: ReviewJobState) -> ReviewJob {
     }
 }
 
-fn review_log_harness(state: ReviewJobState) -> Harness<'static, ReviewLogDialog> {
+fn review_log_harness_for_job(job: ReviewJob) -> Harness<'static, ReviewLogDialog> {
     let mut dialog = ReviewLogDialog::default();
-    dialog.start(Some(review_job(state)));
+    dialog.start(Some(job));
     let mut harness = Harness::builder()
         .with_size([1000.0, 800.0])
         .allow_missing_glyphs()
@@ -767,6 +767,10 @@ fn review_log_harness(state: ReviewJobState) -> Harness<'static, ReviewLogDialog
         );
     harness.run();
     harness
+}
+
+fn review_log_harness(state: ReviewJobState) -> Harness<'static, ReviewLogDialog> {
+    review_log_harness_for_job(review_job(state))
 }
 
 #[test]
@@ -790,6 +794,46 @@ fn review_log_hides_resume_from_here_while_running() {
     assert!(
         harness.query_by_label("Resume from here").is_none(),
         "resume button should be hidden while the review is running"
+    );
+}
+
+#[test]
+fn review_log_renders_a_table() {
+    let harness = review_log_harness(ReviewJobState::Done);
+    for header in ["Step", "Kind", "Details", "Tokens", "Time", "Actions"] {
+        assert!(
+            harness.query_by_label(header).is_some(),
+            "missing model-log column {header}"
+        );
+    }
+}
+
+#[test]
+fn review_log_hides_output_for_steps_without_output() {
+    let mut job = review_job(ReviewJobState::Done);
+    job.prompts[0].segments.clear();
+    job.trace.push(ReviewTraceStep {
+        batch_index: 1,
+        step: 1,
+        tool: "read_file".to_owned(),
+        args: json!({ "path": "a.txt" }),
+        result_summary: String::new(),
+        result: String::new(),
+        duration_ms: 0,
+    });
+    let harness = review_log_harness_for_job(job);
+    assert!(
+        harness.query_by_label("Output").is_none(),
+        "steps without output must not offer an Output button"
+    );
+}
+
+#[test]
+fn review_log_offers_output_when_a_step_has_output() {
+    let harness = review_log_harness(ReviewJobState::Done);
+    assert!(
+        harness.query_by_label("Output").is_some(),
+        "steps with output must keep the Output button"
     );
 }
 

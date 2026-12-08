@@ -97,7 +97,10 @@ impl ReviewStepDialog {
         self.status.clear();
     }
 
-    pub fn load(&mut self, job_id: &str, prompt: ReviewPromptStep) {
+    /// Store the loaded step when it belongs to the dialog currently open.
+    /// Returns whether the content was accepted, so callers keep the loading
+    /// state for stale or out-of-order responses instead of showing a blank body.
+    pub fn load(&mut self, job_id: &str, prompt: ReviewPromptStep) -> bool {
         if self.open
             && self.trace.is_none()
             && self.job_id == job_id
@@ -106,6 +109,16 @@ impl ReviewStepDialog {
         {
             self.prompt = Some(prompt);
             self.status.clear();
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Replace the loading state with a failure message.
+    pub fn fail(&mut self, message: impl Into<String>) {
+        if self.open {
+            self.status = message.into();
         }
     }
 

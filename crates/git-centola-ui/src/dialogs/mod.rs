@@ -346,6 +346,13 @@ pub struct Dialogs {
 impl Dialogs {
     /// Feed backend results into the dialogs that consume them.
     pub fn handle_event(&mut self, event: &Event) {
+        if let Event::CommandFailed { command, error, .. } = event {
+            if *command == git_centola_types::CommandKind::ReviewLog {
+                self.review_log
+                    .fail(format!("Could not load model input: {}", error.message));
+            }
+            return;
+        }
         let Event::CommandCompleted { result, .. } = event else {
             return;
         };
