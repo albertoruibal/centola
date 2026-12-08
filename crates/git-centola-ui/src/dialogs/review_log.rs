@@ -207,15 +207,16 @@ struct ReviewLogColumns {
     output: f32,
     time: f32,
     actions: f32,
+    resume: f32,
 }
 
 impl ReviewLogColumns {
     fn for_width(width: f32) -> Self {
-        let spacing = crate::review::TABLE_SPACING * 5.0;
-        // The action buttons need a fixed, generous share so all three labels
-        // fit. The kind column absorbs the remaining space, and everything is
-        // scaled down only on unusually narrow dialogs.
-        let fixed = [40.0_f32, 76.0, 82.0, 96.0, 230.0];
+        let spacing = crate::review::TABLE_SPACING * 6.0;
+        // Input/Output have their own actions column and Resume gets a separate
+        // one so the three buttons never compete for the same space. The kind
+        // column absorbs whatever is left.
+        let fixed = [40.0_f32, 72.0, 78.0, 84.0, 110.0, 136.0];
         let fixed_width: f32 = fixed.iter().sum();
         let kind_min = 60.0;
         let scale = ((width - spacing - kind_min) / fixed_width).clamp(0.0, 1.0);
@@ -227,6 +228,7 @@ impl ReviewLogColumns {
             output: fixed[2] * scale,
             time: fixed[3] * scale,
             actions: fixed[4] * scale,
+            resume: fixed[5] * scale,
         }
     }
 }
@@ -241,6 +243,7 @@ fn show_log_header(ui: &mut egui::Ui, columns: &ReviewLogColumns, height: f32) {
                 ("Output tok", columns.output, true),
                 ("Time", columns.time, true),
                 ("Actions", columns.actions, false),
+                ("Resume", columns.resume, false),
             ] {
                 let text = egui::RichText::new(label).strong();
                 if align_right {
@@ -383,6 +386,9 @@ fn show_prompt(
                         actions,
                     );
                 }
+            });
+            crate::review::table_actions(row, columns.resume, row_height, |ui| {
+                ui.spacing_mut().button_padding = egui::vec2(6.0, 4.0);
                 if can_resume && ui.small_button("Resume from here").clicked() {
                     actions.push(DialogAction::ResumeReviewAtStep {
                         job_id: job.id.clone(),
@@ -502,6 +508,7 @@ fn show_trace(
                     viewer.open_trace(&job.id, trace, ReviewStepContent::Output);
                 }
             });
+            crate::review::table_cell(row, columns.resume, row_height, egui::RichText::new(""));
         },
     );
 }
