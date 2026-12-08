@@ -1086,7 +1086,7 @@ const AGENT_TAB_GUTTER: f32 = crate::workspace::SIDEBAR_TAB_GUTTER as f32;
 const AGENT_TAB_SPACING: f32 = 4.0;
 /// Blank lead-in reserved for the busy spinner so the tab title never shifts
 /// when a review starts or stops.
-const AGENT_TAB_SPINNER_SLOT: &str = "    ";
+const AGENT_TAB_SPINNER_SLOT: &str = "      ";
 /// Width reserved by `egui_dock` for the tab close button.
 const AGENT_TAB_CLOSE_SLOT: f32 = 24.0;
 
@@ -1285,8 +1285,9 @@ fn agent_dock_style(ui: &egui::Ui, reserve_tab_arrows: bool) -> egui_dock::Style
     } else {
         8
     };
+    let left_margin = if reserve_tab_arrows { side_margin } else { 0 };
     style.tab_bar.inner_margin = egui::Margin {
-        left: side_margin,
+        left: left_margin,
         right: side_margin,
         top: 2,
         bottom: 0,
@@ -2302,7 +2303,7 @@ mod tests {
             assert_eq!(style.tab_bar.bg_fill, palette.overlay);
             assert_eq!(style.tab.tab_body.bg_fill, palette.overlay);
             assert_eq!(style.tab.inactive.bg_fill, palette.overlay);
-            assert_eq!(style.tab_bar.inner_margin.left, 8);
+            assert_eq!(style.tab_bar.inner_margin.left, 0);
             let reserved = agent_dock_style(ui, true);
             assert_eq!(reserved.tab_bar.inner_margin.left, AGENT_TAB_GUTTER as i8);
         });
