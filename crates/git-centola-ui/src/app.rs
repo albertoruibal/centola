@@ -53,6 +53,8 @@ const TITLE_BAR_VERTICAL_MARGIN: i8 = 5;
 const MACOS_TRAFFIC_LIGHTS_INSET: f32 = 78.0;
 /// Thickness of the invisible resize handles around an undecorated window.
 const WINDOW_RESIZE_BORDER: f32 = 5.0;
+/// Thickness of the visible outline around the whole window.
+const WINDOW_BORDER_WIDTH: f32 = 1.0;
 
 #[derive(Clone, Copy)]
 struct ResizeBand {
@@ -147,6 +149,16 @@ fn resize_bands(rect: egui::Rect, border: f32) -> Vec<ResizeBand> {
         },
     ]);
     bands
+}
+
+/// Paint a thin outline around the whole client area.
+fn paint_window_border(ui: &egui::Ui, color: egui::Color32) {
+    ui.painter().rect_stroke(
+        ui.ctx().content_rect(),
+        egui::CornerRadius::ZERO,
+        egui::Stroke::new(WINDOW_BORDER_WIDTH, color),
+        egui::StrokeKind::Inside,
+    );
 }
 
 /// Draw invisible resize handles over the outer few pixels of the window.
@@ -4658,6 +4670,9 @@ impl eframe::App for CentolaApp {
             });
 
         let viewport = ui.ctx().input(|input| input.viewport().clone());
+        if !viewport.fullscreen.unwrap_or(false) {
+            paint_window_border(ui, palette.border_strong);
+        }
         let custom_resize = !cfg!(target_os = "macos")
             && !viewport.maximized.unwrap_or(false)
             && !viewport.fullscreen.unwrap_or(false);
