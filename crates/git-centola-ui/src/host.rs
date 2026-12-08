@@ -70,7 +70,7 @@ fn quote_exec(value: &str) -> String {
 #[cfg(target_os = "linux")]
 pub fn integrate_desktop() {
     use std::fs;
-    use std::process::Command;
+    use std::process::{Command, Stdio};
 
     let appimage = std::env::var_os("APPIMAGE");
     if appimage.is_none() && desktop_entry_installed() {
@@ -109,9 +109,15 @@ pub fn integrate_desktop() {
     let _ = Command::new("gtk-update-icon-cache")
         .args(["-f", "-t"])
         .arg(data_home.join("icons/hicolor"))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
         .status();
     let _ = Command::new("update-desktop-database")
         .arg(&applications)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
         .status();
 }
 
