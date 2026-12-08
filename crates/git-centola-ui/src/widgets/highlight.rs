@@ -432,6 +432,26 @@ pub fn append_highlighted(
     palette: HighlightPalette,
     base_color: Color32,
 ) {
+    append_highlighted_with_background(
+        job,
+        text,
+        language,
+        font_id,
+        palette,
+        base_color,
+        Color32::TRANSPARENT,
+    );
+}
+
+pub fn append_highlighted_with_background(
+    job: &mut egui::text::LayoutJob,
+    text: &str,
+    language: Language,
+    font_id: &FontId,
+    palette: HighlightPalette,
+    base_color: Color32,
+    background: Color32,
+) {
     for (token, kind) in tokenize(text, language) {
         let color = match kind {
             Token::Base => base_color,
@@ -443,6 +463,7 @@ pub fn append_highlighted(
             egui::TextFormat {
                 font_id: font_id.clone(),
                 color,
+                background,
                 ..Default::default()
             },
         );

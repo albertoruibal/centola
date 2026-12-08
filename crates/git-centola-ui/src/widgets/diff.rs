@@ -5,7 +5,8 @@ pub use git_centola_types::DiffView;
 
 use crate::theme;
 use crate::widgets::highlight::{
-    HighlightPalette, Language, append_highlighted, language_for_path,
+    HighlightPalette, Language, append_highlighted, append_highlighted_with_background,
+    language_for_path,
 };
 use crate::widgets::line::{LineParts, ensure_content, show_line_parts};
 
@@ -827,6 +828,8 @@ fn show_change_block(
                 new.text.as_str(),
                 WordSide::Removed,
                 Gutter::Unified,
+                language,
+                palette,
                 base,
                 font,
             );
@@ -837,6 +840,8 @@ fn show_change_block(
                 new.text.as_str(),
                 WordSide::Added,
                 Gutter::Unified,
+                language,
+                palette,
                 base,
                 font,
             );
@@ -956,6 +961,8 @@ pub(crate) fn split_row_parts(
                     Side::New => WordSide::Added,
                 },
                 columns,
+                language,
+                palette,
                 base,
                 font,
             )
@@ -1148,20 +1155,19 @@ fn line_parts(
         },
     );
     if line.kind == LineKind::Add || line.kind == LineKind::Del {
-        content.append(
+        append_highlighted_with_background(
+            &mut content,
             &line.text,
-            0.0,
-            egui::TextFormat {
-                font_id: font.clone(),
-                color,
-                background,
-                ..Default::default()
-            },
+            language,
+            font,
+            *palette,
+            base,
+            background,
         );
     } else {
         append_highlighted(&mut content, &line.text, language, font, *palette, base);
     }
-    ensure_content(&mut content, font, color, background);
+    ensure_content(&mut content, font, base, background);
     LineParts { gutter, content }
 }
 
@@ -1190,6 +1196,8 @@ fn word_parts(
     new_text: &str,
     side: WordSide,
     columns: Gutter,
+    language: Language,
+    palette: &HighlightPalette,
     base: Color32,
     font: &FontId,
 ) -> LineParts {
@@ -1247,19 +1255,18 @@ fn word_parts(
         };
         if include {
             let changed = change.tag() != ChangeTag::Equal;
-            content.append(
+            append_highlighted_with_background(
+                &mut content,
                 change.value(),
-                0.0,
-                egui::TextFormat {
-                    font_id: font.clone(),
-                    color: line_color,
-                    background: if changed { highlight } else { background },
-                    ..Default::default()
-                },
+                language,
+                font,
+                *palette,
+                base,
+                if changed { highlight } else { background },
             );
         }
     }
-    ensure_content(&mut content, font, line_color, background);
+    ensure_content(&mut content, font, base, background);
     LineParts { gutter, content }
 }
 
@@ -1500,7 +1507,7 @@ mod tests {
     }
 
     #[test]
-    fn added_and_removed_text_uses_green_and_red() {
+    fn added_and_removed_lines_keep_syntax_highlight() {
         let palette = HighlightPalette::for_visuals(&egui::Visuals::dark());
         let font = FontId::monospace(12.0);
         let base = Color32::from_rgb(232, 236, 242);
@@ -1520,13 +1527,31 @@ mod tests {
                 base,
                 &font,
             );
-            let text_color = job.sections.last().unwrap().format.color;
-            let expected = if kind == LineKind::Add {
-                theme::SUCCESS
-            } else {
-                theme::DANGER
-            };
-            assert_eq!(text_color, expected);
+            let background = line_background(true, kind);
+            assert_ne!(background, Color32::TRANSPARENT);
+            assert!(
+                job.sections
+                    .iter()
+                    .all(|section| section.format.background == background),
+                "every part of an added or removed line should carry the tinted background"
+            );
+            let colors: Vec<_> = job
+                .sections
+                .iter()
+                .map(|section| section.format.color)
+                .collect();
+            assert!(
+                colors.contains(&palette.keyword),
+                "keywords should keep their syntax color"
+            );
+            assert!(
+                colors.contains(&palette.number),
+                "numbers should keep their syntax color"
+            );
+            assert!(
+                colors.contains(&palette.comment),
+                "comments should keep their syntax color"
+            );
         }
     }
 
@@ -1792,7 +1817,8 @@ mod tests {
     }
 
     #[test]
-    fn word_highlighting_keeps_markers_in_the_gutter() {
+    fn word_highlighting_keeps_syntax_colors_and_markers() {
+        let palette = HighlightPalette::for_visuals(&egui::Visuals::dark());
         let font = FontId::monospace(12.0);
         let base = Color32::from_rgb(232, 236, 242);
         let removed = line(LineKind::Del, Some(4), None, "let x = 1;");
@@ -1803,12 +1829,46 @@ mod tests {
             "let x = 2;",
             WordSide::Removed,
             Gutter::Unified,
+            Language::Rust,
+            &palette,
             base,
             &font,
         );
         assert!(parts.gutter.text.trim_end().ends_with('-'));
         assert_eq!(parts.content.text, "let x = 1;");
         assert!(!parts.content.text.contains('4'));
+        assert!(
+            parts
+                .content
+                .sections
+                .iter()
+                .any(|section| section.format.color == palette.keyword),
+            "the removed line should still be syntax highlighted"
+        );
+        assert!(
+            parts
+                .content
+                .sections
+                .iter()
+                .all(|section| section.format.background != Color32::TRANSPARENT),
+            "the removed line should keep its tinted background"
+        );
+        assert!(
+            parts
+                .content
+                .sections
+                .iter()
+                .any(|section| section.format.background == line_background(true, LineKind::Del)),
+            "unchanged words should use the line background"
+        );
+        assert!(
+            parts
+                .content
+                .sections
+                .iter()
+                .any(|section| section.format.background != line_background(true, LineKind::Del)),
+            "changed words should keep the stronger word highlight"
+        );
     }
 
     #[test]
