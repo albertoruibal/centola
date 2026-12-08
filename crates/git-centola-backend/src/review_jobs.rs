@@ -1570,16 +1570,22 @@ async fn run_batch(
                 return Ok((batch_comments, false));
             }
             nudges += 1;
-            let repeated = looks_repeated(&result.content, &last_assistant_text);
+            let truncated = result.finish_reason.as_deref() == Some("length");
+            let repeated = !truncated && looks_repeated(&result.content, &last_assistant_text);
             messages.push(ChatMessage {
                 role: "assistant".to_owned(),
                 content: result.content.clone(),
                 tool_call_id: None,
                 tool_calls: Vec::new(),
             });
+            let nudge = if truncated {
+                truncated_nudge_message((provider.max_tokens > 0).then_some(provider.max_tokens))
+            } else {
+                nudge_message(repeated, batch_comments.len())
+            };
             messages.push(ChatMessage {
                 role: "user".to_owned(),
-                content: nudge_message(repeated, batch_comments.len()),
+                content: nudge,
                 tool_call_id: None,
                 tool_calls: Vec::new(),
             });
@@ -1910,6 +1916,18 @@ fn nudge_message(repeated: bool, comment_count: usize) -> String {
     };
     format!(
         "{prefix}Either call add_comment now, once for each issue you can substantiate in the files listed above, or — if there is nothing more to report — call finish_batch to end this batch. Never write the review as prose."
+    )
+}
+
+/// Nudge for a reply the provider cut off at the output token limit: the model
+/// never reached a tool call because it was truncated, not because it refused.
+fn truncated_nudge_message(max_tokens: Option<u32>) -> String {
+    let limit = match max_tokens {
+        Some(tokens) if tokens > 0 => format!(" after {tokens} output tokens"),
+        _ => String::new(),
+    };
+    format!(
+        "Your previous reply was cut off by the output token limit{limit}. Skip any leftover thinking: call add_comment now, once for each issue you can substantiate in the files listed above, or — if there is nothing more to report — call finish_batch to end this batch. Keep replies short."
     )
 }
 
@@ -2500,6 +2518,54 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         panic!("review did not finish");
+    }
+
+    #[tokio::test]
+    async fn nudges_about_truncation_when_finish_reason_is_length() {
+        let (_directory, root, changes) = fixture();
+        let sse_no_tools = concat!(
+            "data: {\"choices\":[{\"delta\":{\"content\":\"long reasoning prose that never calls a tool\"},",
+            "\"finish_reason\":\"length\"}]}\n\n",
+            "data: [DONE]\n\n",
+            ""
+        );
+        let (base, _) = spawn_scripted_server(vec![
+            sse_no_tools.to_owned(),
+            sse_no_tools.to_owned(),
+            sse_no_tools.to_owned(),
+        ])
+        .await;
+        let manager = ReviewManager::new(root.join("sessions"));
+        let provider = provider(&base);
+        let job = manager
+            .start(
+                root.clone(),
+                changes,
+                &provider,
+                "",
+                None,
+                &CancellationToken::new(),
+            )
+            .await
+            .expect("start");
+        let id = job.id.clone();
+        let done = wait_done(&manager, &id).await;
+        assert_eq!(done.state, ReviewJobState::Paused);
+        assert_eq!(done.stalled_batch, Some(1));
+
+        // Nudge #1 was recorded inside the second request: it must explain the
+        // truncation instead of telling the model it is repeating itself.
+        let second = manager.log(&id, 1).expect("second prompt");
+        assert!(
+            second
+                .text
+                .contains("output token limit after 512 output tokens")
+        );
+        assert!(second.text.contains("call finish_batch"));
+        assert!(
+            !second.text.contains("You are repeating yourself"),
+            "truncation nudge must replace the repetition nudge"
+        );
     }
 
     #[tokio::test]

@@ -440,6 +440,9 @@ pub struct CompletionResult {
     pub reasoning: String,
     pub tool_calls: Vec<ToolCall>,
     pub usage: Option<CompletionUsage>,
+    /// OpenAI finish_reason of the response (`stop`, `length`, `tool_calls`,
+    /// …); `None` when the endpoint never reported one.
+    pub finish_reason: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -616,6 +619,9 @@ fn parse_completion(raw: &Value) -> CompletionResult {
         reasoning,
         tool_calls,
         usage: parse_usage(raw),
+        finish_reason: raw["choices"][0]["finish_reason"]
+            .as_str()
+            .map(ToOwned::to_owned),
     }
 }
 
@@ -690,6 +696,7 @@ async fn read_stream(
     let mut content = String::new();
     let mut reasoning = String::new();
     let mut usage = None;
+    let mut finish_reason = None;
     let mut calls: std::collections::BTreeMap<u64, (String, String, String)> =
         std::collections::BTreeMap::new();
 
@@ -722,6 +729,9 @@ async fn read_stream(
                 continue;
             };
             usage = parse_usage(&parsed).or(usage);
+            if let Some(reason) = parsed["choices"][0]["finish_reason"].as_str() {
+                finish_reason = Some(reason.to_owned());
+            }
             let Some(delta) = parsed["choices"][0].get("delta") else {
                 continue;
             };
@@ -777,6 +787,7 @@ async fn read_stream(
         reasoning,
         tool_calls,
         usage,
+        finish_reason,
     })
 }
 
@@ -996,6 +1007,45 @@ mod tests {
             }
         });
         format!("http://{address}")
+    }
+
+    #[tokio::test]
+    async fn captures_finish_reason_from_json_and_stream_tail() {
+        let base = spawn_server(vec![Route {
+            path: "/v1/chat/completions",
+            status: 200,
+            body: r#"{"choices":[{"message":{"content":"hi"},"finish_reason":"length"}]}"#,
+        }])
+        .await;
+        let json_result = chat_completion(
+            &provider(format!("{base}/v1")),
+            "",
+            &serde_json::json!({ "model": "test-model", "messages": [] }),
+            &CancellationToken::new(),
+            &mut |_| {},
+            &mut |_| {},
+        )
+        .await
+        .expect("json completion");
+        assert_eq!(json_result.finish_reason.as_deref(), Some("length"));
+
+        let body = concat!(
+            "data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"length\"}]}\n\n",
+            "data: [DONE]\n\n"
+        );
+        let stream_base = spawn_stream_server(200, "text/event-stream", body).await;
+        let stream_result = chat_completion(
+            &provider(format!("{stream_base}/v1")),
+            "",
+            &serde_json::json!({ "model": "test-model", "messages": [] }),
+            &CancellationToken::new(),
+            &mut |_| {},
+            &mut |_| {},
+        )
+        .await
+        .expect("stream completion");
+        assert_eq!(stream_result.finish_reason.as_deref(), Some("length"));
     }
 
     #[tokio::test]
