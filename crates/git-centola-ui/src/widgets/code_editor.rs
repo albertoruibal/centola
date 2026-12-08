@@ -1,8 +1,9 @@
 use std::borrow::Cow;
 
-use eframe::egui::{self, Color32, FontId, TextStyle};
+use eframe::egui::{self, FontId, TextStyle};
 
-use crate::widgets::highlight::{HighlightPalette, append_highlighted, language_for_path};
+use crate::widgets::highlight::{HighlightPalette, language_for_path};
+use crate::widgets::line::{code_line_parts, show_line_parts};
 
 /// Model logs embed whole diffs as JSON strings, so a single logical line can
 /// be megabytes long. Laying out such a line freezes egui; clip it for display
@@ -71,29 +72,16 @@ pub fn show_readonly(ui: &mut egui::Ui, path: &str, content: &str, binary: bool)
             for index in range {
                 let line = lines.get(index).copied().unwrap_or_default();
                 let display = display_line(line);
-                let mut job = egui::text::LayoutJob::default();
-                job.append(
-                    &format!("{:>width$}  ", index + 1, width = gutter_width),
-                    0.0,
-                    egui::TextFormat {
-                        font_id: font.clone(),
-                        color: Color32::GRAY,
-                        ..Default::default()
-                    },
+                let parts = code_line_parts(
+                    index + 1,
+                    gutter_width,
+                    &display,
+                    language,
+                    &palette,
+                    base,
+                    &font,
                 );
-                append_highlighted(&mut job, &display, language, &font, palette, base);
-                if job.sections.is_empty() {
-                    job.append(
-                        " ",
-                        0.0,
-                        egui::TextFormat {
-                            font_id: font.clone(),
-                            color: base,
-                            ..Default::default()
-                        },
-                    );
-                }
-                ui.add(egui::Label::new(job).wrap_mode(egui::TextWrapMode::Extend));
+                show_line_parts(ui, parts, egui::TextWrapMode::Extend);
             }
         });
 }
@@ -126,5 +114,25 @@ mod tests {
         assert!(!viewer.is_empty());
         viewer.clear();
         assert!(viewer.is_empty());
+    }
+
+    #[test]
+    fn line_numbers_stay_out_of_the_selectable_content() {
+        let palette = HighlightPalette::for_visuals(&egui::Visuals::dark());
+        let font = FontId::monospace(12.0);
+        let base = egui::Color32::from_rgb(232, 236, 242);
+
+        let parts = code_line_parts(
+            12,
+            3,
+            "let x = 1;",
+            language_for_path("x.rs"),
+            &palette,
+            base,
+            &font,
+        );
+        assert!(parts.gutter.text.contains("12"));
+        assert_eq!(parts.content.text, "let x = 1;");
+        assert!(!parts.content.text.contains("12"));
     }
 }

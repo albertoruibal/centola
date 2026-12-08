@@ -5,6 +5,7 @@ use similar::{ChangeTag, TextDiff};
 use crate::widgets::code_editor;
 use crate::widgets::diff::{self, DiffHunk, DiffLine, LineKind, Side};
 use crate::widgets::highlight::{HighlightPalette, Language, language_for_path};
+use crate::widgets::line::show_line_parts;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConflictSide {
@@ -884,13 +885,13 @@ fn show_side(
             if response.clicked() {
                 *toggled = Some((block, conflict_side, line.index));
             }
+        } else if indexed.is_some() {
+            let parts = diff::split_row_parts(&pair, side, language, palette, base, font);
+            show_line_parts(ui, parts, egui::TextWrapMode::Extend);
         } else {
-            let job = if indexed.is_some() {
-                diff::split_row_job(&pair, side, language, palette, base, font)
-            } else {
-                diff::split_filler(font)
-            };
-            ui.add(egui::Label::new(job).wrap_mode(egui::TextWrapMode::Extend));
+            ui.add(
+                egui::Label::new(diff::split_filler(font)).wrap_mode(egui::TextWrapMode::Extend),
+            );
         }
     }
 }

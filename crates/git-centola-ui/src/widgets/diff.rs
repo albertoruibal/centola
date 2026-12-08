@@ -7,6 +7,7 @@ use crate::theme;
 use crate::widgets::highlight::{
     HighlightPalette, Language, append_highlighted, language_for_path,
 };
+use crate::widgets::line::{LineParts, ensure_content, show_line_parts};
 
 const DIFF_VIEW_KEY: &str = "centola.diff-view";
 
@@ -216,9 +217,8 @@ pub fn show_code_excerpt(
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             for line in &lines {
-                let job = line_job(line, Gutter::Both, language, &palette, base, &font);
-                ui.add(egui::Label::new(job).wrap_mode(egui::TextWrapMode::Truncate))
-                    .on_hover_text(&line.text);
+                let parts = line_parts(line, Gutter::Both, language, &palette, base, &font);
+                show_line_parts(ui, parts, egui::TextWrapMode::Truncate).on_hover_text(&line.text);
             }
         });
     true
@@ -788,8 +788,8 @@ fn show_unified_hunk(
             *change_index += 1;
             continue;
         }
-        let job = line_job(line, Gutter::Unified, language, palette, base, font);
-        ui.add(egui::Label::new(job).wrap_mode(egui::TextWrapMode::Extend));
+        let parts = line_parts(line, Gutter::Unified, language, palette, base, font);
+        show_line_parts(ui, parts, egui::TextWrapMode::Extend);
         index += 1;
     }
 }
@@ -813,15 +813,15 @@ fn show_change_block(
 
     if removed.is_empty() || added.is_empty() {
         for line in block {
-            let job = line_job(line, Gutter::Unified, language, palette, base, font);
-            ui.add(egui::Label::new(job).wrap_mode(egui::TextWrapMode::Extend));
+            let parts = line_parts(line, Gutter::Unified, language, palette, base, font);
+            show_line_parts(ui, parts, egui::TextWrapMode::Extend);
         }
         return;
     }
 
     for offset in 0..removed.len().max(added.len()) {
         if let (Some(old), Some(new)) = (removed.get(offset), added.get(offset)) {
-            let old_job = word_job(
+            let old_parts = word_parts(
                 old,
                 old.text.as_str(),
                 new.text.as_str(),
@@ -830,8 +830,8 @@ fn show_change_block(
                 base,
                 font,
             );
-            ui.add(egui::Label::new(old_job).wrap_mode(egui::TextWrapMode::Extend));
-            let new_job = word_job(
+            show_line_parts(ui, old_parts, egui::TextWrapMode::Extend);
+            let new_parts = word_parts(
                 new,
                 old.text.as_str(),
                 new.text.as_str(),
@@ -840,13 +840,13 @@ fn show_change_block(
                 base,
                 font,
             );
-            ui.add(egui::Label::new(new_job).wrap_mode(egui::TextWrapMode::Extend));
+            show_line_parts(ui, new_parts, egui::TextWrapMode::Extend);
         } else if let Some(old) = removed.get(offset) {
-            let job = line_job(old, Gutter::Unified, language, palette, base, font);
-            ui.add(egui::Label::new(job).wrap_mode(egui::TextWrapMode::Extend));
+            let parts = line_parts(old, Gutter::Unified, language, palette, base, font);
+            show_line_parts(ui, parts, egui::TextWrapMode::Extend);
         } else if let Some(new) = added.get(offset) {
-            let job = line_job(new, Gutter::Unified, language, palette, base, font);
-            ui.add(egui::Label::new(job).wrap_mode(egui::TextWrapMode::Extend));
+            let parts = line_parts(new, Gutter::Unified, language, palette, base, font);
+            show_line_parts(ui, parts, egui::TextWrapMode::Extend);
         }
     }
 }
@@ -920,19 +920,19 @@ fn show_split_row(
     base: Color32,
     font: &FontId,
 ) {
-    let job = split_row_job(row, side, language, palette, base, font);
-    ui.add(egui::Label::new(job).wrap_mode(egui::TextWrapMode::Extend));
+    let parts = split_row_parts(row, side, language, palette, base, font);
+    show_line_parts(ui, parts, egui::TextWrapMode::Extend);
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn split_row_job(
+pub(crate) fn split_row_parts(
     row: &(Option<DiffLine>, Option<DiffLine>),
     side: Side,
     language: Language,
     palette: &HighlightPalette,
     base: Color32,
     font: &FontId,
-) -> egui::text::LayoutJob {
+) -> LineParts {
     let (line, paired) = match side {
         Side::Old => (&row.0, &row.1),
         Side::New => (&row.1, &row.0),
@@ -947,7 +947,7 @@ pub(crate) fn split_row_job(
                 Side::Old => (line.text.as_str(), paired.text.as_str()),
                 Side::New => (paired.text.as_str(), line.text.as_str()),
             };
-            word_job(
+            word_parts(
                 line,
                 old_text,
                 new_text,
@@ -960,9 +960,47 @@ pub(crate) fn split_row_job(
                 font,
             )
         }
-        (Some(line), _) => line_job(line, columns, language, palette, base, font),
-        (None, _) => split_filler(font),
+        (Some(line), _) => line_parts(line, columns, language, palette, base, font),
+        (None, _) => split_filler_parts(columns, font),
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn split_row_job(
+    row: &(Option<DiffLine>, Option<DiffLine>),
+    side: Side,
+    language: Language,
+    palette: &HighlightPalette,
+    base: Color32,
+    font: &FontId,
+) -> egui::text::LayoutJob {
+    split_row_parts(row, side, language, palette, base, font).combined()
+}
+
+fn split_filler_parts(columns: Gutter, font: &FontId) -> LineParts {
+    let mut gutter = egui::text::LayoutJob::default();
+    let line = DiffLine {
+        kind: LineKind::Context,
+        old_no: None,
+        new_no: None,
+        text: String::new(),
+    };
+    append_gutter(
+        &mut gutter,
+        &line,
+        columns,
+        font,
+        Color32::TRANSPARENT,
+        Color32::TRANSPARENT,
+    );
+    let mut content = egui::text::LayoutJob::default();
+    ensure_content(
+        &mut content,
+        font,
+        Color32::TRANSPARENT,
+        Color32::TRANSPARENT,
+    );
+    LineParts { gutter, content }
 }
 
 fn side_is_old(side: Side) -> bool {
@@ -1049,17 +1087,18 @@ fn line_background(dark: bool, kind: LineKind) -> Color32 {
     }
 }
 
-fn line_job(
+fn line_parts(
     line: &DiffLine,
     columns: Gutter,
     language: Language,
     palette: &HighlightPalette,
     base: Color32,
     font: &FontId,
-) -> egui::text::LayoutJob {
-    let mut job = egui::text::LayoutJob::default();
+) -> LineParts {
+    let mut gutter = egui::text::LayoutJob::default();
+    let mut content = egui::text::LayoutJob::default();
     if line.kind == LineKind::Hunk || line.kind == LineKind::Meta {
-        job.append(
+        content.append(
             &line.text,
             0.0,
             egui::TextFormat {
@@ -1072,7 +1111,8 @@ fn line_job(
                 ..Default::default()
             },
         );
-        return job;
+        ensure_content(&mut content, font, base, Color32::TRANSPARENT);
+        return LineParts { gutter, content };
     }
     let dark = u32::from(base.r()) + u32::from(base.g()) + u32::from(base.b()) > 380;
     let (prefix, color) = match line.kind {
@@ -1096,8 +1136,8 @@ fn line_job(
     };
     let gutter_color = base.gamma_multiply(0.5);
     let background = line_background(dark, line.kind);
-    append_gutter(&mut job, line, columns, font, gutter_color, background);
-    job.append(
+    append_gutter(&mut gutter, line, columns, font, gutter_color, background);
+    gutter.append(
         prefix,
         0.0,
         egui::TextFormat {
@@ -1108,7 +1148,7 @@ fn line_job(
         },
     );
     if line.kind == LineKind::Add || line.kind == LineKind::Del {
-        job.append(
+        content.append(
             &line.text,
             0.0,
             egui::TextFormat {
@@ -1119,9 +1159,22 @@ fn line_job(
             },
         );
     } else {
-        append_highlighted(&mut job, &line.text, language, font, *palette, base);
+        append_highlighted(&mut content, &line.text, language, font, *palette, base);
     }
-    job
+    ensure_content(&mut content, font, color, background);
+    LineParts { gutter, content }
+}
+
+#[cfg(test)]
+fn line_job(
+    line: &DiffLine,
+    columns: Gutter,
+    language: Language,
+    palette: &HighlightPalette,
+    base: Color32,
+    font: &FontId,
+) -> egui::text::LayoutJob {
+    line_parts(line, columns, language, palette, base, font).combined()
 }
 
 #[derive(Clone, Copy)]
@@ -1131,7 +1184,7 @@ enum WordSide {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn word_job(
+fn word_parts(
     line: &DiffLine,
     old_text: &str,
     new_text: &str,
@@ -1139,8 +1192,9 @@ fn word_job(
     columns: Gutter,
     base: Color32,
     font: &FontId,
-) -> egui::text::LayoutJob {
-    let mut job = egui::text::LayoutJob::default();
+) -> LineParts {
+    let mut gutter = egui::text::LayoutJob::default();
+    let mut content = egui::text::LayoutJob::default();
     let dark = u32::from(base.r()) + u32::from(base.g()) + u32::from(base.b()) > 380;
     let gutter_color = base.gamma_multiply(0.5);
     let (prefix, line_color, highlight, background) = match side {
@@ -1173,8 +1227,8 @@ fn word_job(
             line_background(dark, LineKind::Add),
         ),
     };
-    append_gutter(&mut job, line, columns, font, gutter_color, background);
-    job.append(
+    append_gutter(&mut gutter, line, columns, font, gutter_color, background);
+    gutter.append(
         prefix,
         0.0,
         egui::TextFormat {
@@ -1193,7 +1247,7 @@ fn word_job(
         };
         if include {
             let changed = change.tag() != ChangeTag::Equal;
-            job.append(
+            content.append(
                 change.value(),
                 0.0,
                 egui::TextFormat {
@@ -1205,7 +1259,8 @@ fn word_job(
             );
         }
     }
-    job
+    ensure_content(&mut content, font, line_color, background);
+    LineParts { gutter, content }
 }
 
 #[cfg(test)]
@@ -1679,5 +1734,160 @@ mod tests {
         let new = split_row_job(&row, Side::New, Language::Plain, &palette, base, &font);
         assert_eq!(new.text.matches("    9").count(), 1);
         assert!(!new.text.contains("    7"));
+    }
+
+    fn line(kind: LineKind, old_no: Option<u32>, new_no: Option<u32>, text: &str) -> DiffLine {
+        DiffLine {
+            kind,
+            old_no,
+            new_no,
+            text: text.to_owned(),
+        }
+    }
+
+    #[test]
+    fn selectable_content_excludes_line_numbers_and_markers() {
+        let palette = HighlightPalette::for_visuals(&egui::Visuals::dark());
+        let font = FontId::monospace(12.0);
+        let base = Color32::from_rgb(232, 236, 242);
+
+        let context = line(LineKind::Context, Some(7), Some(7), "same");
+        let parts = line_parts(
+            &context,
+            Gutter::Both,
+            Language::Plain,
+            &palette,
+            base,
+            &font,
+        );
+        assert!(parts.gutter.text.contains('7'));
+        assert_eq!(parts.content.text, "same");
+        assert!(!parts.content.text.contains('7'));
+
+        let removed = line(LineKind::Del, Some(8), None, "old");
+        let parts = line_parts(
+            &removed,
+            Gutter::Unified,
+            Language::Plain,
+            &palette,
+            base,
+            &font,
+        );
+        assert!(parts.gutter.text.trim_end().ends_with('-'));
+        assert_eq!(parts.content.text, "old");
+        assert!(!parts.content.text.contains('8'));
+
+        let added = line(LineKind::Add, None, Some(9), "new");
+        let parts = line_parts(
+            &added,
+            Gutter::Unified,
+            Language::Plain,
+            &palette,
+            base,
+            &font,
+        );
+        assert!(parts.gutter.text.trim_end().ends_with('+'));
+        assert_eq!(parts.content.text, "new");
+        assert!(!parts.content.text.contains('9'));
+    }
+
+    #[test]
+    fn word_highlighting_keeps_markers_in_the_gutter() {
+        let font = FontId::monospace(12.0);
+        let base = Color32::from_rgb(232, 236, 242);
+        let removed = line(LineKind::Del, Some(4), None, "let x = 1;");
+
+        let parts = word_parts(
+            &removed,
+            "let x = 1;",
+            "let x = 2;",
+            WordSide::Removed,
+            Gutter::Unified,
+            base,
+            &font,
+        );
+        assert!(parts.gutter.text.trim_end().ends_with('-'));
+        assert_eq!(parts.content.text, "let x = 1;");
+        assert!(!parts.content.text.contains('4'));
+    }
+
+    #[test]
+    fn split_row_parts_separate_numbers_from_code() {
+        let palette = HighlightPalette::for_visuals(&egui::Visuals::dark());
+        let font = FontId::monospace(12.0);
+        let base = Color32::from_rgb(232, 236, 242);
+        let row = (
+            Some(line(LineKind::Del, Some(7), None, "old")),
+            Some(line(LineKind::Add, None, Some(9), "new")),
+        );
+
+        let old = split_row_parts(&row, Side::Old, Language::Plain, &palette, base, &font);
+        assert!(old.gutter.text.contains('7'));
+        assert_eq!(old.content.text, "old");
+        assert!(!old.content.text.contains('7'));
+
+        let new = split_row_parts(&row, Side::New, Language::Plain, &palette, base, &font);
+        assert!(new.gutter.text.contains('9'));
+        assert_eq!(new.content.text, "new");
+        assert!(!new.content.text.contains('9'));
+    }
+
+    #[test]
+    fn selecting_lines_copies_only_code() {
+        use egui_kittest::Harness;
+        use egui_kittest::kittest::Queryable as _;
+
+        let patch = "diff --git a/a.rs b/a.rs\n--- a/a.rs\n+++ b/a.rs\n@@ -1,3 +1,3 @@\n alpha\n beta\n gamma\n";
+        let mut harness = Harness::builder()
+            .with_size([640.0, 240.0])
+            .allow_missing_glyphs()
+            .build_ui_state(
+                move |ui, viewer: &mut DiffViewer| {
+                    viewer.show(ui, patch, "src/main.rs");
+                },
+                DiffViewer::default(),
+            );
+        harness.run();
+
+        let start = harness
+            .query_by_label("alpha")
+            .expect("first context line")
+            .rect()
+            .left_center();
+        let end = harness
+            .query_by_label("gamma")
+            .expect("last context line")
+            .rect()
+            .right_center();
+
+        harness.hover_at(start);
+        harness.step();
+        harness.drag_at(start);
+        harness.step();
+        harness.hover_at(end);
+        harness.step();
+        harness.event(egui::Event::PointerButton {
+            pos: end,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.step();
+
+        let copied = harness
+            .output()
+            .platform_output
+            .commands
+            .iter()
+            .find_map(|cmd| match cmd {
+                egui::OutputCommand::TextSelectionSettled(text) => Some(text.clone()),
+                _ => None,
+            });
+
+        assert_eq!(
+            copied.as_deref(),
+            Some("alpha\nbeta\ngamma"),
+            "selection should copy only the code, without line numbers or markers"
+        );
     }
 }
