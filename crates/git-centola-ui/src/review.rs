@@ -1,9 +1,13 @@
+use std::path::PathBuf;
+
 use eframe::egui;
+use egui_dock::{AllowedSplits, DockArea, DockState, TabViewer};
 use git_centola_types::{
     CommandResult, DiffRefs, ForgeKind, RepoId, RepoInfo, ReviewChanges, ReviewComment,
     ReviewCommentStatus, ReviewFile, ReviewJob, ReviewJobState, ReviewRequest, ReviewSession,
     ReviewSessionView, ReviewSeverity,
 };
+use serde::{Deserialize, Serialize};
 
 use crate::theme;
 use crate::widgets::diff::{
@@ -11,11 +15,42 @@ use crate::widgets::diff::{
     show_code_excerpt,
 };
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ReviewPanelTab {
     #[default]
     Diff,
     Comments,
+}
+
+/// Stable identity for an agent session tab, independent of display position.
+#[derive(
+    Debug, Default, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,
+)]
+pub struct AgentKey(pub u64);
+
+/// An open agent session as persisted in `ui-state.json`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PersistedAgentSession {
+    pub repo_path: PathBuf,
+    pub session_id: String,
+    #[serde(default)]
+    pub selected_file: usize,
+    #[serde(default)]
+    pub panel: ReviewPanelTab,
+    #[serde(default)]
+    pub show_hidden_comments: bool,
+}
+
+/// Open agent sessions in display order, plus the active index in that order.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PersistedAgentWindow {
+    #[serde(default)]
+    pub active: Option<usize>,
+    #[serde(default)]
+    pub sessions: Vec<PersistedAgentSession>,
 }
 
 #[derive(Debug, Clone)]
@@ -260,7 +295,9 @@ impl MergeRequestsState {
 }
 
 pub struct AgentSession {
+    pub id: AgentKey,
     pub repo: RepoId,
+    pub repo_path: PathBuf,
     pub changes: ReviewChanges,
     pub job: Option<ReviewJob>,
     pub selected_file: usize,
@@ -274,7 +311,9 @@ impl AgentSession {
     pub fn with_job(repo: RepoId, changes: ReviewChanges, job: ReviewJob) -> Self {
         let status = format!("review {} started", job.id);
         Self {
+            id: AgentKey::default(),
             repo,
+            repo_path: PathBuf::new(),
             changes,
             job: Some(job),
             selected_file: 0,
@@ -287,7 +326,9 @@ impl AgentSession {
 
     pub fn from_view(repo: RepoId, view: ReviewSessionView) -> Self {
         Self {
+            id: AgentKey::default(),
             repo,
+            repo_path: PathBuf::new(),
             changes: view.changes,
             job: Some(view.job),
             selected_file: 0,
@@ -623,11 +664,12 @@ impl AgentSession {
     }
 }
 
-#[derive(Default)]
 pub struct AgentWindowState {
     pub open: bool,
     pub sessions: Vec<AgentSession>,
     pub active: Option<usize>,
+    pub dock: DockState<AgentKey>,
+    next_key: u64,
     pub saved_sessions: Vec<ReviewSession>,
     pub saved_open: bool,
     pub pending_delete: Option<String>,
@@ -637,27 +679,143 @@ pub struct AgentWindowState {
     pub repos: Vec<RepoInfo>,
 }
 
+impl Default for AgentWindowState {
+    fn default() -> Self {
+        Self {
+            open: false,
+            sessions: Vec::new(),
+            active: None,
+            dock: DockState::new(Vec::new()),
+            next_key: 0,
+            saved_sessions: Vec::new(),
+            saved_open: false,
+            pending_delete: None,
+            saved_status: String::new(),
+            saved_repo: None,
+            open_repos: Vec::new(),
+            repos: Vec::new(),
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct AgentWindowResponse {
     pub refresh_sessions: bool,
     pub sessions_repo: Option<RepoId>,
     pub load_session: Option<String>,
     pub delete_session: Option<String>,
-    pub close_session: Option<usize>,
+    pub close_sessions: Vec<AgentKey>,
     pub session_actions: Vec<(usize, ReviewAction)>,
+    pub changed: bool,
 }
 
 impl AgentWindowState {
-    pub fn add_session(&mut self, session: AgentSession) {
+    fn alloc_key(&mut self) -> AgentKey {
+        let key = AgentKey(self.next_key);
+        self.next_key += 1;
+        key
+    }
+
+    pub fn index_of_key(&self, key: AgentKey) -> Option<usize> {
+        self.sessions.iter().position(|session| session.id == key)
+    }
+
+    pub fn session_order(&self) -> Vec<AgentKey> {
+        self.dock.main_surface().tabs().copied().collect()
+    }
+
+    pub fn add_session(&mut self, mut session: AgentSession) {
+        let key = self.alloc_key();
+        session.id = key;
         self.sessions.push(session);
+        self.dock.main_surface_mut().push_to_first_leaf(key);
         self.active = Some(self.sessions.len() - 1);
+        self.sync_dock_active();
         self.open = true;
+    }
+
+    /// Insert a restored session without opening the agent window.
+    pub fn insert_session_at(&mut self, position: usize, mut session: AgentSession) -> AgentKey {
+        let key = self.alloc_key();
+        session.id = key;
+        let position = position.min(self.sessions.len());
+        self.sessions.insert(position, session);
+        self.insert_tab_at(position, key);
+        self.sync_dock_active();
+        key
+    }
+
+    fn insert_tab_at(&mut self, position: usize, key: AgentKey) {
+        let surface = self.dock.main_surface_mut();
+        for node in surface.iter_mut() {
+            if let egui_dock::Node::Leaf(leaf) = node {
+                let position = position.min(leaf.tabs.len());
+                leaf.insert_tab(position, key);
+                return;
+            }
+        }
+        surface.push_to_first_leaf(key);
     }
 
     pub fn session_index(&self, job_id: &str) -> Option<usize> {
         self.sessions
             .iter()
             .position(|session| session.job_id() == Some(job_id))
+    }
+
+    pub fn set_active_index(&mut self, index: usize) {
+        if index < self.sessions.len() {
+            self.active = Some(index);
+            self.sync_dock_active();
+        }
+    }
+
+    pub fn set_active_key(&mut self, key: AgentKey) {
+        if let Some(index) = self.index_of_key(key) {
+            self.set_active_index(index);
+        }
+    }
+
+    fn sync_dock_active(&mut self) {
+        let Some(key) = self
+            .active
+            .and_then(|index| self.sessions.get(index))
+            .map(|session| session.id)
+        else {
+            return;
+        };
+        if let Some((node, tab)) = self.dock.main_surface().find_tab(&key) {
+            let _ = self.dock.main_surface_mut().set_active_tab(node, tab);
+        }
+    }
+
+    /// Snapshot the open sessions in display order for `ui-state.json`.
+    pub fn persisted(&self) -> PersistedAgentWindow {
+        let mut sessions = Vec::new();
+        let mut active = None;
+        for key in self.dock.main_surface().tabs() {
+            let Some(index) = self.index_of_key(*key) else {
+                continue;
+            };
+            let session = &self.sessions[index];
+            let Some(session_id) = session.job_id() else {
+                continue;
+            };
+            if session.repo_path.as_os_str().is_empty() {
+                continue;
+            }
+            if self.active == Some(index) {
+                active = Some(sessions.len());
+            }
+            sessions.push(PersistedAgentSession {
+                repo_path: session.repo_path.clone(),
+                session_id: session_id.to_owned(),
+                selected_file: session.selected_file,
+                panel: session.panel,
+                show_hidden_comments: session.show_hidden_comments,
+            });
+        }
+        PersistedAgentWindow { active, sessions }
     }
 
     pub fn has_running_review(&self) -> bool {
@@ -680,7 +838,10 @@ impl AgentWindowState {
         if index >= self.sessions.len() {
             return;
         }
-        self.sessions.remove(index);
+        let key = self.sessions.remove(index).id;
+        if let Some((node, tab)) = self.dock.main_surface().find_tab(&key) {
+            let _ = self.dock.main_surface_mut().remove_tab((node, tab));
+        }
         self.active = match self.active {
             None => None,
             _ if self.sessions.is_empty() => None,
@@ -688,6 +849,54 @@ impl AgentWindowState {
             Some(active) if active == index => Some(index.min(self.sessions.len() - 1)),
             Some(active) => Some(active),
         };
+        self.sync_dock_active();
+    }
+
+    fn show_session_dock(
+        &mut self,
+        ui: &mut egui::Ui,
+        diff: &mut DiffViewer,
+        response: &mut AgentWindowResponse,
+    ) -> bool {
+        let mut dock = std::mem::replace(&mut self.dock, DockState::new(Vec::new()));
+        dock.translations.accessibility.add_button = "Saved sessions".to_owned();
+        let order_before: Vec<AgentKey> = dock.main_surface().tabs().copied().collect();
+        let active_before = self.active;
+        let (open_saved, actions) = {
+            let mut viewer = AgentDockViewer {
+                sessions: &mut self.sessions,
+                active: &mut self.active,
+                diff,
+                actions: Vec::new(),
+                open_saved: false,
+            };
+            DockArea::new(&mut dock)
+                .id(egui::Id::unique("agent-session-dock"))
+                .style(crate::workspace::repo_dock_style(ui, false))
+                .allowed_splits(AllowedSplits::None)
+                .show_add_buttons(true)
+                .show_add_popup(false)
+                .show_close_buttons(true)
+                .show_leaf_close_all_buttons(false)
+                .show_leaf_collapse_buttons(false)
+                .hidable_tab_bars(false)
+                .tab_context_menus(false)
+                .show_inside(ui, &mut viewer);
+            (viewer.open_saved, std::mem::take(&mut viewer.actions))
+        };
+        self.dock = dock;
+        let order_after = self.session_order();
+        let removed: Vec<AgentKey> = order_before
+            .iter()
+            .copied()
+            .filter(|key| !order_after.contains(key))
+            .collect();
+        response.close_sessions.extend(removed);
+        if order_before != order_after || self.active != active_before {
+            response.changed = true;
+        }
+        response.session_actions.extend(actions);
+        open_saved
     }
 
     pub fn show(
@@ -734,7 +943,6 @@ impl AgentWindowState {
         }
 
         let mut open = true;
-        let mut selected_tab = self.active;
         egui::Window::new("centola-agent")
             .id(egui::Id::unique("centola-agent"))
             .title_bar(false)
@@ -791,65 +999,6 @@ impl AgentWindowState {
                 }
 
                 ui.add_space(6.0);
-                let mut open_saved = false;
-                let spacing = 4.0;
-                let mut content_width = 24.0;
-                for session in &self.sessions {
-                    content_width += crate::widgets::controls::tab_width(
-                        ui,
-                        &session.tab_label(),
-                        true,
-                    ) + spacing;
-                }
-                crate::widgets::controls::arrow_scroll_strip(
-                    ui,
-                    egui::Id::unique("agent-session-tabs"),
-                    content_width,
-                    30.0,
-                    |ui| {
-                        ui.spacing_mut().item_spacing.x = spacing;
-                        for (index, session) in self.sessions.iter().enumerate() {
-                            let active = self.active == Some(index);
-                            let tab = crate::widgets::controls::view_tab(
-                                ui,
-                                crate::icons::Icon::Review,
-                                &session.tab_label(),
-                                active,
-                                true,
-                                session.running_job_id().is_some(),
-                            );
-                            if tab.close_clicked {
-                                response.close_session = Some(index);
-                            } else if tab.clicked {
-                                selected_tab = Some(index);
-                            }
-                        }
-                        if crate::icons::compact_button(
-                            ui,
-                            crate::icons::Icon::Plus,
-                            "Saved sessions",
-                            true,
-                        )
-                        .clicked()
-                        {
-                            open_saved = true;
-                        }
-                    },
-                );
-                if open_saved {
-                    self.saved_open = true;
-                    if let Some(repo) = active_repo {
-                        if self.saved_repo != Some(repo) {
-                            self.saved_repo = Some(repo);
-                            self.saved_sessions.clear();
-                            self.pending_delete = None;
-                        }
-                        response.sessions_repo = Some(repo);
-                    } else if let Some(repo) = self.saved_repo {
-                        response.sessions_repo = Some(repo);
-                    }
-                    response.refresh_sessions = true;
-                }
                 let status = if self.saved_open && !self.saved_status.is_empty() {
                     self.saved_status.clone()
                 } else {
@@ -878,25 +1027,37 @@ impl AgentWindowState {
                             }
                         });
                     });
-                if self.sessions.is_empty() {
+                let open_saved = if self.sessions.is_empty() {
                     ui.weak(
                         "No review sessions yet. Use Review with AI from a merge request, commit, or branch compare.",
                     );
+                    let clicked = crate::icons::compact_button(
+                        ui,
+                        crate::icons::Icon::Plus,
+                        "Saved sessions",
+                        true,
+                    )
+                    .clicked();
                     ui.set_min_height(ui.available_height());
+                    clicked
                 } else {
-                    ui.separator();
-                    if let Some(index) = self.active
-                        && let Some(session) = self.sessions.get_mut(index)
-                    {
-                        response.session_actions = session
-                            .show(ui, diff)
-                            .into_iter()
-                            .map(|action| (index, action))
-                            .collect();
+                    self.show_session_dock(ui, diff, &mut response)
+                };
+                if open_saved {
+                    self.saved_open = true;
+                    if let Some(repo) = active_repo {
+                        if self.saved_repo != Some(repo) {
+                            self.saved_repo = Some(repo);
+                            self.saved_sessions.clear();
+                            self.pending_delete = None;
+                        }
+                        response.sessions_repo = Some(repo);
+                    } else if let Some(repo) = self.saved_repo {
+                        response.sessions_repo = Some(repo);
                     }
+                    response.refresh_sessions = true;
                 }
             });
-        self.active = selected_tab;
         if !open {
             self.open = false;
         }
@@ -904,6 +1065,60 @@ impl AgentWindowState {
             show_saved_sessions_dialog(ctx, self, &mut response);
         }
         response
+    }
+}
+
+struct AgentDockViewer<'a> {
+    sessions: &'a mut Vec<AgentSession>,
+    active: &'a mut Option<usize>,
+    diff: &'a mut DiffViewer,
+    actions: Vec<(usize, ReviewAction)>,
+    open_saved: bool,
+}
+
+impl TabViewer for AgentDockViewer<'_> {
+    type Tab = AgentKey;
+
+    fn id(&mut self, tab: &mut Self::Tab) -> egui::Id {
+        egui::Id::unique(("agent-session", tab.0))
+    }
+
+    fn title(&mut self, tab: &mut Self::Tab) -> egui::WidgetText {
+        let Some(session) = self.sessions.iter().find(|session| session.id == *tab) else {
+            return egui::WidgetText::default();
+        };
+        let label = if session.running_job_id().is_some() {
+            format!("● {}", session.tab_label())
+        } else {
+            session.tab_label()
+        };
+        egui::RichText::new(label).into()
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, tab: &mut Self::Tab) {
+        let Some(index) = self.sessions.iter().position(|session| session.id == *tab) else {
+            return;
+        };
+        *self.active = Some(index);
+        let actions = self.sessions[index].show(ui, self.diff);
+        self.actions
+            .extend(actions.into_iter().map(|action| (index, action)));
+    }
+
+    fn is_closeable(&self, _tab: &Self::Tab) -> bool {
+        true
+    }
+
+    fn on_add(&mut self, _path: egui_dock::NodePath) {
+        self.open_saved = true;
+    }
+
+    fn allowed_in_windows(&self, _tab: &mut Self::Tab) -> bool {
+        false
+    }
+
+    fn scroll_bars(&self, _tab: &Self::Tab) -> [bool; 2] {
+        [false, false]
     }
 }
 
@@ -1726,6 +1941,57 @@ mod tests {
         harness.state_mut().0.sessions[0].panel = ReviewPanelTab::Comments;
         harness.run_steps(2);
         assert_eq!(height(&harness), diff_height);
+    }
+
+    #[test]
+    fn inserts_restored_sessions_in_order_without_opening_the_window() {
+        let mut window = AgentWindowState::default();
+        for (id, position) in [("b", 1), ("a", 0), ("c", 2)] {
+            let mut session = AgentSession::with_job(RepoId(1), changes(7), job(id));
+            session.repo_path = PathBuf::from("/tmp/repo");
+            window.insert_session_at(position, session);
+        }
+        assert!(!window.open);
+        let ids = |window: &AgentWindowState| {
+            window
+                .session_order()
+                .iter()
+                .filter_map(|key| window.index_of_key(*key))
+                .map(|index| window.sessions[index].job_id().expect("job id").to_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ids(&window), ["a", "b", "c"]);
+
+        window.set_active_index(1);
+        let persisted = window.persisted();
+        let stored: Vec<_> = persisted
+            .sessions
+            .iter()
+            .map(|session| session.session_id.as_str())
+            .collect();
+        assert_eq!(stored, ["a", "b", "c"]);
+        assert_eq!(persisted.active, Some(1));
+        assert_eq!(persisted.sessions[0].repo_path, PathBuf::from("/tmp/repo"));
+    }
+
+    #[test]
+    fn removing_a_session_also_removes_its_dock_tab() {
+        let mut window = AgentWindowState::default();
+        window.add_session(AgentSession::with_job(
+            RepoId(1),
+            changes(7),
+            job("session-1"),
+        ));
+        window.add_session(AgentSession::with_job(
+            RepoId(1),
+            changes(8),
+            job("session-2"),
+        ));
+        let removed = window.sessions[0].id;
+        window.remove_session(0);
+        assert_eq!(window.sessions.len(), 1);
+        assert!(!window.session_order().contains(&removed));
+        assert_eq!(window.session_order().len(), 1);
     }
 
     #[test]

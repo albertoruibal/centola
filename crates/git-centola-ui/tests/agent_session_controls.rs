@@ -116,13 +116,11 @@ fn saved_session(id: &str) -> ReviewSession {
 fn saved_sessions_harness(
     saved_open: bool,
 ) -> Harness<'static, (AgentWindowState, DiffViewer, AgentWindowResponse)> {
-    let window = AgentWindowState {
-        open: true,
-        saved_open,
-        saved_repo: Some(RepoId(1)),
-        saved_sessions: vec![saved_session("session-1")],
-        ..AgentWindowState::default()
-    };
+    let mut window = AgentWindowState::default();
+    window.open = true;
+    window.saved_open = saved_open;
+    window.saved_repo = Some(RepoId(1));
+    window.saved_sessions = vec![saved_session("session-1")];
     Harness::builder()
         .with_size([1000.0, 700.0])
         .allow_missing_glyphs()
@@ -138,9 +136,7 @@ fn saved_sessions_harness(
                 }
                 state.2.refresh_sessions |= response.refresh_sessions;
                 state.2.session_actions.extend(response.session_actions);
-                if response.close_session.is_some() {
-                    state.2.close_session = response.close_session;
-                }
+                state.2.close_sessions.extend(response.close_sessions);
             },
             (
                 window,
@@ -218,6 +214,35 @@ fn plus_icon_opens_the_saved_sessions_dialog() {
 }
 
 #[test]
+fn the_dock_add_button_opens_the_saved_sessions_dialog() {
+    let mut window = AgentWindowState::default();
+    window.add_session(AgentSession::with_job(
+        RepoId(1),
+        changes(),
+        job(ReviewJobState::Done),
+    ));
+    window.saved_repo = Some(RepoId(1));
+    window.saved_sessions = vec![saved_session("session-1")];
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (AgentWindowState, DiffViewer)| {
+                let _ = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+            },
+            (window, DiffViewer::default()),
+        );
+    harness.run_steps(2);
+    assert!(!harness.state().0.saved_open);
+
+    harness.get_by_label("Saved sessions").click();
+    harness.run_steps(2);
+    assert!(harness.state().0.saved_open);
+    assert!(harness.query_by_label("session-1").is_some());
+}
+
+#[test]
 fn saved_sessions_dialog_fits_small_windows_and_exposes_close_button() {
     let sessions = (0..20)
         .map(|index| ReviewSession {
@@ -227,13 +252,11 @@ fn saved_sessions_dialog_fits_small_windows_and_exposes_close_button() {
             ..saved_session("session")
         })
         .collect();
-    let window = AgentWindowState {
-        open: true,
-        saved_open: true,
-        saved_repo: Some(RepoId(1)),
-        saved_sessions: sessions,
-        ..AgentWindowState::default()
-    };
+    let mut window = AgentWindowState::default();
+    window.open = true;
+    window.saved_open = true;
+    window.saved_repo = Some(RepoId(1));
+    window.saved_sessions = sessions;
     let mut harness = Harness::builder()
         .with_size([960.0, 600.0])
         .allow_missing_glyphs()
@@ -278,16 +301,14 @@ fn saved_sessions_dialog_fits_small_windows_and_exposes_close_button() {
 #[test]
 fn saved_sessions_table_fills_the_dialog_and_clips_long_titles() {
     let title = "A very long merge request title that cannot possibly fit in a single table column";
-    let window = AgentWindowState {
-        open: true,
-        saved_open: true,
-        saved_repo: Some(RepoId(1)),
-        saved_sessions: vec![ReviewSession {
-            title: title.to_owned(),
-            ..saved_session("session-1")
-        }],
-        ..AgentWindowState::default()
-    };
+    let mut window = AgentWindowState::default();
+    window.open = true;
+    window.saved_open = true;
+    window.saved_repo = Some(RepoId(1));
+    window.saved_sessions = vec![ReviewSession {
+        title: title.to_owned(),
+        ..saved_session("session-1")
+    }];
     let mut harness = Harness::builder()
         .with_size([1000.0, 700.0])
         .allow_missing_glyphs()

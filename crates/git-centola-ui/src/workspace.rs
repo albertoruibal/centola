@@ -9,7 +9,7 @@ use git_centola_types::{Commit, OperationKind, RepoInfo, StashEntry};
 use serde::{Deserialize, Serialize};
 
 use crate::icons::Icon;
-use crate::review::MergeRequestsState;
+use crate::review::{MergeRequestsState, PersistedAgentWindow};
 use crate::theme;
 use crate::widgets::commit_graph::GraphLayout;
 use crate::widgets::terminal::TerminalSession;
@@ -187,6 +187,7 @@ pub struct Workspace {
     active: Option<usize>,
     repo_dock: DockState<RepoKey>,
     next_tab_id: u64,
+    agent: PersistedAgentWindow,
 }
 
 impl Default for Workspace {
@@ -196,6 +197,7 @@ impl Default for Workspace {
             active: None,
             repo_dock: DockState::new(Vec::new()),
             next_tab_id: 0,
+            agent: PersistedAgentWindow::default(),
         }
     }
 }
@@ -208,6 +210,8 @@ struct PersistedWorkspace {
     active: Option<usize>,
     #[serde(default)]
     tabs: Vec<PersistedTab>,
+    #[serde(default)]
+    agent: PersistedAgentWindow,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -259,9 +263,21 @@ impl Workspace {
             tabs,
             active,
             repo_dock,
+            agent: persisted.agent,
         };
         workspace.sync_dock_active();
         workspace
+    }
+
+    /// Take the agent sessions captured by the previous run so the app can
+    /// reload them once their repositories are open.
+    pub fn take_agent_restore(&mut self) -> PersistedAgentWindow {
+        std::mem::take(&mut self.agent)
+    }
+
+    /// Store the current open agent sessions for the next save.
+    pub fn set_agent_state(&mut self, agent: PersistedAgentWindow) {
+        self.agent = agent;
     }
 
     pub fn save(&self, path: &Path) -> io::Result<()> {
@@ -284,6 +300,7 @@ impl Workspace {
                     }
                 })
                 .collect(),
+            agent: self.agent.clone(),
         };
         let bytes = serde_json::to_vec_pretty(&persisted)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
@@ -1122,5 +1139,57 @@ mod tests {
         fs::write(&corrupt_path, b"{not json").expect("write");
         let corrupt = Workspace::load(&corrupt_path);
         assert!(corrupt.tabs().is_empty());
+    }
+
+    #[test]
+    fn persists_open_agent_sessions_and_order() {
+        use crate::review::{PersistedAgentSession, ReviewPanelTab};
+
+        let directory = tempfile::tempdir().expect("tempdir");
+        let path = directory.path().join("ui-state.json");
+        let mut workspace = Workspace::default();
+        workspace.open_path(PathBuf::from("/tmp/one"));
+        workspace.set_agent_state(PersistedAgentWindow {
+            active: Some(1),
+            sessions: vec![
+                PersistedAgentSession {
+                    repo_path: PathBuf::from("/tmp/one"),
+                    session_id: "one".to_owned(),
+                    selected_file: 2,
+                    panel: ReviewPanelTab::Comments,
+                    show_hidden_comments: true,
+                },
+                PersistedAgentSession {
+                    repo_path: PathBuf::from("/tmp/two"),
+                    session_id: "two".to_owned(),
+                    selected_file: 0,
+                    panel: ReviewPanelTab::Diff,
+                    show_hidden_comments: false,
+                },
+            ],
+        });
+        workspace.save(&path).expect("save");
+
+        let mut loaded = Workspace::load(&path);
+        let agent = loaded.take_agent_restore();
+        assert_eq!(agent.active, Some(1));
+        assert_eq!(agent.sessions.len(), 2);
+        assert_eq!(agent.sessions[0].session_id, "one");
+        assert_eq!(agent.sessions[0].selected_file, 2);
+        assert_eq!(agent.sessions[0].panel, ReviewPanelTab::Comments);
+        assert!(agent.sessions[0].show_hidden_comments);
+        assert_eq!(agent.sessions[1].session_id, "two");
+        assert!(loaded.take_agent_restore().sessions.is_empty());
+    }
+
+    #[test]
+    fn loads_a_workspace_without_agent_state() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let path = directory.path().join("ui-state.json");
+        fs::write(&path, br#"{"version":6,"active":null,"tabs":[]}"#).expect("write");
+
+        let mut loaded = Workspace::load(&path);
+        assert!(loaded.tabs().is_empty());
+        assert!(loaded.take_agent_restore().sessions.is_empty());
     }
 }

@@ -21,8 +21,8 @@ use crate::dialogs::{
 use crate::host;
 use crate::icons::{self, Icon};
 use crate::review::{
-    AgentSession, AgentWindowResponse, AgentWindowState, MergeRequestAction, ReviewAction,
-    TABLE_SPACING, table_cell, table_row,
+    AgentSession, AgentWindowResponse, AgentWindowState, MergeRequestAction, PersistedAgentSession,
+    ReviewAction, ReviewPanelTab, TABLE_SPACING, table_cell, table_row,
 };
 use crate::search::{branch_matches, filter_commits, tag_matches};
 use crate::state::{AppState, HISTORY_PAGE_SIZE};
@@ -44,6 +44,16 @@ use crate::workspace::{
 
 const REFRESH_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(100);
 const ACTIVITY_POLL_SECONDS: f64 = 0.75;
+
+fn same_path(left: &std::path::Path, right: &std::path::Path) -> bool {
+    if left == right {
+        return true;
+    }
+    match (left.canonicalize(), right.canonicalize()) {
+        (Ok(left), Ok(right)) => left == right,
+        _ => false,
+    }
+}
 
 fn pending_action_label(command: &Command) -> Option<String> {
     let kind = command.kind();
@@ -175,6 +185,14 @@ enum PendingTarget {
     AgentSessions {
         repo: RepoId,
     },
+    AgentRestore {
+        repo: RepoId,
+        position: usize,
+        selected_file: usize,
+        panel: ReviewPanelTab,
+        show_hidden_comments: bool,
+        active: bool,
+    },
     Push {
         remote: String,
         branch: String,
@@ -234,6 +252,8 @@ pub struct CentolaApp {
     pending: HashMap<RequestId, PendingRequest>,
     repo_dock_suspended: bool,
     pending_persist: bool,
+    agent_restore: Vec<Option<PersistedAgentSession>>,
+    agent_restore_active: Option<usize>,
 }
 
 impl CentolaApp {
@@ -245,7 +265,10 @@ impl CentolaApp {
         let diff_view = settings.ui.diff_view;
         let ai_available = settings.public().ai.is_configured();
         let ui_state_path = paths.state_dir().join("ui-state.json");
-        let workspace = Workspace::load(&ui_state_path);
+        let mut workspace = Workspace::load(&ui_state_path);
+        let agent_restore_state = workspace.take_agent_restore();
+        let agent_restore = agent_restore_state.sessions.into_iter().map(Some).collect();
+        let agent_restore_active = agent_restore_state.active;
         theme::apply(&creation_context.egui_ctx, settings.ui.theme);
         store_layout(&creation_context.egui_ctx, diff_view);
         let diff_viewer = DiffViewer::with_layout(diff_view);
@@ -295,6 +318,8 @@ impl CentolaApp {
             pending: HashMap::new(),
             repo_dock_suspended: false,
             pending_persist: false,
+            agent_restore,
+            agent_restore_active,
         };
 
         if let Some(path) = host::initial_repository() {
@@ -320,6 +345,52 @@ impl CentolaApp {
             self.send_with(
                 Command::OpenRepo { path },
                 Some(PendingTarget::WorkspaceRepo),
+            );
+        }
+    }
+
+    fn repo_path_for(&self, repo: RepoId) -> Option<PathBuf> {
+        self.state
+            .repo
+            .as_ref()
+            .filter(|info| info.id == repo)
+            .map(|info| info.path.clone())
+            .or_else(|| {
+                self.workspace.tabs().iter().find_map(|tab| {
+                    tab.repo
+                        .as_ref()
+                        .filter(|info| info.id == repo)
+                        .map(|info| info.path.clone())
+                })
+            })
+    }
+
+    /// Reload agent sessions for a repository that just became available.
+    fn restore_agent_sessions_for_repo(&mut self, repo: &git_centola_types::RepoInfo) {
+        for position in 0..self.agent_restore.len() {
+            let matches = self.agent_restore[position]
+                .as_ref()
+                .is_some_and(|entry| same_path(&entry.repo_path, &repo.path));
+            if !matches {
+                continue;
+            }
+            let Some(entry) = self.agent_restore[position].take() else {
+                continue;
+            };
+            let active = self.agent_restore_active == Some(position);
+            self.send_with(
+                Command::LoadReviewSession {
+                    repo: repo.id,
+                    session_id: entry.session_id,
+                },
+                Some(PendingTarget::AgentRestore {
+                    repo: repo.id,
+                    position,
+                    selected_file: entry.selected_file,
+                    panel: entry.panel,
+                    show_hidden_comments: entry.show_hidden_comments,
+                    active,
+                }),
             );
         }
     }
@@ -460,6 +531,7 @@ impl CentolaApp {
             {
                 if workspace_repo {
                     self.workspace.attach_repo(repo);
+                    self.restore_agent_sessions_for_repo(repo);
                 } else {
                     opened = Some(repo.clone());
                 }
@@ -537,6 +609,7 @@ impl CentolaApp {
         if let Some(repo) = opened {
             self.stash_active_history();
             let index = self.workspace.open_repo(repo.clone());
+            self.restore_agent_sessions_for_repo(&repo);
             self.workspace.set_active(index);
             let selection = self.workspace.tabs()[index].selection.clone();
             self.state.clear_repo_data();
@@ -634,34 +707,65 @@ impl CentolaApp {
         match result {
             R::ReviewStarted { job } => {
                 if let Some(PendingTarget::AgentStart { repo, changes }) = target.as_ref() {
-                    self.agent.add_session(AgentSession::with_job(
-                        *repo,
-                        *changes.clone(),
-                        job.clone(),
-                    ));
+                    let mut session = AgentSession::with_job(*repo, *changes.clone(), job.clone());
+                    if let Some(path) = self.repo_path_for(*repo) {
+                        session.repo_path = path;
+                    }
+                    self.agent.add_session(session);
+                    self.persist_workspace();
                 }
             }
             R::ReviewStartedWithChanges { job, changes } => {
                 if let Some(PendingTarget::AgentNewSession { repo }) = target.as_ref() {
-                    self.agent.add_session(AgentSession::with_job(
-                        *repo,
-                        changes.clone(),
-                        job.clone(),
-                    ));
+                    let mut session = AgentSession::with_job(*repo, changes.clone(), job.clone());
+                    if let Some(path) = self.repo_path_for(*repo) {
+                        session.repo_path = path;
+                    }
+                    self.agent.add_session(session);
+                    self.persist_workspace();
                 }
             }
-            R::ReviewSessionLoaded { view } => {
-                if let Some(PendingTarget::AgentNewSession { repo }) = target.as_ref() {
-                    let session = AgentSession::from_view(*repo, view.clone());
+            R::ReviewSessionLoaded { view } => match target.as_ref() {
+                Some(PendingTarget::AgentNewSession { repo }) => {
+                    let mut session = AgentSession::from_view(*repo, view.clone());
+                    if let Some(path) = self.repo_path_for(*repo) {
+                        session.repo_path = path;
+                    }
                     if let Some(index) = self.agent.session_index(&view.session.id) {
+                        let key = self.agent.sessions[index].id;
+                        session.id = key;
                         self.agent.sessions[index] = session;
-                        self.agent.active = Some(index);
+                        self.agent.set_active_index(index);
                         self.agent.open = true;
                     } else {
                         self.agent.add_session(session);
                     }
+                    self.persist_workspace();
                 }
-            }
+                Some(PendingTarget::AgentRestore {
+                    repo,
+                    position,
+                    selected_file,
+                    panel,
+                    show_hidden_comments,
+                    active,
+                }) => {
+                    let mut session = AgentSession::from_view(*repo, view.clone());
+                    if let Some(path) = self.repo_path_for(*repo) {
+                        session.repo_path = path;
+                    }
+                    session.selected_file = *selected_file;
+                    session.panel = *panel;
+                    session.show_hidden_comments = *show_hidden_comments;
+                    session.status = format!("restored session {}", view.session.id);
+                    let key = self.agent.insert_session_at(*position, session);
+                    if *active {
+                        self.agent.set_active_key(key);
+                    }
+                    self.persist_workspace();
+                }
+                _ => {}
+            },
             R::ReviewSessions { sessions } => {
                 if let Some(PendingTarget::AgentSessions { repo }) = target.as_ref()
                     && self
@@ -882,6 +986,16 @@ impl CentolaApp {
             return;
         }
         self.persist_active_selection();
+        let mut agent_state = self.agent.persisted();
+        for entry in self.agent_restore.iter().flatten() {
+            let already_stored = agent_state.sessions.iter().any(|session| {
+                session.repo_path == entry.repo_path && session.session_id == entry.session_id
+            });
+            if !already_stored {
+                agent_state.sessions.push(entry.clone());
+            }
+        }
+        self.workspace.set_agent_state(agent_state);
         if let Err(error) = self.workspace.save(&self.ui_state_path) {
             self.state.error = Some(format!("could not save UI state: {error}"));
         }
@@ -3534,11 +3648,17 @@ impl CentolaApp {
                 Some(PendingTarget::AgentSessions { repo }),
             );
         }
+        let changed = response.changed;
         for (index, action) in response.session_actions {
             self.handle_agent_action(ctx, index, action);
         }
-        if let Some(index) = response.close_session {
-            self.close_agent_session(index);
+        for key in response.close_sessions {
+            if let Some(index) = self.agent.index_of_key(key) {
+                self.close_agent_session(index);
+            }
+        }
+        if changed {
+            self.persist_workspace();
         }
     }
 
@@ -3646,6 +3766,7 @@ impl CentolaApp {
             );
         }
         self.agent.remove_session(index);
+        self.persist_workspace();
     }
 
     fn terminal_panel(&mut self, ui: &mut egui::Ui, tab_index: usize) {
@@ -4573,6 +4694,8 @@ mod tests {
             pending: HashMap::new(),
             repo_dock_suspended: false,
             pending_persist: false,
+            agent_restore: Vec::new(),
+            agent_restore_active: None,
         };
         (app, command_rx)
     }
@@ -5311,6 +5434,94 @@ mod tests {
             }
         );
         assert!(app.agent.sessions.is_empty());
+    }
+
+    #[test]
+    fn restored_agent_sessions_keep_their_order_and_do_not_open_the_window() {
+        use git_centola_types as T;
+
+        let mut workspace = Workspace::default();
+        let repo = repo("/tmp/repo", 7);
+        let index = workspace.open_repo(repo.clone());
+        workspace.set_active(index);
+        let (mut app, _commands) = app_with_workspace(workspace);
+
+        let view = |id: &str| T::ReviewSessionView {
+            session: T::ReviewSession {
+                id: id.to_owned(),
+                iid: 7,
+                title: "Fix the thing".to_owned(),
+                state: T::ReviewJobState::Paused,
+                updated_at: 1,
+                provider_id: None,
+                comment_count: 0,
+                batch_index: 0,
+                batch_total: 1,
+                llm_duration_ms: 0,
+                forge: T::ForgeKind::GitLab,
+                commit: None,
+                compare: None,
+            },
+            changes: sample_changes(7),
+            job: sample_job(id),
+        };
+        let restore_target = |position: usize, active: bool| PendingRequest {
+            target: Some(PendingTarget::AgentRestore {
+                repo: repo.id,
+                position,
+                selected_file: 0,
+                panel: ReviewPanelTab::Diff,
+                show_hidden_comments: false,
+                active,
+            }),
+            repo: Some(repo.id),
+            kind: CommandKind::LoadReviewSession,
+            label: None,
+        };
+        app.agent_restore = vec![
+            Some(PersistedAgentSession {
+                repo_path: repo.path.clone(),
+                session_id: "second".to_owned(),
+                selected_file: 0,
+                panel: ReviewPanelTab::Diff,
+                show_hidden_comments: false,
+            }),
+            Some(PersistedAgentSession {
+                repo_path: repo.path.clone(),
+                session_id: "first".to_owned(),
+                selected_file: 0,
+                panel: ReviewPanelTab::Diff,
+                show_hidden_comments: false,
+            }),
+        ];
+        app.agent_restore_active = Some(1);
+
+        for (id, position, active) in [("second", 1, false), ("first", 0, true)] {
+            app.route_review_event(
+                &Event::CommandCompleted {
+                    request_id: RequestId(1),
+                    result: T::CommandResult::ReviewSessionLoaded { view: view(id) },
+                },
+                Some(restore_target(position, active)),
+            );
+        }
+
+        let ids: Vec<_> = app
+            .agent
+            .sessions
+            .iter()
+            .map(|session| session.job_id().expect("job id"))
+            .collect();
+        assert_eq!(ids, ["first", "second"]);
+        assert_eq!(
+            app.agent
+                .active
+                .and_then(|index| app.agent.sessions.get(index))
+                .and_then(|session| session.job_id()),
+            Some("first")
+        );
+        assert!(!app.agent.open);
+        assert_eq!(app.agent.sessions[0].repo_path, PathBuf::from("/tmp/repo"));
     }
 
     #[test]
