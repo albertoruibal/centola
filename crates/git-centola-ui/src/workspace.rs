@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use eframe::egui::{Color32, CornerRadius, Margin, Stroke};
 use egui_dock::{DockState, NodeIndex};
-use git_centola_types::{Commit, OperationKind, RepoInfo, StashEntry};
+use git_centola_types::{Commit, OperationKind, RepoInfo, RepoStatus, StashEntry};
 use serde::{Deserialize, Serialize};
 
 use crate::icons::Icon;
@@ -148,6 +148,7 @@ pub struct HistorySnapshot {
     pub commits: Vec<Commit>,
     pub stashes: Vec<StashEntry>,
     pub operation: Option<OperationKind>,
+    pub status: Option<RepoStatus>,
     pub exhausted: bool,
     pub layout: Option<CachedHistoryLayout>,
 }

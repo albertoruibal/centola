@@ -1168,6 +1168,7 @@ impl CentolaApp {
                     .as_ref()
                     .and_then(|status| status.operation)
             }),
+            status: self.state.status.clone(),
             exhausted: self.state.history_exhausted,
             layout,
         };
@@ -1185,6 +1186,7 @@ impl CentolaApp {
         if let Some(snapshot) = snapshot {
             self.state.commits = snapshot.commits;
             self.state.stashes = snapshot.stashes;
+            self.state.status = snapshot.status;
             self.state.history_exhausted = snapshot.exhausted;
             self.state.history_loaded = true;
             self.state.history_operation = snapshot.operation;
@@ -2674,6 +2676,7 @@ impl CentolaApp {
             })
             .inner;
         self.history_layout = cached;
+        self.history_layout_revision = self.state.history_revision;
         let context = ui.ctx().clone();
 
         if let Some(id) = response.selected_commit {
@@ -5122,6 +5125,118 @@ mod tests {
         assert_eq!(app.state.commits, vec![commit("aaaaaaa")]);
         assert!(app.state.history_loaded);
         assert!(app.state.history_exhausted);
+    }
+
+    fn pending_status() -> git_centola_types::RepoStatus {
+        git_centola_types::RepoStatus {
+            clean: false,
+            files: vec![git_centola_types::StatusFile {
+                path: "src/a.rs".to_owned(),
+                old_path: None,
+                status: git_centola_types::StatusEntry {
+                    index: ' ',
+                    worktree: 'M',
+                },
+                additions: 1,
+                deletions: 0,
+                binary: false,
+            }],
+            ..git_centola_types::RepoStatus::default()
+        }
+    }
+
+    #[test]
+    fn history_panel_marks_the_layout_cache_current() {
+        use crate::widgets::commit_graph::GraphNodeKind;
+        use egui_kittest::Harness;
+
+        let mut workspace = Workspace::default();
+        workspace.open_repo(repo("/tmp/one", 1));
+        workspace.set_active(0);
+        let (mut app, _commands) = app_with_workspace(workspace);
+        app.state.repo = Some(repo("/tmp/one", 1));
+        app.state.commits = vec![commit("aaaaaaa")];
+        app.state.history_loaded = true;
+        app.state.history_exhausted = true;
+        app.state.status = Some(pending_status());
+        app.state.history_revision = app.state.history_revision.wrapping_add(1);
+
+        let mut harness = Harness::builder()
+            .with_size([420.0, 300.0])
+            .allow_missing_glyphs()
+            .with_accessibility_check(false)
+            .build_ui_state(|ui, app: &mut CentolaApp| app.history_panel(ui), app);
+        harness.run();
+
+        let app = harness.state();
+        assert_eq!(app.history_layout_revision, app.state.history_revision);
+        let layout = app.history_layout.as_ref().expect("history layout");
+        assert!(
+            layout
+                .layout
+                .rows
+                .iter()
+                .any(|row| row.kind == GraphNodeKind::PendingChanges)
+        );
+    }
+
+    #[test]
+    fn switching_tabs_restores_pending_changes_without_waiting_for_status() {
+        use crate::widgets::commit_graph::GraphNodeKind;
+        use egui_kittest::Harness;
+
+        let mut workspace = Workspace::default();
+        let one = repo("/tmp/one", 1);
+        let two = repo("/tmp/two", 2);
+        workspace.open_repo(one.clone());
+        workspace.open_repo(two);
+        workspace.set_active(0);
+        let (mut app, _commands) = app_with_workspace(workspace);
+        app.state.repo = Some(one);
+        app.state.commits = vec![commit("aaaaaaa")];
+        app.state.history_loaded = true;
+        app.state.history_exhausted = true;
+        app.state.status = Some(pending_status());
+        app.state.history_revision = app.state.history_revision.wrapping_add(1);
+
+        let mut harness = Harness::builder()
+            .with_size([420.0, 300.0])
+            .allow_missing_glyphs()
+            .with_accessibility_check(false)
+            .build_ui_state(|ui, app: &mut CentolaApp| app.history_panel(ui), app);
+        harness.run();
+        assert!(
+            harness
+                .state()
+                .history_layout
+                .as_ref()
+                .expect("history layout")
+                .layout
+                .rows
+                .iter()
+                .any(|row| row.kind == GraphNodeKind::PendingChanges)
+        );
+
+        harness.state_mut().activate_tab(1);
+        harness.state_mut().activate_tab(0);
+        assert!(
+            harness.state().state.status.is_some(),
+            "tab status is restored immediately"
+        );
+        harness.run();
+
+        let app = harness.state();
+        let layout = app
+            .history_layout
+            .as_ref()
+            .expect("restored history layout");
+        assert!(
+            layout
+                .layout
+                .rows
+                .iter()
+                .any(|row| row.kind == GraphNodeKind::PendingChanges)
+        );
     }
 
     #[test]
