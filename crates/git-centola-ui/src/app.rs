@@ -2235,22 +2235,8 @@ impl CentolaApp {
                         8.0
                     };
                     ui.add_space(inset);
-                    let (logo_rect, logo_response) =
-                        ui.allocate_exact_size(egui::vec2(30.0, 28.0), egui::Sense::click());
-                    if logo_response.hovered() || logo_response.has_focus() {
-                        let visuals = ui.style().interact(&logo_response);
-                        ui.painter()
-                            .rect_filled(logo_rect.shrink(2.0), 4.0, visuals.bg_fill);
-                    }
-                    icons::paint_logo(
-                        ui.painter(),
-                        egui::Rect::from_center_size(logo_rect.center(), egui::vec2(24.0, 24.0)),
-                    );
-                    if logo_response.clicked() {
+                    if icons::logo_button(ui, "About Centola").clicked() {
                         self.dialogs.about.start();
-                    }
-                    if logo_response.hovered() {
-                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                     }
                     ui.add_space(8.0);
                     if self.ai_available {
