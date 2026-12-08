@@ -123,6 +123,158 @@ pub struct TabResponse {
     pub close_clicked: bool,
 }
 
+/// Width reserved by [`view_tab`] for `label`, so a tab strip can measure its
+/// content before rendering it.
+pub fn tab_width(ui: &mut egui::Ui, label: &str, closable: bool) -> f32 {
+    let galley =
+        ui.painter()
+            .layout_no_wrap(label.to_owned(), control_font(), Color32::PLACEHOLDER);
+    let icon_size = 14.0;
+    let padding = 10.0;
+    let gap = 6.0;
+    let close_size = if closable { 16.0 } else { 0.0 };
+    padding * 2.0
+        + icon_size
+        + gap
+        + galley.size().x
+        + if closable { gap + close_size } else { 0.0 }
+}
+
+pub const TAB_SCROLL_ARROW_WIDTH: f32 = 22.0;
+
+/// A small chevron used to move an overflowing tab strip.
+pub fn tab_scroll_arrow(
+    ui: &mut egui::Ui,
+    id: egui::Id,
+    rect: Rect,
+    icon: Icon,
+    label: &str,
+    enabled: bool,
+) -> Response {
+    let palette = active_palette(ui);
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let response = ui.interact(rect, id, sense);
+    let hovered = enabled && response.hovered();
+    if hovered {
+        ui.painter()
+            .rect_filled(rect.shrink(2.0), CornerRadius::same(5), palette.hover);
+    }
+    let color = if !enabled {
+        palette.text_faint
+    } else if hovered {
+        palette.text
+    } else {
+        palette.text_muted
+    };
+    icons::paint(ui.painter(), rect, icon, color);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
+    if enabled {
+        response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        response
+    }
+}
+
+fn strip_offset(content_width: f32, inner_width: f32, offset: f32) -> (f32, f32) {
+    let max = (content_width - inner_width).max(0.0);
+    (max, offset.clamp(0.0, max))
+}
+
+/// Renders a horizontal tab strip that replaces its scroll bar with chevron
+/// buttons when the content does not fit. `content_width` must match the width
+/// of what `add_contents` lays out.
+pub fn arrow_scroll_strip(
+    ui: &mut egui::Ui,
+    id: egui::Id,
+    content_width: f32,
+    height: f32,
+    add_contents: impl FnOnce(&mut egui::Ui),
+) {
+    let available = ui.available_width().max(0.0);
+    if content_width <= available + 0.5 || available <= TAB_SCROLL_ARROW_WIDTH * 2.0 {
+        if available > 0.0 {
+            ui.allocate_ui_with_layout(
+                vec2(available, height),
+                Layout::left_to_right(Align::Center),
+                add_contents,
+            );
+        } else {
+            ui.horizontal(add_contents);
+        }
+        return;
+    }
+
+    let arrow = TAB_SCROLL_ARROW_WIDTH;
+    let inner_width = (available - arrow * 2.0).max(1.0);
+    let (max_offset, mut offset) = strip_offset(
+        content_width,
+        inner_width,
+        ui.ctx()
+            .data(|data| data.get_temp::<f32>(id))
+            .unwrap_or(0.0),
+    );
+    let step = (inner_width * 0.8).max(arrow);
+
+    let (row_rect, _) = ui.allocate_exact_size(vec2(available, height), Sense::hover());
+    let left_rect = Rect::from_min_size(row_rect.min, vec2(arrow, height));
+    let right_rect = Rect::from_min_size(
+        pos2(row_rect.right() - arrow, row_rect.top()),
+        vec2(arrow, height),
+    );
+    let scroller_rect = Rect::from_min_max(
+        pos2(left_rect.right(), row_rect.top()),
+        pos2(right_rect.left(), row_rect.bottom()),
+    );
+
+    if tab_scroll_arrow(
+        ui,
+        id.with("left"),
+        left_rect,
+        Icon::ChevronLeft,
+        "Scroll tabs left",
+        offset > 0.5,
+    )
+    .clicked()
+    {
+        offset = (offset - step).max(0.0);
+    }
+    if tab_scroll_arrow(
+        ui,
+        id.with("right"),
+        right_rect,
+        Icon::ChevronRight,
+        "Scroll tabs right",
+        offset < max_offset - 0.5,
+    )
+    .clicked()
+    {
+        offset = (offset + step).min(max_offset);
+    }
+    offset = strip_offset(content_width, inner_width, offset).1;
+
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(scroller_rect)
+            .layout(Layout::left_to_right(Align::Center))
+            .id_salt(id.with("scroll-ui")),
+    );
+    let output = egui::ScrollArea::horizontal()
+        .id_salt(id.with("scroll"))
+        .auto_shrink([false, false])
+        .max_height(height)
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+        .horizontal_scroll_offset(offset)
+        .show(&mut child, |ui| {
+            ui.horizontal(add_contents);
+        });
+    let (_, scrolled) = strip_offset(content_width, inner_width, output.state.clamped_offset().x);
+    ui.ctx().data_mut(|data| data.insert_temp(id, scrolled));
+}
+
 pub fn view_tab(
     ui: &mut egui::Ui,
     icon: Icon,
@@ -145,11 +297,7 @@ pub fn view_tab(
     let padding = 10.0;
     let gap = 6.0;
     let close_size = if closable { 16.0 } else { 0.0 };
-    let width = padding * 2.0
-        + icon_size
-        + gap
-        + galley.size().x
-        + if closable { gap + close_size } else { 0.0 };
+    let width = tab_width(ui, label, closable);
     let (rect, response) = ui.allocate_exact_size(vec2(width, 30.0), Sense::click());
     let painter = ui.painter().clone();
 
@@ -408,4 +556,21 @@ pub fn icon_label(ui: &mut egui::Ui, icon: Icon, text: &str, muted: bool) -> Res
         response
     })
     .inner
+}
+
+#[cfg(test)]
+mod tests {
+    use super::strip_offset;
+
+    #[test]
+    fn offsets_stay_inside_the_overflow_range() {
+        assert_eq!(strip_offset(80.0, 120.0, 0.0), (0.0, 0.0));
+        assert_eq!(strip_offset(200.0, 120.0, 40.0), (80.0, 40.0));
+    }
+
+    #[test]
+    fn offsets_clamp_at_both_ends() {
+        assert_eq!(strip_offset(200.0, 120.0, -10.0), (80.0, 0.0));
+        assert_eq!(strip_offset(200.0, 120.0, 200.0), (80.0, 80.0));
+    }
 }

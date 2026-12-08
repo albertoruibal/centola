@@ -1942,16 +1942,19 @@ impl CentolaApp {
         let mut actions = Vec::new();
         let mut open_repo = false;
 
-        ui.style_mut().always_scroll_the_only_direction = true;
-        ui.style_mut().spacing.scroll.floating_width = 4.0;
-        ui.style_mut().spacing.scroll.bar_width = 8.0;
-        egui::ScrollArea::horizontal()
-            .id_salt("repo-tabs")
-            .auto_shrink([false, false])
-            .max_height(30.0)
-            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
-            .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.x = 4.0;
+        let spacing = 6.0;
+        let plus = 24.0;
+        let mut content_width = plus;
+        for tab in self.workspace.tabs() {
+            content_width += controls::tab_width(ui, &tab.title, true) + spacing;
+        }
+        controls::arrow_scroll_strip(
+            ui,
+            egui::Id::unique("repo-tabs"),
+            content_width,
+            30.0,
+            |ui| {
+                ui.spacing_mut().item_spacing.x = spacing;
                 for (index, tab) in self.workspace.tabs().iter().enumerate() {
                     let active_repo = self.workspace.active_index() == Some(index);
                     let repo_tab =
@@ -1961,12 +1964,12 @@ impl CentolaApp {
                     } else if repo_tab.clicked {
                         actions.push(TabAction::ShowRepo(index));
                     }
-                    ui.add_space(6.0);
                 }
                 if icons::compact_button(ui, Icon::Plus, "Open repository", true).clicked() {
                     open_repo = true;
                 }
-            });
+            },
+        );
 
         for action in actions {
             match action {
@@ -2028,6 +2031,7 @@ impl CentolaApp {
                 .show_inside(ui, &mut viewer);
             viewer.close_terminal
         };
+        self.sidebar_tab_arrows(ui, &mut dock);
         if close_terminal
             && let Some((node, tab)) = dock.main_surface().find_tab(&PanelKind::Terminal)
         {
@@ -2042,6 +2046,103 @@ impl CentolaApp {
             tab.terminal_failed.clear();
             tab.active_terminal = None;
             self.persist_workspace();
+        }
+    }
+
+    fn sidebar_tab_arrows(&mut self, ui: &mut egui::Ui, dock: &mut DockState<PanelKind>) {
+        let style = crate::workspace::dock_style(ui);
+        let margin = style.tab_bar.inner_margin;
+        let spacing = style.tab.spacing;
+        let bar_height = (style.tab_bar.height - margin.top as f32 - margin.bottom as f32).max(0.0);
+        let palette = *theme::active_palette(ui);
+
+        for (position, node) in dock.main_surface_mut().iter_mut().enumerate() {
+            let egui_dock::Node::Leaf(leaf) = node else {
+                continue;
+            };
+            if leaf.tab_bar_hidden
+                || !leaf
+                    .tabs
+                    .iter()
+                    .any(|tab| PanelKind::SIDEBAR_PANELS.contains(tab))
+            {
+                continue;
+            }
+
+            let mut content_width = 0.0;
+            for (index, tab) in leaf.tabs.iter().enumerate() {
+                if index > 0 {
+                    content_width += spacing;
+                }
+                let galley = egui::WidgetText::from(tab.title()).into_galley(
+                    ui,
+                    None,
+                    f32::INFINITY,
+                    egui::TextStyle::Button,
+                );
+                content_width += galley.size().x + 16.0;
+            }
+
+            let inner_left = leaf.rect.min.x + margin.left as f32;
+            let inner_right = leaf.rect.max.x - margin.right as f32;
+            let inner_top = leaf.rect.min.y + margin.top as f32;
+            let available = (inner_right - inner_left).max(0.0);
+            let overflow = (content_width - available).max(0.0);
+            if overflow <= 1.0 {
+                leaf.scroll = 0.0;
+                continue;
+            }
+            leaf.scroll = leaf.scroll.clamp(-overflow, 0.0);
+
+            let arrow = controls::TAB_SCROLL_ARROW_WIDTH;
+            let step = (available * 0.8).max(arrow);
+            let id = egui::Id::unique(("sidebar-tabs", position));
+            if leaf.scroll < -0.5 {
+                let rect = egui::Rect::from_min_size(
+                    egui::pos2(inner_left, inner_top),
+                    egui::vec2(arrow, bar_height),
+                );
+                ui.painter().rect_filled(
+                    rect.shrink(1.0),
+                    egui::CornerRadius::same(6),
+                    palette.panel,
+                );
+                if controls::tab_scroll_arrow(
+                    ui,
+                    id.with("left"),
+                    rect,
+                    Icon::ChevronLeft,
+                    "Scroll sidebar tabs left",
+                    true,
+                )
+                .clicked()
+                {
+                    leaf.scroll = (leaf.scroll + step).min(0.0);
+                }
+            }
+            if leaf.scroll > -overflow + 0.5 {
+                let rect = egui::Rect::from_min_size(
+                    egui::pos2(inner_right - arrow, inner_top),
+                    egui::vec2(arrow, bar_height),
+                );
+                ui.painter().rect_filled(
+                    rect.shrink(1.0),
+                    egui::CornerRadius::same(6),
+                    palette.panel,
+                );
+                if controls::tab_scroll_arrow(
+                    ui,
+                    id.with("right"),
+                    rect,
+                    Icon::ChevronRight,
+                    "Scroll sidebar tabs right",
+                    true,
+                )
+                .clicked()
+                {
+                    leaf.scroll = (leaf.scroll - step).max(-overflow);
+                }
+            }
         }
     }
 
@@ -3740,6 +3841,7 @@ fn icon_label(icon: Icon) -> &'static str {
         Icon::Search => "🔍",
         Icon::Settings => "⚙",
         Icon::ChevronDown => "v",
+        Icon::ChevronLeft => "<",
         Icon::ChevronRight => ">",
         Icon::Plus => "➕",
         Icon::Play => "▶",
@@ -4955,6 +5057,79 @@ mod tests {
         harness.run();
 
         assert!(!harness.state().terminal_open());
+    }
+
+    fn sidebar_scroll(app: &CentolaApp) -> Option<f32> {
+        app.workspace
+            .tabs()
+            .first()?
+            .dock
+            .main_surface()
+            .iter()
+            .find_map(|node| match node {
+                egui_dock::Node::Leaf(leaf) if leaf.tabs.contains(&PanelKind::Branches) => {
+                    Some(leaf.scroll)
+                }
+                _ => None,
+            })
+    }
+
+    #[test]
+    fn repo_tab_strip_scrolls_with_arrows_instead_of_a_scroll_bar() {
+        use egui_kittest::{Harness, kittest::Queryable};
+
+        let mut workspace = Workspace::default();
+        for index in 0..8 {
+            workspace.open_path(PathBuf::from(format!(
+                "/tmp/repository-with-a-long-name-{index}"
+            )));
+        }
+        let (app, _commands) = app_with_workspace(workspace);
+        let mut harness = Harness::builder()
+            .with_size([360.0, 60.0])
+            .allow_missing_glyphs()
+            .with_accessibility_check(false)
+            .build_ui_state(|ui, app: &mut CentolaApp| app.repo_tab_strip(ui), app);
+        harness.run();
+
+        assert_eq!(
+            harness
+                .query_all_by_role(egui::accesskit::Role::ScrollBar)
+                .count(),
+            0,
+            "the repo tab strip still renders a scroll bar"
+        );
+        harness.get_by_label("Scroll tabs right").click();
+        harness.run();
+
+        let offset = harness
+            .ctx
+            .data(|data| data.get_temp::<f32>(egui::Id::unique("repo-tabs")))
+            .unwrap_or(0.0);
+        assert!(offset > 0.0, "the right arrow did not scroll the repo tabs");
+    }
+
+    #[test]
+    fn sidebar_tabs_scroll_with_arrows_instead_of_a_scroll_bar() {
+        use egui_kittest::{Harness, kittest::Queryable};
+
+        let mut workspace = Workspace::default();
+        workspace.open_repo(repo("/tmp/wt-one", 1));
+        let (app, _commands) = app_with_workspace(workspace);
+        let mut harness = Harness::builder()
+            .with_size([900.0, 600.0])
+            .allow_missing_glyphs()
+            .with_accessibility_check(false)
+            .build_ui_state(|ui, app: &mut CentolaApp| app.repo_content(ui), app);
+        harness.run();
+
+        harness.get_by_label("Scroll sidebar tabs right").click();
+        harness.run();
+
+        assert!(
+            sidebar_scroll(harness.state()).is_some_and(|scroll| scroll < 0.0),
+            "the sidebar right arrow did not scroll the panel tabs"
+        );
     }
 
     fn ref_info(name: &str, full_name: &str, kind: RefKind) -> git_centola_types::RefInfo {

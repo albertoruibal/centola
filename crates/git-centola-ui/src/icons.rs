@@ -22,6 +22,7 @@ pub enum Icon {
     Review,
     Compare,
     ChevronDown,
+    ChevronLeft,
     ChevronRight,
     Plus,
     Play,
@@ -738,6 +739,16 @@ pub fn paint(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
                     pos2(left + 3.0, mid_y - 2.0),
                     pos2(mid_x, mid_y + 3.0),
                     pos2(right - 3.0, mid_y - 2.0),
+                ],
+                stroke,
+            ));
+        }
+        Icon::ChevronLeft => {
+            painter.add(Shape::line(
+                vec![
+                    pos2(mid_x + 2.0, top + 3.0),
+                    pos2(mid_x - 3.0, mid_y),
+                    pos2(mid_x + 2.0, bottom - 3.0),
                 ],
                 stroke,
             ));

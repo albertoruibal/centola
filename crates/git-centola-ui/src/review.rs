@@ -792,42 +792,50 @@ impl AgentWindowState {
 
                 ui.add_space(6.0);
                 let mut open_saved = false;
-                egui::ScrollArea::horizontal()
-                    .id_salt("agent-session-tabs")
-                    .max_height(34.0)
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 4.0;
-                            for (index, session) in self.sessions.iter().enumerate() {
-                                let active = self.active == Some(index);
-                                let tab = crate::widgets::controls::view_tab(
-                                    ui,
-                                    crate::icons::Icon::Review,
-                                    &session.tab_label(),
-                                    active,
-                                    true,
-                                    session.running_job_id().is_some(),
-                                );
-                                if tab.close_clicked {
-                                    response.close_session = Some(index);
-                                } else if tab.clicked {
-                                    selected_tab = Some(index);
-                                }
-                                ui.add_space(4.0);
-                            }
-                            if crate::icons::compact_button(
+                let spacing = 4.0;
+                let mut content_width = 24.0;
+                for session in &self.sessions {
+                    content_width += crate::widgets::controls::tab_width(
+                        ui,
+                        &session.tab_label(),
+                        true,
+                    ) + spacing;
+                }
+                crate::widgets::controls::arrow_scroll_strip(
+                    ui,
+                    egui::Id::unique("agent-session-tabs"),
+                    content_width,
+                    30.0,
+                    |ui| {
+                        ui.spacing_mut().item_spacing.x = spacing;
+                        for (index, session) in self.sessions.iter().enumerate() {
+                            let active = self.active == Some(index);
+                            let tab = crate::widgets::controls::view_tab(
                                 ui,
-                                crate::icons::Icon::Plus,
-                                "Saved sessions",
+                                crate::icons::Icon::Review,
+                                &session.tab_label(),
+                                active,
                                 true,
-                            )
-                            .clicked()
-                            {
-                                open_saved = true;
+                                session.running_job_id().is_some(),
+                            );
+                            if tab.close_clicked {
+                                response.close_session = Some(index);
+                            } else if tab.clicked {
+                                selected_tab = Some(index);
                             }
-                            ui.add_space(4.0);
-                        });
-                    });
+                        }
+                        if crate::icons::compact_button(
+                            ui,
+                            crate::icons::Icon::Plus,
+                            "Saved sessions",
+                            true,
+                        )
+                        .clicked()
+                        {
+                            open_saved = true;
+                        }
+                    },
+                );
                 if open_saved {
                     self.saved_open = true;
                     if let Some(repo) = active_repo {
