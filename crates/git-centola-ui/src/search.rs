@@ -31,6 +31,11 @@ pub fn branch_matches(name: &str, query: &str) -> bool {
     query.is_empty() || name.to_lowercase().contains(&query.to_lowercase())
 }
 
+pub fn tag_matches(name: &str, query: &str) -> bool {
+    let query = query.trim();
+    query.is_empty() || name.to_lowercase().contains(&query.to_lowercase())
+}
+
 pub fn filter_commits<'a>(commits: &'a [Commit], query: &str) -> Cow<'a, [Commit]> {
     if query.trim().is_empty() {
         return Cow::Borrowed(commits);
@@ -98,5 +103,22 @@ mod tests {
     #[test]
     fn branch_search_rejects_non_matches() {
         assert!(!branch_matches("feature/login", "hotfix"));
+    }
+
+    #[test]
+    fn tag_search_matches_names_case_insensitively() {
+        assert!(tag_matches("v1.0.0", "V1.0"));
+        assert!(tag_matches("release-2026", "  release  "));
+    }
+
+    #[test]
+    fn empty_tag_search_keeps_everything() {
+        assert!(tag_matches("v1.0.0", ""));
+        assert!(tag_matches("v1.0.0", "   "));
+    }
+
+    #[test]
+    fn tag_search_rejects_non_matches() {
+        assert!(!tag_matches("v1.0.0", "v2"));
     }
 }

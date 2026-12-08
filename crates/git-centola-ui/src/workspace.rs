@@ -104,6 +104,7 @@ pub struct TabSelection {
     pub diff_path: Option<String>,
     pub search: String,
     pub branch_search: String,
+    pub tag_search: String,
     pub graph_zoom: f32,
     pub graph_pan_x: f32,
     pub active_panel: PanelKind,
@@ -116,6 +117,7 @@ impl Default for TabSelection {
             diff_path: None,
             search: String::new(),
             branch_search: String::new(),
+            tag_search: String::new(),
             graph_zoom: 1.0,
             graph_pan_x: 0.0,
             active_panel: PanelKind::History,
@@ -744,6 +746,7 @@ mod tests {
         workspace.tabs_mut()[index].selection.selected_commit = Some("abc".to_owned());
         workspace.tabs_mut()[index].selection.search = "review".to_owned();
         workspace.tabs_mut()[index].selection.branch_search = "feat".to_owned();
+        workspace.tabs_mut()[index].selection.tag_search = "v1".to_owned();
         workspace.save(&path).expect("save");
 
         let loaded = Workspace::load(&path);
@@ -753,6 +756,7 @@ mod tests {
         assert_eq!(tab.selection.selected_commit.as_deref(), Some("abc"));
         assert_eq!(tab.selection.search, "review");
         assert_eq!(tab.selection.branch_search, "feat");
+        assert_eq!(tab.selection.tag_search, "v1");
         assert!(
             tab.dock
                 .main_surface()

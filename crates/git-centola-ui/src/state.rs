@@ -29,6 +29,7 @@ pub struct AppState {
     pub notice: Option<String>,
     pub search: String,
     pub branch_search: String,
+    pub tag_search: String,
     pub branch_name: String,
     pub tag_name: String,
     pub stash_message: String,
