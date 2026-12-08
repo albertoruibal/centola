@@ -1870,7 +1870,7 @@ impl CentolaApp {
                         bottom: 3,
                     })
                     .show(ui, |ui| {
-                        ui.horizontal(|ui| {
+                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                             let (icon_rect, _) = ui
                                 .allocate_exact_size(egui::vec2(15.0, 15.0), egui::Sense::hover());
                             icons::paint(ui.painter(), icon_rect, Icon::Search, palette.text_faint);
