@@ -470,6 +470,16 @@ impl ChatError {
             Self::Backend(_) => None,
         }
     }
+
+    /// True when the transport dropped or truncated the response body, as
+    /// opposed to the endpoint rejecting the request. Retrying the same turn
+    /// is safe because no assistant message has been committed yet.
+    pub fn is_transient_transport(&self) -> bool {
+        match self {
+            Self::Backend(BackendError::Http(error)) => error.is_body() || error.is_decode(),
+            _ => false,
+        }
+    }
 }
 
 impl From<reqwest::Error> for ChatError {

@@ -25,12 +25,30 @@ pub enum BackendError {
     PushRejected(GitError),
     #[error("operation cancelled")]
     Cancelled,
-    #[error("HTTP request failed: {0}")]
+    #[error("HTTP request failed: {}", describe_http_error(.0))]
     Http(#[from] reqwest::Error),
     #[error("{0}")]
     Upstream(String),
     #[error("JSON error: {0}")]
     Json(#[from] serde_json::Error),
+}
+
+/// Flatten a `reqwest` error and its causes so an interrupted stream reports
+/// why the body could not be decoded instead of only the generic Decode text.
+fn describe_http_error(error: &reqwest::Error) -> String {
+    use std::error::Error as _;
+
+    let mut message = error.to_string();
+    let mut source = error.source();
+    while let Some(cause) = source {
+        let text = cause.to_string();
+        if !text.is_empty() && !message.contains(&text) {
+            message.push_str(": ");
+            message.push_str(&text);
+        }
+        source = cause.source();
+    }
+    message
 }
 
 impl From<BackendError> for ErrorPayload {
@@ -66,7 +84,8 @@ impl From<BackendError> for ErrorPayload {
             ),
             BackendError::Cancelled => Self::new("cancelled", "operation cancelled", String::new()),
             BackendError::Http(error) => {
-                Self::new("http_error", error.to_string(), error.to_string())
+                let message = describe_http_error(&error);
+                Self::new("http_error", message.clone(), message)
             }
             BackendError::Upstream(message) => {
                 Self::new("upstream_error", message.clone(), message)

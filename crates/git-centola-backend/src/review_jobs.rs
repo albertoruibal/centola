@@ -4,6 +4,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 
 use git_centola_types::{
     ReviewChanges, ReviewComment, ReviewCommentStage, ReviewCommentStatus, ReviewFile, ReviewJob,
@@ -28,6 +29,8 @@ use crate::sessions::{now_ms, read, restrict_file, write};
 const BATCH_BUDGET_FRACTION: f64 = 0.5;
 const OUTPUT_RESERVE_FRACTION: f64 = 0.25;
 const MAX_CONTEXT_RETRIES: usize = 3;
+const MAX_STREAM_RETRIES: usize = 3;
+const STREAM_RETRY_BASE_DELAY: Duration = Duration::from_millis(500);
 const SAFETY_MARGIN_TOKENS: usize = 512;
 const REQUEST_OVERHEAD_TOKENS: usize = 256;
 const TOOL_RESULT_CONTEXT_FRACTION: f64 = 0.25;
@@ -1514,9 +1517,12 @@ async fn run_batch(
             record.job.batch_step = step as u32;
         }
 
-        let mut result = None;
+        let result: Option<CompletionResult>;
         let mut prompt_index: usize;
-        for attempt in 0..=MAX_CONTEXT_RETRIES {
+        let mut context_attempts = 0usize;
+        let mut stream_retries = 0usize;
+        let mut streaming = true;
+        loop {
             if handle.cancelled.load(Ordering::SeqCst) || handle.paused.load(Ordering::SeqCst) {
                 return Ok((batch_comments, false));
             }
@@ -1553,16 +1559,17 @@ async fn run_batch(
             }
             handle.persist();
 
-            let request = json!({
+            let mut request = json!({
                 "model": provider.model,
                 "messages": messages.iter().map(to_wire).collect::<Vec<_>>(),
                 "temperature": provider.temperature,
-                "stream": true,
-                "stream_options": { "include_usage": true },
                 "tools": native_tools(),
                 "tool_choice": "auto",
             });
-            let mut request = request;
+            if streaming {
+                request["stream"] = json!(true);
+                request["stream_options"] = json!({ "include_usage": true });
+            }
             if provider.max_tokens > 0 {
                 request["max_tokens"] = json!(provider.max_tokens);
             }
@@ -1621,14 +1628,39 @@ async fn run_batch(
                 }
                 Err(error) => {
                     remove_prompt(handle, prompt_index);
-                    let Some(details) = error.context_overflow().copied() else {
-                        return Err(chat_error(error));
-                    };
-                    if attempt >= MAX_CONTEXT_RETRIES {
-                        return Err(chat_error(error));
+                    if let Some(details) = error.context_overflow().copied() {
+                        if context_attempts >= MAX_CONTEXT_RETRIES {
+                            return Err(chat_error(error));
+                        }
+                        adapt_context_budget(
+                            handle,
+                            provider,
+                            details,
+                            &messages,
+                            context_attempts,
+                        );
+                        context_attempts += 1;
+                        handle.persist();
+                        continue;
                     }
-                    adapt_context_budget(handle, provider, details, &messages, attempt);
-                    handle.persist();
+                    if error.is_transient_transport() && stream_retries < MAX_STREAM_RETRIES {
+                        // Streaming tool-call deltas are the fragile part on
+                        // some local servers; retry the same turn as a plain
+                        // JSON response instead.
+                        streaming = false;
+                        let factor = 1u32 << stream_retries.min(4);
+                        stream_retries += 1;
+                        let delay = STREAM_RETRY_BASE_DELAY * factor;
+                        let interrupted = tokio::select! {
+                            () = cancel.cancelled() => true,
+                            () = tokio::time::sleep(delay) => false,
+                        };
+                        if interrupted {
+                            return Err(BackendError::Cancelled);
+                        }
+                        continue;
+                    }
+                    return Err(chat_error(error));
                 }
             }
         }
@@ -2660,6 +2692,93 @@ mod tests {
         (format!("http://{address}"), bodies)
     }
 
+    fn json_comments_and_finish() -> String {
+        let args = json!({
+            "filePath": "a.txt",
+            "body": "Looks fine",
+            "severity": "info",
+            "newLine": 1,
+        })
+        .to_string();
+        json!({
+            "choices": [{
+                "message": {
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call_1",
+                            "type": "function",
+                            "function": { "name": "add_comment", "arguments": args }
+                        },
+                        {
+                            "id": "call_2",
+                            "type": "function",
+                            "function": { "name": "finish_batch", "arguments": "{}" }
+                        }
+                    ]
+                },
+                "finish_reason": "tool_calls"
+            }],
+            "usage": { "prompt_tokens": 12, "completion_tokens": 8 }
+        })
+        .to_string()
+    }
+
+    /// Serves a truncated SSE body on the first streaming request and a plain
+    /// JSON completion on the non-streaming retry, simulating a connection
+    /// that drops mid-generation.
+    async fn spawn_flaky_stream_server() -> (String, Arc<Mutex<Vec<String>>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let address = listener.local_addr().expect("addr");
+        let bodies = Arc::new(Mutex::new(Vec::new()));
+        let captured = bodies.clone();
+        let mut index = 0usize;
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = listener.accept().await else {
+                    break;
+                };
+                index += 1;
+                let captured = captured.clone();
+                tokio::spawn(async move {
+                    let mut buffer = vec![0u8; 65536];
+                    let read = socket.read(&mut buffer).await.unwrap_or(0);
+                    let request = String::from_utf8_lossy(&buffer[..read]).into_owned();
+                    let streaming = request.contains("\"stream\":true");
+                    if let Some((_, request_body)) = request.split_once("\r\n\r\n") {
+                        captured
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .push(request_body.to_owned());
+                    }
+                    let (content_type, body, declared_len) = if streaming {
+                        let full = sse_comments_and_finish();
+                        if index == 1 {
+                            (
+                                "text/event-stream",
+                                full[..full.len() / 2].to_owned(),
+                                full.len() + 64,
+                            )
+                        } else {
+                            let len = full.len();
+                            ("text/event-stream", full, len)
+                        }
+                    } else {
+                        let body = json_comments_and_finish();
+                        let len = body.len();
+                        ("application/json", body, len)
+                    };
+                    let response = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {declared_len}\r\nConnection: close\r\n\r\n{body}"
+                    );
+                    let _ = socket.write_all(response.as_bytes()).await;
+                    let _ = socket.shutdown().await;
+                });
+            }
+        });
+        (format!("http://{address}"), bodies)
+    }
+
     async fn wait_done(manager: &ReviewManager, id: &str) -> ReviewJob {
         for _ in 0..100 {
             if let Some(job) = manager.status(id)
@@ -2670,6 +2789,43 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         panic!("review did not finish");
+    }
+
+    #[tokio::test]
+    async fn retries_when_the_stream_is_cut_off() {
+        let (_directory, root, changes) = fixture();
+        let (base, requests) = spawn_flaky_stream_server().await;
+        let manager = ReviewManager::new(root.join("sessions"));
+        let provider = provider(&base);
+        let job = manager
+            .start(
+                root.clone(),
+                changes,
+                &provider,
+                "",
+                None,
+                &CancellationToken::new(),
+            )
+            .await
+            .expect("start");
+        let id = job.id.clone();
+        let done = wait_done(&manager, &id).await;
+
+        assert_eq!(done.state, ReviewJobState::Done, "{:?}", done.error);
+        assert_eq!(done.comments.len(), 1);
+        let requests = requests
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        assert_eq!(
+            requests.len(),
+            2,
+            "the dropped stream should be retried once"
+        );
+        assert!(requests[0].contains("\"stream\":true"));
+        assert!(
+            !requests[1].contains("\"stream\":true"),
+            "the retry should fall back to a non-streaming request"
+        );
     }
 
     #[tokio::test]
