@@ -3355,17 +3355,8 @@ impl CentolaApp {
             .iter()
             .filter(|item| item.kind == RefKind::Branch && branch_matches(&item.name, &query))
         {
-            let row = ui.horizontal(|ui| {
-                paint_ref_kind_icon(ui, reference.kind);
-                let is_current = current.as_deref() == Some(reference.name.as_str());
-                let _ = ui
-                    .selectable_label(is_current, egui::RichText::new(&reference.name).monospace());
-            });
-            let response = ui.interact(
-                row.response.rect,
-                row.response.id.with(("ref-row", &reference.full_name)),
-                egui::Sense::click(),
-            );
+            let is_current = current.as_deref() == Some(reference.name.as_str());
+            let response = ref_row(ui, reference.kind, &reference.name, is_current);
             theme::context_menu(&response, |ui| {
                 self.branch_menu(ui, &reference.name, false, &mut actions);
             });
@@ -3374,16 +3365,7 @@ impl CentolaApp {
             .iter()
             .filter(|item| item.kind == RefKind::RemoteBranch && branch_matches(&item.name, &query))
         {
-            let row = ui.horizontal(|ui| {
-                paint_ref_kind_icon(ui, reference.kind);
-                let _ =
-                    ui.selectable_label(false, egui::RichText::new(&reference.name).monospace());
-            });
-            let response = ui.interact(
-                row.response.rect,
-                row.response.id.with(("ref-row", &reference.full_name)),
-                egui::Sense::click(),
-            );
+            let response = ref_row(ui, reference.kind, &reference.name, false);
             theme::context_menu(&response, |ui| {
                 self.branch_menu(ui, &reference.name, true, &mut actions);
             });
@@ -3446,16 +3428,7 @@ impl CentolaApp {
             .iter()
             .filter(|item| item.kind == RefKind::Tag && tag_matches(&item.name, &query))
         {
-            let row = ui.horizontal(|ui| {
-                paint_ref_kind_icon(ui, reference.kind);
-                let _ =
-                    ui.selectable_label(false, egui::RichText::new(&reference.name).monospace());
-            });
-            let response = ui.interact(
-                row.response.rect,
-                row.response.id.with(("ref-row", &reference.full_name)),
-                egui::Sense::click(),
-            );
+            let response = ref_row(ui, reference.kind, &reference.name, false);
             theme::context_menu(&response, |ui| {
                 self.tag_menu(ui, &reference.name, &reference.target, &mut actions);
             });
@@ -4611,6 +4584,27 @@ fn paint_ref_kind_icon(ui: &mut egui::Ui, kind: RefKind) {
         icons::RefIcon::Stash => palette.danger,
     };
     icons::ref_icon_widget(ui, icon, 12.0, color);
+}
+
+/// Branch and tag row shared by the sidebar lists.
+///
+/// The row owns the click target so the whole width opens the context menu and
+/// the hover highlight covers the row instead of only the label.
+fn ref_row(ui: &mut egui::Ui, kind: RefKind, name: &str, selected: bool) -> egui::Response {
+    let height = ui.spacing().interact_size.y.max(22.0);
+    let text_color = if selected {
+        ui.visuals().selection.stroke.color
+    } else {
+        ui.visuals().text_color()
+    };
+    table_row(ui, height, false, selected, egui::Sense::click(), |row| {
+        row.spacing_mut().item_spacing.x = 6.0;
+        paint_ref_kind_icon(row, kind);
+        row.add(
+            egui::Label::new(egui::RichText::new(name).monospace().color(text_color))
+                .selectable(false),
+        );
+    })
 }
 
 fn icon_label(icon: Icon) -> &'static str {
@@ -5877,6 +5871,31 @@ mod tests {
     }
 
     #[test]
+    fn branch_rows_highlight_on_hover() {
+        use egui_kittest::{Harness, kittest::Queryable};
+
+        let (mut app, _commands) = app_with_workspace(Workspace::default());
+        app.state.refs = vec![ref_info("main", "refs/heads/main", RefKind::Branch)];
+
+        let mut harness = Harness::builder()
+            .with_size([320.0, 240.0])
+            .allow_missing_glyphs()
+            .with_accessibility_check(false)
+            .build_ui_state(|ui, app: &mut CentolaApp| app.branches_panel(ui), app);
+        harness.run();
+
+        let center = harness.get_by_label("main").rect().center();
+        assert!(!has_hover_highlight(&harness, center));
+        harness.hover_at(center);
+        harness.run();
+
+        assert!(
+            has_hover_highlight(&harness, center),
+            "hovered branch row did not paint its highlight"
+        );
+    }
+
+    #[test]
     fn branches_search_filters_rows_by_name() {
         use egui_kittest::{Harness, kittest::Queryable};
 
@@ -5987,6 +6006,31 @@ mod tests {
         assert!(harness.query_by_label("Copy tag name").is_some());
         assert!(harness.query_by_label("Rebase onto this tag").is_some());
         assert!(harness.query_by_label("Interactive rebase…").is_some());
+    }
+
+    #[test]
+    fn tag_rows_highlight_on_hover() {
+        use egui_kittest::{Harness, kittest::Queryable};
+
+        let (mut app, _commands) = app_with_workspace(Workspace::default());
+        app.state.refs = vec![ref_info("v1.0", "refs/tags/v1.0", RefKind::Tag)];
+
+        let mut harness = Harness::builder()
+            .with_size([320.0, 240.0])
+            .allow_missing_glyphs()
+            .with_accessibility_check(false)
+            .build_ui_state(|ui, app: &mut CentolaApp| app.tags_panel(ui), app);
+        harness.run();
+
+        let center = harness.get_by_label("v1.0").rect().center();
+        assert!(!has_hover_highlight(&harness, center));
+        harness.hover_at(center);
+        harness.run();
+
+        assert!(
+            has_hover_highlight(&harness, center),
+            "hovered tag row did not paint its highlight"
+        );
     }
 
     #[test]
@@ -6442,6 +6486,25 @@ mod tests {
             target: "0123456789abcdef".to_owned(),
             kind,
         }
+    }
+
+    fn has_hover_highlight(
+        harness: &egui_kittest::Harness<'_, CentolaApp>,
+        pos: egui::Pos2,
+    ) -> bool {
+        let fill = harness
+            .ctx
+            .style_of(harness.ctx.theme())
+            .visuals
+            .widgets
+            .hovered
+            .weak_bg_fill;
+        harness.output().shapes.iter().any(|clipped| {
+            matches!(
+                &clipped.shape,
+                egui::Shape::Rect(rect) if rect.fill == fill && rect.rect.contains(pos)
+            )
+        })
     }
 
     #[test]
