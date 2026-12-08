@@ -478,55 +478,64 @@ impl DiffViewer {
 
         let mut response = ui
             .horizontal(|ui| {
-                ui.label(egui::RichText::new(path).monospace());
-                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                    if ui
-                        .selectable_label(self.layout == DiffView::Split, DiffView::Split.label())
-                        .clicked()
-                    {
-                        self.layout = DiffView::Split;
-                        store_layout(ui.ctx(), self.layout);
-                    }
-                    if ui
-                        .selectable_label(
-                            self.layout == DiffView::Unified,
-                            DiffView::Unified.label(),
-                        )
-                        .clicked()
-                    {
-                        self.layout = DiffView::Unified;
-                        store_layout(ui.ctx(), self.layout);
-                    }
-                    ui.add_space(8.0);
-                    let next = ui
-                        .add_enabled(
-                            total > 0 && self.change_index + 1 < total,
-                            egui::Button::new("↓").small(),
-                        )
-                        .on_hover_text("Next diff");
-                    if next.clicked() {
-                        self.change_index = (self.change_index + 1).min(total.saturating_sub(1));
-                        self.pending_scroll = Some(self.change_index);
-                        self.pending_scroll_instant = false;
-                    }
-                    ui.label(if total == 0 {
-                        "diff — / 0".to_owned()
-                    } else {
-                        format!("diff {} / {total}", self.change_index + 1)
-                    });
-                    let previous = ui
-                        .add_enabled(
-                            total > 0 && self.change_index > 0,
-                            egui::Button::new("↑").small(),
-                        )
-                        .on_hover_text("Previous diff");
-                    if previous.clicked() {
-                        self.change_index = self.change_index.saturating_sub(1);
-                        self.pending_scroll = Some(self.change_index);
-                        self.pending_scroll_instant = false;
-                    }
-                    ui.add_space(8.0);
-                });
+                egui::Sides::new().shrink_left().truncate().show(
+                    ui,
+                    |ui| {
+                        ui.add(egui::Label::new(egui::RichText::new(path).monospace()).truncate());
+                    },
+                    |ui| {
+                        if ui
+                            .selectable_label(
+                                self.layout == DiffView::Split,
+                                DiffView::Split.label(),
+                            )
+                            .clicked()
+                        {
+                            self.layout = DiffView::Split;
+                            store_layout(ui.ctx(), self.layout);
+                        }
+                        if ui
+                            .selectable_label(
+                                self.layout == DiffView::Unified,
+                                DiffView::Unified.label(),
+                            )
+                            .clicked()
+                        {
+                            self.layout = DiffView::Unified;
+                            store_layout(ui.ctx(), self.layout);
+                        }
+                        ui.add_space(8.0);
+                        let next = ui
+                            .add_enabled(
+                                total > 0 && self.change_index + 1 < total,
+                                egui::Button::new("↓").small(),
+                            )
+                            .on_hover_text("Next diff");
+                        if next.clicked() {
+                            self.change_index =
+                                (self.change_index + 1).min(total.saturating_sub(1));
+                            self.pending_scroll = Some(self.change_index);
+                            self.pending_scroll_instant = false;
+                        }
+                        ui.label(if total == 0 {
+                            "diff — / 0".to_owned()
+                        } else {
+                            format!("diff {} / {total}", self.change_index + 1)
+                        });
+                        let previous = ui
+                            .add_enabled(
+                                total > 0 && self.change_index > 0,
+                                egui::Button::new("↑").small(),
+                            )
+                            .on_hover_text("Previous diff");
+                        if previous.clicked() {
+                            self.change_index = self.change_index.saturating_sub(1);
+                            self.pending_scroll = Some(self.change_index);
+                            self.pending_scroll_instant = false;
+                        }
+                        ui.add_space(8.0);
+                    },
+                );
             })
             .response;
 
@@ -1548,6 +1557,37 @@ mod tests {
             &font,
         );
         assert_eq!(job.text.matches("    9").count(), 1);
+    }
+
+    #[test]
+    fn header_path_does_not_overlap_the_change_arrows() {
+        use egui_kittest::{Harness, kittest::Queryable as _};
+
+        let path =
+            "src/a/very/long/path/that/keeps/going/until/it/cannot/fit/in/the/header/file.rs";
+        let mut harness = Harness::builder()
+            .with_size([360.0, 240.0])
+            .allow_missing_glyphs()
+            .build_ui_state(
+                move |ui, viewer: &mut DiffViewer| {
+                    viewer.show(ui, PATCH, path);
+                },
+                DiffViewer::default(),
+            );
+        harness.run();
+
+        let path_rect = harness
+            .query_by_label(path)
+            .expect("file name label")
+            .rect();
+        let next = harness
+            .query_by_label("↓")
+            .expect("next diff button")
+            .rect();
+        assert!(
+            path_rect.right() <= next.left(),
+            "file name overlaps the change arrows: name={path_rect:?} next={next:?}"
+        );
     }
 
     #[test]
