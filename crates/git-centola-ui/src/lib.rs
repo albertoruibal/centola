@@ -1,4 +1,5 @@
 mod app;
+mod dates;
 pub mod dialogs;
 pub mod host;
 pub mod icons;

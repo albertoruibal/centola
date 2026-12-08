@@ -14,6 +14,7 @@ use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
+use crate::dates;
 use crate::dialogs::{
     ConfirmIntent, DialogAction, Dialogs, NameMode, PromptIntent, WorktreeInputIntent,
 };
@@ -2719,25 +2720,9 @@ impl CentolaApp {
                     }
                 });
             } else {
-                let hash = ui
-                    .monospace(&details.commit.short_id)
-                    .on_hover_text(&details.commit.id);
-                theme::context_menu(&hash, |ui| {
-                    theme::menu_title(ui, format!("Commit {}", details.commit.short_id));
-                    if ui.button("Copy short hash").clicked() {
-                        ui.ctx().copy_text(details.commit.short_id.clone());
-                        ui.close();
-                    }
-                    if ui.button("Copy full hash").clicked() {
-                        ui.ctx().copy_text(details.commit.id.clone());
-                        ui.close();
-                    }
-                    if ui.button("Copy comment").clicked() {
-                        ui.ctx().copy_text(details.commit.summary.clone());
-                        ui.close();
-                    }
-                });
-                let comment = ui.label(&details.commit.summary);
+                let comment = ui.add(
+                    egui::Label::new(egui::RichText::new(&details.commit.summary).strong()).wrap(),
+                );
                 theme::context_menu(&comment, |ui| {
                     theme::menu_title(ui, format!("Commit {}", details.commit.short_id));
                     if ui.button("Copy comment").clicked() {
@@ -2745,21 +2730,61 @@ impl CentolaApp {
                         ui.close();
                     }
                 });
-                ui.weak(format!(
-                    "{} <{}>  {}",
-                    details.commit.author_name,
-                    details.commit.author_email,
-                    details.commit.authored_at
-                ));
-                if self.ai_enabled
-                    && ui
-                        .add(
-                            egui::Button::new((icons::agent_icon(16.0), "Review with AI")).gap(6.0),
-                        )
-                        .clicked()
-                {
-                    actions.push(UiAction::ReviewWithAi(details.commit.id.clone()));
-                }
+
+                ui.horizontal(|ui| {
+                    let (avatar, _) =
+                        ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::hover());
+                    let center = avatar.center();
+                    let color = icons::avatar_color(&details.commit.author_name);
+                    ui.painter()
+                        .circle_filled(center, 9.0, color.gamma_multiply(0.85));
+                    ui.painter().text(
+                        center,
+                        egui::Align2::CENTER_CENTER,
+                        icons::initials(&details.commit.author_name),
+                        egui::FontId::proportional(9.0),
+                        egui::Color32::from_rgb(16, 18, 22),
+                    );
+                    ui.label(&details.commit.author_name);
+                    ui.weak(format!("<{}>", details.commit.author_email));
+                    ui.weak("·");
+                    let relative =
+                        dates::relative_authored_at(&details.commit.authored_at, dates::now_unix());
+                    ui.weak(relative).on_hover_text(&details.commit.authored_at);
+                });
+
+                ui.horizontal(|ui| {
+                    let hash = ui
+                        .monospace(&details.commit.short_id)
+                        .on_hover_text(&details.commit.id);
+                    theme::context_menu(&hash, |ui| {
+                        theme::menu_title(ui, format!("Commit {}", details.commit.short_id));
+                        if ui.button("Copy short hash").clicked() {
+                            ui.ctx().copy_text(details.commit.short_id.clone());
+                            ui.close();
+                        }
+                        if ui.button("Copy full hash").clicked() {
+                            ui.ctx().copy_text(details.commit.id.clone());
+                            ui.close();
+                        }
+                        if ui.button("Copy comment").clicked() {
+                            ui.ctx().copy_text(details.commit.summary.clone());
+                            ui.close();
+                        }
+                    });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if self.ai_enabled
+                            && ui
+                                .add(
+                                    egui::Button::new((icons::agent_icon(16.0), "Review with AI"))
+                                        .gap(6.0),
+                                )
+                                .clicked()
+                        {
+                            actions.push(UiAction::ReviewWithAi(details.commit.id.clone()));
+                        }
+                    });
+                });
             }
             if details.files.is_empty() {
                 ui.label("No changed files.");
@@ -4713,6 +4738,46 @@ mod tests {
         assert!(harness.query_by_label("Conflicts (1)").is_some());
         assert!(harness.state().state.selected_commit.is_none());
         assert!(harness.state().state.commit_details.is_none());
+    }
+
+    #[test]
+    fn the_detail_panel_renders_commit_metadata() {
+        use egui_kittest::{Harness, kittest::Queryable};
+
+        let mut workspace = Workspace::default();
+        workspace.open_path(PathBuf::from("/tmp/repo"));
+        workspace.set_active(0);
+        let (mut app, _commands) = app_with_workspace(workspace);
+        app.state.repo = Some(repo("/tmp/repo", 7));
+        let commit = git_centola_types::Commit {
+            id: "0123456789abcdef".to_owned(),
+            short_id: "0123456".to_owned(),
+            summary: "Selected commit summary".to_owned(),
+            author_name: "Ada Lovelace".to_owned(),
+            author_email: "ada@example.com".to_owned(),
+            authored_at: "2026-12-08T08:57:15Z".to_owned(),
+            parents: Vec::new(),
+            refs: Vec::new(),
+        };
+        app.state.selected_commit = Some(commit.id.clone());
+        app.state.commit_details = Some(git_centola_types::CommitDetails {
+            commit,
+            files: Vec::new(),
+        });
+        app.detail_view = DetailView::Commit;
+
+        let mut harness = Harness::builder()
+            .with_size([420.0, 300.0])
+            .allow_missing_glyphs()
+            .with_accessibility_check(false)
+            .build_ui_state(|ui, app: &mut CentolaApp| app.detail_panel(ui), app);
+        harness.run();
+
+        assert!(harness.query_by_label("Selected commit summary").is_some());
+        assert!(harness.query_by_label("Ada Lovelace").is_some());
+        assert!(harness.query_by_label("<ada@example.com>").is_some());
+        assert!(harness.query_by_label("0123456").is_some());
+        assert!(harness.query_by_label("No changed files.").is_some());
     }
 
     #[test]
