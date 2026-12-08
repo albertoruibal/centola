@@ -55,11 +55,11 @@ impl PanelKind {
     pub const SIDEBAR_PANELS: [PanelKind; 7] = [
         PanelKind::Commit,
         PanelKind::Branches,
-        PanelKind::MergeRequests,
         PanelKind::Tags,
         PanelKind::Remotes,
         PanelKind::Submodules,
         PanelKind::Worktrees,
+        PanelKind::MergeRequests,
     ];
 
     pub fn title(self) -> &'static str {
@@ -591,6 +591,14 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn merge_requests_is_the_last_sidebar_tab_by_default() {
+        assert_eq!(
+            PanelKind::SIDEBAR_PANELS.last(),
+            Some(&PanelKind::MergeRequests)
+        );
     }
 
     #[test]
