@@ -16,6 +16,10 @@ use crate::widgets::terminal::TerminalSession;
 
 const STATE_VERSION: u32 = 6;
 
+/// Stable identity for a repository tab, independent of its display position.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct RepoKey(pub u64);
+
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PanelKind {
@@ -126,6 +130,7 @@ impl Default for TabSelection {
 }
 
 pub struct RepoTab {
+    pub id: RepoKey,
     pub path: PathBuf,
     pub title: String,
     pub repo: Option<RepoInfo>,
@@ -155,12 +160,14 @@ pub struct CachedHistoryLayout {
 
 impl RepoTab {
     fn new(
+        id: RepoKey,
         path: PathBuf,
         title: String,
         selection: TabSelection,
         dock: DockState<PanelKind>,
     ) -> Self {
         Self {
+            id,
             path,
             title,
             repo: None,
@@ -175,10 +182,22 @@ impl RepoTab {
     }
 }
 
-#[derive(Default)]
 pub struct Workspace {
     tabs: Vec<RepoTab>,
     active: Option<usize>,
+    repo_dock: DockState<RepoKey>,
+    next_tab_id: u64,
+}
+
+impl Default for Workspace {
+    fn default() -> Self {
+        Self {
+            tabs: Vec::new(),
+            active: None,
+            repo_dock: DockState::new(Vec::new()),
+            next_tab_id: 0,
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -216,7 +235,8 @@ impl Workspace {
         let tabs: Vec<RepoTab> = persisted
             .tabs
             .into_iter()
-            .map(|tab| {
+            .enumerate()
+            .map(|(id, tab)| {
                 let title = if tab.title.is_empty() {
                     tab_title(&tab.path)
                 } else {
@@ -224,6 +244,7 @@ impl Workspace {
                 };
                 let active = tab.selection.active_panel;
                 RepoTab::new(
+                    RepoKey(id as u64),
                     tab.path,
                     title,
                     tab.selection,
@@ -232,21 +253,35 @@ impl Workspace {
             })
             .collect();
         let active = persisted.active.filter(|index| *index < tabs.len());
-        Self { tabs, active }
+        let repo_dock = DockState::new(tabs.iter().map(|tab| tab.id).collect());
+        let mut workspace = Self {
+            next_tab_id: tabs.len() as u64,
+            tabs,
+            active,
+            repo_dock,
+        };
+        workspace.sync_dock_active();
+        workspace
     }
 
     pub fn save(&self, path: &Path) -> io::Result<()> {
+        let order = self.display_order();
+        let active = self
+            .active
+            .and_then(|index| order.iter().position(|candidate| *candidate == index));
         let persisted = PersistedWorkspace {
             version: STATE_VERSION,
-            active: self.active,
-            tabs: self
-                .tabs
+            active,
+            tabs: order
                 .iter()
-                .map(|tab| PersistedTab {
-                    path: tab.path.clone(),
-                    title: tab.title.clone(),
-                    selection: tab.selection.clone(),
-                    panels: tab.dock.main_surface().tabs().copied().collect(),
+                .map(|&index| {
+                    let tab = &self.tabs[index];
+                    PersistedTab {
+                        path: tab.path.clone(),
+                        title: tab.title.clone(),
+                        selection: tab.selection.clone(),
+                        panels: tab.dock.main_surface().tabs().copied().collect(),
+                    }
                 })
                 .collect(),
         };
@@ -284,10 +319,91 @@ impl Workspace {
         self.active_tab().map(|tab| tab.path.clone())
     }
 
+    pub fn key_at(&self, index: usize) -> Option<RepoKey> {
+        self.tabs.get(index).map(|tab| tab.id)
+    }
+
+    pub fn index_of_key(&self, key: RepoKey) -> Option<usize> {
+        self.tabs.iter().position(|tab| tab.id == key)
+    }
+
+    pub fn title_of_key(&self, key: RepoKey) -> Option<&str> {
+        self.index_of_key(key)
+            .and_then(|index| self.tabs.get(index))
+            .map(|tab| tab.title.as_str())
+    }
+
+    /// Display order of repository tabs, from left to right.
+    pub fn repo_order(&self) -> Vec<RepoKey> {
+        self.repo_dock.main_surface().tabs().copied().collect()
+    }
+
+    pub fn take_repo_dock(&mut self) -> DockState<RepoKey> {
+        std::mem::replace(&mut self.repo_dock, DockState::new(Vec::new()))
+    }
+
+    pub fn put_repo_dock(&mut self, dock: DockState<RepoKey>) {
+        self.repo_dock = dock;
+    }
+
+    #[cfg(test)]
+    pub fn repo_scroll(&self) -> Option<f32> {
+        self.repo_dock
+            .main_surface()
+            .iter()
+            .find_map(|node| match node {
+                egui_dock::Node::Leaf(leaf) => Some(leaf.scroll),
+                _ => None,
+            })
+    }
+
     pub fn set_active(&mut self, index: usize) {
         if index < self.tabs.len() {
             self.active = Some(index);
+            self.sync_dock_active();
         }
+    }
+
+    fn display_order(&self) -> Vec<usize> {
+        let mut order = Vec::with_capacity(self.tabs.len());
+        for key in self.repo_dock.main_surface().tabs() {
+            if let Some(index) = self.index_of_key(*key)
+                && !order.contains(&index)
+            {
+                order.push(index);
+            }
+        }
+        for index in 0..self.tabs.len() {
+            if !order.contains(&index) {
+                order.push(index);
+            }
+        }
+        order
+    }
+
+    fn sync_dock_active(&mut self) {
+        let Some(key) = self.active.and_then(|index| self.key_at(index)) else {
+            return;
+        };
+        if let Some((node, tab)) = self.repo_dock.main_surface().find_tab(&key) {
+            let _ = self.repo_dock.main_surface_mut().set_active_tab(node, tab);
+        }
+    }
+
+    fn push_tab(
+        &mut self,
+        path: PathBuf,
+        title: String,
+        selection: TabSelection,
+        dock: DockState<PanelKind>,
+    ) -> usize {
+        let id = RepoKey(self.next_tab_id);
+        self.next_tab_id += 1;
+        self.tabs
+            .push(RepoTab::new(id, path, title, selection, dock));
+        let index = self.tabs.len() - 1;
+        self.repo_dock.main_surface_mut().push_to_first_leaf(id);
+        index
     }
 
     pub fn reveal_terminal(&mut self, index: usize) {
@@ -315,19 +431,18 @@ impl Workspace {
             .iter()
             .position(|tab| same_path(&tab.path, &repo.path))
             .unwrap_or_else(|| {
-                self.tabs.push(RepoTab::new(
+                self.push_tab(
                     repo.path.clone(),
                     tab_title(&repo.path),
                     TabSelection::default(),
                     default_dock(),
-                ));
-                self.tabs.len() - 1
+                )
             });
         let tab = &mut self.tabs[index];
         tab.path = repo.path.clone();
         tab.title = tab_title(&repo.path);
         tab.repo = Some(repo);
-        self.active = Some(index);
+        self.set_active(index);
         index
     }
 
@@ -347,32 +462,57 @@ impl Workspace {
 
     pub fn open_path(&mut self, path: PathBuf) -> usize {
         if let Some(index) = self.tabs.iter().position(|tab| same_path(&tab.path, &path)) {
-            self.active = Some(index);
+            self.set_active(index);
             return index;
         }
-        self.tabs.push(RepoTab::new(
+        let index = self.push_tab(
             path.clone(),
             tab_title(&path),
             TabSelection::default(),
             default_dock(),
-        ));
-        let index = self.tabs.len() - 1;
-        self.active = Some(index);
+        );
+        self.set_active(index);
         index
     }
 
     pub fn close(&mut self, index: usize) {
+        self.close_at(index, None);
+    }
+
+    pub fn close_at(&mut self, index: usize, display_position: Option<usize>) {
         if index >= self.tabs.len() {
             return;
         }
+        let key = self.tabs[index].id;
+        let was_active = self.active == Some(index);
+        let position = display_position
+            .or_else(|| {
+                self.repo_order()
+                    .iter()
+                    .position(|candidate| *candidate == key)
+            })
+            .unwrap_or(index);
         self.tabs.remove(index);
-        self.active = match self.active {
-            None => None,
-            _ if self.tabs.is_empty() => None,
-            Some(active) if active > index => Some(active - 1),
-            Some(active) if active == index => Some(index.min(self.tabs.len() - 1)),
-            Some(active) => Some(active),
-        };
+        if let Some((node, tab)) = self.repo_dock.main_surface().find_tab(&key) {
+            let _ = self.repo_dock.main_surface_mut().remove_tab((node, tab));
+        }
+        if self.tabs.is_empty() {
+            self.active = None;
+            return;
+        }
+        if was_active {
+            let order = self.repo_order();
+            let next = order
+                .get(position.min(order.len().saturating_sub(1)))
+                .copied()
+                .and_then(|key| self.index_of_key(key));
+            self.active = next.or_else(|| Some(index.min(self.tabs.len() - 1)));
+        } else if let Some(active) = self.active
+            && index < active
+        {
+            self.active = Some(active - 1);
+        }
+        self.sync_dock_active();
     }
 
     pub fn title_of(&self, index: usize) -> Option<&str> {
@@ -424,6 +564,84 @@ fn restore_dock(panels: Vec<PanelKind>, active: PanelKind) -> DockState<PanelKin
 /// cover a tab.
 pub const SIDEBAR_TAB_GUTTER: i8 = 30;
 pub const SIDEBAR_TAB_SPACING: f32 = 4.0;
+pub const REPO_TAB_SPACING: f32 = 4.0;
+
+pub fn repo_dock_style(ui: &eframe::egui::Ui, reserve_tab_arrows: bool) -> egui_dock::Style {
+    let palette = theme::active_palette(ui);
+    let mut style = egui_dock::Style::from_egui(ui.style().as_ref());
+    style.main_surface_border_stroke = Stroke::NONE;
+    style.main_surface_border_rounding = CornerRadius::same(0);
+    style.dock_area_padding = None;
+    style.separator.width = 0.0;
+    style.separator.color_idle = Color32::TRANSPARENT;
+    style.separator.color_hovered = palette.accent;
+    style.separator.color_dragged = palette.accent;
+
+    style.tab_bar.bg_fill = palette.canvas;
+    style.tab_bar.height = 34.0;
+    let side_margin = if reserve_tab_arrows {
+        SIDEBAR_TAB_GUTTER
+    } else {
+        8
+    };
+    style.tab_bar.inner_margin = Margin {
+        left: side_margin,
+        right: side_margin,
+        top: 2,
+        bottom: 0,
+    };
+    style.tab_bar.corner_radius = CornerRadius::same(0);
+    style.tab_bar.hline_color = Color32::TRANSPARENT;
+    style.tab_bar.show_scroll_bar_on_overflow = false;
+
+    let active = egui_dock::TabInteractionStyle {
+        outline_color: Color32::TRANSPARENT,
+        corner_radius: CornerRadius::same(6),
+        bg_fill: palette.tab_selected(),
+        text_color: palette.text,
+    };
+    let inactive = egui_dock::TabInteractionStyle {
+        outline_color: Color32::TRANSPARENT,
+        corner_radius: CornerRadius::same(6),
+        bg_fill: palette.canvas,
+        text_color: palette.text_muted,
+    };
+    let hovered = egui_dock::TabInteractionStyle {
+        outline_color: Color32::TRANSPARENT,
+        corner_radius: CornerRadius::same(6),
+        bg_fill: palette.hover,
+        text_color: palette.text,
+    };
+    style.tab.active = active.clone();
+    style.tab.focused = active.clone();
+    style.tab.active_with_kb_focus = active;
+    style.tab.inactive = inactive.clone();
+    style.tab.inactive_with_kb_focus = inactive;
+    style.tab.hovered = hovered.clone();
+    style.tab.focused_with_kb_focus = hovered;
+    style.tab.spacing = REPO_TAB_SPACING;
+    style.tab.minimum_width = None;
+    style.tab.hline_below_active_tab_name = false;
+    style.tab.tab_body = egui_dock::TabBodyStyle {
+        inner_margin: Margin::same(0),
+        stroke: Stroke::NONE,
+        corner_radius: CornerRadius::same(0),
+        bg_fill: palette.canvas,
+        hidden_tab_bar_drag_height: Some(0.0),
+    };
+    style.buttons.show_tab_bar_size = 0.0;
+    style.buttons.close_tab_color = palette.text_faint;
+    style.buttons.close_tab_active_color = palette.text;
+    style.buttons.close_tab_bg_fill = palette.hover;
+    style.buttons.add_tab_color = palette.text_muted;
+    style.buttons.add_tab_active_color = palette.text;
+    style.buttons.add_tab_bg_fill = palette.hover;
+    style.buttons.add_tab_border_color = Color32::TRANSPARENT;
+    style.overlay.selection_color = palette.accent_soft();
+    style.overlay.button_color = palette.accent;
+    style.overlay.button_border_stroke = Stroke::NONE;
+    style
+}
 
 pub fn dock_style(ui: &eframe::egui::Ui, reserve_tab_arrows: bool) -> egui_dock::Style {
     let palette = theme::active_palette(ui);
@@ -735,6 +953,121 @@ mod tests {
         workspace.close(0);
         assert!(workspace.tabs().is_empty());
         assert_eq!(workspace.active_index(), None);
+    }
+
+    #[test]
+    fn opening_repos_appends_to_the_repo_dock() {
+        let mut workspace = Workspace::default();
+        let one = workspace.open_path(PathBuf::from("/tmp/one"));
+        let two = workspace.open_path(PathBuf::from("/tmp/two"));
+        let key_one = workspace.key_at(one).expect("one key");
+        let key_two = workspace.key_at(two).expect("two key");
+
+        assert_eq!(workspace.repo_order(), vec![key_one, key_two]);
+    }
+
+    #[test]
+    fn closing_active_tab_selects_the_next_display_tab() {
+        let mut workspace = Workspace::default();
+        workspace.open_path(PathBuf::from("/tmp/one"));
+        workspace.open_path(PathBuf::from("/tmp/two"));
+        workspace.open_path(PathBuf::from("/tmp/three"));
+        workspace.set_active(1);
+        workspace.close(1);
+
+        let active = workspace.active_index().expect("active tab");
+        assert_eq!(workspace.title_of(active), Some("three"));
+        let keys = workspace.repo_order();
+        assert_eq!(keys.len(), 2);
+        assert_eq!(
+            keys.iter()
+                .filter_map(|key| workspace.title_of_key(*key))
+                .collect::<Vec<_>>(),
+            ["one", "three"]
+        );
+    }
+
+    #[test]
+    fn closing_a_reordered_active_tab_uses_the_display_neighbor() {
+        let mut workspace = Workspace::default();
+        workspace.open_path(PathBuf::from("/tmp/one"));
+        workspace.open_path(PathBuf::from("/tmp/two"));
+        workspace.open_path(PathBuf::from("/tmp/three"));
+        workspace.set_active(0);
+
+        let key_two = workspace.key_at(1).expect("two key");
+        let (node, tab) = workspace
+            .repo_dock
+            .main_surface()
+            .find_tab(&key_two)
+            .expect("two tab");
+        let _ = workspace
+            .repo_dock
+            .main_surface_mut()
+            .remove_tab((node, tab));
+        workspace
+            .repo_dock
+            .main_surface_mut()
+            .push_to_first_leaf(key_two);
+        assert_eq!(
+            workspace
+                .repo_order()
+                .iter()
+                .filter_map(|key| workspace.title_of_key(*key))
+                .collect::<Vec<_>>(),
+            ["one", "three", "two"]
+        );
+
+        workspace.close_at(0, Some(0));
+        let active = workspace.active_index().expect("active tab");
+        assert_eq!(workspace.title_of(active), Some("three"));
+    }
+
+    #[test]
+    fn persists_reordered_repo_tabs_and_active_selection() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let path = directory.path().join("ui-state.json");
+        let mut workspace = Workspace::default();
+        workspace.open_path(PathBuf::from("/tmp/one"));
+        workspace.open_path(PathBuf::from("/tmp/two"));
+        workspace.open_path(PathBuf::from("/tmp/three"));
+        workspace.set_active(0);
+
+        let key_one = workspace.key_at(0).expect("one key");
+        let (node, tab) = workspace
+            .repo_dock
+            .main_surface()
+            .find_tab(&key_one)
+            .expect("one tab");
+        let _ = workspace
+            .repo_dock
+            .main_surface_mut()
+            .remove_tab((node, tab));
+        workspace
+            .repo_dock
+            .main_surface_mut()
+            .push_to_first_leaf(key_one);
+        workspace.save(&path).expect("save");
+
+        let loaded = Workspace::load(&path);
+        assert_eq!(
+            loaded
+                .repo_order()
+                .iter()
+                .filter_map(|key| loaded.title_of_key(*key))
+                .collect::<Vec<_>>(),
+            ["two", "three", "one"]
+        );
+        let active = loaded.active_index().expect("active tab");
+        assert_eq!(loaded.title_of(active), Some("one"));
+        assert_eq!(
+            loaded
+                .tabs()
+                .iter()
+                .map(|tab| tab.title.as_str())
+                .collect::<Vec<_>>(),
+            ["two", "three", "one"]
+        );
     }
 
     #[test]

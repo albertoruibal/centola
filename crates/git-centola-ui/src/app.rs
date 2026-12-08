@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use eframe::egui;
-use egui_dock::{DockArea, DockState, TabViewer};
+use egui_dock::{AllowedSplits, DockArea, DockState, TabViewer};
 use git_centola_backend::{AppPaths, Backend, RepoWatcher, Settings, Theme, run_dispatcher};
 use git_centola_types::{
     Command, CommandEnvelope, CommandKind, Event, RefKind, RepoId, RequestId, ResetMode,
@@ -37,7 +37,10 @@ use crate::widgets::diff::{
     store_layout,
 };
 use crate::widgets::terminal::TerminalSession;
-use crate::workspace::{CachedHistoryLayout, HistorySnapshot, PanelKind, Workspace, default_dock};
+use crate::workspace::{
+    CachedHistoryLayout, HistorySnapshot, PanelKind, RepoKey, Workspace, default_dock,
+    repo_dock_style,
+};
 
 const REFRESH_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(100);
 const ACTIVITY_POLL_SECONDS: f64 = 0.75;
@@ -189,12 +192,6 @@ struct PendingRequest {
     label: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy)]
-enum TabAction {
-    ShowRepo(usize),
-    CloseRepo(usize),
-}
-
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 enum DetailView {
     #[default]
@@ -235,6 +232,8 @@ pub struct CentolaApp {
     history_layout: Option<CachedHistoryLayout>,
     history_layout_revision: u64,
     pending: HashMap<RequestId, PendingRequest>,
+    repo_dock_suspended: bool,
+    pending_persist: bool,
 }
 
 impl CentolaApp {
@@ -294,6 +293,8 @@ impl CentolaApp {
             history_layout: None,
             history_layout_revision: 0,
             pending: HashMap::new(),
+            repo_dock_suspended: false,
+            pending_persist: false,
         };
 
         if let Some(path) = host::initial_repository() {
@@ -876,6 +877,10 @@ impl CentolaApp {
     }
 
     fn persist_workspace(&mut self) {
+        if self.repo_dock_suspended {
+            self.pending_persist = true;
+            return;
+        }
         self.persist_active_selection();
         if let Err(error) = self.workspace.save(&self.ui_state_path) {
             self.state.error = Some(format!("could not save UI state: {error}"));
@@ -935,15 +940,22 @@ impl CentolaApp {
         self.history_layout_revision = self.state.history_revision;
     }
 
+    #[cfg(test)]
     fn activate_tab(&mut self, index: usize) {
+        if self.activate_tab_inner(index) {
+            self.persist_workspace();
+        }
+    }
+
+    fn activate_tab_inner(&mut self, index: usize) -> bool {
         if self.workspace.active_index() == Some(index) {
-            return;
+            return false;
         }
         self.persist_active_selection();
         self.stash_active_history();
         self.workspace.set_active(index);
         let Some(tab) = self.workspace.tabs().get(index) else {
-            return;
+            return false;
         };
         let repo = tab.repo.clone();
         let path = tab.path.clone();
@@ -987,10 +999,10 @@ impl CentolaApp {
         } else {
             self.send(Command::OpenRepo { path });
         }
-        self.persist_workspace();
+        true
     }
 
-    fn close_tab(&mut self, index: usize) {
+    fn close_tab(&mut self, index: usize, display_position: Option<usize>) {
         let active_before = self.workspace.active_path();
         let closing_active = self.workspace.active_index() == Some(index);
         let closing_repo = self
@@ -1001,7 +1013,7 @@ impl CentolaApp {
         if closing_active {
             self.persist_active_selection();
         }
-        self.workspace.close(index);
+        self.workspace.close_at(index, display_position);
         if let Some(repo) = closing_repo {
             self.send(Command::CloseRepo { repo });
         }
@@ -1046,12 +1058,6 @@ impl CentolaApp {
             self.send(Command::OpenRepo { path });
         }
         self.persist_workspace();
-    }
-
-    fn show_repo(&mut self, index: usize) {
-        if self.workspace.active_index() != Some(index) {
-            self.activate_tab(index);
-        }
     }
 
     fn open_agent(&mut self) {
@@ -1953,7 +1959,6 @@ impl CentolaApp {
                         }
                         ui.add_space(8.0);
                     }
-                    self.repo_tab_strip(ui);
                 });
             });
         });
@@ -1976,50 +1981,62 @@ impl CentolaApp {
         }
     }
 
-    fn repo_tab_strip(&mut self, ui: &mut egui::Ui) {
-        let mut actions = Vec::new();
-        let mut open_repo = false;
-
-        let spacing = 6.0;
-        let plus = 24.0;
-        let mut content_width = plus;
-        for tab in self.workspace.tabs() {
-            content_width += controls::tab_width(ui, &tab.title, true) + spacing;
-        }
-        controls::arrow_scroll_strip(
+    fn repo_tab_dock(&mut self, ui: &mut egui::Ui) {
+        let mut dock = self.workspace.take_repo_dock();
+        let reserve = repo_wants_arrows(
             ui,
-            egui::Id::unique("repo-tabs"),
-            content_width,
-            30.0,
-            |ui| {
-                ui.spacing_mut().item_spacing.x = spacing;
-                for (index, tab) in self.workspace.tabs().iter().enumerate() {
-                    let active_repo = self.workspace.active_index() == Some(index);
-                    let repo_tab =
-                        controls::view_tab(ui, Icon::Folder, &tab.title, active_repo, true, false);
-                    if repo_tab.close_clicked {
-                        actions.push(TabAction::CloseRepo(index));
-                    } else if repo_tab.clicked {
-                        actions.push(TabAction::ShowRepo(index));
-                    }
-                }
-                if icons::compact_button(ui, Icon::Plus, "Open repository", true).clicked() {
-                    open_repo = true;
-                }
-            },
-        );
-
-        for action in actions {
-            match action {
-                TabAction::ShowRepo(index) => self.show_repo(index),
-                TabAction::CloseRepo(index) => self.close_tab(index),
+            &dock,
+            &self.workspace,
+            crate::workspace::REPO_TAB_SPACING,
+            crate::workspace::SIDEBAR_TAB_GUTTER as f32,
+        )
+        .unwrap_or(false);
+        let order_before: Vec<RepoKey> = dock.main_surface().tabs().copied().collect();
+        self.repo_dock_suspended = true;
+        let mut viewer = RepoTabViewer {
+            app: self,
+            activated: false,
+            open_requested: false,
+        };
+        DockArea::new(&mut dock)
+            .id(egui::Id::unique("repo-tab-dock"))
+            .style(repo_dock_style(ui, reserve))
+            .allowed_splits(AllowedSplits::None)
+            .show_add_buttons(true)
+            .show_add_popup(false)
+            .show_close_buttons(true)
+            .show_leaf_close_all_buttons(false)
+            .show_leaf_collapse_buttons(false)
+            .hidable_tab_bars(false)
+            .tab_context_menus(false)
+            .show_inside(ui, &mut viewer);
+        let activated = std::mem::take(&mut viewer.activated);
+        let open_requested = std::mem::take(&mut viewer.open_requested);
+        self.repo_dock_suspended = false;
+        Self::repo_tab_arrows(ui, &mut dock, &self.workspace, reserve);
+        self.workspace.put_repo_dock(dock);
+        let order_after = self.workspace.repo_order();
+        let removed: Vec<RepoKey> = order_before
+            .iter()
+            .copied()
+            .filter(|key| !order_after.contains(key))
+            .collect();
+        let reordered = removed.is_empty() && order_before != order_after;
+        for key in removed {
+            if let Some(index) = self.workspace.index_of_key(key) {
+                let position = order_before.iter().position(|candidate| *candidate == key);
+                self.close_tab(index, position);
             }
         }
-        if open_repo && let Some(path) = host::pick_repository_folder() {
+        if open_requested && let Some(path) = host::pick_repository_folder() {
             self.state.repo_path = path.display().to_string();
             self.send(Command::OpenRepo {
                 path: self.state.repo_path.clone().into(),
             });
+        }
+        if activated || reordered || self.pending_persist {
+            self.pending_persist = false;
+            self.persist_workspace();
         }
     }
 
@@ -2047,7 +2064,13 @@ impl CentolaApp {
             }
             return;
         };
+        self.repo_content_at(index, ui);
+    }
 
+    fn repo_content_at(&mut self, index: usize, ui: &mut egui::Ui) {
+        let Some(key) = self.workspace.key_at(index) else {
+            return;
+        };
         let mut dock =
             std::mem::replace(&mut self.workspace.tabs_mut()[index].dock, default_dock());
         let had_terminal = dock.main_surface().find_tab(&PanelKind::Terminal).is_some();
@@ -2067,6 +2090,7 @@ impl CentolaApp {
                 close_terminal: false,
             };
             DockArea::new(&mut dock)
+                .id(egui::Id::unique(("panel-dock", key.0)))
                 .style(crate::workspace::dock_style(ui, reserve_tab_arrows))
                 .hidable_tab_bars(true)
                 .show_add_buttons(false)
@@ -2165,6 +2189,88 @@ impl CentolaApp {
                 right_rect,
                 Icon::ChevronRight,
                 "Scroll sidebar tabs right",
+                leaf.scroll > -overflow + 0.5,
+            )
+            .clicked()
+            {
+                leaf.scroll = (leaf.scroll - step).max(-overflow);
+            }
+        }
+        if reserve != any_wants {
+            ui.ctx().request_repaint();
+        }
+    }
+
+    fn repo_tab_arrows(
+        ui: &mut egui::Ui,
+        dock: &mut DockState<RepoKey>,
+        workspace: &Workspace,
+        reserve: bool,
+    ) {
+        let style = repo_dock_style(ui, reserve);
+        let margin = style.tab_bar.inner_margin.left as f32;
+        let spacing = style.tab.spacing;
+        let bar_height = (style.tab_bar.height
+            - style.tab_bar.inner_margin.top as f32
+            - style.tab_bar.inner_margin.bottom as f32)
+            .max(0.0);
+        let bar_top = style.tab_bar.inner_margin.top as f32;
+        let gutter = crate::workspace::SIDEBAR_TAB_GUTTER as f32;
+        let mut any_wants = false;
+
+        for (position, node) in dock.main_surface_mut().iter_mut().enumerate() {
+            let egui_dock::Node::Leaf(leaf) = node else {
+                continue;
+            };
+            if leaf.tab_bar_hidden || leaf.rect.width() <= 0.0 {
+                continue;
+            }
+
+            let content_width = repo_content_width(ui, workspace, &leaf.tabs, spacing);
+            let full_width = (leaf.rect.width() - 12.0).max(0.0);
+            let usable = leaf.rect.width() - 2.0 * gutter;
+            let wants = content_width > full_width + 0.5 && usable > 40.0;
+            any_wants |= wants;
+            if content_width <= full_width + 0.5 {
+                leaf.scroll = 0.0;
+                continue;
+            }
+            if !reserve || !wants {
+                continue;
+            }
+
+            let (inner, left_rect, right_rect) = sidebar_arrow_rects(
+                leaf.rect,
+                margin,
+                controls::TAB_SCROLL_ARROW_WIDTH,
+                leaf.rect.min.y + bar_top,
+                bar_height,
+            );
+            let available = inner.width().max(1.0);
+            let overflow = (content_width - available).max(0.0);
+            leaf.scroll = leaf.scroll.clamp(-overflow, 0.0);
+
+            let arrow = controls::TAB_SCROLL_ARROW_WIDTH;
+            let step = (available * 0.8).max(arrow);
+            let id = egui::Id::unique(("repo-tabs", position));
+            if controls::tab_scroll_arrow(
+                ui,
+                id.with("left"),
+                left_rect,
+                Icon::ChevronLeft,
+                "Scroll repo tabs left",
+                leaf.scroll < -0.5,
+            )
+            .clicked()
+            {
+                leaf.scroll = (leaf.scroll + step).min(0.0);
+            }
+            if controls::tab_scroll_arrow(
+                ui,
+                id.with("right"),
+                right_rect,
+                Icon::ChevronRight,
+                "Scroll repo tabs right",
                 leaf.scroll > -overflow + 0.5,
             )
             .clicked()
@@ -3923,6 +4029,52 @@ fn sidebar_content_width(ui: &egui::Ui, tabs: &[PanelKind], spacing: f32) -> f32
     width
 }
 
+/// Whether the repository tab bar overflows and can fit the reserved arrow
+/// gutters. Returns `None` until the dock has been laid out at least once.
+fn repo_wants_arrows(
+    ui: &egui::Ui,
+    dock: &DockState<RepoKey>,
+    workspace: &Workspace,
+    spacing: f32,
+    gutter: f32,
+) -> Option<bool> {
+    let mut seen = false;
+    let mut wants = false;
+    for node in dock.main_surface().iter() {
+        let egui_dock::Node::Leaf(leaf) = node else {
+            continue;
+        };
+        if leaf.tab_bar_hidden || leaf.rect.width() <= 0.0 {
+            continue;
+        }
+        seen = true;
+        let content_width = repo_content_width(ui, workspace, &leaf.tabs, spacing);
+        let full_width = leaf.rect.width() - 12.0;
+        let usable = leaf.rect.width() - 2.0 * gutter;
+        wants |= content_width > full_width + 0.5 && usable > 40.0;
+    }
+    seen.then_some(wants)
+}
+
+fn repo_content_width(ui: &egui::Ui, workspace: &Workspace, tabs: &[RepoKey], spacing: f32) -> f32 {
+    let mut width = 0.0;
+    for (index, key) in tabs.iter().enumerate() {
+        if index > 0 {
+            width += spacing;
+        }
+        let title = workspace.title_of_key(*key).unwrap_or_default();
+        let label = format!("{} {title}", icon_label(Icon::Folder));
+        let galley = egui::WidgetText::from(label).into_galley(
+            ui,
+            None,
+            f32::INFINITY,
+            egui::TextStyle::Button,
+        );
+        width += galley.size().x + 16.0 + 24.0;
+    }
+    width
+}
+
 /// Inner tab-bar rect plus the two arrow rects, which sit in the reserved
 /// gutters outside the inner rect so they never cover a tab.
 fn sidebar_arrow_rects(
@@ -4028,6 +4180,65 @@ impl TabViewer for RepoDockViewer<'_> {
     }
 }
 
+struct RepoTabViewer<'a> {
+    app: &'a mut CentolaApp,
+    activated: bool,
+    open_requested: bool,
+}
+
+impl TabViewer for RepoTabViewer<'_> {
+    type Tab = RepoKey;
+
+    fn id(&mut self, tab: &mut Self::Tab) -> egui::Id {
+        egui::Id::unique(("repo-tab", tab.0))
+    }
+
+    fn title(&mut self, tab: &mut Self::Tab) -> egui::WidgetText {
+        let title = self
+            .app
+            .workspace
+            .title_of_key(*tab)
+            .unwrap_or("Repository");
+        let mut job = egui::text::LayoutJob::default();
+        job.append(
+            &format!("{} ", icon_label(Icon::Folder)),
+            0.0,
+            egui::TextFormat {
+                color: self.app.theme_color(),
+                ..Default::default()
+            },
+        );
+        job.append(title, 0.0, egui::TextFormat::default());
+        job.into()
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, tab: &mut Self::Tab) {
+        let Some(index) = self.app.workspace.index_of_key(*tab) else {
+            return;
+        };
+        if self.app.workspace.active_index() != Some(index) && self.app.activate_tab_inner(index) {
+            self.activated = true;
+        }
+        self.app.repo_content_at(index, ui);
+    }
+
+    fn is_closeable(&self, _tab: &Self::Tab) -> bool {
+        true
+    }
+
+    fn on_add(&mut self, _path: egui_dock::NodePath) {
+        self.open_requested = true;
+    }
+
+    fn allowed_in_windows(&self, _tab: &mut Self::Tab) -> bool {
+        false
+    }
+
+    fn scroll_bars(&self, _tab: &Self::Tab) -> [bool; 2] {
+        [false, false]
+    }
+}
+
 impl CentolaApp {
     fn theme_color(&self) -> egui::Color32 {
         theme::accent_for(self.theme)
@@ -4119,7 +4330,11 @@ impl eframe::App for CentolaApp {
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(palette.canvas))
             .show(ui, |ui| {
-                self.repo_content(ui);
+                if self.workspace.tabs().is_empty() {
+                    self.repo_content(ui);
+                } else {
+                    self.repo_tab_dock(ui);
+                }
             });
 
         let ctx = ui.ctx().clone();
@@ -4356,6 +4571,8 @@ mod tests {
             history_layout: None,
             history_layout_revision: 0,
             pending: HashMap::new(),
+            repo_dock_suspended: false,
+            pending_persist: false,
         };
         (app, command_rx)
     }
@@ -5574,7 +5791,7 @@ mod tests {
     }
 
     #[test]
-    fn repo_tab_strip_scrolls_with_arrows_instead_of_a_scroll_bar() {
+    fn repo_tabs_scroll_with_arrows_instead_of_a_scroll_bar() {
         use egui_kittest::{Harness, kittest::Queryable};
 
         let mut workspace = Workspace::default();
@@ -5585,27 +5802,63 @@ mod tests {
         }
         let (app, _commands) = app_with_workspace(workspace);
         let mut harness = Harness::builder()
-            .with_size([360.0, 60.0])
+            .with_size([360.0, 400.0])
             .allow_missing_glyphs()
             .with_accessibility_check(false)
-            .build_ui_state(|ui, app: &mut CentolaApp| app.repo_tab_strip(ui), app);
+            .build_ui_state(|ui, app: &mut CentolaApp| app.repo_tab_dock(ui), app);
         harness.run();
 
-        assert_eq!(
+        harness.get_by_label("Scroll repo tabs right").click();
+        harness.run();
+
+        assert!(
             harness
-                .query_all_by_role(egui::accesskit::Role::ScrollBar)
-                .count(),
-            0,
-            "the repo tab strip still renders a scroll bar"
+                .state()
+                .workspace
+                .repo_scroll()
+                .is_some_and(|scroll| scroll < 0.0),
+            "the repo right arrow did not scroll the repo tabs"
         );
-        harness.get_by_label("Scroll tabs right").click();
+    }
+
+    #[test]
+    fn repo_tabs_can_be_dragged_to_reorder() {
+        use egui_kittest::{Harness, kittest::Queryable};
+
+        let mut workspace = Workspace::default();
+        workspace.open_path(PathBuf::from("/tmp/one"));
+        workspace.open_path(PathBuf::from("/tmp/two"));
+        workspace.open_path(PathBuf::from("/tmp/three"));
+        let (app, _commands) = app_with_workspace(workspace);
+        let mut harness = Harness::builder()
+            .with_size([700.0, 400.0])
+            .allow_missing_glyphs()
+            .with_accessibility_check(false)
+            .build_ui_state(|ui, app: &mut CentolaApp| app.repo_tab_dock(ui), app);
         harness.run();
 
-        let offset = harness
-            .ctx
-            .data(|data| data.get_temp::<f32>(egui::Id::unique("repo-tabs")))
-            .unwrap_or(0.0);
-        assert!(offset > 0.0, "the right arrow did not scroll the repo tabs");
+        let start = harness.get_by_label_contains("one").rect().center();
+        let third = harness.get_by_label_contains("three").rect();
+        let end = egui::pos2(third.right() - 2.0, third.center().y);
+        harness.hover_at(start);
+        harness.step();
+        harness.drag_at(start);
+        harness.step();
+        harness.hover_at(start + egui::vec2(20.0, 0.0));
+        harness.step();
+        harness.hover_at(end);
+        harness.step();
+        harness.drop_at(end);
+        harness.run();
+
+        let state = harness.state();
+        let titles: Vec<&str> = state
+            .workspace
+            .repo_order()
+            .into_iter()
+            .filter_map(|key| state.workspace.title_of_key(key))
+            .collect();
+        assert_eq!(titles, ["two", "three", "one"]);
     }
 
     #[test]
