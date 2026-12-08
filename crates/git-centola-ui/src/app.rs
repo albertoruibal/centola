@@ -2586,38 +2586,22 @@ impl CentolaApp {
                 .default_open(true)
                 .show(ui, |ui| {
                     for file in &pending_files {
+                        let selected = diff_path.as_deref() == Some(file.path.as_str());
                         ui.horizontal(|ui| {
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    if ui
-                                        .small_button("Diff")
-                                        .on_hover_text("Open the working tree diff for this file")
-                                        .clicked()
-                                    {
-                                        actions.push(UiAction::LoadWorktreeDiff {
-                                            path: file.path.clone(),
-                                            old_path: file.old_path.clone(),
-                                        });
-                                    }
-                                    ui.with_layout(
-                                        egui::Layout::left_to_right(egui::Align::Center),
-                                        |ui| {
-                                            ui.monospace(format!(
-                                                "{}{}",
-                                                file.status.index, file.status.worktree
-                                            ));
-                                            ui.add(
-                                                egui::Label::new(
-                                                    egui::RichText::new(&file.path).monospace(),
-                                                )
-                                                .truncate()
-                                                .selectable(false),
-                                            );
-                                        },
-                                    );
-                                },
-                            );
+                            ui.monospace(format!("{}{}", file.status.index, file.status.worktree));
+                            if ui
+                                .selectable_label(
+                                    selected,
+                                    egui::RichText::new(&file.path).monospace(),
+                                )
+                                .on_hover_text("Open the working tree diff")
+                                .clicked()
+                            {
+                                actions.push(UiAction::LoadWorktreeDiff {
+                                    path: file.path.clone(),
+                                    old_path: file.old_path.clone(),
+                                });
+                            }
                         });
                     }
                 });
@@ -4573,7 +4557,8 @@ mod tests {
         harness.run();
 
         assert!(harness.query_by_label("Pending changes (1)").is_some());
-        harness.get_by_label("Diff").click();
+        assert!(harness.query_by_label("Diff").is_none());
+        harness.get_by_label("src/a.rs").click();
         harness.run();
 
         assert_eq!(
