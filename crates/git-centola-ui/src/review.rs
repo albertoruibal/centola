@@ -872,7 +872,7 @@ impl AgentWindowState {
             };
             DockArea::new(&mut dock)
                 .id(egui::Id::unique("agent-session-dock"))
-                .style(crate::workspace::repo_dock_style(ui, false))
+                .style(agent_dock_style(ui))
                 .allowed_splits(AllowedSplits::None)
                 .show_add_buttons(true)
                 .show_add_popup(false)
@@ -1066,6 +1066,81 @@ impl AgentWindowState {
         }
         response
     }
+}
+
+/// Dock styling for the tabs inside the Axente dialog: the tab bar and tab
+/// bodies use the dialog background so the dock does not punch a canvas-colored
+/// hole through the window.
+fn agent_dock_style(ui: &egui::Ui) -> egui_dock::Style {
+    let palette = theme::active_palette(ui);
+    let mut style = egui_dock::Style::from_egui(ui.style().as_ref());
+    style.main_surface_border_stroke = egui::Stroke::NONE;
+    style.main_surface_border_rounding = egui::CornerRadius::same(0);
+    style.dock_area_padding = None;
+    style.separator.width = 0.0;
+    style.separator.color_idle = egui::Color32::TRANSPARENT;
+    style.separator.color_hovered = palette.accent;
+    style.separator.color_dragged = palette.accent;
+
+    style.tab_bar.bg_fill = palette.overlay;
+    style.tab_bar.height = 32.0;
+    style.tab_bar.inner_margin = egui::Margin {
+        left: 8,
+        right: 8,
+        top: 2,
+        bottom: 0,
+    };
+    style.tab_bar.corner_radius = egui::CornerRadius::same(0);
+    style.tab_bar.hline_color = egui::Color32::TRANSPARENT;
+    style.tab_bar.show_scroll_bar_on_overflow = false;
+
+    let active = egui_dock::TabInteractionStyle {
+        outline_color: egui::Color32::TRANSPARENT,
+        corner_radius: egui::CornerRadius::same(6),
+        bg_fill: palette.tab_selected(),
+        text_color: palette.text,
+    };
+    let inactive = egui_dock::TabInteractionStyle {
+        outline_color: egui::Color32::TRANSPARENT,
+        corner_radius: egui::CornerRadius::same(6),
+        bg_fill: palette.overlay,
+        text_color: palette.text_muted,
+    };
+    let hovered = egui_dock::TabInteractionStyle {
+        outline_color: egui::Color32::TRANSPARENT,
+        corner_radius: egui::CornerRadius::same(6),
+        bg_fill: palette.hover,
+        text_color: palette.text,
+    };
+    style.tab.active = active.clone();
+    style.tab.focused = active.clone();
+    style.tab.active_with_kb_focus = active;
+    style.tab.inactive = inactive.clone();
+    style.tab.inactive_with_kb_focus = inactive;
+    style.tab.hovered = hovered.clone();
+    style.tab.focused_with_kb_focus = hovered;
+    style.tab.spacing = 4.0;
+    style.tab.minimum_width = None;
+    style.tab.hline_below_active_tab_name = false;
+    style.tab.tab_body = egui_dock::TabBodyStyle {
+        inner_margin: egui::Margin::same(0),
+        stroke: egui::Stroke::NONE,
+        corner_radius: egui::CornerRadius::same(0),
+        bg_fill: palette.overlay,
+        hidden_tab_bar_drag_height: Some(0.0),
+    };
+    style.buttons.show_tab_bar_size = 0.0;
+    style.buttons.close_tab_color = palette.text_faint;
+    style.buttons.close_tab_active_color = palette.text;
+    style.buttons.close_tab_bg_fill = palette.hover;
+    style.buttons.add_tab_color = palette.text_muted;
+    style.buttons.add_tab_active_color = palette.text;
+    style.buttons.add_tab_bg_fill = palette.hover;
+    style.buttons.add_tab_border_color = egui::Color32::TRANSPARENT;
+    style.overlay.selection_color = palette.accent_soft();
+    style.overlay.button_color = palette.accent;
+    style.overlay.button_border_stroke = egui::Stroke::NONE;
+    style
 }
 
 struct AgentDockViewer<'a> {
@@ -1992,6 +2067,17 @@ mod tests {
         assert_eq!(window.sessions.len(), 1);
         assert!(!window.session_order().contains(&removed));
         assert_eq!(window.session_order().len(), 1);
+    }
+
+    #[test]
+    fn the_agent_dock_uses_the_dialog_background() {
+        egui::__run_test_ui(|ui| {
+            let palette = crate::theme::active_palette(ui);
+            let style = agent_dock_style(ui);
+            assert_eq!(style.tab_bar.bg_fill, palette.overlay);
+            assert_eq!(style.tab.tab_body.bg_fill, palette.overlay);
+            assert_eq!(style.tab.inactive.bg_fill, palette.overlay);
+        });
     }
 
     #[test]
