@@ -977,19 +977,38 @@ pub(crate) fn table_cell(
     height: f32,
     text: egui::RichText,
 ) -> egui::Response {
-    row.allocate_ui_with_layout(
-        egui::vec2(width, height),
-        egui::Layout::left_to_right(egui::Align::Center),
-        |ui| {
-            ui.set_min_size(egui::vec2(width, height));
-            ui.add(
-                egui::Label::new(text)
-                    .truncate()
-                    .halign(egui::Align::LEFT)
-                    .selectable(false),
-            )
-        },
-    )
+    table_cell_aligned(row, width, height, text, egui::Align::LEFT)
+}
+
+pub(crate) fn table_cell_right(
+    row: &mut egui::Ui,
+    width: f32,
+    height: f32,
+    text: egui::RichText,
+) -> egui::Response {
+    table_cell_aligned(row, width, height, text, egui::Align::RIGHT)
+}
+
+fn table_cell_aligned(
+    row: &mut egui::Ui,
+    width: f32,
+    height: f32,
+    text: egui::RichText,
+    align: egui::Align,
+) -> egui::Response {
+    let layout = match align {
+        egui::Align::RIGHT => egui::Layout::right_to_left(egui::Align::Center),
+        _ => egui::Layout::left_to_right(egui::Align::Center),
+    };
+    row.allocate_ui_with_layout(egui::vec2(width, height), layout, |ui| {
+        ui.set_min_size(egui::vec2(width, height));
+        ui.add(
+            egui::Label::new(text)
+                .truncate()
+                .halign(align)
+                .selectable(false),
+        )
+    })
     .inner
 }
 

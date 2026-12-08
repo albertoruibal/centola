@@ -234,15 +234,20 @@ impl ReviewLogColumns {
 fn show_log_header(ui: &mut egui::Ui, columns: &ReviewLogColumns, height: f32) {
     let response =
         crate::review::table_row(ui, height, false, false, egui::Sense::hover(), |row| {
-            for (label, width) in [
-                ("Step", columns.step),
-                ("Kind", columns.kind),
-                ("Input tok", columns.input),
-                ("Output tok", columns.output),
-                ("Time", columns.time),
-                ("Actions", columns.actions),
+            for (label, width, align_right) in [
+                ("Step", columns.step, false),
+                ("Kind", columns.kind, false),
+                ("Input tok", columns.input, true),
+                ("Output tok", columns.output, true),
+                ("Time", columns.time, true),
+                ("Actions", columns.actions, false),
             ] {
-                crate::review::table_cell(row, width, height, egui::RichText::new(label).strong());
+                let text = egui::RichText::new(label).strong();
+                if align_right {
+                    crate::review::table_cell_right(row, width, height, text);
+                } else {
+                    crate::review::table_cell(row, width, height, text);
+                }
             }
         });
     ui.painter().hline(
@@ -328,19 +333,24 @@ fn show_prompt(
                 row_height,
                 egui::RichText::new("Model").strong(),
             );
-            crate::review::table_cell(
+            crate::review::table_cell_right(
                 row,
                 columns.input,
                 row_height,
                 egui::RichText::new(input_tokens),
             );
-            crate::review::table_cell(
+            crate::review::table_cell_right(
                 row,
                 columns.output,
                 row_height,
                 egui::RichText::new(output_tokens),
             );
-            crate::review::table_cell(row, columns.time, row_height, egui::RichText::new(time));
+            crate::review::table_cell_right(
+                row,
+                columns.time,
+                row_height,
+                egui::RichText::new(time),
+            );
             crate::review::table_actions(row, columns.actions, row_height, |ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 ui.spacing_mut().button_padding = egui::vec2(6.0, 4.0);
@@ -455,9 +465,24 @@ fn show_trace(
                 row_height,
                 egui::RichText::new(&trace.tool).strong(),
             );
-            crate::review::table_cell(row, columns.input, row_height, egui::RichText::new(""));
-            crate::review::table_cell(row, columns.output, row_height, egui::RichText::new(""));
-            crate::review::table_cell(row, columns.time, row_height, egui::RichText::new(time));
+            crate::review::table_cell_right(
+                row,
+                columns.input,
+                row_height,
+                egui::RichText::new(""),
+            );
+            crate::review::table_cell_right(
+                row,
+                columns.output,
+                row_height,
+                egui::RichText::new(""),
+            );
+            crate::review::table_cell_right(
+                row,
+                columns.time,
+                row_height,
+                egui::RichText::new(time),
+            );
             crate::review::table_actions(row, columns.actions, row_height, |ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 ui.spacing_mut().button_padding = egui::vec2(6.0, 4.0);
