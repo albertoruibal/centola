@@ -2623,66 +2623,59 @@ impl CentolaApp {
         }
 
         if show_pending && !pending_files.is_empty() {
-            egui::CollapsingHeader::new(format!("Pending changes ({})", pending_files.len()))
-                .default_open(true)
-                .show(ui, |ui| {
-                    for file in &pending_files {
-                        let selected = diff_path.as_deref() == Some(file.path.as_str());
-                        let label = format!(
-                            "{}{}  {}",
-                            file.status.index, file.status.worktree, file.path
-                        );
-                        if ui
-                            .selectable_label(selected, egui::RichText::new(label).monospace())
-                            .on_hover_text("Open the working tree diff")
-                            .clicked()
-                        {
-                            actions.push(UiAction::LoadWorktreeDiff {
-                                path: file.path.clone(),
-                                old_path: file.old_path.clone(),
-                            });
-                        }
-                    }
-                });
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(format!("Pending changes ({})", pending_files.len()))
+                        .strong(),
+                )
+                .selectable(false),
+            );
+            for file in &pending_files {
+                let selected = diff_path.as_deref() == Some(file.path.as_str());
+                let label = format!(
+                    "{}{}  {}",
+                    file.status.index, file.status.worktree, file.path
+                );
+                if ui
+                    .selectable_label(selected, egui::RichText::new(label).monospace())
+                    .on_hover_text("Open the working tree diff")
+                    .clicked()
+                {
+                    actions.push(UiAction::LoadWorktreeDiff {
+                        path: file.path.clone(),
+                        old_path: file.old_path.clone(),
+                    });
+                }
+            }
         }
 
         if show_conflicts && !conflicts.is_empty() {
-            egui::CollapsingHeader::new(format!("Conflicts ({})", conflicts.len()))
-                .default_open(true)
-                .show(ui, |ui| {
-                    for conflict in &conflicts {
-                        ui.horizontal(|ui| {
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    if ui
-                                        .small_button("Resolve…")
-                                        .on_hover_text(
-                                            "Resolve this conflict in the merge conflict dialog",
-                                        )
-                                        .clicked()
-                                    {
-                                        actions.push(UiAction::LoadConflictSides(
-                                            conflict.path.clone(),
-                                        ));
-                                    }
-                                    ui.with_layout(
-                                        egui::Layout::left_to_right(egui::Align::Center),
-                                        |ui| {
-                                            ui.add(
-                                                egui::Label::new(
-                                                    egui::RichText::new(&conflict.path).monospace(),
-                                                )
-                                                .truncate()
-                                                .selectable(false),
-                                            );
-                                        },
-                                    );
-                                },
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(format!("Conflicts ({})", conflicts.len())).strong(),
+                )
+                .selectable(false),
+            );
+            for conflict in &conflicts {
+                ui.horizontal(|ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui
+                            .small_button("Resolve…")
+                            .on_hover_text("Resolve this conflict in the merge conflict dialog")
+                            .clicked()
+                        {
+                            actions.push(UiAction::LoadConflictSides(conflict.path.clone()));
+                        }
+                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                            ui.add(
+                                egui::Label::new(egui::RichText::new(&conflict.path).monospace())
+                                    .truncate()
+                                    .selectable(false),
                             );
                         });
-                    }
+                    });
                 });
+            }
         }
 
         if show_details && let Some(details) = &details {
