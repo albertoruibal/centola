@@ -629,8 +629,19 @@ impl SettingsDialog {
             ui,
             "An OpenAI-compatible endpoint (llama.cpp, Ollama, LM Studio, vLLM, …). The model must \
              support native function calling (tools / tool_calls). Use Retrieve to list the \
-             endpoint's models and fill in the context window and max-token fields when the API \
-             reports them.",
+             endpoint's models: the API-reported context window and max tokens are filled in \
+             automatically.",
+        );
+        hint(
+            ui,
+            "Context (K) must match what your server is actually running (llama.cpp --ctx-size); \
+             bigger than the server causes failed reviews, smaller just splits the diff into more \
+             batches. Max tokens (K) caps each AI reply including any reasoning — 8 K is a \
+             sensible default; Unlimited (0) lets a looping model run until the whole context is \
+             filled, which is how reviews stall. Temperature biases sampling: 0.2–0.4 keeps \
+             tool-calling reviews deterministic, reasoning models tolerate up to 0.6. Result \
+             chars (K) limits how much of each tool output (file reads, git log) reaches the \
+             model — 4 K is a good trade-off.",
         );
     }
 
