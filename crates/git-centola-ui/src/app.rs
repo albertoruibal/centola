@@ -46,7 +46,7 @@ const REFRESH_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(1
 const ACTIVITY_POLL_SECONDS: f64 = 0.75;
 
 /// Height of the controls inside the combined title bar / toolbar row.
-const TITLE_BAR_CONTENT_HEIGHT: f32 = 34.0;
+const TITLE_BAR_CONTENT_HEIGHT: f32 = 30.0;
 /// Vertical padding around the combined title bar / toolbar row.
 const TITLE_BAR_VERTICAL_MARGIN: i8 = 5;
 /// Left inset reserved by macOS for the native traffic-light buttons.
@@ -2136,6 +2136,8 @@ impl CentolaApp {
             ui.set_min_height(TITLE_BAR_CONTENT_HEIGHT);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if !cfg!(target_os = "macos") {
+                    let button_spacing = ui.spacing().item_spacing.x;
+                    ui.spacing_mut().item_spacing.x = 0.0;
                     if controls::window_control(ui, Icon::Close, "Close", true).clicked() {
                         ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
                     }
@@ -2156,6 +2158,7 @@ impl CentolaApp {
                         ui.ctx()
                             .send_viewport_cmd(egui::ViewportCommand::Minimized(true));
                     }
+                    ui.spacing_mut().item_spacing.x = button_spacing;
                     ui.add_space(6.0);
                 }
 
