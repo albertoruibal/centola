@@ -645,45 +645,59 @@ impl AgentSession {
         let mut actions = Vec::new();
         let is_merge_request = self.is_merge_request();
 
-        if let Some(job) = &self.job {
-            ui.label(format!(
+        let status = self.job.as_ref().map(|job| {
+            format!(
                 "Review {:?} · batch {} / {} · step {}",
                 job.state,
                 job.batch_index.max(1),
                 job.batch_total.max(1),
                 job.batch_step.max(1)
-            ));
-        }
-        if let Some(job) = &self.job {
-            if let Some(error) = &job.error {
-                ui.colored_label(theme::DANGER, error);
-            }
-            if let Some(batch) = job.stalled_batch {
-                ui.colored_label(
-                    theme::WARNING,
-                    format!("batch {} appears stalled", batch.max(1)),
-                );
-            }
-        }
-
-        ui.horizontal_wrapped(|ui| {
-            if let Some(compare) = &self.changes.compare {
-                ui.weak(format!(
-                    "{} → {} · {:?} · {} ahead / {} behind",
-                    compare.base_ref, compare.head_ref, compare.mode, compare.ahead, compare.behind
-                ));
-            } else if let Some(commit) = &self.changes.commit {
-                ui.strong(format!("{} {}", commit.short_hash, commit.subject));
-                ui.weak(commit.author.clone());
-            } else {
-                ui.weak(format!(
-                    "{} → {} · {:?}",
-                    self.changes.mr.source_branch,
-                    self.changes.mr.target_branch,
-                    self.changes.forge
-                ));
-            }
+            )
         });
+
+        egui::Sides::new().shrink_left().truncate().show(
+            ui,
+            |ui| {
+                if let Some(compare) = &self.changes.compare {
+                    ui.weak(format!(
+                        "{} → {} · {:?} · {} ahead / {} behind",
+                        compare.base_ref,
+                        compare.head_ref,
+                        compare.mode,
+                        compare.ahead,
+                        compare.behind
+                    ));
+                } else if let Some(commit) = &self.changes.commit {
+                    ui.strong(format!("{} {}", commit.short_hash, commit.subject));
+                    ui.weak(commit.author.clone());
+                } else {
+                    ui.weak(format!(
+                        "{} → {} · {:?}",
+                        self.changes.mr.source_branch,
+                        self.changes.mr.target_branch,
+                        self.changes.forge
+                    ));
+                }
+            },
+            |ui| {
+                if let Some(job) = &self.job {
+                    if let Some(batch) = job.stalled_batch {
+                        ui.colored_label(
+                            theme::WARNING,
+                            format!("batch {} appears stalled", batch.max(1)),
+                        );
+                    }
+                    if let Some(status) = &status {
+                        ui.label(status);
+                    }
+                }
+            },
+        );
+        if let Some(job) = &self.job
+            && let Some(error) = &job.error
+        {
+            ui.colored_label(theme::DANGER, error);
+        }
 
         let iid = self.changes.mr.iid;
         let diff_refs = self.changes.diff_refs.clone();
