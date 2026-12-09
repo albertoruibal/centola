@@ -145,6 +145,7 @@ pub struct MergeRequestsState {
     pub status: String,
     pub loaded: bool,
     pub loading: bool,
+    pub search: String,
 }
 
 impl MergeRequestsState {
@@ -177,15 +178,81 @@ impl MergeRequestsState {
 
     pub fn show(&mut self, ui: &mut egui::Ui, ai_available: bool) -> Vec<MergeRequestAction> {
         let mut actions = Vec::new();
-        ui.horizontal_wrapped(|ui| {
-            ui.strong("Merge requests");
-            if ui.button("Refresh").clicked() {
-                actions.push(MergeRequestAction::Refresh);
-            }
+        let palette = theme::active_palette(ui);
+        ui.horizontal(|ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if crate::widgets::controls::toolbar_button(
+                    ui,
+                    crate::icons::Icon::Refresh,
+                    "Refresh",
+                    "Refresh",
+                    true,
+                )
+                .clicked()
+                {
+                    actions.push(MergeRequestAction::Refresh);
+                }
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    egui::Frame::new()
+                        .fill(palette.elevated)
+                        .corner_radius(egui::CornerRadius::same(7))
+                        .inner_margin(egui::Margin {
+                            left: 8,
+                            right: 8,
+                            top: 3,
+                            bottom: 3,
+                        })
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                let (icon_rect, _) = ui.allocate_exact_size(
+                                    egui::vec2(15.0, 15.0),
+                                    egui::Sense::hover(),
+                                );
+                                crate::icons::paint(
+                                    ui.painter(),
+                                    icon_rect,
+                                    crate::icons::Icon::Search,
+                                    palette.text_faint,
+                                );
+                                let width = (ui.available_width() - 32.0).max(40.0);
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut self.search)
+                                        .id_salt("merge-request-search")
+                                        .frame(egui::Frame::NONE)
+                                        .align(egui::Align2::LEFT_CENTER)
+                                        .font(theme::control_font())
+                                        .hint_text("Search merge requests")
+                                        .desired_width(width),
+                                );
+                                if !self.search.is_empty()
+                                    && crate::icons::small_button(
+                                        ui,
+                                        crate::icons::Icon::Close,
+                                        "Clear merge request search",
+                                        true,
+                                    )
+                                    .clicked()
+                                {
+                                    self.search.clear();
+                                }
+                            });
+                        });
+                });
+            });
         });
+        ui.add_space(4.0);
+
+        let query = self.search.trim().to_owned();
+        let visible: Vec<&ReviewRequest> = self
+            .requests
+            .iter()
+            .filter(|request| crate::search::merge_request_matches(request, &query))
+            .collect();
 
         if self.requests.is_empty() {
             ui.weak("No merge requests loaded.");
+        } else if visible.is_empty() {
+            ui.weak("No merge requests match the search.");
         } else {
             let status_height = if self.status.is_empty() { 0.0 } else { 26.0 };
             egui::ScrollArea::vertical()
@@ -196,7 +263,7 @@ impl MergeRequestsState {
                     let columns = MergeRequestColumns::for_width(ui.available_width());
                     let row_height = ui.spacing().interact_size.y.max(28.0);
                     merge_requests_header(ui, &columns, row_height);
-                    for (index, request) in self.requests.iter().enumerate() {
+                    for (index, request) in visible.iter().enumerate() {
                         let selected = self.selected_iid == Some(request.iid);
                         let response = table_row(
                             ui,

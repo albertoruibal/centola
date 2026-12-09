@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use git_centola_types::Commit;
+use git_centola_types::{Commit, ReviewRequest};
 
 pub fn commit_matches(commit: &Commit, query: &str) -> bool {
     let query = query.trim().to_lowercase();
@@ -34,6 +34,24 @@ pub fn branch_matches(name: &str, query: &str) -> bool {
 pub fn tag_matches(name: &str, query: &str) -> bool {
     let query = query.trim();
     query.is_empty() || name.to_lowercase().contains(&query.to_lowercase())
+}
+
+pub fn merge_request_matches(request: &ReviewRequest, query: &str) -> bool {
+    let query = query.trim().to_lowercase();
+    if query.is_empty() {
+        return true;
+    }
+    let iid = request.iid.to_string();
+    [
+        iid.as_str(),
+        request.title.as_str(),
+        request.author.as_str(),
+        request.source_branch.as_str(),
+        request.target_branch.as_str(),
+        request.state.as_str(),
+    ]
+    .iter()
+    .any(|value| value.to_lowercase().contains(&query))
 }
 
 pub fn filter_commits<'a>(commits: &'a [Commit], query: &str) -> Cow<'a, [Commit]> {
@@ -120,5 +138,39 @@ mod tests {
     #[test]
     fn tag_search_rejects_non_matches() {
         assert!(!tag_matches("v1.0.0", "v2"));
+    }
+
+    fn merge_request() -> ReviewRequest {
+        ReviewRequest {
+            iid: 42,
+            title: "Add the review agent".to_owned(),
+            author: "Ada Lovelace".to_owned(),
+            source_branch: "feature/review".to_owned(),
+            target_branch: "main".to_owned(),
+            state: "opened".to_owned(),
+            web_url: String::new(),
+            updated_at: String::new(),
+            draft: false,
+        }
+    }
+
+    #[test]
+    fn merge_request_search_matches_fields_case_insensitively() {
+        let request = merge_request();
+        assert!(merge_request_matches(&request, "REVIEW"));
+        assert!(merge_request_matches(&request, "lovelace"));
+        assert!(merge_request_matches(&request, "42"));
+        assert!(merge_request_matches(&request, "opened"));
+    }
+
+    #[test]
+    fn empty_merge_request_search_keeps_everything() {
+        assert!(merge_request_matches(&merge_request(), ""));
+        assert!(merge_request_matches(&merge_request(), "   "));
+    }
+
+    #[test]
+    fn merge_request_search_rejects_non_matches() {
+        assert!(!merge_request_matches(&merge_request(), "hotfix"));
     }
 }
