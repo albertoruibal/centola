@@ -1235,6 +1235,17 @@ fn regression_commit_dialog_maximizes_on_title_bar_double_click() {
             && (maximized.bottom() - content.bottom()).abs() < 1.0,
         "commit dialog did not fill the content area: content={content:?} maximized={maximized:?}"
     );
+
+    let title = harness.get_by_label("Create commit").rect().center();
+    regression_double_click_at(&mut harness, title);
+    let restored = harness.get_by_role(egui::accesskit::Role::Window).rect();
+    assert!(
+        (restored.left() - before.left()).abs() < 1.0
+            && (restored.top() - before.top()).abs() < 1.0
+            && (restored.right() - before.right()).abs() < 1.0
+            && (restored.bottom() - before.bottom()).abs() < 1.0,
+        "commit dialog did not restore: before={before:?} restored={restored:?}"
+    );
 }
 
 #[test]
@@ -1279,6 +1290,17 @@ fn regression_conflict_dialog_maximizes_on_title_bar_double_click() {
             && (maximized.bottom() - content.bottom()).abs() < 1.0,
         "conflict dialog did not fill the content area: content={content:?} maximized={maximized:?}"
     );
+
+    let title = egui::pos2(maximized.left() + 120.0, maximized.top() + 24.0);
+    regression_double_click_at(&mut harness, title);
+    let restored = harness.get_by_role(egui::accesskit::Role::Window).rect();
+    assert!(
+        (restored.left() - before.left()).abs() < 1.0
+            && (restored.top() - before.top()).abs() < 1.0
+            && (restored.right() - before.right()).abs() < 1.0
+            && (restored.bottom() - before.bottom()).abs() < 1.0,
+        "conflict dialog did not restore: before={before:?} restored={restored:?}"
+    );
 }
 
 #[test]
@@ -1313,5 +1335,16 @@ fn regression_compare_dialog_maximizes_on_title_bar_double_click() {
             && (maximized.right() - content.right()).abs() < 1.0
             && (maximized.bottom() - content.bottom()).abs() < 1.0,
         "compare dialog did not fill the content area: content={content:?} maximized={maximized:?}"
+    );
+
+    let title = egui::pos2(maximized.left() + 120.0, maximized.top() + 24.0);
+    regression_double_click_at(&mut harness, title);
+    let restored = harness.get_by_role(egui::accesskit::Role::Window).rect();
+    assert!(
+        (restored.left() - before.left()).abs() < 1.0
+            && (restored.top() - before.top()).abs() < 1.0
+            && (restored.right() - before.right()).abs() < 1.0
+            && (restored.bottom() - before.bottom()).abs() < 1.0,
+        "compare dialog did not restore: before={before:?} restored={restored:?}"
     );
 }

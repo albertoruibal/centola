@@ -64,6 +64,7 @@ impl CompareDialog {
         let default_size = egui::vec2(DEFAULT_SIZE.x.min(available.x), available.y).max(MIN_SIZE);
         self.maximize.toggle_on_title_double_click(ctx);
         let force_rect = self.maximize.take_force_rect();
+        let rect_just_changed = force_rect.is_some();
         let maximized = self.maximize.is_maximized();
         let mut window = egui::Window::new("compare-dialog")
             .id(egui::Id::unique("compare-dialog"))
@@ -148,6 +149,7 @@ impl CompareDialog {
         }
         let resize_margin = ctx.global_style().visuals.resize_corner_size;
         let clicked_outside = !suppress_outside_click
+            && !rect_just_changed
             && window.is_some_and(|window| {
                 let rect = window.response.rect.expand(resize_margin);
                 ctx.input(|input| input.pointer.any_click())
