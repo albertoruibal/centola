@@ -4,7 +4,9 @@ use git_centola_types::{
     ReviewCommentStatus, ReviewFile, ReviewJob, ReviewJobState, ReviewRequest, ReviewSession,
     ReviewSeverity,
 };
-use git_centola_ui::review::{AgentSession, AgentWindowResponse, AgentWindowState, ReviewPanelTab};
+use git_centola_ui::review::{
+    AgentSession, AgentWindowResponse, AgentWindowState, ReviewAction, ReviewPanelTab,
+};
 use git_centola_ui::widgets::diff::DiffViewer;
 
 fn changes() -> ReviewChanges {
@@ -93,6 +95,51 @@ fn session_controls_follow_the_review_state() {
         assert_eq!(resume, !running, "{state:?}");
         assert!(model_log, "{state:?}");
     }
+}
+
+#[test]
+fn title_bar_actions_trigger_the_active_session() {
+    let mut window = AgentWindowState::default();
+    window.add_session(AgentSession::with_job(
+        RepoId(1),
+        changes(),
+        job(ReviewJobState::Done),
+    ));
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (AgentWindowState, DiffViewer, AgentWindowResponse)| {
+                let response = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+                state.2.session_actions.extend(response.session_actions);
+            },
+            (
+                window,
+                DiffViewer::default(),
+                AgentWindowResponse::default(),
+            ),
+        );
+    harness.run_steps(2);
+
+    let model_log = harness.get_by_label("Model log");
+    let tab = harness
+        .query_all_by_role(egui::accesskit::Role::Tab)
+        .next()
+        .expect("session tab")
+        .rect();
+    assert!(
+        model_log.rect().bottom() <= tab.top(),
+        "action should sit in the title bar: action={:?} tab={tab:?}",
+        model_log.rect()
+    );
+
+    model_log.click();
+    harness.run_steps(2);
+    assert!(matches!(
+        harness.state().2.session_actions.as_slice(),
+        [(0, ReviewAction::OpenLog(job))] if job.id == "session-1"
+    ));
 }
 
 fn tab_spinner_count(state: ReviewJobState) -> usize {

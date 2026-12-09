@@ -544,107 +544,116 @@ impl AgentSession {
         }
     }
 
+    /// Render the review actions for the Axente window title bar.
+    ///
+    /// Must be called from a right-to-left layout. Returns the triggered
+    /// actions plus the rect covered by the buttons, so the caller can keep
+    /// them out of the title bar's drag area.
+    fn show_header_actions(&self, ui: &mut egui::Ui) -> (Vec<ReviewAction>, egui::Rect) {
+        let mut actions = Vec::new();
+        let mut used = egui::Rect::NOTHING;
+        let is_merge_request = self.is_merge_request();
+
+        if is_merge_request {
+            if self.changes.mr.iid > 0 {
+                let response = crate::widgets::controls::compact_icon_button(
+                    ui,
+                    crate::icons::Icon::Branch,
+                    "Checkout branch",
+                    "Checkout the merge request branch",
+                    true,
+                );
+                used = used.union(response.rect);
+                if response.clicked() {
+                    actions.push(ReviewAction::Checkout {
+                        iid: self.changes.mr.iid,
+                        kind: Some(self.changes.forge),
+                        branch: self.changes.mr.source_branch.clone(),
+                    });
+                }
+                let response = crate::widgets::controls::compact_icon_button(
+                    ui,
+                    crate::icons::Icon::Review,
+                    "Approve",
+                    "Approve the merge request",
+                    true,
+                );
+                used = used.union(response.rect);
+                if response.clicked() {
+                    actions.push(ReviewAction::Approve {
+                        iid: self.changes.mr.iid,
+                        forge: Some(self.changes.forge),
+                    });
+                }
+            }
+            let response = crate::widgets::controls::compact_icon_button(
+                ui,
+                crate::icons::Icon::Open,
+                "Open in browser",
+                "Open the merge request in your browser",
+                crate::host::is_openable_url(&self.changes.mr.web_url),
+            );
+            used = used.union(response.rect);
+            if response.clicked() {
+                actions.push(ReviewAction::OpenUrl(self.changes.mr.web_url.clone()));
+            }
+        }
+        if let Some(job) = &self.job {
+            let response = crate::widgets::controls::compact_icon_button(
+                ui,
+                crate::icons::Icon::Document,
+                "Model log",
+                "Open model log",
+                true,
+            );
+            used = used.union(response.rect);
+            if response.clicked() {
+                actions.push(ReviewAction::OpenLog(Box::new(job.clone())));
+            }
+            let running = job.state == ReviewJobState::Running;
+            let (toggle_icon, toggle_label, toggle_tooltip, toggle_action) = if running {
+                (
+                    crate::icons::Icon::Pause,
+                    "Pause",
+                    "Pause review",
+                    ReviewAction::Pause(job.id.clone()),
+                )
+            } else {
+                (
+                    crate::icons::Icon::Play,
+                    "Resume",
+                    "Resume review",
+                    ReviewAction::Resume(job.id.clone()),
+                )
+            };
+            let response = crate::widgets::controls::compact_icon_button(
+                ui,
+                toggle_icon,
+                toggle_label,
+                toggle_tooltip,
+                true,
+            );
+            used = used.union(response.rect);
+            if response.clicked() {
+                actions.push(toggle_action);
+            }
+        }
+        (actions, used)
+    }
+
     pub fn show(&mut self, ui: &mut egui::Ui, diff: &mut DiffViewer) -> Vec<ReviewAction> {
         let mut actions = Vec::new();
         let is_merge_request = self.is_merge_request();
 
-        ui.horizontal(|ui| {
-            if let Some(job) = &self.job {
-                ui.label(format!(
-                    "Review {:?} · batch {} / {} · step {}",
-                    job.state,
-                    job.batch_index.max(1),
-                    job.batch_total.max(1),
-                    job.batch_step.max(1)
-                ));
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if is_merge_request {
-                    if self.changes.mr.iid > 0 {
-                        if crate::widgets::controls::compact_icon_button(
-                            ui,
-                            crate::icons::Icon::Branch,
-                            "Checkout branch",
-                            "Checkout the merge request branch",
-                            true,
-                        )
-                        .clicked()
-                        {
-                            actions.push(ReviewAction::Checkout {
-                                iid: self.changes.mr.iid,
-                                kind: Some(self.changes.forge),
-                                branch: self.changes.mr.source_branch.clone(),
-                            });
-                        }
-                        if crate::widgets::controls::compact_icon_button(
-                            ui,
-                            crate::icons::Icon::Review,
-                            "Approve",
-                            "Approve the merge request",
-                            true,
-                        )
-                        .clicked()
-                        {
-                            actions.push(ReviewAction::Approve {
-                                iid: self.changes.mr.iid,
-                                forge: Some(self.changes.forge),
-                            });
-                        }
-                    }
-                    if crate::widgets::controls::compact_icon_button(
-                        ui,
-                        crate::icons::Icon::Open,
-                        "Open in browser",
-                        "Open the merge request in your browser",
-                        crate::host::is_openable_url(&self.changes.mr.web_url),
-                    )
-                    .clicked()
-                    {
-                        actions.push(ReviewAction::OpenUrl(self.changes.mr.web_url.clone()));
-                    }
-                }
-                if let Some(job) = &self.job {
-                    if crate::widgets::controls::compact_icon_button(
-                        ui,
-                        crate::icons::Icon::Document,
-                        "Model log",
-                        "Open model log",
-                        true,
-                    )
-                    .clicked()
-                    {
-                        actions.push(ReviewAction::OpenLog(Box::new(job.clone())));
-                    }
-                    let running = job.state == ReviewJobState::Running;
-                    let (toggle_icon, toggle_label, toggle_tooltip, toggle_action) = if running {
-                        (
-                            crate::icons::Icon::Pause,
-                            "Pause",
-                            "Pause review",
-                            ReviewAction::Pause(job.id.clone()),
-                        )
-                    } else {
-                        (
-                            crate::icons::Icon::Play,
-                            "Resume",
-                            "Resume review",
-                            ReviewAction::Resume(job.id.clone()),
-                        )
-                    };
-                    if crate::widgets::controls::compact_icon_button(
-                        ui,
-                        toggle_icon,
-                        toggle_label,
-                        toggle_tooltip,
-                        true,
-                    )
-                    .clicked()
-                    {
-                        actions.push(toggle_action);
-                    }
-                }
-            });
-        });
+        if let Some(job) = &self.job {
+            ui.label(format!(
+                "Review {:?} · batch {} / {} · step {}",
+                job.state,
+                job.batch_index.max(1),
+                job.batch_total.max(1),
+                job.batch_step.max(1)
+            ));
+        }
         if let Some(job) = &self.job {
             if let Some(error) = &job.error {
                 ui.colored_label(theme::DANGER, error);
@@ -1052,7 +1061,7 @@ impl AgentWindowState {
             .min_size(egui::vec2(520.0, 380.0))
             .show(ctx, |ui| {
                 let palette = theme::active_palette(ui);
-                let mut close_rect = egui::Rect::NOTHING;
+                let mut controls_rect = egui::Rect::NOTHING;
                 let header = ui.horizontal(|ui| {
                     let (logo_rect, _) = ui
                         .allocate_exact_size(egui::vec2(28.0, 28.0), egui::Sense::hover());
@@ -1070,18 +1079,29 @@ impl AgentWindowState {
                             "Hide agent window",
                             true,
                         );
-                        close_rect = close.rect;
+                        controls_rect = controls_rect.union(close.rect);
                         if close.clicked() {
                             open = false;
+                        }
+                        if !self.saved_open
+                            && let Some(index) = self.active
+                            && let Some(session) = self.sessions.get(index)
+                        {
+                            ui.add_space(8.0);
+                            let (actions, rect) = session.show_header_actions(ui);
+                            controls_rect = controls_rect.union(rect);
+                            response.session_actions.extend(
+                                actions.into_iter().map(|action| (index, action)),
+                            );
                         }
                     });
                 });
                 // Only the header moves the window; dragging diff contents (such
-                // as file names) must not shift it. Leave the close button out of
-                // the drag area so it keeps receiving clicks.
+                // as file names) must not shift it. Keep the title-bar controls
+                // out of the drag area so they keep receiving clicks.
                 let mut drag_rect = header.response.rect;
-                if close_rect != egui::Rect::NOTHING {
-                    drag_rect.max.x = close_rect.min.x - ui.spacing().item_spacing.x;
+                if controls_rect != egui::Rect::NOTHING {
+                    drag_rect.max.x = controls_rect.min.x - ui.spacing().item_spacing.x;
                 }
                 let drag = ui.interact(
                     drag_rect,
