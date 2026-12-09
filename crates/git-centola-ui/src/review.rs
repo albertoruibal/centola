@@ -9,6 +9,7 @@ use git_centola_types::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::dialogs::DialogMaximize;
 use crate::theme;
 use crate::widgets::diff::{
     ChangeCounts, DiffViewer, change_count_job_fitted, change_count_widths, diff_line_counts,
@@ -786,6 +787,7 @@ pub struct AgentWindowState {
     pub saved_repo: Option<RepoId>,
     pub open_repos: Vec<RepoInfo>,
     pub repos: Vec<RepoInfo>,
+    pub maximize: DialogMaximize,
 }
 
 impl Default for AgentWindowState {
@@ -803,6 +805,7 @@ impl Default for AgentWindowState {
             saved_repo: None,
             open_repos: Vec::new(),
             repos: Vec::new(),
+            maximize: DialogMaximize::default(),
         }
     }
 }
@@ -1062,18 +1065,29 @@ impl AgentWindowState {
             }
         }
 
+        self.maximize.toggle_on_title_double_click(ctx);
+        let force_rect = self.maximize.take_force_rect();
+        let maximized = self.maximize.is_maximized();
         let mut open = true;
-        egui::Window::new("centola-agent")
+        let mut window = egui::Window::new("centola-agent")
             .id(egui::Id::unique("centola-agent"))
             .title_bar(false)
             .collapsible(false)
             .movable(false)
-            .resizable(true)
-            .constrain(true)
+            .resizable(!maximized)
+            .constrain(force_rect.is_none())
             .default_size(egui::vec2(1000.0, 700.0))
             .default_pos(ctx.content_rect().center() - egui::vec2(500.0, 350.0))
-            .min_size(egui::vec2(520.0, 380.0))
+            .min_size(egui::vec2(520.0, 380.0));
+        if let Some(rect) = force_rect {
+            window = window.fixed_rect(rect);
+        }
+        let window = window
             .show(ctx, |ui| {
+                if maximized {
+                    let size = ui.available_size();
+                    ui.set_min_size(size);
+                }
                 let palette = theme::active_palette(ui);
                 let mut controls_rect = egui::Rect::NOTHING;
                 let header = ui.horizontal(|ui| {
@@ -1117,12 +1131,17 @@ impl AgentWindowState {
                 if controls_rect != egui::Rect::NOTHING {
                     drag_rect.max.x = controls_rect.min.x - ui.spacing().item_spacing.x;
                 }
+                self.maximize.set_title_rect(drag_rect);
                 let drag = ui.interact(
                     drag_rect,
                     ui.scope_id().with("centola-agent-drag"),
-                    egui::Sense::drag(),
+                    if maximized {
+                        egui::Sense::hover()
+                    } else {
+                        egui::Sense::drag()
+                    },
                 );
-                if drag.dragged() {
+                if !maximized && drag.dragged() {
                     let delta = drag.drag_delta();
                     ui.ctx().data_mut(|data| {
                         *data.get_temp_mut_or_default::<egui::Vec2>(pending_drag_id) += delta;
@@ -1189,6 +1208,9 @@ impl AgentWindowState {
                     response.refresh_sessions = true;
                 }
             });
+        if let Some(window) = &window {
+            self.maximize.observe_rect(window.response.rect);
+        }
         if !open {
             self.open = false;
         }

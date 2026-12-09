@@ -1184,8 +1184,10 @@ fn regression_diff_dialog_maximizes_and_restores_on_title_bar_double_click() {
     regression_double_click_at(&mut harness, title);
     let restored = harness.get_by_role(egui::accesskit::Role::Window).rect();
     assert!(
-        (restored.width() - before.width()).abs() < 1.0
-            && (restored.height() - before.height()).abs() < 1.0,
+        (restored.left() - before.left()).abs() < 1.0
+            && (restored.top() - before.top()).abs() < 1.0
+            && (restored.right() - before.right()).abs() < 1.0
+            && (restored.bottom() - before.bottom()).abs() < 1.0,
         "diff dialog did not restore: before={before:?} restored={restored:?}"
     );
 }

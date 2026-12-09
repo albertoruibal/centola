@@ -75,7 +75,7 @@ impl ConflictDialog {
             .default_size(default_size)
             .min_size(MIN_SIZE);
         if let Some(rect) = force_rect {
-            window = window.fixed_rect(rect);
+            window = window.fixed_rect(rect).constrain(false);
         }
         let window = window.show(ctx, |ui| {
             if maximized {
