@@ -521,7 +521,7 @@ pub fn compact_icon_button(
 /// even when the rest of the title bar is themed lightly.
 pub fn window_control(ui: &mut egui::Ui, icon: Icon, tooltip: &str, danger: bool) -> Response {
     let palette = active_palette(ui);
-    let (rect, response) = ui.allocate_exact_size(vec2(46.0, 30.0), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(vec2(52.0, 34.0), Sense::click());
     if response.hovered() || response.has_focus() {
         let fill = if danger {
             palette.danger
@@ -538,7 +538,7 @@ pub fn window_control(ui: &mut egui::Ui, icon: Icon, tooltip: &str, danger: bool
     } else {
         palette.text_muted
     };
-    let icon_rect = Rect::from_center_size(rect.center(), Vec2::splat(14.0));
+    let icon_rect = Rect::from_center_size(rect.center(), Vec2::splat(18.0));
     icons::paint(ui.painter(), icon_rect, icon, color);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tooltip));
     response.on_hover_text(tooltip)

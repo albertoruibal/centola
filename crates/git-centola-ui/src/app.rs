@@ -46,7 +46,7 @@ const REFRESH_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(1
 const ACTIVITY_POLL_SECONDS: f64 = 0.75;
 
 /// Height of the controls inside the combined title bar / toolbar row.
-const TITLE_BAR_CONTENT_HEIGHT: f32 = 30.0;
+const TITLE_BAR_CONTENT_HEIGHT: f32 = 34.0;
 /// Vertical padding around the combined title bar / toolbar row.
 const TITLE_BAR_VERTICAL_MARGIN: i8 = 5;
 /// Left inset reserved by macOS for the native traffic-light buttons.
