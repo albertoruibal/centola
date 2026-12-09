@@ -3,7 +3,7 @@
   <assemblyIdentity
     type="win32"
     name="dev.centola.Centola"
-    version="0.2.0.0"
+    version="0.3.0.0"
     processorArchitecture="*" />
   <description>Centola</description>
   <application xmlns="urn:schemas-microsoft-com:asm.v3">
