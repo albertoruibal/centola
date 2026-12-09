@@ -1,6 +1,6 @@
 use eframe::egui;
 
-use super::header_in;
+use super::{DialogMaximize, header_in_rect};
 use crate::widgets::diff::DiffViewer;
 
 const DEFAULT_SIZE: egui::Vec2 = egui::vec2(1100.0, 760.0);
@@ -14,6 +14,7 @@ pub struct DiffDialog {
     pub patch: String,
     pub viewer: DiffViewer,
     pub status: String,
+    pub maximize: DialogMaximize,
     just_opened: bool,
     opened_frame: Option<u64>,
 }
@@ -61,41 +62,52 @@ impl DiffDialog {
         let content = ctx.content_rect();
         let available = content.size() * 0.9;
         let default_size = egui::vec2(DEFAULT_SIZE.x.min(available.x), available.y).max(MIN_SIZE);
-        let window = egui::Window::new("diff-dialog")
+        self.maximize.toggle_on_title_double_click(ctx);
+        let force_rect = self.maximize.take_force_rect();
+        let maximized = self.maximize.is_maximized();
+        let mut window = egui::Window::new("diff-dialog")
             .id(egui::Id::unique("diff-dialog"))
             .title_bar(false)
             .collapsible(false)
             .movable(false)
-            .resizable(true)
+            .resizable(!maximized)
             .order(egui::Order::Foreground)
             .default_pos(content.center() - default_size * 0.5)
             .default_size(default_size)
-            .min_size(MIN_SIZE)
-            .show(ctx, |ui| {
-                let margin = ui.style().spacing.window_margin.top as f32;
-                close = header_in(ui, &self.path, &self.subtitle, margin);
-                if !self.status.is_empty() {
-                    ui.weak(&self.status);
-                }
-                ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
-                    ui.horizontal(|ui| {
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.button("Close").clicked() {
-                                close = true;
-                            }
-                        });
+            .min_size(MIN_SIZE);
+        if let Some(rect) = force_rect {
+            window = window.fixed_rect(rect);
+        }
+        let window = window.show(ctx, |ui| {
+            if maximized {
+                let size = ui.available_size();
+                ui.set_min_size(size);
+            }
+            let margin = ui.style().spacing.window_margin.top as f32;
+            let header = header_in_rect(ui, &self.path, &self.subtitle, margin);
+            close = header.close;
+            self.maximize.set_title_rect(header.title_rect);
+            if !self.status.is_empty() {
+                ui.weak(&self.status);
+            }
+            ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
+                ui.horizontal(|ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.button("Close").clicked() {
+                            close = true;
+                        }
                     });
-                    ui.add_space(8.0);
-                    let size = ui.available_size();
-                    ui.allocate_ui_with_layout(
-                        size,
-                        egui::Layout::top_down(egui::Align::Min),
-                        |ui| {
-                            self.viewer.show(ui, &self.patch, &self.path);
-                        },
-                    );
+                });
+                ui.add_space(8.0);
+                let size = ui.available_size();
+                ui.allocate_ui_with_layout(size, egui::Layout::top_down(egui::Align::Min), |ui| {
+                    self.viewer.show(ui, &self.patch, &self.path);
                 });
             });
+        });
+        if let Some(window) = &window {
+            self.maximize.observe_rect(window.response.rect);
+        }
         let resize_margin = ctx.global_style().visuals.resize_corner_size;
         let clicked_outside = !suppress_outside_click
             && window.is_some_and(|window| {

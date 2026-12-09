@@ -1,6 +1,6 @@
 use eframe::egui;
 
-use super::{DialogAction, header_in};
+use super::{DialogAction, DialogMaximize, header_in_rect};
 use crate::review::show_changes;
 use crate::widgets::diff::DiffViewer;
 
@@ -16,6 +16,7 @@ pub struct CompareDialog {
     pub selected_file: usize,
     pub viewer: DiffViewer,
     pub status: String,
+    pub maximize: DialogMaximize,
     just_opened: bool,
     opened_frame: Option<u64>,
 }
@@ -61,78 +62,90 @@ impl CompareDialog {
         let content = ctx.content_rect();
         let available = content.size() * 0.9;
         let default_size = egui::vec2(DEFAULT_SIZE.x.min(available.x), available.y).max(MIN_SIZE);
-        let window = egui::Window::new("compare-dialog")
+        self.maximize.toggle_on_title_double_click(ctx);
+        let force_rect = self.maximize.take_force_rect();
+        let maximized = self.maximize.is_maximized();
+        let mut window = egui::Window::new("compare-dialog")
             .id(egui::Id::unique("compare-dialog"))
             .title_bar(false)
             .collapsible(false)
             .movable(false)
-            .resizable(true)
+            .resizable(!maximized)
             .order(egui::Order::Foreground)
             .default_pos(content.center() - default_size * 0.5)
             .default_size(default_size)
-            .min_size(MIN_SIZE)
-            .show(ctx, |ui| {
-                let margin = ui.style().spacing.window_margin.top as f32;
-                close = header_in(
-                    ui,
-                    &format!("{} → {}", self.base, self.head),
-                    "Compare with this branch",
-                    margin,
-                );
-                if !self.status.is_empty() {
-                    ui.weak(&self.status);
-                }
-                ui.horizontal_wrapped(|ui| {
-                    if ai_available
-                        && ui
-                            .add_enabled(
-                                self.changes.is_some(),
-                                egui::Button::new((
-                                    crate::icons::agent_icon(16.0),
-                                    "Review with AI",
-                                ))
+            .min_size(MIN_SIZE);
+        if let Some(rect) = force_rect {
+            window = window.fixed_rect(rect);
+        }
+        let window = window.show(ctx, |ui| {
+            if maximized {
+                let size = ui.available_size();
+                ui.set_min_size(size);
+            }
+            let margin = ui.style().spacing.window_margin.top as f32;
+            let header = header_in_rect(
+                ui,
+                &format!("{} → {}", self.base, self.head),
+                "Compare with this branch",
+                margin,
+            );
+            close = header.close;
+            self.maximize.set_title_rect(header.title_rect);
+            if !self.status.is_empty() {
+                ui.weak(&self.status);
+            }
+            ui.horizontal_wrapped(|ui| {
+                if ai_available
+                    && ui
+                        .add_enabled(
+                            self.changes.is_some(),
+                            egui::Button::new((crate::icons::agent_icon(16.0), "Review with AI"))
                                 .gap(6.0),
-                            )
-                            .clicked()
-                    {
-                        actions.push(DialogAction::StartCompareReview {
-                            base: self.base.clone(),
-                            head: self.head.clone(),
-                        });
-                    }
-                    if let Some(compare) = self
-                        .changes
-                        .as_ref()
-                        .and_then(|changes| changes.compare.as_ref())
-                    {
-                        ui.weak(format!(
-                            "{:?} · {} ahead / {} behind",
-                            compare.mode, compare.ahead, compare.behind
-                        ));
-                    }
-                });
-                ui.add_space(6.0);
-                if let Some(changes) = &self.changes {
-                    let height = ui.available_height().max(160.0);
-                    show_changes(
-                        ui,
-                        changes,
-                        &mut self.selected_file,
-                        &mut self.viewer,
-                        height,
-                        "compare-dialog-files",
-                    );
-                } else {
-                    ui.weak("Loading changed files…");
-                }
-                ui.horizontal(|ui| {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button("Close").clicked() {
-                            close = true;
-                        }
+                        )
+                        .clicked()
+                {
+                    actions.push(DialogAction::StartCompareReview {
+                        base: self.base.clone(),
+                        head: self.head.clone(),
                     });
+                }
+                if let Some(compare) = self
+                    .changes
+                    .as_ref()
+                    .and_then(|changes| changes.compare.as_ref())
+                {
+                    ui.weak(format!(
+                        "{:?} · {} ahead / {} behind",
+                        compare.mode, compare.ahead, compare.behind
+                    ));
+                }
+            });
+            ui.add_space(6.0);
+            if let Some(changes) = &self.changes {
+                let height = ui.available_height().max(160.0);
+                show_changes(
+                    ui,
+                    changes,
+                    &mut self.selected_file,
+                    &mut self.viewer,
+                    height,
+                    "compare-dialog-files",
+                );
+            } else {
+                ui.weak("Loading changed files…");
+            }
+            ui.horizontal(|ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button("Close").clicked() {
+                        close = true;
+                    }
                 });
             });
+        });
+        if let Some(window) = &window {
+            self.maximize.observe_rect(window.response.rect);
+        }
         let resize_margin = ctx.global_style().visuals.resize_corner_size;
         let clicked_outside = !suppress_outside_click
             && window.is_some_and(|window| {

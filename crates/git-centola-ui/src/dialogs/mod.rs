@@ -196,12 +196,27 @@ pub fn header(ui: &mut egui::Ui, title: &str, subtitle: &str) -> bool {
 /// Like [`header`], but renders the subtitle at body size and color, so it
 /// matches the body rows below it (as in the model log).
 pub fn header_body(ui: &mut egui::Ui, title: &str, subtitle: &str) -> bool {
-    header_styled(ui, title, subtitle, f32::from(DIALOG_MARGIN), true)
+    header_styled(ui, title, subtitle, f32::from(DIALOG_MARGIN), true).close
 }
 
 /// Like [`header`], for dialogs whose frame uses a different inner margin.
 pub fn header_in(ui: &mut egui::Ui, title: &str, subtitle: &str, margin: f32) -> bool {
+    header_styled(ui, title, subtitle, margin, false).close
+}
+
+/// Like [`header_in`], but also reports the title-bar rectangle so resizable
+/// dialogs can react to double clicks on it (to maximize or restore).
+pub fn header_in_rect(ui: &mut egui::Ui, title: &str, subtitle: &str, margin: f32) -> DialogHeader {
     header_styled(ui, title, subtitle, margin, false)
+}
+
+/// A dialog header: whether the close button was clicked, plus the rectangle
+/// covering the title bar (everything in the header row except the close
+/// button).
+#[derive(Debug, Clone, Copy)]
+pub struct DialogHeader {
+    pub close: bool,
+    pub title_rect: egui::Rect,
 }
 
 fn header_styled(
@@ -210,16 +225,28 @@ fn header_styled(
     subtitle: &str,
     margin: f32,
     body_subtitle: bool,
-) -> bool {
+) -> DialogHeader {
     let mut close = false;
-    ui.horizontal(|ui| {
-        header_title_styled(ui, title, subtitle, body_subtitle);
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-            close = close_button_in(ui, margin);
-        });
-    });
+    let mut close_rect = None;
+    let response = ui
+        .horizontal(|ui| {
+            header_title_styled(ui, title, subtitle, body_subtitle);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+                let (clicked, rect) = close_button_in_rect(ui, margin);
+                close = clicked;
+                close_rect = Some(rect);
+            });
+        })
+        .response;
     ui.add_space(10.0);
-    close
+    let mut title_rect = egui::Rect::from_min_max(
+        egui::pos2(ui.max_rect().left(), response.rect.top()),
+        egui::pos2(ui.max_rect().right(), response.rect.bottom()),
+    );
+    if let Some(close_rect) = close_rect {
+        title_rect.max.x = title_rect.max.x.min(close_rect.left());
+    }
+    DialogHeader { close, title_rect }
 }
 
 /// Paints the dialog close button in the top-right corner, reaching into the
@@ -229,18 +256,85 @@ pub fn close_button(ui: &mut egui::Ui) -> bool {
 }
 
 fn close_button_in(ui: &mut egui::Ui, margin: f32) -> bool {
+    close_button_in_rect(ui, margin).0
+}
+
+fn close_button_in_rect(ui: &mut egui::Ui, margin: f32) -> (bool, egui::Rect) {
     let gap = (margin * 0.4).clamp(2.0, 8.0);
     let size = egui::vec2(30.0, 28.0);
     let top_right = ui.max_rect().right_top() + egui::vec2(margin - gap, -(margin - gap));
     let rect = egui::Rect::from_min_size(egui::pos2(top_right.x - size.x, top_right.y), size);
     let mut close_ui = ui.new_child(egui::UiBuilder::new().max_rect(rect));
-    crate::icons::button(
+    let clicked = crate::icons::button(
         &mut close_ui,
         crate::icons::Icon::Close,
         "Close dialog",
         true,
     )
-    .clicked()
+    .clicked();
+    (clicked, rect)
+}
+
+/// Remembers whether a resizable dialog is maximized and handles double clicks
+/// on its title bar.
+#[derive(Debug, Default)]
+pub struct DialogMaximize {
+    maximized: bool,
+    title_rect: Option<egui::Rect>,
+    last_rect: Option<egui::Rect>,
+    force_rect: Option<egui::Rect>,
+    restore_rect: Option<egui::Rect>,
+}
+
+impl DialogMaximize {
+    pub fn is_maximized(&self) -> bool {
+        self.maximized
+    }
+
+    /// Toggles maximize when the primary button is double clicked inside the
+    /// title bar recorded on the previous frame.
+    pub fn toggle_on_title_double_click(&mut self, ctx: &egui::Context) {
+        let (double_clicked, pointer) = ctx.input(|input| {
+            (
+                input
+                    .pointer
+                    .button_double_clicked(egui::PointerButton::Primary),
+                input.pointer.interact_pos(),
+            )
+        });
+        if !double_clicked {
+            return;
+        }
+        let (Some(pointer), Some(title_rect)) = (pointer, self.title_rect) else {
+            return;
+        };
+        if !title_rect.contains(pointer) {
+            return;
+        }
+        if self.maximized {
+            self.maximized = false;
+            self.force_rect = self.restore_rect.take();
+        } else {
+            self.maximized = true;
+            self.restore_rect = self.last_rect;
+            self.force_rect = Some(ctx.content_rect());
+        }
+    }
+
+    /// The rect the window must adopt this frame, if the state just changed.
+    pub fn take_force_rect(&mut self) -> Option<egui::Rect> {
+        self.force_rect.take()
+    }
+
+    /// Records the title-bar rectangle drawn this frame.
+    pub fn set_title_rect(&mut self, rect: egui::Rect) {
+        self.title_rect = Some(rect);
+    }
+
+    /// Records the window rectangle observed this frame.
+    pub fn observe_rect(&mut self, rect: egui::Rect) {
+        self.last_rect = Some(rect);
+    }
 }
 
 /// Like [`header`], but without the close button, for dialogs that place it

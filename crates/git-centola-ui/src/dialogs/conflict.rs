@@ -1,7 +1,7 @@
 use eframe::egui;
 use git_centola_types::{ConflictResolution, ConflictSides, OperationKind};
 
-use super::{DialogAction, header_in};
+use super::{DialogAction, DialogMaximize, header_in_rect};
 use crate::widgets::conflict::ConflictResolver;
 
 const DEFAULT_SIZE: egui::Vec2 = egui::vec2(1100.0, 760.0);
@@ -13,6 +13,7 @@ pub struct ConflictDialog {
     pub resolver: ConflictResolver,
     pub status: String,
     pub operation: Option<OperationKind>,
+    pub maximize: DialogMaximize,
     just_opened: bool,
     opened_frame: Option<u64>,
 }
@@ -60,90 +61,101 @@ impl ConflictDialog {
         let content = ctx.content_rect();
         let available = content.size() * 0.9;
         let default_size = egui::vec2(DEFAULT_SIZE.x.min(available.x), available.y).max(MIN_SIZE);
-        let window = egui::Window::new("conflict-dialog")
+        self.maximize.toggle_on_title_double_click(ctx);
+        let force_rect = self.maximize.take_force_rect();
+        let maximized = self.maximize.is_maximized();
+        let mut window = egui::Window::new("conflict-dialog")
             .id(egui::Id::unique("conflict-dialog"))
             .title_bar(false)
             .collapsible(false)
             .movable(false)
-            .resizable(true)
+            .resizable(!maximized)
             .order(egui::Order::Foreground)
             .default_pos(content.center() - default_size * 0.5)
             .default_size(default_size)
-            .min_size(MIN_SIZE)
-            .show(ctx, |ui| {
-                let margin = ui.style().spacing.window_margin.top as f32;
-                let subtitle = if self.resolver.binary {
-                    "Binary conflict".to_owned()
-                } else {
-                    format!("{} conflict block(s)", self.resolver.blocks.len())
-                };
-                close = header_in(ui, &self.resolver.path, &subtitle, margin);
-                if !self.status.is_empty() {
-                    ui.weak(&self.status);
-                }
-                ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
-                    ui.horizontal(|ui| {
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui
-                                .add_enabled(
-                                    !self.resolver.binary,
-                                    egui::Button::new("Save & mark resolved"),
+            .min_size(MIN_SIZE);
+        if let Some(rect) = force_rect {
+            window = window.fixed_rect(rect);
+        }
+        let window = window.show(ctx, |ui| {
+            if maximized {
+                let size = ui.available_size();
+                ui.set_min_size(size);
+            }
+            let margin = ui.style().spacing.window_margin.top as f32;
+            let subtitle = if self.resolver.binary {
+                "Binary conflict".to_owned()
+            } else {
+                format!("{} conflict block(s)", self.resolver.blocks.len())
+            };
+            let header = header_in_rect(ui, &self.resolver.path, &subtitle, margin);
+            close = header.close;
+            self.maximize.set_title_rect(header.title_rect);
+            if !self.status.is_empty() {
+                ui.weak(&self.status);
+            }
+            ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
+                ui.horizontal(|ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui
+                            .add_enabled(
+                                !self.resolver.binary,
+                                egui::Button::new("Save & mark resolved"),
+                            )
+                            .clicked()
+                        {
+                            actions.push(DialogAction::ResolveConflict {
+                                path: self.resolver.path.clone(),
+                                content: self.resolver.result.clone(),
+                            });
+                            self.open = false;
+                        }
+                        let path = self.resolver.path.clone();
+                        if ui.button("Use incoming file").clicked() {
+                            actions.push(DialogAction::ResolveSide {
+                                path: path.clone(),
+                                side: ConflictResolution::Theirs,
+                            });
+                            self.open = false;
+                        }
+                        if ui.button("Use current file").clicked() {
+                            actions.push(DialogAction::ResolveSide {
+                                path,
+                                side: ConflictResolution::Ours,
+                            });
+                            self.open = false;
+                        }
+                        if ai_available
+                            && ui
+                                .add(
+                                    egui::Button::new((
+                                        crate::icons::agent_icon(16.0),
+                                        "Fix with AI",
+                                    ))
+                                    .gap(6.0),
                                 )
                                 .clicked()
-                            {
-                                actions.push(DialogAction::ResolveConflict {
-                                    path: self.resolver.path.clone(),
-                                    content: self.resolver.result.clone(),
-                                });
-                                self.open = false;
-                            }
-                            let path = self.resolver.path.clone();
-                            if ui.button("Use incoming file").clicked() {
-                                actions.push(DialogAction::ResolveSide {
-                                    path: path.clone(),
-                                    side: ConflictResolution::Theirs,
-                                });
-                                self.open = false;
-                            }
-                            if ui.button("Use current file").clicked() {
-                                actions.push(DialogAction::ResolveSide {
-                                    path,
-                                    side: ConflictResolution::Ours,
-                                });
-                                self.open = false;
-                            }
-                            if ai_available
-                                && ui
-                                    .add(
-                                        egui::Button::new((
-                                            crate::icons::agent_icon(16.0),
-                                            "Fix with AI",
-                                        ))
-                                        .gap(6.0),
-                                    )
-                                    .clicked()
-                            {
-                                actions.push(DialogAction::ProposeConflictFix {
-                                    path: self.resolver.path.clone(),
-                                    provider_id: None,
-                                });
-                            }
-                            if ui.button("Close").clicked() {
-                                close = true;
-                            }
-                        });
+                        {
+                            actions.push(DialogAction::ProposeConflictFix {
+                                path: self.resolver.path.clone(),
+                                provider_id: None,
+                            });
+                        }
+                        if ui.button("Close").clicked() {
+                            close = true;
+                        }
                     });
-                    ui.add_space(8.0);
-                    let size = ui.available_size();
-                    ui.allocate_ui_with_layout(
-                        size,
-                        egui::Layout::top_down(egui::Align::Min),
-                        |ui| {
-                            self.resolver.show_body(ui, self.operation);
-                        },
-                    );
+                });
+                ui.add_space(8.0);
+                let size = ui.available_size();
+                ui.allocate_ui_with_layout(size, egui::Layout::top_down(egui::Align::Min), |ui| {
+                    self.resolver.show_body(ui, self.operation);
                 });
             });
+        });
+        if let Some(window) = &window {
+            self.maximize.observe_rect(window.response.rect);
+        }
         let resize_margin = ctx.global_style().visuals.resize_corner_size;
         let clicked_outside = !suppress_outside_click
             && window.is_some_and(|window| {
