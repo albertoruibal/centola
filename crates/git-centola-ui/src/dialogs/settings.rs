@@ -36,7 +36,6 @@ pub struct ProviderDraft {
     pub context_window: u32,
     pub max_tokens: u32,
     pub unlimited_tokens: bool,
-    pub temperature: f64,
     pub tool_result_chars: u32,
     pub unlimited_chars: bool,
 }
@@ -53,7 +52,6 @@ impl From<&PublicProvider> for ProviderDraft {
             context_window: provider.context_window,
             max_tokens: provider.max_tokens,
             unlimited_tokens: provider.max_tokens == 0,
-            temperature: provider.temperature,
             tool_result_chars: provider.tool_result_chars,
             unlimited_chars: provider.tool_result_chars == 0,
         }
@@ -72,7 +70,6 @@ impl Default for ProviderDraft {
             context_window: 8192,
             max_tokens: 1024,
             unlimited_tokens: false,
-            temperature: 0.1,
             tool_result_chars: 2048,
             unlimited_chars: false,
         }
@@ -261,7 +258,6 @@ impl SettingsDialog {
                 } else {
                     provider.max_tokens
                 }),
-                temperature: Some(provider.temperature),
                 tool_result_chars: Some(if provider.unlimited_chars {
                     0
                 } else {
@@ -581,13 +577,6 @@ impl SettingsDialog {
                             provider.tool_result_chars = from_k(chars_k, 2048);
                         }
                     });
-                    field_row(ui, "Temperature", |ui| {
-                        ui.add(
-                            egui::DragValue::new(&mut provider.temperature)
-                                .range(0.0..=2.0)
-                                .speed(0.05),
-                        );
-                    });
                 });
             });
         }
@@ -632,8 +621,7 @@ impl SettingsDialog {
              bigger than the server causes failed reviews, smaller just splits the diff into more \
              batches. Max tokens (K) caps each AI reply including any reasoning — 8 K is a \
              sensible default; Unlimited (0) lets a looping model run until the whole context is \
-             filled, which is how reviews stall. Temperature biases sampling: 0.2–0.4 keeps \
-             tool-calling reviews deterministic, reasoning models tolerate up to 0.6. Result \
+             filled, which is how reviews stall. Result \
              chars (K) limits how much of each tool output (file reads, git log) reaches the \
              model — 4 K is a good trade-off; Unlimited is capped at a quarter of the context.",
         );
@@ -983,7 +971,6 @@ mod tests {
             has_key: false,
             context_window: 8192,
             max_tokens: 0,
-            temperature: 0.1,
             tool_result_chars: 0,
         };
         let mut dialog = SettingsDialog::default();

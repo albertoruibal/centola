@@ -151,7 +151,6 @@ pub async fn propose(
         api_key,
         SYSTEM_PROMPT,
         &user,
-        provider.temperature,
         max_tokens,
         cancel,
     )

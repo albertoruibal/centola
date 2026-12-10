@@ -53,7 +53,6 @@ pub struct StoredProvider {
     pub api_key: String,
     pub context_window: u32,
     pub max_tokens: u32,
-    pub temperature: f64,
     pub tool_result_chars: u32,
 }
 
@@ -89,7 +88,6 @@ impl Default for StoredProvider {
             api_key: String::new(),
             context_window: 8192,
             max_tokens: 1024,
-            temperature: 0.1,
             tool_result_chars: 2048,
         }
     }
@@ -125,7 +123,6 @@ impl std::fmt::Debug for StoredProvider {
             .field("api_key", &REDACTED)
             .field("context_window", &self.context_window)
             .field("max_tokens", &self.max_tokens)
-            .field("temperature", &self.temperature)
             .field("tool_result_chars", &self.tool_result_chars)
             .finish()
     }
@@ -276,7 +273,6 @@ impl Settings {
                             512,
                         ),
                         max_tokens: incoming.max_tokens.unwrap_or(previous.max_tokens),
-                        temperature: incoming.temperature.unwrap_or(previous.temperature),
                         tool_result_chars: incoming
                             .tool_result_chars
                             .unwrap_or(previous.tool_result_chars),
@@ -401,7 +397,6 @@ impl Settings {
                         has_key: !provider.api_key.is_empty() || ai_key.is_some(),
                         context_window: provider.context_window,
                         max_tokens: provider.max_tokens,
-                        temperature: provider.temperature,
                         tool_result_chars: provider.tool_result_chars,
                     })
                     .collect(),

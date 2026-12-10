@@ -166,7 +166,6 @@ pub struct PublicProvider {
     pub has_key: bool,
     pub context_window: u32,
     pub max_tokens: u32,
-    pub temperature: f64,
     pub tool_result_chars: u32,
 }
 
@@ -322,8 +321,6 @@ pub struct ProviderPatch {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_tokens: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub temperature: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub tool_result_chars: Option<u32>,
 }
 
@@ -357,7 +354,6 @@ impl std::fmt::Debug for ProviderPatch {
             .field("api_key", &self.api_key.as_ref().map(|_| REDACTED))
             .field("context_window", &self.context_window)
             .field("max_tokens", &self.max_tokens)
-            .field("temperature", &self.temperature)
             .field("tool_result_chars", &self.tool_result_chars)
             .finish()
     }
@@ -422,7 +418,6 @@ mod tests {
             has_key: false,
             context_window: 8192,
             max_tokens: 1024,
-            temperature: 0.1,
             tool_result_chars: 2048,
         }
     }

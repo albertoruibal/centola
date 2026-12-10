@@ -160,7 +160,6 @@ pub async fn chat_completion_text(
     api_key: &str,
     system: &str,
     user: &str,
-    temperature: f64,
     max_tokens: Option<u32>,
     cancel: &CancellationToken,
 ) -> Result<String, BackendError> {
@@ -175,8 +174,7 @@ pub async fn chat_completion_text(
         "messages": [
             { "role": "system", "content": system },
             { "role": "user", "content": user }
-        ],
-        "temperature": temperature
+        ]
     });
     if let Some(max_tokens) = max_tokens {
         body["max_tokens"] = serde_json::json!(max_tokens);
@@ -274,7 +272,6 @@ pub async fn generate_commit_message(
         api_key,
         &build_commit_system_prompt(rule, include_history),
         &user,
-        provider.temperature.min(0.5),
         max_tokens,
         cancel,
     )
@@ -295,7 +292,6 @@ pub async fn test_provider(
             { "role": "system", "content": "Reply with the single word: ok" },
             { "role": "user", "content": "ping" }
         ],
-        "temperature": 0,
         "max_tokens": 16
     });
     let raw = request_json(

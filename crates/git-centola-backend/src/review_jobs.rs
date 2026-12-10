@@ -1825,7 +1825,6 @@ async fn run_batch(
             let mut request = json!({
                 "model": provider.model,
                 "messages": messages.iter().map(to_wire).collect::<Vec<_>>(),
-                "temperature": provider.temperature,
                 "tools": native_tools(),
                 "tool_choice": "auto",
             });
