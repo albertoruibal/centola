@@ -76,7 +76,9 @@ fn controls(state: ReviewJobState) -> (bool, bool, bool) {
     (
         harness.query_by_label("Pause").is_some(),
         harness.query_by_label("Resume").is_some(),
-        harness.query_by_label("Model log").is_some(),
+        harness
+            .query_by_label_contains(&format!("Review {state:?}"))
+            .is_some(),
     )
 }
 
@@ -102,7 +104,7 @@ fn session_controls_follow_the_review_state() {
 }
 
 #[test]
-fn footer_actions_trigger_the_active_session() {
+fn status_button_opens_the_model_log() {
     let mut window = AgentWindowState::default();
     window.add_session(AgentSession::with_job(
         RepoId(1),
@@ -126,19 +128,19 @@ fn footer_actions_trigger_the_active_session() {
         );
     harness.run_steps(2);
 
-    let model_log = harness.get_by_label("Model log");
+    let status = harness.get_by_label_contains("Review Done");
     let tab = harness
         .query_all_by_role(egui::accesskit::Role::Tab)
         .next()
         .expect("session tab")
         .rect();
     assert!(
-        model_log.rect().top() >= tab.bottom(),
-        "action should sit in the footer: action={:?} tab={tab:?}",
-        model_log.rect()
+        status.rect().top() >= tab.bottom(),
+        "status should sit in the header: status={:?} tab={tab:?}",
+        status.rect()
     );
 
-    model_log.click();
+    status.click();
     harness.run_steps(2);
     assert!(matches!(
         harness.state().2.session_actions.as_slice(),
@@ -166,13 +168,7 @@ fn footer_actions_follow_the_requested_order() {
         );
     harness.run_steps(2);
 
-    let order = [
-        "Checkout",
-        "Open in browser",
-        "Pause",
-        "Model log",
-        "Approve",
-    ];
+    let order = ["Checkout", "Open in browser", "Pause", "Approve"];
     let lefts: Vec<f32> = order
         .iter()
         .map(|label| harness.get_by_label(label).rect().left())
@@ -331,14 +327,20 @@ fn review_status_appears_in_the_header() {
             (window, DiffViewer::default()),
         );
     harness.run_steps(2);
-    let status = harness
-        .query_by_label_contains("Review Done · 1m05s")
-        .expect("review status")
+    let status = harness.get_by_label_contains("Review Done · 1m05s");
+    let tab = harness
+        .query_all_by_role(egui::accesskit::Role::Tab)
+        .next()
+        .expect("session tab")
         .rect();
-    let footer = harness.get_by_label("Model log").rect();
     assert!(
-        status.bottom() <= footer.top(),
-        "status should sit above the footer: status={status:?} footer={footer:?}"
+        status.rect().top() >= tab.bottom(),
+        "status should sit in the header: status={:?} tab={tab:?}",
+        status.rect()
+    );
+    assert!(
+        harness.query_by_label("Model log").is_none(),
+        "the footer model log button should be removed"
     );
 }
 

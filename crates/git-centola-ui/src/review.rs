@@ -655,7 +655,7 @@ impl AgentSession {
 
         // The footer is laid out right-to-left, so widgets are added from the
         // right edge leftwards. Add them in reverse of the visual order:
-        // Checkout · Open in browser · Pause/Resume · Model log · Approve.
+        // Checkout · Open in browser · Pause/Resume · Approve.
         if has_merge_request {
             let response = controls::secondary_icon_button(
                 ui,
@@ -672,16 +672,6 @@ impl AgentSession {
             }
         }
         if let Some(job) = &self.job {
-            let response = controls::secondary_icon_button(
-                ui,
-                crate::icons::Icon::Document,
-                "Model log",
-                "Open model log",
-                true,
-            );
-            if response.clicked() {
-                actions.push(ReviewAction::OpenLog(Box::new(job.clone())));
-            }
             let toggle = match job.state {
                 ReviewJobState::Running => Some((
                     crate::icons::Icon::Pause,
@@ -823,7 +813,18 @@ impl AgentSession {
                     );
                 }
                 if let Some(status) = &status {
-                    ui.label(status);
+                    let response = crate::widgets::controls::secondary_icon_button(
+                        ui,
+                        crate::icons::Icon::Document,
+                        status,
+                        "Open model log",
+                        true,
+                    );
+                    if response.clicked()
+                        && let Some(job) = &self.job
+                    {
+                        actions.push(ReviewAction::OpenLog(Box::new(job.clone())));
+                    }
                 }
             },
         );
