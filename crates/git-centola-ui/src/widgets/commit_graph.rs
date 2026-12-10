@@ -650,7 +650,7 @@ impl CommitGraph {
                     response.on_hover_text("Review pending changes");
                 }
                 GraphNodeKind::Operation => {
-                    paint_pseudo_row(ui, rect, row, palette.warning, true);
+                    paint_pseudo_row(ui, rect, row, ref_width, graph_width, palette.warning);
                     let mut menu_action = None;
                     theme::context_menu(&response, |ui| {
                         theme::menu_title(ui, format!("Operation {}", row.label));
@@ -1328,25 +1328,24 @@ fn paint_pseudo_row(
     ui: &mut egui::Ui,
     rect: Rect,
     row: &GraphRow,
+    ref_width: f32,
+    graph_width: f32,
     color: Color32,
-    operation: bool,
 ) {
     let painter = ui.painter();
     painter.rect_filled(rect, 2.0, color.gamma_multiply(0.08));
-    let icon_center = pos2(rect.left() + 18.0, rect.center().y);
-    if operation {
-        painter.circle_stroke(icon_center, 6.0, Stroke::new(2.0, color));
-        painter.circle_filled(icon_center, 2.0, color);
-    } else {
-        painter.rect_stroke(
-            Rect::from_center_size(icon_center, vec2(10.0, 10.0)),
-            2.0,
-            Stroke::new(1.6, color),
-            egui::StrokeKind::Inside,
-        );
-    }
-    painter.text(
-        pos2(rect.left() + 34.0, rect.center().y),
+
+    let graph_left = rect.left() + ref_width;
+    let content_left = graph_left + graph_width + 4.0;
+    let icon_center = pos2(content_left + 9.0, rect.center().y);
+    painter.circle_stroke(icon_center, 6.0, Stroke::new(2.0, color));
+    painter.circle_filled(icon_center, 2.0, color);
+    let text_clip = Rect::from_min_max(
+        pos2(content_left + 24.0, rect.top()),
+        pos2(rect.right() - 4.0, rect.bottom()),
+    );
+    painter.with_clip_rect(text_clip).text(
+        pos2(content_left + 24.0, rect.center().y),
         Align2::LEFT_CENTER,
         &row.label,
         FontId::monospace(12.0),
