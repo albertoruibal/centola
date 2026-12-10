@@ -1533,12 +1533,16 @@ fn merge_requests_panel_renders_table_headers() {
         );
     harness.run();
 
-    for header in ["MR", "Title", "Author", "State", "Approvals", "AI review"] {
+    for header in ["MR", "Title", "Author", "State", "AI review"] {
         assert!(
             harness.query_by_label(header).is_some(),
             "missing header {header}"
         );
     }
+    assert!(
+        harness.query_by_label("Approvals").is_none(),
+        "the approvals column should not have a header label"
+    );
 
     let title = harness
         .query_by_label("A title that is long enough to be ellipsized in the sidebar")

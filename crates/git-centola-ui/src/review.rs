@@ -203,11 +203,11 @@ fn merge_requests_header(ui: &mut egui::Ui, columns: &MergeRequestColumns, heigh
         ("Author", columns.author),
         ("Title", columns.title),
         ("State", columns.state),
-        ("Approvals", columns.approvals),
     ];
     if let Some(review) = columns.review {
         cells.push(("AI review", review));
     }
+    cells.push(("", columns.approvals));
     let response = table_row(ui, height, false, false, egui::Sense::hover(), |row| {
         for (label, width) in cells {
             table_cell(row, width, height, egui::RichText::new(label).strong());
@@ -416,17 +416,6 @@ impl MergeRequestsState {
                                     row_height,
                                     egui::RichText::new(request.state.as_str()),
                                 );
-                                let (approval_text, approval_color, approval_hover) =
-                                    approval_cell(request, palette);
-                                let approval_response = table_cell(
-                                    row,
-                                    columns.approvals,
-                                    row_height,
-                                    egui::RichText::new(approval_text).color(approval_color),
-                                );
-                                if let Some(approval_hover) = approval_hover {
-                                    approval_response.on_hover_text(approval_hover);
-                                }
                                 if let Some(review_width) = columns.review {
                                     let (review_text, review_color, review_hover) =
                                         match &reviews[index] {
@@ -444,6 +433,17 @@ impl MergeRequestsState {
                                     if let Some(review_hover) = review_hover {
                                         review_response.on_hover_text(review_hover);
                                     }
+                                }
+                                let (approval_text, approval_color, approval_hover) =
+                                    approval_cell(request, palette);
+                                let approval_response = table_cell(
+                                    row,
+                                    columns.approvals,
+                                    row_height,
+                                    egui::RichText::new(approval_text).color(approval_color),
+                                );
+                                if let Some(approval_hover) = approval_hover {
+                                    approval_response.on_hover_text(approval_hover);
                                 }
                             },
                         );
