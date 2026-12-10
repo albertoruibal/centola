@@ -208,6 +208,15 @@ pub fn pick_repository_folder() -> Option<PathBuf> {
         .pick_folder()
 }
 
+/// Open a native save dialog for exporting a model log.
+pub fn save_model_log(default_name: &str) -> Option<PathBuf> {
+    rfd::FileDialog::new()
+        .set_title("Save model log")
+        .set_file_name(default_name)
+        .add_filter("JSON", &["json"])
+        .save_file()
+}
+
 /// Whether a link may be handed to the operating system.
 ///
 /// Only the schemes Centola actually produces are accepted, so a malformed

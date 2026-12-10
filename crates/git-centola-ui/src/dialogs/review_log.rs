@@ -3,6 +3,7 @@ use git_centola_types::{RepoId, ReviewJob, ReviewJobState, ReviewPromptStep, Rev
 
 use super::review_step::{ReviewStepContent, ReviewStepDialog};
 use super::{DialogAction, header_body};
+use crate::review::format_duration_ms;
 
 #[derive(Debug, Default)]
 pub struct ReviewLogDialog {
@@ -70,6 +71,14 @@ impl ReviewLogDialog {
         self.viewer.fail(message);
     }
 
+    pub fn exported(&mut self, path: &std::path::Path, bytes: u64) {
+        self.status = format!("Saved model log ({bytes} bytes) to {}", path.display());
+    }
+
+    pub fn fail_export(&mut self, message: impl Into<String>) {
+        self.status = message.into();
+    }
+
     pub fn show(&mut self, ctx: &egui::Context) -> Vec<DialogAction> {
         if !self.open {
             return Vec::new();
@@ -103,6 +112,13 @@ impl ReviewLogDialog {
                     if let Some(rate) = tokens_per_second(output_tokens, job.llm_duration_ms) {
                         subtitle.push_str(&format!(" · {rate:.1} tok/s"));
                     }
+                    let total_duration_ms = total_duration_ms(job);
+                    if total_duration_ms > 0 {
+                        subtitle.push_str(&format!(
+                            " · total {}",
+                            format_duration_ms(total_duration_ms)
+                        ));
+                    }
                     subtitle
                 })
                 .unwrap_or_default();
@@ -135,6 +151,18 @@ impl ReviewLogDialog {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.button("Close").clicked() {
                     close = true;
+                }
+                if ui
+                    .button("Download")
+                    .on_hover_text(
+                        "Save the full model log as JSON so another model can diagnose it",
+                    )
+                    .clicked()
+                {
+                    actions.push(DialogAction::ExportReviewLog {
+                        job_id: job.id.clone(),
+                        suggested_name: export_file_name(job),
+                    });
                 }
             });
         });
@@ -415,6 +443,35 @@ fn open_step(
     });
 }
 
+/// Default file name for an exported model log. Job ids are generated, but
+/// sanitize anyway so a hand-edited session cannot inject path separators.
+fn export_file_name(job: &ReviewJob) -> String {
+    let id: String = job
+        .id
+        .chars()
+        .map(|character| {
+            if character.is_ascii_alphanumeric() || matches!(character, '-' | '_') {
+                character
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    if id.is_empty() {
+        "centola-model-log.json".to_owned()
+    } else {
+        format!("centola-model-log-{id}.json")
+    }
+}
+
+fn total_duration_ms(job: &ReviewJob) -> u64 {
+    job.prompts
+        .iter()
+        .map(|prompt| prompt.duration_ms)
+        .chain(job.trace.iter().map(|trace| trace.duration_ms))
+        .fold(0u64, u64::saturating_add)
+}
+
 fn tokens_per_second(tokens: u64, duration_ms: u64) -> Option<f64> {
     if tokens == 0 || duration_ms == 0 {
         return None;
@@ -422,26 +479,45 @@ fn tokens_per_second(tokens: u64, duration_ms: u64) -> Option<f64> {
     Some(tokens as f64 / (duration_ms as f64 / 1000.0))
 }
 
-/// Compact duration that always fits the Time column.
-fn format_duration_ms(duration_ms: u64) -> String {
-    if duration_ms == 0 {
-        return String::new();
-    }
-    if duration_ms < 1000 {
-        return format!("{duration_ms} ms");
-    }
-    let seconds = duration_ms as f64 / 1000.0;
-    if seconds < 60.0 {
-        return format!("{seconds:.1}s");
-    }
-    let total = duration_ms / 1000;
-    let minutes = total / 60;
-    let seconds = total % 60;
-    if minutes < 60 {
-        format!("{minutes}m{seconds:02}s")
-    } else {
-        format!("{}h{:02}m", minutes / 60, minutes % 60)
-    }
+/// Draw the function name with the value of its first argument beside it so a
+/// tool call is identifiable without opening its input.
+fn show_trace_kind(row: &mut egui::Ui, width: f32, height: f32, trace: &ReviewTraceStep) {
+    row.allocate_ui_with_layout(
+        egui::vec2(width, height),
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            ui.set_min_size(egui::vec2(width, height));
+            ui.spacing_mut().item_spacing.x = 6.0;
+            ui.add(
+                egui::Label::new(egui::RichText::new(&trace.tool).strong())
+                    .truncate()
+                    .selectable(false),
+            );
+            if let Some(argument) = first_argument_value(&trace.args) {
+                ui.add(
+                    egui::Label::new(egui::RichText::new(argument).weak())
+                        .truncate()
+                        .selectable(false),
+                );
+            }
+        },
+    );
+}
+
+/// Render the first argument's value on one line. Objects keep insertion order
+/// only when serde_json preserves it, so this is the first key the map yields.
+fn first_argument_value(args: &serde_json::Value) -> Option<String> {
+    let value = match args {
+        serde_json::Value::Object(args) => args.values().next()?,
+        value => value,
+    };
+    let text = match value {
+        serde_json::Value::String(text) => text.clone(),
+        serde_json::Value::Null => return None,
+        value => value.to_string(),
+    };
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if text.is_empty() { None } else { Some(text) }
 }
 
 fn show_trace(
@@ -465,12 +541,7 @@ fn show_trace(
             // Tool calls belong to the model step directly above them; leave the
             // step/batch field empty instead of repeating it on every call.
             crate::review::table_cell(row, columns.step, row_height, egui::RichText::new(""));
-            crate::review::table_cell(
-                row,
-                columns.kind,
-                row_height,
-                egui::RichText::new(&trace.tool).strong(),
-            );
+            show_trace_kind(row, columns.kind, row_height, trace);
             crate::review::table_cell_right(
                 row,
                 columns.input,
@@ -511,4 +582,100 @@ fn show_trace(
             crate::review::table_cell(row, columns.resume, row_height, egui::RichText::new(""));
         },
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn job(id: &str) -> ReviewJob {
+        ReviewJob {
+            id: id.to_owned(),
+            state: ReviewJobState::Error,
+            batch_index: 1,
+            batch_total: 1,
+            batch_step: 0,
+            trace: Vec::new(),
+            prompts: Vec::new(),
+            llm_duration_ms: 0,
+            comments: Vec::new(),
+            error: None,
+            stalled_batch: None,
+        }
+    }
+
+    #[test]
+    fn export_file_name_sanitizes_the_job_id() {
+        assert_eq!(
+            export_file_name(&job("abc-123")),
+            "centola-model-log-abc-123.json"
+        );
+        let sanitized = export_file_name(&job("../etc/passwd"));
+        assert!(!sanitized.contains('/'));
+        assert!(sanitized.ends_with(".json"));
+        assert_eq!(export_file_name(&job("")), "centola-model-log.json");
+    }
+
+    #[test]
+    fn first_argument_value_prefers_the_first_object_field() {
+        assert_eq!(
+            first_argument_value(&serde_json::json!({ "path": "src/lib.rs", "startLine": 3 })),
+            Some("src/lib.rs".to_owned())
+        );
+        assert_eq!(
+            first_argument_value(&serde_json::json!({ "body": "line one\nline two" })),
+            Some("line one line two".to_owned())
+        );
+        assert_eq!(first_argument_value(&serde_json::json!({})), None);
+        assert_eq!(first_argument_value(&serde_json::json!(null)), None);
+    }
+
+    #[test]
+    fn total_duration_sums_prompts_and_tool_calls() {
+        let mut job = job("abc");
+        job.prompts.push(ReviewPromptStep {
+            batch_index: 1,
+            step: 1,
+            text: String::new(),
+            chars: 0,
+            truncated: false,
+            duration_ms: 1500,
+            prompt_tokens: None,
+            completion_tokens: None,
+            usage_estimated: false,
+            nudges: 0,
+            segments: Vec::new(),
+        });
+        job.prompts.push(ReviewPromptStep {
+            batch_index: 1,
+            step: 2,
+            text: String::new(),
+            chars: 0,
+            truncated: false,
+            duration_ms: 2500,
+            prompt_tokens: None,
+            completion_tokens: None,
+            usage_estimated: false,
+            nudges: 0,
+            segments: Vec::new(),
+        });
+        job.trace.push(ReviewTraceStep {
+            batch_index: 1,
+            step: 3,
+            tool: "read_file".to_owned(),
+            args: serde_json::json!({}),
+            result_summary: String::new(),
+            result: String::new(),
+            duration_ms: 500,
+        });
+        assert_eq!(total_duration_ms(&job), 4500);
+    }
+
+    #[test]
+    fn exported_sets_a_status_message() {
+        let mut dialog = ReviewLogDialog::default();
+        dialog.exported(std::path::Path::new("/tmp/log.json"), 42);
+        assert!(dialog.status.contains("/tmp/log.json"));
+        assert!(dialog.status.contains("42"));
+    }
 }

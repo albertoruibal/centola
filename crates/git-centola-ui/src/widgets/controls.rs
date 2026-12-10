@@ -34,6 +34,58 @@ pub fn secondary_button(ui: &mut egui::Ui, text: impl Into<String>) -> Response 
     )
 }
 
+/// A secondary dialog button with a leading icon.
+pub fn secondary_icon_button(
+    ui: &mut egui::Ui,
+    icon: Icon,
+    label: &str,
+    tooltip: &str,
+    enabled: bool,
+) -> Response {
+    let palette = active_palette(ui);
+    let font = control_font();
+    let text_color = if enabled {
+        palette.text
+    } else {
+        palette.text_faint
+    };
+    let galley = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), font, text_color);
+    let icon_size = 14.0;
+    let padding = 10.0;
+    let gap = 6.0;
+    let size = vec2(padding * 2.0 + icon_size + gap + galley.size().x, 28.0);
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, response) = ui.allocate_exact_size(size, sense);
+    let hovered = enabled && (response.hovered() || response.has_focus());
+    let fill = if hovered {
+        palette.control_hover()
+    } else {
+        palette.control()
+    };
+    ui.painter().rect_filled(rect, CornerRadius::same(6), fill);
+    let icon_rect = Rect::from_center_size(
+        pos2(rect.left() + padding + icon_size / 2.0, rect.center().y),
+        Vec2::splat(icon_size),
+    );
+    icons::paint(ui.painter(), icon_rect, icon, text_color);
+    ui.painter().galley(
+        pos2(
+            rect.left() + padding + icon_size + gap,
+            rect.center().y - galley.size().y / 2.0,
+        ),
+        galley,
+        text_color,
+    );
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
+    response.on_hover_text(tooltip)
+}
+
 pub fn danger_button(ui: &mut egui::Ui, text: impl Into<String>) -> Response {
     let palette = active_palette(ui);
     ui.add(

@@ -7,8 +7,8 @@ use eframe::egui;
 use egui_dock::{AllowedSplits, DockArea, DockState, TabViewer};
 use git_centola_backend::{AppPaths, Backend, RepoWatcher, Settings, Theme, run_dispatcher};
 use git_centola_types::{
-    Command, CommandEnvelope, CommandKind, Event, RefKind, RepoId, RequestId, ResetMode,
-    ReviewChanges, SettingsPatch, StashEntry, UiSettingsPatch, WorktreeInfo,
+    Command, CommandEnvelope, CommandKind, ConflictResolution, Event, RefKind, RepoId, RequestId,
+    ResetMode, ReviewChanges, SettingsPatch, StashEntry, UiSettingsPatch, WorktreeInfo,
 };
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
@@ -34,7 +34,7 @@ use crate::widgets::commit_graph::{
 use crate::widgets::controls;
 use crate::widgets::diff::{
     ChangeCounts, DiffView, DiffViewer, change_count_job_fitted, change_count_widths,
-    ellipsize_left, shared_layout, store_layout,
+    ellipsize_left, file_path_job_fitted, shared_layout, store_layout,
 };
 use crate::widgets::terminal::TerminalSession;
 use crate::workspace::{
@@ -213,6 +213,7 @@ fn pending_action_label(command: &Command) -> Option<String> {
         }
         Command::Push { remote, branch, .. } => format!("pushing {branch} to {remote}"),
         Command::Pull { remote, branch, .. } => format!("pulling {branch} from {remote}"),
+        Command::Fetch { .. } => "fetching remote branches".to_owned(),
         Command::Commit { .. } => "committing".to_owned(),
         Command::MergeBranch { branch, .. } => format!("merging {branch}"),
         Command::Rebase { upstream, .. } => format!("rebasing onto {upstream}"),
@@ -257,6 +258,11 @@ enum UiAction {
     SkipOperation,
     AbortOperation,
     LoadConflictSides(String),
+    ResolveConflictSide {
+        path: String,
+        side: ConflictResolution,
+    },
+    ProposeConflictFix(String),
     CheckoutBranch {
         name: String,
         remote: bool,
@@ -606,6 +612,15 @@ impl CentolaApp {
         }
     }
 
+    /// Reload the local view immediately, then fetch every remote so all
+    /// remote-tracking branches (and deletions) reach the graph.
+    fn fetch_and_refresh(&mut self) {
+        self.refresh();
+        if let Some(repo) = self.repo_id() {
+            self.send(Command::Fetch { repo });
+        }
+    }
+
     fn refresh(&mut self) {
         let now = std::time::Instant::now();
         if self
@@ -818,6 +833,7 @@ impl CentolaApp {
             PendingTarget::MergeRequests { tab } | PendingTarget::MergeRequestStart { tab, .. } => {
                 if let Some(tab) = self.workspace.tabs_mut().get_mut(tab) {
                     tab.merge_requests.loading = false;
+                    tab.merge_requests.sessions_loading = false;
                     tab.merge_requests.status = message.to_owned();
                 }
             }
@@ -913,6 +929,11 @@ impl CentolaApp {
                 _ => {}
             },
             R::ReviewSessions { sessions } => {
+                if let Some(PendingTarget::MergeRequests { tab }) = target.as_ref()
+                    && let Some(tab) = self.workspace.tabs_mut().get_mut(*tab)
+                {
+                    tab.merge_requests.handle_result(result);
+                }
                 if let Some(PendingTarget::AgentSessions { repo }) = target.as_ref()
                     && self
                         .agent
@@ -1035,12 +1056,26 @@ impl CentolaApp {
         self.state.repo.as_ref().map(|repo| repo.id)
     }
 
-    fn pending_changes(&self) -> usize {
+    fn pending_files(&self) -> Vec<&git_centola_types::StatusFile> {
+        if !self.state.conflicts.is_empty() {
+            return Vec::new();
+        }
         self.state
             .status
             .as_ref()
             .filter(|status| !status.clean)
-            .map_or(0, |status| status.files.len())
+            .map(|status| {
+                status
+                    .files
+                    .iter()
+                    .filter(|file| !file.status.is_unmerged())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    fn pending_changes(&self) -> usize {
+        self.pending_files().len()
     }
 
     fn in_flight_action(&self) -> Option<String> {
@@ -1322,9 +1357,9 @@ impl CentolaApp {
         self.persist_workspace();
     }
 
-    fn open_agent(&mut self) {
+    fn toggle_agent(&mut self) {
         if self.ai_available {
-            self.agent.open = true;
+            self.agent.open = !self.agent.open;
         }
     }
 
@@ -1699,6 +1734,37 @@ impl CentolaApp {
         }
     }
 
+    fn conflict_menu(&mut self, ui: &mut egui::Ui, path: &str, actions: &mut Vec<UiAction>) {
+        theme::menu_title(ui, format!("Conflict {path}"));
+        if ui.button("Open resolver…").clicked() {
+            actions.push(UiAction::LoadConflictSides(path.to_owned()));
+            ui.close();
+        }
+        if ui.button("Use current file").clicked() {
+            actions.push(UiAction::ResolveConflictSide {
+                path: path.to_owned(),
+                side: ConflictResolution::Ours,
+            });
+            ui.close();
+        }
+        if ui.button("Use incoming file").clicked() {
+            actions.push(UiAction::ResolveConflictSide {
+                path: path.to_owned(),
+                side: ConflictResolution::Theirs,
+            });
+            ui.close();
+        }
+        if self.ai_available && ui.button("Fix with AI…").clicked() {
+            actions.push(UiAction::ProposeConflictFix(path.to_owned()));
+            ui.close();
+        }
+        ui.add_space(8.0);
+        if ui.button("Copy path").clicked() {
+            ui.ctx().copy_text(path.to_owned());
+            ui.close();
+        }
+    }
+
     fn open_settings(&mut self) {
         self.dialogs.settings.start(self.theme);
         self.send(Command::GetSettings);
@@ -1957,6 +2023,17 @@ impl CentolaApp {
                             job_id,
                             index: index as u32,
                         });
+                    }
+                }
+                DialogAction::ExportReviewLog {
+                    job_id,
+                    suggested_name,
+                } => {
+                    let repo = self.dialogs.review_log.repo().or(repo);
+                    if let Some(repo) = repo
+                        && let Some(path) = host::save_model_log(&suggested_name)
+                    {
+                        self.send(Command::ExportReviewLog { repo, job_id, path });
                     }
                 }
                 DialogAction::ResumeReviewAtStep { job_id, index } => {
@@ -2252,7 +2329,7 @@ impl CentolaApp {
                             "Axente Centola"
                         };
                         if icons::agent_button(ui, review_running, agent_tooltip).clicked() {
-                            self.open_agent();
+                            self.toggle_agent();
                         }
                         ui.add_space(8.0);
                     }
@@ -2273,7 +2350,7 @@ impl CentolaApp {
         }
 
         if refresh {
-            self.refresh();
+            self.fetch_and_refresh();
         }
         if push && let Some(repo) = self.repo_id() {
             self.push_branch(repo, "origin".to_owned(), self.branch(), false);
@@ -2599,7 +2676,8 @@ impl CentolaApp {
         }
         let commits = filter_commits(&self.state.commits, &self.state.search);
         let pending_changes = self.pending_changes();
-        if commits.is_empty() && pending_changes == 0 {
+        let conflict_count = self.state.conflicts.len();
+        if commits.is_empty() && pending_changes == 0 && conflict_count == 0 {
             ui.label(if self.state.search.is_empty() {
                 "No commits."
             } else {
@@ -2637,7 +2715,7 @@ impl CentolaApp {
                     commits.as_ref(),
                     operation,
                     &self.state.stashes,
-                    self.state.conflicts.len(),
+                    conflict_count,
                     head_anchor.as_deref(),
                     pending_changes,
                 ),
@@ -3018,11 +3096,10 @@ impl CentolaApp {
             .and_then(|status| status.operation);
         let conflicts = self.state.conflicts.clone();
         let pending_files = self
-            .state
-            .status
-            .as_ref()
-            .map(|status| status.files.clone())
-            .unwrap_or_default();
+            .pending_files()
+            .into_iter()
+            .cloned()
+            .collect::<Vec<_>>();
         let details = self.state.commit_details.clone();
         let stash = self.selected_stash();
         let diff_path = self.state.diff_path.clone();
@@ -3111,25 +3188,44 @@ impl CentolaApp {
                 )
                 .selectable(false),
             );
+            let font = egui::FontId::new(
+                egui::TextStyle::Body.resolve(ui.style()).size,
+                egui::FontFamily::Monospace,
+            );
+            let base = ui.visuals().text_color();
             for conflict in &conflicts {
-                ui.horizontal(|ui| {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let mut open_from_file = false;
+                let mut open_from_button = false;
+                let (file_response, _) = egui::Sides::new().shrink_left().truncate().show(
+                    ui,
+                    |ui| {
+                        let prefix =
+                            format!("{}{}  ", conflict.status.index, conflict.status.worktree);
+                        let job = file_path_job_fitted(ui, &conflict.path, &prefix, &font, base);
+                        let response = ui
+                            .add(egui::Button::selectable(false, job).truncate())
+                            .on_hover_text("Resolve this conflict in the merge conflict dialog");
+                        if response.clicked() {
+                            open_from_file = true;
+                        }
+                        response
+                    },
+                    |ui| {
                         if ui
-                            .small_button("Resolve…")
+                            .button("Resolve…")
                             .on_hover_text("Resolve this conflict in the merge conflict dialog")
                             .clicked()
                         {
-                            actions.push(UiAction::LoadConflictSides(conflict.path.clone()));
+                            open_from_button = true;
                         }
-                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                            ui.add(
-                                egui::Label::new(egui::RichText::new(&conflict.path).monospace())
-                                    .truncate()
-                                    .selectable(false),
-                            );
-                        });
-                    });
+                    },
+                );
+                theme::context_menu(&file_response, |ui| {
+                    self.conflict_menu(ui, &conflict.path, &mut actions);
                 });
+                if open_from_file || open_from_button {
+                    actions.push(UiAction::LoadConflictSides(conflict.path.clone()));
+                }
             }
         }
 
@@ -3772,11 +3868,24 @@ impl CentolaApp {
         if needs_load {
             state.loading = true;
         }
+        let needs_sessions = self.ai_available
+            && repo.is_some()
+            && !state.sessions_loaded
+            && !state.sessions_loading;
+        if needs_sessions {
+            state.sessions_loading = true;
+        }
         let actions = state.show(ui, self.ai_available);
         self.workspace.tabs_mut()[tab_index].merge_requests = state;
         if needs_load && let Some(repo) = repo {
             self.send_with(
                 Command::ListReviewRequests { repo },
+                Some(PendingTarget::MergeRequests { tab: tab_index }),
+            );
+        }
+        if needs_sessions && let Some(repo) = repo {
+            self.send_with(
+                Command::ListReviewSessions { repo },
                 Some(PendingTarget::MergeRequests { tab: tab_index }),
             );
         }
@@ -3798,6 +3907,12 @@ impl CentolaApp {
                         Command::ListReviewRequests { repo },
                         Some(PendingTarget::MergeRequests { tab: tab_index }),
                     );
+                    if self.ai_available {
+                        self.send_with(
+                            Command::ListReviewSessions { repo },
+                            Some(PendingTarget::MergeRequests { tab: tab_index }),
+                        );
+                    }
                 }
                 MergeRequestAction::Review(iid) => {
                     if !self.ai_available {
@@ -4058,6 +4173,19 @@ impl CentolaApp {
                 }
                 UiAction::LoadConflictSides(path) => {
                     self.open_conflict(path);
+                }
+                UiAction::ResolveConflictSide { path, side } => {
+                    self.send(Command::ResolveConflictSide { repo, path, side });
+                }
+                UiAction::ProposeConflictFix(path) => {
+                    if self.ai_available {
+                        self.dialogs.ai_conflict.start(path.clone());
+                        self.send(Command::ProposeConflictFix {
+                            repo,
+                            path,
+                            provider_id: None,
+                        });
+                    }
                 }
                 UiAction::CheckoutBranch { name, remote } => {
                     self.send(Command::CheckoutBranch {
@@ -5184,6 +5312,113 @@ mod tests {
     }
 
     #[test]
+    fn conflicted_files_are_not_counted_as_pending_changes() {
+        use crate::widgets::commit_graph::GraphNodeKind;
+        use egui_kittest::Harness;
+
+        let mut workspace = Workspace::default();
+        workspace.open_repo(repo("/tmp/one", 1));
+        workspace.set_active(0);
+        let (mut app, _commands) = app_with_workspace(workspace);
+        app.state.repo = Some(repo("/tmp/one", 1));
+        app.state.commits = vec![commit("aaaaaaa")];
+        app.state.history_loaded = true;
+        app.state.history_exhausted = true;
+        app.state.conflicts = vec![git_centola_types::ConflictEntry {
+            path: "src/a.rs".to_owned(),
+            status: git_centola_types::StatusEntry {
+                index: 'U',
+                worktree: 'U',
+            },
+        }];
+        app.state.status = Some(git_centola_types::RepoStatus {
+            clean: false,
+            files: vec![
+                git_centola_types::StatusFile {
+                    path: "src/a.rs".to_owned(),
+                    old_path: None,
+                    status: git_centola_types::StatusEntry {
+                        index: 'U',
+                        worktree: 'U',
+                    },
+                    additions: 0,
+                    deletions: 0,
+                    binary: false,
+                },
+                git_centola_types::StatusFile {
+                    path: "src/b.rs".to_owned(),
+                    old_path: None,
+                    status: git_centola_types::StatusEntry {
+                        index: 'A',
+                        worktree: ' ',
+                    },
+                    additions: 1,
+                    deletions: 0,
+                    binary: false,
+                },
+            ],
+            ..git_centola_types::RepoStatus::default()
+        });
+        app.state.history_revision = app.state.history_revision.wrapping_add(1);
+
+        let mut harness = Harness::builder()
+            .with_size([420.0, 300.0])
+            .allow_missing_glyphs()
+            .with_accessibility_check(false)
+            .build_ui_state(|ui, app: &mut CentolaApp| app.history_panel(ui), app);
+        harness.run();
+
+        let rows = &harness
+            .state()
+            .history_layout
+            .as_ref()
+            .expect("history layout")
+            .layout
+            .rows;
+        assert!(rows.iter().any(|row| row.kind == GraphNodeKind::Conflict));
+        assert!(
+            !rows
+                .iter()
+                .any(|row| row.kind == GraphNodeKind::PendingChanges),
+            "pending changes are part of the merge conflict being resolved"
+        );
+
+        harness.state_mut().state.status = Some(git_centola_types::RepoStatus {
+            clean: false,
+            files: vec![git_centola_types::StatusFile {
+                path: "src/b.rs".to_owned(),
+                old_path: None,
+                status: git_centola_types::StatusEntry {
+                    index: 'A',
+                    worktree: ' ',
+                },
+                additions: 1,
+                deletions: 0,
+                binary: false,
+            }],
+            ..git_centola_types::RepoStatus::default()
+        });
+        harness.state_mut().state.conflicts.clear();
+        harness.state_mut().state.history_revision =
+            harness.state().state.history_revision.wrapping_add(1);
+        harness.run();
+
+        let rows = &harness
+            .state()
+            .history_layout
+            .as_ref()
+            .expect("history layout")
+            .layout
+            .rows;
+        assert!(!rows.iter().any(|row| row.kind == GraphNodeKind::Conflict));
+        let pending = rows
+            .iter()
+            .find(|row| row.kind == GraphNodeKind::PendingChanges)
+            .expect("pending changes return once the conflict is resolved");
+        assert_eq!(pending.label, "1 pending change");
+    }
+
+    #[test]
     fn switching_tabs_restores_pending_changes_without_waiting_for_status() {
         use crate::widgets::commit_graph::GraphNodeKind;
         use egui_kittest::Harness;
@@ -5345,6 +5580,27 @@ mod tests {
                 rule: None,
             }
         );
+    }
+
+    #[test]
+    fn agent_toggle_opens_and_closes_the_agent_window() {
+        let (mut app, _commands) = app_with_workspace(Workspace::default());
+
+        assert!(!app.agent.open);
+        app.toggle_agent();
+        assert!(app.agent.open);
+        app.toggle_agent();
+        assert!(!app.agent.open);
+    }
+
+    #[test]
+    fn agent_toggle_does_nothing_when_ai_is_disabled() {
+        let (mut app, _commands) = app_with_workspace(Workspace::default());
+        app.ai_available = false;
+
+        app.toggle_agent();
+
+        assert!(!app.agent.open);
     }
 
     #[test]
@@ -5617,6 +5873,84 @@ mod tests {
             Command::ConflictSides {
                 repo: RepoId(7),
                 path: "src/a.rs".to_owned(),
+            }
+        );
+    }
+
+    #[test]
+    fn the_conflict_file_row_opens_the_resolver() {
+        use egui_kittest::{Harness, kittest::Queryable};
+
+        let mut workspace = Workspace::default();
+        workspace.open_path(PathBuf::from("/tmp/repo"));
+        workspace.set_active(0);
+        let (mut app, _commands) = app_with_workspace(workspace);
+        app.state.repo = Some(repo("/tmp/repo", 7));
+        app.state.conflicts = vec![git_centola_types::ConflictEntry {
+            path: "src/a.rs".to_owned(),
+            status: git_centola_types::StatusEntry {
+                index: 'U',
+                worktree: 'U',
+            },
+        }];
+        app.detail_view = DetailView::Conflicts;
+
+        let mut harness = Harness::builder()
+            .with_size([420.0, 300.0])
+            .allow_missing_glyphs()
+            .with_accessibility_check(false)
+            .build_ui_state(|ui, app: &mut CentolaApp| app.detail_panel(ui), app);
+        harness.run();
+
+        harness.get_by_label("UU  src/a.rs").click();
+        harness.run();
+
+        assert!(harness.state().dialogs.conflict.open);
+        assert_eq!(harness.state().dialogs.conflict.resolver.path, "src/a.rs");
+    }
+
+    #[test]
+    fn the_conflict_file_row_opens_a_context_menu() {
+        use egui_kittest::{Harness, kittest::Queryable};
+
+        let mut workspace = Workspace::default();
+        workspace.open_path(PathBuf::from("/tmp/repo"));
+        workspace.set_active(0);
+        let (mut app, mut commands) = app_with_workspace(workspace);
+        app.state.repo = Some(repo("/tmp/repo", 7));
+        app.state.conflicts = vec![git_centola_types::ConflictEntry {
+            path: "src/a.rs".to_owned(),
+            status: git_centola_types::StatusEntry {
+                index: 'U',
+                worktree: 'U',
+            },
+        }];
+        app.detail_view = DetailView::Conflicts;
+
+        let mut harness = Harness::builder()
+            .with_size([420.0, 300.0])
+            .allow_missing_glyphs()
+            .with_accessibility_check(false)
+            .build_ui_state(|ui, app: &mut CentolaApp| app.detail_panel(ui), app);
+        harness.run();
+
+        harness.get_by_label("UU  src/a.rs").click_secondary();
+        harness.run();
+
+        assert!(harness.query_by_label("Open resolver…").is_some());
+        assert!(harness.query_by_label("Use current file").is_some());
+        assert!(harness.query_by_label("Use incoming file").is_some());
+        assert!(harness.query_by_label("Copy path").is_some());
+
+        harness.get_by_label("Use incoming file").click();
+        harness.run();
+
+        assert_eq!(
+            commands.try_recv().expect("resolve side command").command,
+            Command::ResolveConflictSide {
+                repo: RepoId(7),
+                path: "src/a.rs".to_owned(),
+                side: ConflictResolution::Theirs,
             }
         );
     }
@@ -6681,6 +7015,30 @@ mod tests {
             "a refresh inside the debounce window must be coalesced"
         );
         assert!(app.refresh_pending);
+    }
+
+    #[test]
+    fn manual_refresh_fetches_all_remote_branches() {
+        let (mut app, mut commands) = app_with_workspace(Workspace::default());
+        let repo = git_centola_types::RepoInfo {
+            id: RepoId(1),
+            path: std::path::PathBuf::from("/tmp/repo"),
+            git_dir: std::path::PathBuf::from("/tmp/repo/.git"),
+            name: "repo".to_owned(),
+        };
+        app.state.repo = Some(repo.clone());
+
+        app.fetch_and_refresh();
+
+        let mut fetched = false;
+        while let Ok(request) = commands.try_recv() {
+            if let Command::Fetch { repo: fetched_repo } = request.command
+                && fetched_repo == repo.id
+            {
+                fetched = true;
+            }
+        }
+        assert!(fetched, "manual refresh fetches every remote");
     }
 
     #[test]

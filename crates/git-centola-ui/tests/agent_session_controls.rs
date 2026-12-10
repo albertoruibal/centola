@@ -98,7 +98,7 @@ fn session_controls_follow_the_review_state() {
 }
 
 #[test]
-fn title_bar_actions_trigger_the_active_session() {
+fn footer_actions_trigger_the_active_session() {
     let mut window = AgentWindowState::default();
     window.add_session(AgentSession::with_job(
         RepoId(1),
@@ -129,8 +129,8 @@ fn title_bar_actions_trigger_the_active_session() {
         .expect("session tab")
         .rect();
     assert!(
-        model_log.rect().bottom() <= tab.top(),
-        "action should sit in the title bar: action={:?} tab={tab:?}",
+        model_log.rect().top() >= tab.bottom(),
+        "action should sit in the footer: action={:?} tab={tab:?}",
         model_log.rect()
     );
 
@@ -140,6 +140,43 @@ fn title_bar_actions_trigger_the_active_session() {
         harness.state().2.session_actions.as_slice(),
         [(0, ReviewAction::OpenLog(job))] if job.id == "session-1"
     ));
+}
+
+#[test]
+fn footer_actions_follow_the_requested_order() {
+    let mut window = AgentWindowState::default();
+    window.add_session(AgentSession::with_job(
+        RepoId(1),
+        changes(),
+        job(ReviewJobState::Running),
+    ));
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (AgentWindowState, DiffViewer)| {
+                let _ = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+            },
+            (window, DiffViewer::default()),
+        );
+    harness.run_steps(2);
+
+    let order = [
+        "Checkout",
+        "Open in browser",
+        "Pause",
+        "Model log",
+        "Approve",
+    ];
+    let lefts: Vec<f32> = order
+        .iter()
+        .map(|label| harness.get_by_label(label).rect().left())
+        .collect();
+    assert!(
+        lefts.windows(2).all(|pair| pair[0] < pair[1]),
+        "unexpected footer order: {lefts:?}"
+    );
 }
 
 fn tab_spinner_count(state: ReviewJobState) -> usize {
@@ -210,7 +247,7 @@ fn saved_session(id: &str) -> ReviewSession {
         comment_count: 3,
         batch_index: 1,
         batch_total: 1,
-        llm_duration_ms: 0,
+        llm_duration_ms: 65_000,
         forge: ForgeKind::GitLab,
         commit: None,
         compare: None,
@@ -274,11 +311,41 @@ fn active_session_status_appears_in_the_status_bar() {
 }
 
 #[test]
+fn review_status_appears_in_the_header() {
+    let mut job = job(ReviewJobState::Done);
+    job.llm_duration_ms = 65_000;
+    let mut window = AgentWindowState::default();
+    window.add_session(AgentSession::with_job(RepoId(1), changes(), job));
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (AgentWindowState, DiffViewer)| {
+                let _ = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+            },
+            (window, DiffViewer::default()),
+        );
+    harness.run_steps(2);
+    let status = harness
+        .query_by_label_contains("Review Done · 1m05s")
+        .expect("review status")
+        .rect();
+    let footer = harness.get_by_label("Model log").rect();
+    assert!(
+        status.bottom() <= footer.top(),
+        "status should sit above the footer: status={status:?} footer={footer:?}"
+    );
+}
+
+#[test]
 fn saved_sessions_dialog_lists_sessions_in_a_table() {
     let mut harness = saved_sessions_harness(true);
     harness.run_steps(2);
     assert!(harness.query_by_label("Fix the thing").is_some());
     assert!(harness.query_by_label("1 saved session(s)").is_some());
+    assert!(harness.query_by_label("Time").is_some());
+    assert!(harness.query_by_label("1m05s").is_some());
 }
 
 #[test]
@@ -397,7 +464,18 @@ fn saved_sessions_dialog_fits_small_windows_and_exposes_close_button() {
         "close button is not at the top right: modal={modal:?} close={close_rect:?}"
     );
 
-    close.click();
+    let bottom_close = harness.get_by_label("Close");
+    let bottom_rect = bottom_close.rect();
+    assert!(
+        (bottom_rect.right() - modal.right()).abs() < 40.0,
+        "close button is not at the right edge: modal={modal:?} close={bottom_rect:?}"
+    );
+    assert!(
+        (bottom_rect.bottom() - modal.bottom()).abs() < 40.0,
+        "close button is not at the bottom: modal={modal:?} close={bottom_rect:?}"
+    );
+
+    bottom_close.click();
     harness.run_steps(2);
     assert!(!harness.state().0.saved_open);
 }
@@ -610,4 +688,45 @@ fn agent_window_maximizes_and_restores_on_title_bar_double_click() {
             && (restored.bottom() - before.bottom()).abs() < 1.0,
         "agent window did not restore: before={before:?} restored={restored:?}"
     );
+}
+
+fn repo_info(id: u64, name: &str) -> git_centola_types::RepoInfo {
+    git_centola_types::RepoInfo {
+        id: RepoId(id),
+        path: std::path::PathBuf::from(format!("/tmp/{name}")),
+        git_dir: std::path::PathBuf::from(format!("/tmp/{name}/.git")),
+        name: name.to_owned(),
+    }
+}
+
+#[test]
+fn saved_sessions_dialog_switching_repo_requests_that_repo() {
+    let mut window = AgentWindowState::default();
+    window.open = true;
+    window.saved_open = true;
+    window.saved_repo = Some(RepoId(1));
+    window.saved_sessions = vec![saved_session("session-1")];
+    window.open_repos = vec![repo_info(1, "one"), repo_info(2, "two")];
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (AgentWindowState, DiffViewer, Option<(bool, Option<RepoId>)>)| {
+                let response = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+                if response.refresh_sessions {
+                    state.2 = Some((true, response.sessions_repo));
+                }
+            },
+            (window, DiffViewer::default(), None),
+        );
+    harness.run_steps(2);
+
+    harness.get_by_label("one").click();
+    harness.run_steps(2);
+    harness.get_by_label("two").click();
+    harness.run_steps(2);
+
+    assert_eq!(harness.state().2, Some((true, Some(RepoId(2)))));
+    assert_eq!(harness.state().0.saved_repo, Some(RepoId(2)));
 }

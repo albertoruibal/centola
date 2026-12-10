@@ -6,7 +6,7 @@ use git_centola_backend::Theme;
 use git_centola_types::{
     CompareMode, ConflictSides, DiffRefs, ForgeKind, ReviewChanges, ReviewCompareInfo, ReviewFile,
     ReviewJob, ReviewJobState, ReviewOutputKind, ReviewOutputSegment, ReviewPromptStep,
-    ReviewRequest, ReviewTraceStep, StatusEntry, StatusFile,
+    ReviewRequest, ReviewSession, ReviewTraceStep, StatusEntry, StatusFile,
 };
 use git_centola_ui::dialogs::review_step::{ReviewStepContent, ReviewStepDialog};
 use git_centola_ui::dialogs::{
@@ -222,6 +222,399 @@ fn conflict_resolver_offers_two_panes_and_cherry_picks_lines() {
     assert_eq!(
         harness.state().resolver.result,
         "let value = ours;\nlet value = theirs;\n"
+    );
+}
+
+#[test]
+fn conflict_resolver_aligns_rows_across_both_panes() {
+    let mut dialog = ConflictDialog::default();
+    dialog.start("src/main.rs".to_owned());
+    dialog.load(ConflictSides {
+        path: "src/main.rs".to_owned(),
+        base: None,
+        ours: Some("alpha\nbeta\ncommon\n".to_owned()),
+        theirs: Some("gamma\ncommon\n".to_owned()),
+        result: "<<<<<<< HEAD\nalpha\nbeta\n=======\ngamma\n>>>>>>> branch\ncommon\n".to_owned(),
+        binary: false,
+    });
+    let mut harness = Harness::builder()
+        .with_size([900.0, 700.0])
+        .with_accessibility_check(false)
+        .allow_missing_glyphs()
+        .build_ui_state(
+            |ui, dialog: &mut ConflictDialog| {
+                dialog.show(ui.ctx(), true);
+            },
+            dialog,
+        );
+    harness.run();
+
+    let common: Vec<_> = harness.query_all_by_label_contains("common").collect();
+    assert_eq!(
+        common.len(),
+        2,
+        "expected the shared line once in each pane"
+    );
+    let tops: Vec<f32> = common.iter().map(|node| node.rect().top()).collect();
+    assert!(
+        (tops[0] - tops[1]).abs() < 0.5,
+        "panes drift out of alignment: {tops:?}"
+    );
+}
+
+#[test]
+fn conflict_resolver_lines_do_not_overlap() {
+    let mut dialog = ConflictDialog::default();
+    dialog.start("src/main.rs".to_owned());
+    dialog.load(ConflictSides {
+        path: "src/main.rs".to_owned(),
+        base: None,
+        ours: Some("alpha\nbeta\ncommon\n".to_owned()),
+        theirs: Some("gamma\ncommon\n".to_owned()),
+        result: "<<<<<<< HEAD\nalpha\nbeta\n=======\ngamma\n>>>>>>> branch\ncommon\n".to_owned(),
+        binary: false,
+    });
+    let mut harness = Harness::builder()
+        .with_size([900.0, 700.0])
+        .with_accessibility_check(false)
+        .allow_missing_glyphs()
+        .build_ui_state(
+            |ui, dialog: &mut ConflictDialog| {
+                dialog.show(ui.ctx(), true);
+            },
+            dialog,
+        );
+    harness.run();
+
+    let alpha = harness.get_by_label_contains("alpha").rect();
+    let beta = harness.get_by_label_contains("beta").rect();
+    assert!(
+        beta.top() >= alpha.bottom() - 0.01,
+        "line backgrounds overlap: alpha={alpha:?} beta={beta:?}"
+    );
+}
+
+#[test]
+fn conflict_resolver_navigation_controls_align_right() {
+    let mut dialog = ConflictDialog::default();
+    dialog.start("src/main.rs".to_owned());
+    dialog.load(ConflictSides {
+        path: "src/main.rs".to_owned(),
+        base: None,
+        ours: Some("let value = ours;\n".to_owned()),
+        theirs: Some("let value = theirs;\n".to_owned()),
+        result: "<<<<<<< HEAD\nlet value = ours;\n=======\nlet value = theirs;\n>>>>>>> branch\n"
+            .to_owned(),
+        binary: false,
+    });
+    let mut harness = Harness::builder()
+        .with_size([900.0, 700.0])
+        .with_accessibility_check(false)
+        .allow_missing_glyphs()
+        .build_ui_state(
+            |ui, dialog: &mut ConflictDialog| {
+                dialog.show(ui.ctx(), true);
+            },
+            dialog,
+        );
+    harness.run();
+
+    let window = harness.get_by_role(egui::accesskit::Role::Window).rect();
+    let incoming = harness.get_by_label("All incoming blocks").rect();
+    assert!(
+        incoming.right() > window.right() - 48.0,
+        "navigation controls are not right aligned: window={window:?} controls={incoming:?}"
+    );
+
+    let use_incoming = harness.get_by_label("Use incoming block").rect();
+    assert!(
+        use_incoming.right() > window.right() - 48.0,
+        "block actions are not right aligned: window={window:?} controls={use_incoming:?}"
+    );
+}
+
+#[test]
+fn conflict_resolver_pane_headers_line_up_with_the_source_panels() {
+    let mut dialog = ConflictDialog::default();
+    dialog.start("src/main.rs".to_owned());
+    dialog.load(ConflictSides {
+        path: "src/main.rs".to_owned(),
+        base: None,
+        ours: Some("let value = ours;\n".to_owned()),
+        theirs: Some("let value = theirs;\n".to_owned()),
+        result: "<<<<<<< HEAD\nlet value = ours;\n=======\nlet value = theirs;\n>>>>>>> branch\n"
+            .to_owned(),
+        binary: false,
+    });
+    let mut harness = Harness::builder()
+        .with_size([900.0, 700.0])
+        .with_accessibility_check(false)
+        .allow_missing_glyphs()
+        .build_ui_state(
+            |ui, dialog: &mut ConflictDialog| {
+                dialog.show(ui.ctx(), true);
+            },
+            dialog,
+        );
+    harness.run();
+
+    let current = harness.get_by_label("Current (ours)").rect();
+    let incoming = harness.get_by_label("Incoming (theirs)").rect();
+    let ours = harness.get_by_label_contains("let value = ours;").rect();
+    let theirs = harness.get_by_label_contains("let value = theirs;").rect();
+    let gutter_width = ours.left() - current.left();
+    let expected = incoming.left() + gutter_width;
+    assert!(
+        (theirs.left() - expected).abs() < 1.0,
+        "incoming header does not line up with its pane: header={incoming:?} text={theirs:?}"
+    );
+}
+
+#[test]
+fn conflict_resolver_result_editor_shows_line_numbers() {
+    let mut dialog = ConflictDialog::default();
+    dialog.start("src/main.rs".to_owned());
+    dialog.load(ConflictSides {
+        path: "src/main.rs".to_owned(),
+        base: None,
+        ours: Some("let value = ours;\n".to_owned()),
+        theirs: Some("let value = theirs;\n".to_owned()),
+        result: "<<<<<<< HEAD\nlet value = ours;\n=======\nlet value = theirs;\n>>>>>>> branch\n"
+            .to_owned(),
+        binary: false,
+    });
+    let mut harness = Harness::builder()
+        .with_size([900.0, 700.0])
+        .with_accessibility_check(false)
+        .allow_missing_glyphs()
+        .build_ui_state(
+            |ui, dialog: &mut ConflictDialog| {
+                dialog.show(ui.ctx(), true);
+            },
+            dialog,
+        );
+    harness.run();
+
+    assert!(
+        harness.query_by_label_contains("1 \n2 ").is_some(),
+        "result editor does not show line numbers"
+    );
+}
+
+#[test]
+fn conflict_resolver_picks_a_line_that_exists_on_only_one_side() {
+    let mut dialog = ConflictDialog::default();
+    dialog.start("src/main.rs".to_owned());
+    dialog.load(ConflictSides {
+        path: "src/main.rs".to_owned(),
+        base: None,
+        ours: Some("alpha\nbeta\ncommon\n".to_owned()),
+        theirs: Some("gamma\ncommon\n".to_owned()),
+        result: "<<<<<<< HEAD\nalpha\nbeta\n=======\ngamma\n>>>>>>> branch\ncommon\n".to_owned(),
+        binary: false,
+    });
+    let mut harness = Harness::builder()
+        .with_size([900.0, 700.0])
+        .with_accessibility_check(false)
+        .allow_missing_glyphs()
+        .build_ui_state(
+            |ui, dialog: &mut ConflictDialog| {
+                dialog.show(ui.ctx(), true);
+            },
+            dialog,
+        );
+    harness.run();
+
+    harness.get_by_label_contains("beta").click();
+    harness.run();
+    assert_eq!(harness.state().resolver.result, "beta\ncommon\n");
+}
+
+#[test]
+fn conflict_resolver_keeps_earlier_picks_when_picking_another_block() {
+    let mut dialog = ConflictDialog::default();
+    dialog.start("src/main.rs".to_owned());
+    dialog.load(ConflictSides {
+        path: "src/main.rs".to_owned(),
+        base: None,
+        ours: Some("a\nmiddle\nb\n".to_owned()),
+        theirs: Some("x\nmiddle\ny\n".to_owned()),
+        result: "<<<<<<< HEAD\na\n=======\nx\n>>>>>>> branch\nmiddle\n<<<<<<< HEAD\nb\n=======\ny\n>>>>>>> branch\n"
+            .to_owned(),
+        binary: false,
+    });
+    let mut harness = Harness::builder()
+        .with_size([900.0, 700.0])
+        .with_accessibility_check(false)
+        .allow_missing_glyphs()
+        .build_ui_state(
+            |ui, dialog: &mut ConflictDialog| {
+                dialog.show(ui.ctx(), false);
+            },
+            dialog,
+        );
+    harness.run();
+
+    harness.get_by_label("a").click();
+    harness.run();
+    assert_eq!(
+        harness.state().resolver.result,
+        "a\nmiddle\n<<<<<<< HEAD\nb\n=======\ny\n>>>>>>> branch\n"
+    );
+
+    harness.get_by_label("y").click();
+    harness.run();
+    assert_eq!(harness.state().resolver.result, "a\nmiddle\ny\n");
+}
+
+#[test]
+fn conflict_resolver_keeps_manual_edits_when_picking_another_block() {
+    let mut dialog = ConflictDialog::default();
+    dialog.start("src/main.rs".to_owned());
+    dialog.load(ConflictSides {
+        path: "src/main.rs".to_owned(),
+        base: None,
+        ours: Some("a\nmiddle\nb\n".to_owned()),
+        theirs: Some("x\nmiddle\ny\n".to_owned()),
+        result: "<<<<<<< HEAD\na\n=======\nx\n>>>>>>> branch\nmiddle\n<<<<<<< HEAD\nb\n=======\ny\n>>>>>>> branch\n"
+            .to_owned(),
+        binary: false,
+    });
+    let mut harness = Harness::builder()
+        .with_size([900.0, 700.0])
+        .with_accessibility_check(false)
+        .allow_missing_glyphs()
+        .build_ui_state(
+            |ui, dialog: &mut ConflictDialog| {
+                dialog.show(ui.ctx(), false);
+            },
+            dialog,
+        );
+    harness.run();
+
+    harness
+        .get_all_by_role(egui::accesskit::Role::MultilineTextInput)
+        .next()
+        .expect("result editor")
+        .focus();
+    harness.run();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness.run();
+    harness
+        .get_all_by_role(egui::accesskit::Role::MultilineTextInput)
+        .next()
+        .expect("result editor")
+        .type_text("fixed first section\nmiddle\n<<<<<<< HEAD\nb\n=======\ny\n>>>>>>> branch\n");
+    harness.run();
+
+    harness.get_by_label("y").click();
+    harness.run();
+    assert_eq!(
+        harness.state().resolver.result,
+        "fixed first section\nmiddle\ny\n"
+    );
+}
+
+#[test]
+fn conflict_resolver_keeps_source_panes_after_all_conflicts_are_gone() {
+    let mut dialog = ConflictDialog::default();
+    dialog.start("src/main.rs".to_owned());
+    dialog.load(ConflictSides {
+        path: "src/main.rs".to_owned(),
+        base: None,
+        ours: Some("a\nmiddle\nb\n".to_owned()),
+        theirs: Some("x\nmiddle\ny\n".to_owned()),
+        result: "<<<<<<< HEAD\na\n=======\nx\n>>>>>>> branch\nmiddle\n<<<<<<< HEAD\nb\n=======\ny\n>>>>>>> branch\n"
+            .to_owned(),
+        binary: false,
+    });
+    let mut harness = Harness::builder()
+        .with_size([900.0, 700.0])
+        .with_accessibility_check(false)
+        .allow_missing_glyphs()
+        .build_ui_state(
+            |ui, dialog: &mut ConflictDialog| {
+                dialog.show(ui.ctx(), false);
+            },
+            dialog,
+        );
+    harness.run();
+
+    harness.get_by_label("a").click();
+    harness.run();
+    harness.get_by_label("y").click();
+    harness.run();
+    assert_eq!(harness.state().resolver.result, "a\nmiddle\ny\n");
+
+    harness
+        .get_all_by_role(egui::accesskit::Role::MultilineTextInput)
+        .next()
+        .expect("result editor")
+        .focus();
+    harness.run();
+    harness
+        .get_all_by_role(egui::accesskit::Role::MultilineTextInput)
+        .next()
+        .expect("result editor")
+        .type_text("!");
+    harness.run();
+
+    assert!(harness.state().resolver.blocks.is_empty());
+    assert!(harness.query_by_label("Current (ours)").is_some());
+    assert!(harness.query_by_label("Incoming (theirs)").is_some());
+    assert!(
+        harness.query_by_label("x").is_some() && harness.query_by_label("b").is_some(),
+        "the source panes should show the current and incoming files"
+    );
+    assert!(
+        harness
+            .query_by_label("No conflict markers found. Edit the result, or choose a side.")
+            .is_none(),
+        "the source panes should stay visible after resolving everything"
+    );
+}
+
+#[test]
+fn conflict_resolver_allows_selecting_source_text_without_toggling() {
+    let mut dialog = ConflictDialog::default();
+    dialog.start("src/main.rs".to_owned());
+    dialog.load(ConflictSides {
+        path: "src/main.rs".to_owned(),
+        base: None,
+        ours: Some("let value = ours;\n".to_owned()),
+        theirs: Some("let value = theirs;\n".to_owned()),
+        result: "<<<<<<< HEAD\nlet value = ours;\n=======\nlet value = theirs;\n>>>>>>> branch\n"
+            .to_owned(),
+        binary: false,
+    });
+    let mut harness = Harness::builder()
+        .with_size([900.0, 700.0])
+        .with_accessibility_check(false)
+        .allow_missing_glyphs()
+        .build_ui_state(
+            |ui, dialog: &mut ConflictDialog| {
+                dialog.show(ui.ctx(), false);
+            },
+            dialog,
+        );
+    harness.run();
+
+    let rect = harness.get_by_label_contains("let value = theirs;").rect();
+    let start = egui::pos2(rect.left() + 2.0, rect.center().y);
+    let end = egui::pos2(rect.right() - 2.0, rect.center().y);
+    harness.hover_at(start);
+    harness.step();
+    harness.drag_at(start);
+    harness.step();
+    harness.hover_at(end);
+    harness.step();
+    harness.drop_at(end);
+    harness.run();
+
+    assert!(
+        harness.state().resolver.result.contains("<<<<<<<"),
+        "dragging to select text should not pick the line: {}",
+        harness.state().resolver.result
     );
 }
 
@@ -955,6 +1348,15 @@ fn review_log_hides_resume_from_here_while_running() {
 }
 
 #[test]
+fn review_log_offers_a_download_button() {
+    let harness = review_log_harness(ReviewJobState::Done);
+    assert!(
+        harness.query_by_label("Download").is_some(),
+        "the model log must offer a download"
+    );
+}
+
+#[test]
 fn review_log_renders_a_table() {
     let harness = review_log_harness(ReviewJobState::Done);
     for header in [
@@ -1028,7 +1430,7 @@ fn merge_requests_panel_renders_table_headers() {
         );
     harness.run();
 
-    for header in ["MR", "Title", "Author", "State"] {
+    for header in ["MR", "Title", "Author", "State", "AI review"] {
         assert!(
             harness.query_by_label(header).is_some(),
             "missing header {header}"
@@ -1050,6 +1452,71 @@ fn merge_requests_panel_renders_table_headers() {
     assert!(
         title.width() < 200.0,
         "long title was not ellipsized: {title:?}"
+    );
+}
+
+#[test]
+fn merge_requests_panel_shows_the_last_ai_review_state() {
+    let mut state = MergeRequestsState::default();
+    state.loaded = true;
+    state.sessions_loaded = true;
+    state.requests = vec![
+        ReviewRequest {
+            iid: 7,
+            title: "Reviewed request".to_owned(),
+            author: "Ada".to_owned(),
+            source_branch: "feature".to_owned(),
+            target_branch: "main".to_owned(),
+            state: "opened".to_owned(),
+            web_url: "https://example.com/merge_requests/7".to_owned(),
+            updated_at: "2026-01-01".to_owned(),
+            draft: false,
+        },
+        ReviewRequest {
+            iid: 8,
+            title: "Unreviewed request".to_owned(),
+            author: "Grace".to_owned(),
+            source_branch: "fix".to_owned(),
+            target_branch: "main".to_owned(),
+            state: "opened".to_owned(),
+            web_url: "https://example.com/merge_requests/8".to_owned(),
+            updated_at: "2026-01-01".to_owned(),
+            draft: false,
+        },
+    ];
+    state.sessions = vec![ReviewSession {
+        id: "session-7".to_owned(),
+        iid: 7,
+        title: "Reviewed request".to_owned(),
+        state: ReviewJobState::Done,
+        updated_at: 1_700_000_000_000,
+        provider_id: None,
+        comment_count: 2,
+        batch_index: 0,
+        batch_total: 1,
+        llm_duration_ms: 0,
+        forge: ForgeKind::GitLab,
+        commit: None,
+        compare: None,
+    }];
+    let mut harness = Harness::builder()
+        .with_size([420.0, 400.0])
+        .allow_missing_glyphs()
+        .build_ui_state(
+            |ui, state: &mut MergeRequestsState| {
+                let _ = state.show(ui, true);
+            },
+            state,
+        );
+    harness.run();
+
+    assert!(
+        harness.query_by_label("Done").is_some(),
+        "the reviewed merge request should show its last AI review state"
+    );
+    assert!(
+        harness.query_by_label("Running").is_none(),
+        "only the stored review state should be shown"
     );
 }
 
@@ -1096,6 +1563,52 @@ fn merge_request_rows_keep_click_and_context_menu_actions() {
 }
 
 #[test]
+fn merge_request_menu_follows_the_requested_order() {
+    let mut state = MergeRequestsState::default();
+    state.loaded = true;
+    state.requests = vec![ReviewRequest {
+        iid: 7,
+        title: "Fix the thing".to_owned(),
+        author: "Ada".to_owned(),
+        source_branch: "feature".to_owned(),
+        target_branch: "main".to_owned(),
+        state: "opened".to_owned(),
+        web_url: "https://example.com/merge_requests/7".to_owned(),
+        updated_at: "2026-01-01".to_owned(),
+        draft: false,
+    }];
+    let mut harness = Harness::builder()
+        .with_size([420.0, 400.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut MergeRequestsState| {
+                let _ = state.show(ui, true);
+            },
+            state,
+        );
+    harness.run();
+
+    harness.get_by_label("#7").click_secondary();
+    harness.run();
+
+    let order = [
+        "Review with AI",
+        "Checkout branch",
+        "Open in browser",
+        "Approve",
+    ];
+    let tops: Vec<f32> = order
+        .iter()
+        .map(|label| harness.get_by_label(label).rect().top())
+        .collect();
+    assert!(
+        tops.windows(2).all(|pair| pair[0] < pair[1]),
+        "unexpected merge request menu order: {tops:?}"
+    );
+}
+
+#[test]
 fn merge_request_menu_hides_review_with_ai_when_disabled() {
     let mut state = MergeRequestsState::default();
     state.loaded = true;
@@ -1121,6 +1634,11 @@ fn merge_request_menu_hides_review_with_ai_when_disabled() {
             state,
         );
     harness.run();
+
+    assert!(
+        harness.query_by_label("AI review").is_none(),
+        "the AI review column must be hidden when AI features are disabled"
+    );
 
     harness.get_by_label("#7").click_secondary();
     harness.run();
@@ -1346,5 +1864,47 @@ fn regression_compare_dialog_maximizes_on_title_bar_double_click() {
             && (restored.right() - before.right()).abs() < 1.0
             && (restored.bottom() - before.bottom()).abs() < 1.0,
         "compare dialog did not restore: before={before:?} restored={restored:?}"
+    );
+}
+
+#[test]
+fn settings_comment_prefix_field_updates_the_saved_patch() {
+    let mut dialog = SettingsDialog::default();
+    dialog.start(Theme::Dark);
+    dialog.loaded = true;
+    dialog.tab = Some(git_centola_ui::dialogs::settings::SettingsTab::Review);
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 900.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (SettingsDialog, Vec<DialogAction>)| {
+                state.1.extend(state.0.show(ui.ctx()));
+            },
+            (dialog, Vec::new()),
+        );
+    harness.run();
+
+    let inputs: Vec<_> = harness
+        .get_all_by_role(egui::accesskit::Role::TextInput)
+        .collect();
+    assert!(!inputs.is_empty(), "expected review text fields");
+    let prefix = inputs.last().expect("prefix field");
+    prefix.focus();
+    prefix.type_text("[AI] ");
+    harness.run();
+
+    harness.get_by_label("Save").click();
+    harness.run();
+
+    let [DialogAction::UpdateSettings { patch }] = harness.state().1.as_slice() else {
+        panic!("expected one settings patch");
+    };
+    assert_eq!(
+        patch
+            .review
+            .as_ref()
+            .and_then(|review| review.comment_prefix.as_deref()),
+        Some("[AI] ")
     );
 }

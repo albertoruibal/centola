@@ -102,33 +102,69 @@ struct MergeRequestColumns {
     title: f32,
     author: f32,
     state: f32,
+    review: Option<f32>,
 }
 
 impl MergeRequestColumns {
-    fn for_width(width: f32) -> Self {
-        let spacing = TABLE_SPACING * 3.0;
+    fn for_width(width: f32, show_review: bool) -> Self {
+        let columns = if show_review { 4.0 } else { 3.0 };
+        let spacing = TABLE_SPACING * columns;
         let usable = (width - spacing).max(0.0);
-        let mr = 44.0_f32.min(usable * 0.15);
-        let author = 64.0_f32.min(usable * 0.20);
-        let state = 64.0_f32.min(usable * 0.20);
-        let title = (usable - mr - author - state).max(0.0);
+        let mr = 44.0_f32.min(usable * 0.14);
+        let author = 64.0_f32.min(usable * 0.18);
+        let state = 64.0_f32.min(usable * 0.18);
+        let review = show_review.then(|| 72.0_f32.min(usable * 0.22));
+        let title = (usable - mr - author - state - review.unwrap_or(0.0)).max(0.0);
         Self {
             mr,
             title,
             author,
             state,
+            review,
         }
     }
 }
 
+fn latest_merge_request_review(sessions: &[ReviewSession], iid: u64) -> Option<&ReviewSession> {
+    sessions
+        .iter()
+        .filter(|session| {
+            session.iid == iid && session.commit.is_none() && session.compare.is_none()
+        })
+        .max_by_key(|session| session.updated_at)
+}
+
+fn review_state_label(state: ReviewJobState) -> &'static str {
+    match state {
+        ReviewJobState::Running => "Running",
+        ReviewJobState::Paused => "Paused",
+        ReviewJobState::Done => "Done",
+        ReviewJobState::Error => "Error",
+        ReviewJobState::Cancelled => "Cancelled",
+    }
+}
+
+fn review_state_color(palette: &theme::Palette, state: ReviewJobState) -> egui::Color32 {
+    match state {
+        ReviewJobState::Running => palette.accent,
+        ReviewJobState::Paused | ReviewJobState::Cancelled => palette.text_muted,
+        ReviewJobState::Done => palette.success,
+        ReviewJobState::Error => palette.danger,
+    }
+}
+
 fn merge_requests_header(ui: &mut egui::Ui, columns: &MergeRequestColumns, height: f32) {
+    let mut cells = vec![
+        ("MR", columns.mr),
+        ("Author", columns.author),
+        ("Title", columns.title),
+        ("State", columns.state),
+    ];
+    if let Some(review) = columns.review {
+        cells.push(("AI review", review));
+    }
     let response = table_row(ui, height, false, false, egui::Sense::hover(), |row| {
-        for (label, width) in [
-            ("MR", columns.mr),
-            ("Author", columns.author),
-            ("Title", columns.title),
-            ("State", columns.state),
-        ] {
+        for (label, width) in cells {
             table_cell(row, width, height, egui::RichText::new(label).strong());
         }
     });
@@ -142,10 +178,13 @@ fn merge_requests_header(ui: &mut egui::Ui, columns: &MergeRequestColumns, heigh
 #[derive(Default)]
 pub struct MergeRequestsState {
     pub requests: Vec<ReviewRequest>,
+    pub sessions: Vec<ReviewSession>,
     pub selected_iid: Option<u64>,
     pub status: String,
     pub loaded: bool,
     pub loading: bool,
+    pub sessions_loaded: bool,
+    pub sessions_loading: bool,
     pub search: String,
 }
 
@@ -165,6 +204,12 @@ impl MergeRequestsState {
                 self.status.clear();
                 true
             }
+            R::ReviewSessions { sessions } => {
+                self.sessions = sessions.clone();
+                self.sessions_loaded = true;
+                self.sessions_loading = false;
+                true
+            }
             R::ReviewApproved => {
                 self.status = "request approved".to_owned();
                 true
@@ -175,6 +220,10 @@ impl MergeRequestsState {
             }
             _ => false,
         }
+    }
+
+    pub fn latest_review(&self, iid: u64) -> Option<&ReviewSession> {
+        latest_merge_request_review(&self.sessions, iid)
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, ai_available: bool) -> Vec<MergeRequestAction> {
@@ -249,6 +298,28 @@ impl MergeRequestsState {
             .iter()
             .filter(|request| crate::search::merge_request_matches(request, &query))
             .collect();
+        let reviews: Vec<Option<(String, egui::Color32, String)>> = if ai_available {
+            visible
+                .iter()
+                .map(|request| {
+                    self.latest_review(request.iid).map(|session| {
+                        (
+                            review_state_label(session.state).to_owned(),
+                            review_state_color(palette, session.state),
+                            format!(
+                                "Last AI review: {} · {} · {} comment(s) · {}",
+                                review_state_label(session.state),
+                                session.id,
+                                session.comment_count,
+                                format_timestamp(session.updated_at)
+                            ),
+                        )
+                    })
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
 
         if self.requests.is_empty() {
             ui.weak("No merge requests loaded.");
@@ -261,7 +332,8 @@ impl MergeRequestsState {
                 .auto_shrink([false, false])
                 .max_height((ui.available_height() - status_height).max(80.0))
                 .show(ui, |ui| {
-                    let columns = MergeRequestColumns::for_width(ui.available_width());
+                    let columns =
+                        MergeRequestColumns::for_width(ui.available_width(), ai_available);
                     let row_height = ui.spacing().interact_size.y.max(28.0);
                     merge_requests_header(ui, &columns, row_height);
                     for (index, request) in visible.iter().enumerate() {
@@ -299,6 +371,24 @@ impl MergeRequestsState {
                                     row_height,
                                     egui::RichText::new(request.state.as_str()),
                                 );
+                                if let Some(review_width) = columns.review {
+                                    let (review_text, review_color, review_hover) =
+                                        match &reviews[index] {
+                                            Some((text, color, hover)) => {
+                                                (text.as_str(), *color, Some(hover.as_str()))
+                                            }
+                                            None => ("—", palette.text_faint, None),
+                                        };
+                                    let review_response = table_cell(
+                                        row,
+                                        review_width,
+                                        row_height,
+                                        egui::RichText::new(review_text).color(review_color),
+                                    );
+                                    if let Some(review_hover) = review_hover {
+                                        review_response.on_hover_text(review_hover);
+                                    }
+                                }
                             },
                         );
                         if response.clicked() {
@@ -321,6 +411,14 @@ impl MergeRequestsState {
                                 menu_action = Some(MergeRequestAction::Review(request.iid));
                                 ui.close();
                             }
+                            if ui.button("Checkout branch").clicked() {
+                                menu_action = Some(MergeRequestAction::Checkout {
+                                    iid: request.iid,
+                                    kind: None,
+                                    branch: request.source_branch.clone(),
+                                });
+                                ui.close();
+                            }
                             if ui
                                 .add_enabled(
                                     crate::host::is_openable_url(&request.web_url),
@@ -336,14 +434,6 @@ impl MergeRequestsState {
                                 menu_action = Some(MergeRequestAction::Approve {
                                     iid: request.iid,
                                     forge: None,
-                                });
-                                ui.close();
-                            }
-                            if ui.button("Checkout branch").clicked() {
-                                menu_action = Some(MergeRequestAction::Checkout {
-                                    iid: request.iid,
-                                    kind: None,
-                                    branch: request.source_branch.clone(),
                                 });
                                 ui.close();
                             }
@@ -377,7 +467,6 @@ pub struct AgentSession {
 
 impl AgentSession {
     pub fn with_job(repo: RepoId, changes: ReviewChanges, job: ReviewJob) -> Self {
-        let status = format!("review {} started", job.id);
         Self {
             id: AgentKey::default(),
             repo,
@@ -388,7 +477,7 @@ impl AgentSession {
             panel: ReviewPanelTab::Diff,
             show_hidden_comments: false,
             pending_save: false,
-            status,
+            status: String::new(),
         }
     }
 
@@ -422,11 +511,19 @@ impl AgentSession {
         self.changes.commit.is_none() && self.changes.compare.is_none()
     }
 
+    pub fn tab_author(&self) -> &str {
+        if let Some(commit) = &self.changes.commit {
+            commit.author.trim()
+        } else {
+            self.changes.mr.author.trim()
+        }
+    }
+
     pub fn tab_label(&self) -> String {
         if let Some(compare) = &self.changes.compare {
             format!("{} → {}", compare.base_ref, compare.head_ref)
         } else if let Some(commit) = &self.changes.commit {
-            format!("{} {}", commit.short_hash, commit.subject)
+            commit.subject.clone()
         } else {
             self.changes.mr.title.clone()
         }
@@ -437,14 +534,14 @@ impl AgentSession {
         match result {
             R::ReviewStarted { job } => {
                 self.job = Some(job.clone());
-                self.status = format!("review {} started", job.id);
+                self.status.clear();
                 true
             }
             R::ReviewStartedWithChanges { job, changes } => {
                 self.changes = changes.clone();
                 self.job = Some(job.clone());
                 self.selected_file = 0;
-                self.status = format!("review {} started", job.id);
+                self.status.clear();
                 true
             }
             R::ReviewStatus { job } => {
@@ -545,152 +642,188 @@ impl AgentSession {
         }
     }
 
-    /// Render the review actions for the Axente window title bar.
+    /// Render the review actions for the Axente window footer.
     ///
-    /// Must be called from a right-to-left layout. Returns the triggered
-    /// actions plus the rect covered by the buttons, so the caller can keep
-    /// them out of the title bar's drag area.
-    fn show_header_actions(&self, ui: &mut egui::Ui) -> (Vec<ReviewAction>, egui::Rect) {
-        let mut actions = Vec::new();
-        let mut used = egui::Rect::NOTHING;
-        let is_merge_request = self.is_merge_request();
+    /// Must be called from a right-to-left layout so the buttons line up with
+    /// the dialog's bottom-right edge.
+    fn show_footer_actions(&self, ui: &mut egui::Ui) -> Vec<ReviewAction> {
+        use crate::widgets::controls;
 
-        if is_merge_request {
-            if self.changes.mr.iid > 0 {
-                let response = crate::widgets::controls::compact_icon_button(
-                    ui,
-                    crate::icons::Icon::Branch,
-                    "Checkout branch",
-                    "Checkout the merge request branch",
-                    true,
-                );
-                used = used.union(response.rect);
-                if response.clicked() {
-                    actions.push(ReviewAction::Checkout {
-                        iid: self.changes.mr.iid,
-                        kind: Some(self.changes.forge),
-                        branch: self.changes.mr.source_branch.clone(),
-                    });
-                }
-                let response = crate::widgets::controls::compact_icon_button(
-                    ui,
-                    crate::icons::Icon::Review,
-                    "Approve",
-                    "Approve the merge request",
-                    true,
-                );
-                used = used.union(response.rect);
-                if response.clicked() {
-                    actions.push(ReviewAction::Approve {
-                        iid: self.changes.mr.iid,
-                        forge: Some(self.changes.forge),
-                    });
-                }
-            }
-            let response = crate::widgets::controls::compact_icon_button(
+        let mut actions = Vec::new();
+        let is_merge_request = self.is_merge_request();
+        let has_merge_request = is_merge_request && self.changes.mr.iid > 0;
+
+        // The footer is laid out right-to-left, so widgets are added from the
+        // right edge leftwards. Add them in reverse of the visual order:
+        // Checkout · Open in browser · Pause/Resume · Model log · Approve.
+        if has_merge_request {
+            let response = controls::secondary_icon_button(
                 ui,
-                crate::icons::Icon::Open,
-                "Open in browser",
-                "Open the merge request in your browser",
-                crate::host::is_openable_url(&self.changes.mr.web_url),
+                crate::icons::Icon::Review,
+                "Approve",
+                "Approve the merge request",
+                true,
             );
-            used = used.union(response.rect);
             if response.clicked() {
-                actions.push(ReviewAction::OpenUrl(self.changes.mr.web_url.clone()));
+                actions.push(ReviewAction::Approve {
+                    iid: self.changes.mr.iid,
+                    forge: Some(self.changes.forge),
+                });
             }
         }
         if let Some(job) = &self.job {
-            let response = crate::widgets::controls::compact_icon_button(
+            let response = controls::secondary_icon_button(
                 ui,
                 crate::icons::Icon::Document,
                 "Model log",
                 "Open model log",
                 true,
             );
-            used = used.union(response.rect);
             if response.clicked() {
                 actions.push(ReviewAction::OpenLog(Box::new(job.clone())));
             }
-            let running = job.state == ReviewJobState::Running;
-            let (toggle_icon, toggle_label, toggle_tooltip, toggle_action) = if running {
-                (
+            let toggle = match job.state {
+                ReviewJobState::Running => Some((
                     crate::icons::Icon::Pause,
                     "Pause",
                     "Pause review",
                     ReviewAction::Pause(job.id.clone()),
-                )
-            } else {
-                (
-                    crate::icons::Icon::Play,
-                    "Resume",
-                    "Resume review",
-                    ReviewAction::Resume(job.id.clone()),
-                )
+                )),
+                ReviewJobState::Paused | ReviewJobState::Error | ReviewJobState::Cancelled => {
+                    Some((
+                        crate::icons::Icon::Play,
+                        "Resume",
+                        "Resume review",
+                        ReviewAction::Resume(job.id.clone()),
+                    ))
+                }
+                ReviewJobState::Done => None,
             };
-            let response = crate::widgets::controls::compact_icon_button(
-                ui,
-                toggle_icon,
-                toggle_label,
-                toggle_tooltip,
-                true,
-            );
-            used = used.union(response.rect);
-            if response.clicked() {
-                actions.push(toggle_action);
+            if let Some((toggle_icon, toggle_label, toggle_tooltip, toggle_action)) = toggle {
+                let response = controls::secondary_icon_button(
+                    ui,
+                    toggle_icon,
+                    toggle_label,
+                    toggle_tooltip,
+                    true,
+                );
+                if response.clicked() {
+                    actions.push(toggle_action);
+                }
             }
         }
-        (actions, used)
+        if is_merge_request {
+            let openable = crate::host::is_openable_url(&self.changes.mr.web_url);
+            let response = controls::secondary_icon_button(
+                ui,
+                crate::icons::Icon::Open,
+                "Open in browser",
+                "Open the merge request in your browser",
+                openable,
+            );
+            if response.clicked() {
+                actions.push(ReviewAction::OpenUrl(self.changes.mr.web_url.clone()));
+            }
+        }
+        if has_merge_request {
+            let response = controls::secondary_icon_button(
+                ui,
+                crate::icons::Icon::Branch,
+                "Checkout",
+                "Checkout the merge request branch",
+                true,
+            );
+            if response.clicked() {
+                actions.push(ReviewAction::Checkout {
+                    iid: self.changes.mr.iid,
+                    kind: Some(self.changes.forge),
+                    branch: self.changes.mr.source_branch.clone(),
+                });
+            }
+        }
+        actions
     }
 
-    pub fn show(&mut self, ui: &mut egui::Ui, diff: &mut DiffViewer) -> Vec<ReviewAction> {
-        let mut actions = Vec::new();
-        let is_merge_request = self.is_merge_request();
-
-        let status = self.job.as_ref().map(|job| {
-            format!(
-                "Review {:?} · batch {} / {} · step {}",
-                job.state,
+    fn review_status(&self) -> Option<String> {
+        self.job.as_ref().map(|job| {
+            let mut status = format!("Review {:?}", job.state);
+            if job.llm_duration_ms > 0 {
+                status.push_str(" · ");
+                status.push_str(&format_duration_ms(job.llm_duration_ms));
+            }
+            status.push_str(&format!(
+                " · batch {} / {} · step {}",
                 job.batch_index.max(1),
                 job.batch_total.max(1),
                 job.batch_step.max(1)
-            )
-        });
+            ));
+            status
+        })
+    }
+
+    pub fn show(&mut self, ui: &mut egui::Ui, diff: &mut DiffViewer) -> Vec<ReviewAction> {
+        ui.add_space(8.0);
+        let mut actions = Vec::new();
+        let is_merge_request = self.is_merge_request();
+
+        let status = self.review_status();
 
         egui::Sides::new().shrink_left().truncate().show(
             ui,
             |ui| {
-                if let Some(compare) = &self.changes.compare {
-                    ui.weak(format!(
-                        "{} → {} · {:?} · {} ahead / {} behind",
-                        compare.base_ref,
-                        compare.head_ref,
-                        compare.mode,
-                        compare.ahead,
-                        compare.behind
-                    ));
+                let (description, strong) = if let Some(compare) = &self.changes.compare {
+                    (
+                        format!(
+                            "{} → {} · {:?} · {} ahead / {} behind",
+                            compare.base_ref,
+                            compare.head_ref,
+                            compare.mode,
+                            compare.ahead,
+                            compare.behind
+                        ),
+                        false,
+                    )
                 } else if let Some(commit) = &self.changes.commit {
-                    ui.strong(format!("{} {}", commit.short_hash, commit.subject));
-                    ui.weak(commit.author.clone());
+                    (
+                        format!("Commit: {} {}", commit.short_hash, commit.subject),
+                        true,
+                    )
                 } else {
-                    ui.weak(format!(
-                        "{} → {} · {:?}",
-                        self.changes.mr.source_branch,
-                        self.changes.mr.target_branch,
-                        self.changes.forge
-                    ));
-                }
+                    let kind = match self.changes.forge {
+                        ForgeKind::GitLab => "Merge request",
+                        ForgeKind::GitHub => "Pull request",
+                    };
+                    (
+                        format!(
+                            "{}: {} → {} · {:?}",
+                            kind,
+                            self.changes.mr.source_branch,
+                            self.changes.mr.target_branch,
+                            self.changes.forge
+                        ),
+                        false,
+                    )
+                };
+                author_icon(ui, self.tab_author());
+                let description = egui::RichText::new(description);
+                let description = if strong {
+                    description.strong()
+                } else {
+                    description.weak()
+                };
+                ui.add(egui::Label::new(description).truncate());
             },
             |ui| {
-                if let Some(job) = &self.job {
-                    if let Some(batch) = job.stalled_batch {
-                        ui.colored_label(
-                            theme::WARNING,
-                            format!("batch {} appears stalled", batch.max(1)),
-                        );
-                    }
-                    if let Some(status) = &status {
-                        ui.label(status);
-                    }
+                if let Some(job) = &self.job
+                    && let Some(batch) = job.stalled_batch
+                {
+                    ui.colored_label(
+                        theme::WARNING,
+                        format!("batch {} appears stalled", batch.max(1)),
+                    );
+                }
+                if let Some(status) = &status {
+                    ui.label(status);
                 }
             },
         );
@@ -782,6 +915,7 @@ pub struct AgentWindowState {
     next_key: u64,
     pub saved_sessions: Vec<ReviewSession>,
     pub saved_open: bool,
+    pub saved_generation: u64,
     pub pending_delete: Option<String>,
     pub saved_status: String,
     pub saved_repo: Option<RepoId>,
@@ -800,6 +934,7 @@ impl Default for AgentWindowState {
             next_key: 0,
             saved_sessions: Vec::new(),
             saved_open: false,
+            saved_generation: 0,
             pending_delete: None,
             saved_status: String::new(),
             saved_repo: None,
@@ -1111,17 +1246,6 @@ impl AgentWindowState {
                         if close.clicked() {
                             open = false;
                         }
-                        if !self.saved_open
-                            && let Some(index) = self.active
-                            && let Some(session) = self.sessions.get(index)
-                        {
-                            ui.add_space(8.0);
-                            let (actions, rect) = session.show_header_actions(ui);
-                            controls_rect = controls_rect.union(rect);
-                            response.session_actions.extend(
-                                actions.into_iter().map(|action| (index, action)),
-                            );
-                        }
                     });
                 });
                 // Only the header moves the window; dragging diff contents (such
@@ -1157,6 +1281,7 @@ impl AgentWindowState {
                         .map(|session| session.status.clone())
                         .unwrap_or_default()
                 };
+                let active = if self.saved_open { None } else { self.active };
                 egui::Panel::bottom("centola-agent-status")
                     .frame(
                         egui::Frame::new()
@@ -1165,17 +1290,34 @@ impl AgentWindowState {
                     )
                     .show(ui, |ui| {
                         ui.set_min_width(ui.available_width());
-                        ui.horizontal(|ui| {
-                            if status.is_empty() {
-                                ui.weak(
-                                    egui::RichText::new("Ready").size(theme::STATUS_FONT_SIZE),
-                                );
-                            } else {
-                                ui.weak(
-                                    egui::RichText::new(&status).size(theme::STATUS_FONT_SIZE),
-                                );
-                            }
-                        });
+                        let active_session = active
+                            .and_then(|index| self.sessions.get(index).map(|session| (index, session)));
+                        egui::Sides::new().shrink_left().truncate().show(
+                            ui,
+                            |ui| {
+                                if status.is_empty() {
+                                    ui.weak(
+                                        egui::RichText::new("Ready")
+                                            .size(theme::STATUS_FONT_SIZE),
+                                    );
+                                } else {
+                                    ui.weak(
+                                        egui::RichText::new(&status)
+                                            .size(theme::STATUS_FONT_SIZE),
+                                    );
+                                }
+                            },
+                            |ui| {
+                                if let Some((index, session)) = active_session {
+                                    let actions = session.show_footer_actions(ui);
+                                    response.session_actions.extend(
+                                        actions
+                                            .into_iter()
+                                            .map(|action| (index, action)),
+                                    );
+                                }
+                            },
+                        );
                     });
                 let open_saved = if self.sessions.is_empty() {
                     ui.weak(
@@ -1195,6 +1337,7 @@ impl AgentWindowState {
                 };
                 if open_saved {
                     self.saved_open = true;
+                    self.saved_generation = self.saved_generation.wrapping_add(1);
                     if let Some(repo) = active_repo {
                         if self.saved_repo != Some(repo) {
                             self.saved_repo = Some(repo);
@@ -1476,7 +1619,7 @@ fn agent_dock_style(ui: &egui::Ui, reserve_tab_arrows: bool) -> egui_dock::Style
     style.buttons.show_tab_bar_size = 0.0;
     style.buttons.close_tab_color = palette.text_faint;
     style.buttons.close_tab_active_color = palette.text;
-    style.buttons.close_tab_bg_fill = palette.hover;
+    style.buttons.close_tab_bg_fill = palette.tab_close_hover();
     style.buttons.add_tab_color = palette.text_muted;
     style.buttons.add_tab_active_color = palette.text;
     style.buttons.add_tab_bg_fill = palette.hover;
@@ -1592,20 +1735,43 @@ fn paint_agent_tab_spinner(response: &egui::Response, label: &str, palette: them
 
 pub(crate) const TABLE_SPACING: f32 = 14.0;
 
+/// Compact duration that always fits a table Time column.
+pub(crate) fn format_duration_ms(duration_ms: u64) -> String {
+    if duration_ms == 0 {
+        return String::new();
+    }
+    if duration_ms < 1000 {
+        return format!("{duration_ms} ms");
+    }
+    let seconds = duration_ms as f64 / 1000.0;
+    if seconds < 60.0 {
+        return format!("{seconds:.1}s");
+    }
+    let total = duration_ms / 1000;
+    let minutes = total / 60;
+    let seconds = total % 60;
+    if minutes < 60 {
+        format!("{minutes}m{seconds:02}s")
+    } else {
+        format!("{}h{:02}m", minutes / 60, minutes % 60)
+    }
+}
+
 struct SavedSessionColumns {
     session: f32,
     mr: f32,
     title: f32,
     state: f32,
     comments: f32,
+    time: f32,
     updated: f32,
     actions: f32,
 }
 
 impl SavedSessionColumns {
     fn for_width(width: f32) -> Self {
-        let spacing = TABLE_SPACING * 6.0;
-        let fixed = [120.0, 44.0, 64.0, 72.0, 132.0, 132.0];
+        let spacing = TABLE_SPACING * 7.0;
+        let fixed = [120.0, 44.0, 64.0, 72.0, 80.0, 132.0, 132.0];
         let fixed_width: f32 = fixed.iter().sum();
         let title_min = 80.0;
         let available = width.max(0.0);
@@ -1617,8 +1783,9 @@ impl SavedSessionColumns {
             title,
             state: fixed[2] * scale,
             comments: fixed[3] * scale,
-            updated: fixed[4] * scale,
-            actions: fixed[5] * scale,
+            time: fixed[4] * scale,
+            updated: fixed[5] * scale,
+            actions: fixed[6] * scale,
         }
     }
 }
@@ -1695,19 +1862,32 @@ fn table_cell_aligned(
     .inner
 }
 
-fn author_cell(row: &mut egui::Ui, width: f32, height: f32, name: &str) -> egui::Response {
-    let (rect, response) = row.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
-    let center = egui::pos2(rect.left() + 9.0, rect.center().y);
+fn paint_avatar(painter: &egui::Painter, center: egui::Pos2, name: &str) {
     let color = crate::icons::avatar_color(name);
-    row.painter()
-        .circle_filled(center, 8.5, color.gamma_multiply(0.85));
-    row.painter().text(
+    painter.circle_filled(center, 8.5, color.gamma_multiply(0.85));
+    painter.text(
         center,
         egui::Align2::CENTER_CENTER,
         crate::icons::initials(name),
         egui::FontId::proportional(8.5),
         egui::Color32::from_rgb(16, 18, 22),
     );
+}
+
+fn author_icon(ui: &mut egui::Ui, name: &str) {
+    let name = name.trim();
+    if name.is_empty() {
+        return;
+    }
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::hover());
+    paint_avatar(ui.painter(), rect.center(), name);
+    ui.add_space(4.0);
+}
+
+fn author_cell(row: &mut egui::Ui, width: f32, height: f32, name: &str) -> egui::Response {
+    let (rect, response) = row.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
+    let center = egui::pos2(rect.left() + 9.0, rect.center().y);
+    paint_avatar(row.painter(), center, name);
     response
 }
 
@@ -1735,6 +1915,7 @@ fn saved_sessions_header(ui: &mut egui::Ui, columns: &SavedSessionColumns, heigh
             ("Title", columns.title),
             ("State", columns.state),
             ("Comments", columns.comments),
+            ("Time", columns.time),
             ("Updated", columns.updated),
         ] {
             table_cell(row, width, height, egui::RichText::new(label).strong());
@@ -1751,6 +1932,7 @@ fn show_saved_sessions_dialog(
     let mut close = false;
     let mut open_requested = None;
     let mut delete_requested = None;
+    let mut repo_popup = None;
     let content = ctx.content_rect();
     let width = (content.width() - 96.0).clamp(760.0, 1100.0);
     let table_height = (content.height() - 230.0).clamp(140.0, 460.0);
@@ -1775,7 +1957,8 @@ fn show_saved_sessions_dialog(
                 .or_else(|| state.saved_repo.map(|id| format!("repo {}", id.0)))
                 .unwrap_or_else(|| "Select a repository".to_owned());
             let selected_label = selected_text.clone();
-            let combo = egui::ComboBox::from_id_salt("agent-saved-sessions-repo")
+            let combo_salt = ("agent-saved-sessions-repo", state.saved_generation);
+            let combo = egui::ComboBox::from_id_salt(combo_salt)
                 .selected_text(selected_text)
                 .width(220.0)
                 .show_ui(ui, |ui| {
@@ -1790,6 +1973,8 @@ fn show_saved_sessions_dialog(
                         }
                     }
                 });
+            let button_id = ui.make_persistent_id(combo_salt);
+            repo_popup = Some(button_id.with("popup"));
             combo.response.widget_info(|| {
                 egui::WidgetInfo::labeled(egui::Role::ComboBox, true, selected_label.clone())
             });
@@ -1801,6 +1986,7 @@ fn show_saved_sessions_dialog(
                 ui.weak(egui::RichText::new(&state.saved_status).size(theme::STATUS_FONT_SIZE));
             }
         });
+        let body_top = ui.cursor().top();
         if state.saved_sessions.is_empty() {
             ui.weak("No saved sessions.");
         } else {
@@ -1852,6 +2038,16 @@ fn show_saved_sessions_dialog(
                                     row_height,
                                     egui::RichText::new(session.comment_count.to_string()),
                                 );
+                                let time = match format_duration_ms(session.llm_duration_ms) {
+                                    time if time.is_empty() => "—".to_owned(),
+                                    time => time,
+                                };
+                                table_cell(
+                                    row,
+                                    columns.time,
+                                    row_height,
+                                    egui::RichText::new(time),
+                                );
                                 table_cell(
                                     row,
                                     columns.updated,
@@ -1871,6 +2067,10 @@ fn show_saved_sessions_dialog(
                     }
                 });
         }
+        let body_height = ui.cursor().top() - body_top;
+        if body_height < table_height {
+            ui.add_space(table_height - body_height);
+        }
         ui.add_space(8.0);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui.button("Close").clicked() {
@@ -1880,11 +2080,17 @@ fn show_saved_sessions_dialog(
     });
     if close || modal.should_close() {
         state.saved_open = false;
+        if let Some(popup) = repo_popup {
+            egui::Popup::close_id(ctx, popup);
+        }
     }
     if let Some(id) = open_requested {
         response.sessions_repo = state.saved_repo;
         response.load_session = Some(id);
         state.saved_open = false;
+        if let Some(popup) = repo_popup {
+            egui::Popup::close_id(ctx, popup);
+        }
     }
     if let Some(id) = delete_requested {
         response.sessions_repo = state.saved_repo;
@@ -2187,8 +2393,8 @@ fn severity_color(severity: ReviewSeverity) -> egui::Color32 {
 mod tests {
     use super::*;
     use git_centola_types::{
-        CommandResult, DiffRefs, ForgeKind, ReviewChanges, ReviewCommentStage, ReviewFile,
-        ReviewRequest, ReviewSeverity,
+        CommandResult, DiffRefs, ForgeKind, ReviewChanges, ReviewCommentStage, ReviewCommitInfo,
+        ReviewFile, ReviewRequest, ReviewSeverity,
     };
 
     fn request(iid: u64) -> ReviewRequest {
@@ -2245,6 +2451,24 @@ mod tests {
         }
     }
 
+    fn session(id: &str, iid: u64, state: ReviewJobState, updated_at: u64) -> ReviewSession {
+        ReviewSession {
+            id: id.to_owned(),
+            iid,
+            title: "Fix the thing".to_owned(),
+            state,
+            updated_at,
+            provider_id: None,
+            comment_count: 0,
+            batch_index: 0,
+            batch_total: 1,
+            llm_duration_ms: 0,
+            forge: ForgeKind::GitLab,
+            commit: None,
+            compare: None,
+        }
+    }
+
     fn comment(status: ReviewCommentStatus) -> ReviewComment {
         ReviewComment {
             id: "c1".to_owned(),
@@ -2272,8 +2496,65 @@ mod tests {
     }
 
     #[test]
+    fn tracks_the_last_ai_review_for_each_merge_request() {
+        let mut state = MergeRequestsState::default();
+        assert!(state.handle_result(&CommandResult::ReviewSessions {
+            sessions: vec![
+                session("older", 7, ReviewJobState::Error, 10),
+                session("newer", 7, ReviewJobState::Done, 20),
+                session("other", 8, ReviewJobState::Running, 30),
+            ],
+        }));
+        assert!(state.sessions_loaded);
+        assert_eq!(
+            state.latest_review(7).map(|session| session.id.as_str()),
+            Some("newer")
+        );
+        assert_eq!(
+            state.latest_review(8).map(|session| session.id.as_str()),
+            Some("other")
+        );
+        assert!(state.latest_review(9).is_none());
+    }
+
+    #[test]
+    fn ignores_commit_and_compare_reviews_when_matching_merge_requests() {
+        let mut state = MergeRequestsState::default();
+        let mut commit_review = session("commit", 7, ReviewJobState::Done, 20);
+        commit_review.commit = Some("abc12345".to_owned());
+        let mut compare_review = session("compare", 7, ReviewJobState::Done, 30);
+        compare_review.compare = Some("main...feature".to_owned());
+        state.sessions = vec![commit_review, compare_review];
+        assert!(state.latest_review(7).is_none());
+    }
+
+    #[test]
+    fn labels_review_states_for_the_merge_request_table() {
+        assert_eq!(review_state_label(ReviewJobState::Running), "Running");
+        assert_eq!(review_state_label(ReviewJobState::Paused), "Paused");
+        assert_eq!(review_state_label(ReviewJobState::Done), "Done");
+        assert_eq!(review_state_label(ReviewJobState::Error), "Error");
+        assert_eq!(review_state_label(ReviewJobState::Cancelled), "Cancelled");
+    }
+
+    #[test]
     fn merge_request_tab_label_omits_the_id() {
         let session = AgentSession::with_job(RepoId(1), changes(1044), job("session-1"));
+        assert_eq!(session.tab_label(), "Fix the thing");
+    }
+
+    #[test]
+    fn commit_tab_label_omits_the_hash() {
+        let mut changes = changes(0);
+        changes.commit = Some(ReviewCommitInfo {
+            hash: "a".repeat(40),
+            short_hash: "abcdef12".to_owned(),
+            subject: "Fix the thing".to_owned(),
+            author: "Ada".to_owned(),
+            timestamp: 0,
+            base_hash: None,
+        });
+        let session = AgentSession::with_job(RepoId(1), changes, job("session-1"));
         assert_eq!(session.tab_label(), "Fix the thing");
     }
 
