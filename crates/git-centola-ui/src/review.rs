@@ -1879,8 +1879,9 @@ fn author_icon(ui: &mut egui::Ui, name: &str) {
     if name.is_empty() {
         return;
     }
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::hover());
     paint_avatar(ui.painter(), rect.center(), name);
+    response.on_hover_text(name);
     ui.add_space(4.0);
 }
 
