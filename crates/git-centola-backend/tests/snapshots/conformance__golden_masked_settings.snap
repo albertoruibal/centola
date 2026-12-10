@@ -46,13 +46,11 @@ expression: settings
     },
     "gitlab": {
       "base_url": "https://gitlab.com",
-      "has_token": true,
-      "project_id": ""
+      "has_token": true
     },
     "github": {
       "base_url": "https://api.github.com",
-      "has_token": true,
-      "repo": ""
+      "has_token": true
     },
     "forge": "auto"
   }

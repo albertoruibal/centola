@@ -203,14 +203,12 @@ impl PublicAiSettings {
 pub struct PublicGitLab {
     pub base_url: String,
     pub has_token: bool,
-    pub project_id: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PublicGitHub {
     pub base_url: String,
     pub has_token: bool,
-    pub repo: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -336,8 +334,6 @@ pub struct GitLabPatch {
     pub base_url: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub token: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub project_id: Option<String>,
 }
 
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -347,8 +343,6 @@ pub struct GitHubPatch {
     pub base_url: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub token: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub repo: Option<String>,
 }
 
 const REDACTED: &str = "<redacted>";
@@ -374,7 +368,6 @@ impl std::fmt::Debug for GitLabPatch {
         f.debug_struct("GitLabPatch")
             .field("base_url", &self.base_url)
             .field("token", &self.token.as_ref().map(|_| REDACTED))
-            .field("project_id", &self.project_id)
             .finish()
     }
 }
@@ -384,7 +377,6 @@ impl std::fmt::Debug for GitHubPatch {
         f.debug_struct("GitHubPatch")
             .field("base_url", &self.base_url)
             .field("token", &self.token.as_ref().map(|_| REDACTED))
-            .field("repo", &self.repo)
             .finish()
     }
 }

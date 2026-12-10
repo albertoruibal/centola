@@ -148,11 +148,9 @@ pub struct SettingsDialog {
     pub gitlab_base_url: String,
     pub gitlab_token: String,
     pub gitlab_has_token: bool,
-    pub gitlab_project: String,
     pub github_base_url: String,
     pub github_token: String,
     pub github_has_token: bool,
-    pub github_repo: String,
     pub forge: ForgePreference,
     pub theme: Theme,
     pub diff_view: DiffView,
@@ -200,11 +198,9 @@ impl SettingsDialog {
         self.gitlab_base_url = settings.gitlab.base_url;
         self.gitlab_has_token = settings.gitlab.has_token;
         self.gitlab_token.clear();
-        self.gitlab_project = settings.gitlab.project_id;
         self.github_base_url = settings.github.base_url;
         self.github_has_token = settings.github.has_token;
         self.github_token.clear();
-        self.github_repo = settings.github.repo;
         self.forge = settings.forge;
         if !self.ai_enabled
             && matches!(
@@ -306,12 +302,10 @@ impl SettingsDialog {
             gitlab: Some(GitLabPatch {
                 base_url: Some(self.gitlab_base_url.clone()),
                 token: (!self.gitlab_token.is_empty()).then(|| self.gitlab_token.clone()),
-                project_id: Some(self.gitlab_project.clone()),
             }),
             github: Some(GitHubPatch {
                 base_url: Some(self.github_base_url.clone()),
                 token: (!self.github_token.is_empty()).then(|| self.github_token.clone()),
-                repo: Some(self.github_repo.clone()),
             }),
             forge: Some(self.forge),
         })
@@ -782,13 +776,6 @@ impl SettingsDialog {
                         .desired_width(FIELD_WIDTH),
                 );
             });
-            field_row(ui, "Project id or path", |ui| {
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.gitlab_project)
-                        .hint_text("group/project (derived from origin when empty)")
-                        .desired_width(FIELD_WIDTH),
-                );
-            });
             ui.weak(if self.gitlab_has_token {
                 "A token is saved. Leave the field blank to keep it."
             } else {
@@ -826,13 +813,6 @@ impl SettingsDialog {
                     egui::TextEdit::singleline(&mut self.github_token)
                         .password(true)
                         .hint_text("Leave blank to keep the saved token")
-                        .desired_width(FIELD_WIDTH),
-                );
-            });
-            field_row(ui, "Repository", |ui| {
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.github_repo)
-                        .hint_text("owner/name (derived from origin when empty)")
                         .desired_width(FIELD_WIDTH),
                 );
             });

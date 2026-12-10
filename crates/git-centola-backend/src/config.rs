@@ -62,7 +62,6 @@ pub struct StoredProvider {
 pub struct GitLabSettings {
     pub base_url: String,
     pub token: String,
-    pub project_id: String,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -70,7 +69,6 @@ pub struct GitLabSettings {
 pub struct GitHubSettings {
     pub base_url: String,
     pub token: String,
-    pub repo: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -102,7 +100,6 @@ impl Default for GitLabSettings {
         Self {
             base_url: "https://gitlab.com".to_owned(),
             token: String::new(),
-            project_id: String::new(),
         }
     }
 }
@@ -112,7 +109,6 @@ impl Default for GitHubSettings {
         Self {
             base_url: "https://api.github.com".to_owned(),
             token: String::new(),
-            repo: String::new(),
         }
     }
 }
@@ -140,7 +136,6 @@ impl std::fmt::Debug for GitLabSettings {
         f.debug_struct("GitLabSettings")
             .field("base_url", &self.base_url)
             .field("token", &REDACTED)
-            .field("project_id", &self.project_id)
             .finish()
     }
 }
@@ -150,7 +145,6 @@ impl std::fmt::Debug for GitHubSettings {
         f.debug_struct("GitHubSettings")
             .field("base_url", &self.base_url)
             .field("token", &REDACTED)
-            .field("repo", &self.repo)
             .finish()
     }
 }
@@ -356,9 +350,6 @@ impl Settings {
             if let Some(token) = gitlab.token {
                 self.gitlab.token = token;
             }
-            if let Some(project_id) = gitlab.project_id {
-                self.gitlab.project_id = project_id;
-            }
         }
 
         if let Some(github) = patch.github {
@@ -370,9 +361,6 @@ impl Settings {
             }
             if let Some(token) = github.token {
                 self.github.token = token;
-            }
-            if let Some(repo) = github.repo {
-                self.github.repo = repo;
             }
         }
 
@@ -424,12 +412,10 @@ impl Settings {
             gitlab: PublicGitLab {
                 base_url: self.gitlab.base_url.clone(),
                 has_token: !self.gitlab.token.is_empty() || gitlab_token.is_some(),
-                project_id: self.gitlab.project_id.clone(),
             },
             github: PublicGitHub {
                 base_url: self.github.base_url.clone(),
                 has_token: !self.github.token.is_empty() || github_token.is_some(),
-                repo: self.github.repo.clone(),
             },
             forge: self.forge,
         }
@@ -652,6 +638,7 @@ mod tests {
             ..Settings::default()
         };
         settings.forge = ForgePreference::GitLab;
+        settings.review.comment_prefix = "[AI] ".to_owned();
 
         settings.save_to(&path).expect("save");
         let loaded = Settings::load_from(&path).expect("load");

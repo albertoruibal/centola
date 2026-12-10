@@ -24,43 +24,30 @@ pub struct ForgeAccount {
 
 impl ForgeAccount {
     pub fn from_settings(settings: &Settings, kind: ForgeKind, origin: Option<&str>) -> Self {
+        let project = origin.and_then(project_from_remote);
         match kind {
-            ForgeKind::GitLab => {
-                let project = settings.gitlab.project_id.trim();
-                Self {
-                    kind,
-                    base_url: settings
-                        .gitlab
-                        .base_url
-                        .trim()
-                        .trim_end_matches('/')
-                        .to_owned(),
-                    token: settings.gitlab_token(),
-                    project: if project.is_empty() {
-                        origin.and_then(project_from_remote)
-                    } else {
-                        Some(project.to_owned())
-                    },
-                }
-            }
-            ForgeKind::GitHub => {
-                let project = settings.github.repo.trim().trim_matches('/');
-                Self {
-                    kind,
-                    base_url: settings
-                        .github
-                        .base_url
-                        .trim()
-                        .trim_end_matches('/')
-                        .to_owned(),
-                    token: settings.github_token(),
-                    project: if project.is_empty() {
-                        origin.and_then(project_from_remote)
-                    } else {
-                        Some(project.to_owned())
-                    },
-                }
-            }
+            ForgeKind::GitLab => Self {
+                kind,
+                base_url: settings
+                    .gitlab
+                    .base_url
+                    .trim()
+                    .trim_end_matches('/')
+                    .to_owned(),
+                token: settings.gitlab_token(),
+                project,
+            },
+            ForgeKind::GitHub => Self {
+                kind,
+                base_url: settings
+                    .github
+                    .base_url
+                    .trim()
+                    .trim_end_matches('/')
+                    .to_owned(),
+                token: settings.github_token(),
+                project,
+            },
         }
     }
 
@@ -74,7 +61,7 @@ impl ForgeAccount {
     fn require_project(&self) -> Result<&str, BackendError> {
         self.project.as_deref().ok_or_else(|| {
             BackendError::Upstream(format!(
-                "No {} project: set one in Settings or add an `origin` remote",
+                "No {} project: add an `origin` remote",
                 self.label()
             ))
         })
