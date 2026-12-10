@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use serde::{Deserialize, Serialize};
 
 use crate::commands::{CommandKind, RequestId};
@@ -50,6 +52,7 @@ pub enum ResultKind {
     CommitCreated,
     PushCompleted,
     PullCompleted,
+    FetchCompleted,
     BranchCreated,
     BranchCheckedOut,
     BranchFastForwarded,
@@ -94,6 +97,7 @@ pub enum ResultKind {
     ReviewStartedWithChanges,
     ReviewStatus,
     ReviewLog,
+    ReviewLogExported,
     ReviewPaused,
     ReviewResumed,
     ReviewCancelled,
@@ -150,6 +154,7 @@ impl ResultKind {
         Self::CommitCreated,
         Self::PushCompleted,
         Self::PullCompleted,
+        Self::FetchCompleted,
         Self::BranchCreated,
         Self::BranchCheckedOut,
         Self::BranchFastForwarded,
@@ -194,6 +199,7 @@ impl ResultKind {
         Self::ReviewStartedWithChanges,
         Self::ReviewStatus,
         Self::ReviewLog,
+        Self::ReviewLogExported,
         Self::ReviewPaused,
         Self::ReviewResumed,
         Self::ReviewCancelled,
@@ -333,6 +339,7 @@ pub enum CommandResult {
         auto_stashed: bool,
         reapply_warning: Option<String>,
     },
+    FetchCompleted,
     BranchCreated {
         name: String,
     },
@@ -475,6 +482,10 @@ pub enum CommandResult {
     ReviewLog {
         prompt: crate::review::ReviewPromptStep,
     },
+    ReviewLogExported {
+        path: PathBuf,
+        bytes: u64,
+    },
     ReviewPaused {
         paused: bool,
     },
@@ -551,6 +562,7 @@ impl CommandResult {
             Self::CommitCreated { .. } => ResultKind::CommitCreated,
             Self::PushCompleted => ResultKind::PushCompleted,
             Self::PullCompleted { .. } => ResultKind::PullCompleted,
+            Self::FetchCompleted => ResultKind::FetchCompleted,
             Self::BranchCreated { .. } => ResultKind::BranchCreated,
             Self::BranchCheckedOut { .. } => ResultKind::BranchCheckedOut,
             Self::BranchFastForwarded { .. } => ResultKind::BranchFastForwarded,
@@ -595,6 +607,7 @@ impl CommandResult {
             Self::ReviewStartedWithChanges { .. } => ResultKind::ReviewStartedWithChanges,
             Self::ReviewStatus { .. } => ResultKind::ReviewStatus,
             Self::ReviewLog { .. } => ResultKind::ReviewLog,
+            Self::ReviewLogExported { .. } => ResultKind::ReviewLogExported,
             Self::ReviewPaused { .. } => ResultKind::ReviewPaused,
             Self::ReviewResumed { .. } => ResultKind::ReviewResumed,
             Self::ReviewCancelled { .. } => ResultKind::ReviewCancelled,
@@ -653,6 +666,7 @@ impl CommandKind {
             Self::Commit => ResultKind::CommitCreated,
             Self::Push => ResultKind::PushCompleted,
             Self::Pull => ResultKind::PullCompleted,
+            Self::Fetch => ResultKind::FetchCompleted,
             Self::CreateBranch => ResultKind::BranchCreated,
             Self::CheckoutBranch => ResultKind::BranchCheckedOut,
             Self::FastForwardBranch => ResultKind::BranchFastForwarded,
@@ -699,6 +713,7 @@ impl CommandKind {
             Self::StartCompareReview => ResultKind::ReviewStartedWithChanges,
             Self::ReviewStatus => ResultKind::ReviewStatus,
             Self::ReviewLog => ResultKind::ReviewLog,
+            Self::ExportReviewLog => ResultKind::ReviewLogExported,
             Self::PauseReview => ResultKind::ReviewPaused,
             Self::ResumeReview => ResultKind::ReviewResumed,
             Self::ResumeReviewAtStep => ResultKind::ReviewResumed,
@@ -946,6 +961,7 @@ mod tests {
                 remote: "origin".to_owned(),
                 branch: "main".to_owned(),
             },
+            Command::Fetch { repo: RepoId(1) },
             Command::CreateBranch {
                 repo: RepoId(1),
                 name: "topic".to_owned(),
@@ -1166,6 +1182,11 @@ mod tests {
                 job_id: "rev1".to_owned(),
                 index: 0,
             },
+            Command::ExportReviewLog {
+                repo: RepoId(1),
+                job_id: "rev1".to_owned(),
+                path: "review-log.json".into(),
+            },
             Command::PauseReview {
                 repo: RepoId(1),
                 job_id: "rev1".to_owned(),
@@ -1290,6 +1311,7 @@ mod tests {
             Command::Commit { .. } => ResultKind::CommitCreated,
             Command::Push { .. } => ResultKind::PushCompleted,
             Command::Pull { .. } => ResultKind::PullCompleted,
+            Command::Fetch { .. } => ResultKind::FetchCompleted,
             Command::CreateBranch { .. } => ResultKind::BranchCreated,
             Command::CheckoutBranch { .. } => ResultKind::BranchCheckedOut,
             Command::FastForwardBranch { .. } => ResultKind::BranchFastForwarded,
@@ -1336,6 +1358,7 @@ mod tests {
             Command::StartCompareReview { .. } => ResultKind::ReviewStartedWithChanges,
             Command::ReviewStatus { .. } => ResultKind::ReviewStatus,
             Command::ReviewLog { .. } => ResultKind::ReviewLog,
+            Command::ExportReviewLog { .. } => ResultKind::ReviewLogExported,
             Command::PauseReview { .. } => ResultKind::ReviewPaused,
             Command::ResumeReview { .. } => ResultKind::ReviewResumed,
             Command::ResumeReviewAtStep { .. } => ResultKind::ReviewResumed,

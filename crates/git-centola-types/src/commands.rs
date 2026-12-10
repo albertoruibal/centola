@@ -199,6 +199,10 @@ pub enum Command {
         remote: String,
         branch: String,
     },
+    /// Fetch every remote and prune stale remote-tracking branches.
+    Fetch {
+        repo: RepoId,
+    },
     CreateBranch {
         repo: RepoId,
         name: String,
@@ -406,6 +410,11 @@ pub enum Command {
         job_id: String,
         index: u32,
     },
+    ExportReviewLog {
+        repo: RepoId,
+        job_id: String,
+        path: PathBuf,
+    },
     PauseReview {
         repo: RepoId,
         job_id: String,
@@ -503,6 +512,7 @@ pub enum CommandKind {
     Commit,
     Push,
     Pull,
+    Fetch,
     CreateBranch,
     CheckoutBranch,
     FastForwardBranch,
@@ -549,6 +559,7 @@ pub enum CommandKind {
     StartCompareReview,
     ReviewStatus,
     ReviewLog,
+    ExportReviewLog,
     PauseReview,
     ResumeReview,
     ResumeReviewAtStep,
@@ -606,6 +617,7 @@ impl CommandKind {
         Self::Commit,
         Self::Push,
         Self::Pull,
+        Self::Fetch,
         Self::CreateBranch,
         Self::CheckoutBranch,
         Self::FastForwardBranch,
@@ -652,6 +664,7 @@ impl CommandKind {
         Self::StartCompareReview,
         Self::ReviewStatus,
         Self::ReviewLog,
+        Self::ExportReviewLog,
         Self::PauseReview,
         Self::ResumeReview,
         Self::ResumeReviewAtStep,
@@ -709,6 +722,7 @@ impl CommandKind {
             Self::Commit => "commit",
             Self::Push => "push",
             Self::Pull => "pull",
+            Self::Fetch => "fetch",
             Self::CreateBranch => "create branch",
             Self::CheckoutBranch => "checkout branch",
             Self::FastForwardBranch => "fast-forward branch",
@@ -755,6 +769,7 @@ impl CommandKind {
             Self::StartCompareReview => "start compare review",
             Self::ReviewStatus => "review status",
             Self::ReviewLog => "review log",
+            Self::ExportReviewLog => "export review log",
             Self::PauseReview => "pause review",
             Self::ResumeReview => "resume review",
             Self::ResumeReviewAtStep => "resume review at step",
@@ -778,6 +793,7 @@ impl CommandKind {
                 | Self::Commit
                 | Self::Push
                 | Self::Pull
+                | Self::Fetch
                 | Self::CreateBranch
                 | Self::CheckoutBranch
                 | Self::FastForwardBranch
@@ -828,6 +844,7 @@ impl CommandKind {
                 | Self::ResumeReview
                 | Self::ResumeReviewAtStep
                 | Self::CancelReview
+                | Self::ExportReviewLog
                 | Self::SaveReviewSessionComments
                 | Self::DeleteReviewSession
                 | Self::PostReviewComments
@@ -881,6 +898,7 @@ impl Command {
             Self::Commit { .. } => CommandKind::Commit,
             Self::Push { .. } => CommandKind::Push,
             Self::Pull { .. } => CommandKind::Pull,
+            Self::Fetch { .. } => CommandKind::Fetch,
             Self::CreateBranch { .. } => CommandKind::CreateBranch,
             Self::CheckoutBranch { .. } => CommandKind::CheckoutBranch,
             Self::FastForwardBranch { .. } => CommandKind::FastForwardBranch,
@@ -927,6 +945,7 @@ impl Command {
             Self::StartCompareReview { .. } => CommandKind::StartCompareReview,
             Self::ReviewStatus { .. } => CommandKind::ReviewStatus,
             Self::ReviewLog { .. } => CommandKind::ReviewLog,
+            Self::ExportReviewLog { .. } => CommandKind::ExportReviewLog,
             Self::PauseReview { .. } => CommandKind::PauseReview,
             Self::ResumeReview { .. } => CommandKind::ResumeReview,
             Self::ResumeReviewAtStep { .. } => CommandKind::ResumeReviewAtStep,

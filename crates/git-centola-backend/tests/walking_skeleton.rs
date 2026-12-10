@@ -681,6 +681,95 @@ async fn commits_pushes_and_pulls_against_a_local_bare_remote() {
 }
 
 #[tokio::test]
+async fn fetches_all_remote_branches_and_prunes_deleted_ones() {
+    let remote = tempfile::tempdir().expect("remote");
+    git(remote.path(), &["init", "--bare", "--initial-branch=main"]);
+
+    let fixture = Fixture::new();
+    fixture.write("README.md", "hello\n");
+    git(&fixture.root, &["add", "README.md"]);
+    git(&fixture.root, &["commit", "-m", "Initial commit"]);
+    git(
+        &fixture.root,
+        &[
+            "remote",
+            "add",
+            "origin",
+            &remote.path().display().to_string(),
+        ],
+    );
+    git(&fixture.root, &["push", "-u", "origin", "main"]);
+
+    let second = tempfile::tempdir().expect("second");
+    let second_path = second.path().join("clone");
+    let output = ProcessCommand::new("git")
+        .args([
+            "clone",
+            &remote.path().display().to_string(),
+            &second_path.display().to_string(),
+        ])
+        .output()
+        .expect("clone");
+    assert!(
+        output.status.success(),
+        "clone failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    git(&second_path, &["push", "origin", "main:feature"]);
+
+    let home = tempfile::tempdir().expect("home");
+    let mut backend = backend(home.path());
+    let cancel = CancellationToken::new();
+    let repo = repo_id(
+        backend
+            .execute(
+                Command::OpenRepo {
+                    path: fixture.root.clone(),
+                },
+                &cancel,
+            )
+            .await
+            .expect("open"),
+    );
+
+    backend
+        .execute(Command::Fetch { repo }, &cancel)
+        .await
+        .expect("fetch");
+    let CommandResult::Refs { refs } = backend
+        .execute(Command::Refs { repo }, &cancel)
+        .await
+        .expect("refs")
+    else {
+        panic!("expected refs");
+    };
+    assert!(
+        refs.iter().any(|reference| {
+            reference.kind == RefKind::RemoteBranch && reference.name == "origin/feature"
+        }),
+        "fetch must add every remote branch to the refs"
+    );
+
+    git(&second_path, &["push", "origin", "--delete", "feature"]);
+    backend
+        .execute(Command::Fetch { repo }, &cancel)
+        .await
+        .expect("fetch after delete");
+    let CommandResult::Refs { refs } = backend
+        .execute(Command::Refs { repo }, &cancel)
+        .await
+        .expect("refs")
+    else {
+        panic!("expected refs");
+    };
+    assert!(
+        refs.iter()
+            .all(|reference| reference.name != "origin/feature"),
+        "fetch must prune deleted remote branches"
+    );
+}
+
+#[tokio::test]
 async fn creates_branches_tags_and_manages_stashes() {
     let fixture = Fixture::new();
     fixture.write("README.md", "hello\n");

@@ -10,6 +10,7 @@ use tokio_util::sync::CancellationToken;
 
 use git_centola_types::{
     Command, CommandEnvelope, CommandResult, ErrorPayload, Event, ForgeInfo, ForgeKind, RequestId,
+    ReviewRule,
 };
 
 use crate::activity::ActivityTracker;
@@ -361,6 +362,11 @@ impl Backend {
                     reapply_warning: outcome.reapply_warning,
                 })
             }
+            Command::Fetch { repo } => {
+                let info = self.registry.get(repo)?.clone();
+                repo::fetch_all(&info.path, cancel).await?;
+                Ok(CommandResult::FetchCompleted)
+            }
             Command::CreateBranch {
                 repo,
                 name,
@@ -538,8 +544,15 @@ impl Backend {
                 settings: self.settings.public(),
             }),
             Command::UpdateSettings { patch } => {
+                let comment_prefix = patch
+                    .review
+                    .as_ref()
+                    .and_then(|review| review.comment_prefix.clone());
                 self.settings.apply_patch(*patch);
                 self.settings.save(&self.paths)?;
+                if let Some(prefix) = comment_prefix {
+                    self.reviews.set_live_comment_prefix(&prefix);
+                }
                 Ok(CommandResult::SettingsUpdated {
                     settings: self.settings.public(),
                 })
@@ -760,7 +773,7 @@ impl Backend {
                         )
                     })?;
                 let api_key = self.settings.provider_api_key(&provider);
-                let rule = rule.unwrap_or_else(|| self.settings.review.clone());
+                let rule = resolve_review_rule(rule, &self.settings.review);
                 if changes.commit.is_none() && changes.compare.is_none() {
                     // Match the request-review route: make the head commit available
                     // before starting, then fail with an actionable error if it is not.
@@ -794,7 +807,7 @@ impl Backend {
                     &info.path, &hash, forge, cancel,
                 )
                 .await?;
-                let rule = rule.unwrap_or_else(|| self.settings.review.clone());
+                let rule = resolve_review_rule(rule, &self.settings.review);
                 let job = self
                     .reviews
                     .start(
@@ -831,7 +844,7 @@ impl Backend {
                     &info.path, &base, &head, false, forge, cancel,
                 )
                 .await?;
-                let rule = rule.unwrap_or_else(|| self.settings.review.clone());
+                let rule = resolve_review_rule(rule, &self.settings.review);
                 let job = self
                     .reviews
                     .start(
@@ -871,6 +884,22 @@ impl Backend {
                     .ok_or_else(|| BackendError::InvalidInput("Unknown review step".to_owned()))?;
                 Ok(CommandResult::ReviewLog { prompt })
             }
+            Command::ExportReviewLog { repo, job_id, path } => {
+                let info = self.registry.get(repo)?.clone();
+                if self.reviews.repo_of(&job_id).as_deref() != Some(info.path.as_path()) {
+                    return Err(BackendError::InvalidInput("Unknown review job".to_owned()));
+                }
+                let job = self
+                    .reviews
+                    .export(&job_id)
+                    .ok_or_else(|| BackendError::InvalidInput("Unknown review job".to_owned()))?;
+                let json = serde_json::to_string_pretty(&job)?;
+                std::fs::write(&path, json.as_bytes())?;
+                Ok(CommandResult::ReviewLogExported {
+                    path,
+                    bytes: json.len() as u64,
+                })
+            }
             Command::PauseReview { repo, job_id } => {
                 let info = self.registry.get(repo)?.clone();
                 if self.reviews.repo_of(&job_id).as_deref() != Some(info.path.as_path()) {
@@ -893,6 +922,8 @@ impl Backend {
                         )
                     })?;
                 let api_key = self.settings.provider_api_key(&provider);
+                self.reviews
+                    .set_comment_prefix(&job_id, &self.settings.review.comment_prefix);
                 let job = self
                     .reviews
                     .resume(&info.path, &job_id, &provider, &api_key)
@@ -920,6 +951,8 @@ impl Backend {
                         )
                     })?;
                 let api_key = self.settings.provider_api_key(&provider);
+                self.reviews
+                    .set_comment_prefix(&job_id, &self.settings.review.comment_prefix);
                 let job = self
                     .reviews
                     .resume_at_step(&info.path, &job_id, index as usize, &provider, &api_key)
@@ -1085,6 +1118,18 @@ impl Backend {
     }
 }
 
+/// Use the caller's explicit review rules when supplied, but keep the comment
+/// prefix from Settings when the caller leaves it blank. This mirrors the
+/// settings merge used by the UI and prevents an old/partial rule from
+/// disabling the configured prefix.
+fn resolve_review_rule(explicit: Option<ReviewRule>, settings: &ReviewRule) -> ReviewRule {
+    let mut rule = explicit.unwrap_or_else(|| settings.clone());
+    if rule.comment_prefix.trim().is_empty() {
+        rule.comment_prefix = settings.comment_prefix.clone();
+    }
+    rule
+}
+
 pub async fn run_dispatcher(
     mut backend: Backend,
     mut commands: mpsc::Receiver<CommandEnvelope>,
@@ -1219,6 +1264,31 @@ mod tests {
 
         let recovered = CatchUnwind::new(async { 42 }).await;
         assert_eq!(recovered.expect("next future runs"), 42);
+    }
+
+    #[test]
+    fn explicit_rules_keep_the_configured_comment_prefix() {
+        let settings = ReviewRule {
+            comment_prefix: "[AI] ".to_owned(),
+            ..ReviewRule::default()
+        };
+        let resolved = resolve_review_rule(None, &settings);
+        assert_eq!(resolved.comment_prefix, "[AI] ");
+
+        let explicit = ReviewRule {
+            instructions: "custom".to_owned(),
+            ..ReviewRule::default()
+        };
+        let resolved = resolve_review_rule(Some(explicit), &settings);
+        assert_eq!(resolved.instructions, "custom");
+        assert_eq!(resolved.comment_prefix, "[AI] ");
+
+        let explicit = ReviewRule {
+            comment_prefix: "> ".to_owned(),
+            ..ReviewRule::default()
+        };
+        let resolved = resolve_review_rule(Some(explicit), &settings);
+        assert_eq!(resolved.comment_prefix, "> ");
     }
 
     #[test]

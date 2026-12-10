@@ -51,6 +51,7 @@ command cannot land without an entry here.
 | `commit` | Commit |
 | `push` | Push |
 | `pull` | Pull |
+| `fetch` | Fetch |
 | `create branch` | CreateBranch |
 | `checkout branch` | CheckoutBranch |
 | `fast-forward branch` | FastForwardBranch |
@@ -97,6 +98,7 @@ command cannot land without an entry here.
 | `start compare review` | StartCompareReview |
 | `review status` | ReviewStatus |
 | `review log` | ReviewLog |
+| `export review log` | ExportReviewLog |
 | `pause review` | PauseReview |
 | `resume review` | ResumeReview |
 | `resume review at step` | ResumeReviewAtStep |

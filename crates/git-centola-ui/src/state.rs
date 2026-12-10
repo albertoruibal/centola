@@ -317,6 +317,10 @@ impl AppState {
                     self.notice = Some(notice);
                     self.needs_refresh = true;
                 }
+                git_centola_types::CommandResult::FetchCompleted => {
+                    self.notice = Some("remote branches updated".to_owned());
+                    self.needs_refresh = true;
+                }
                 git_centola_types::CommandResult::BranchCreated { name } => {
                     self.notice = Some(format!("branch created: {name}"));
                     self.branch_name.clear();
