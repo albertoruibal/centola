@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use eframe::egui;
 use git_centola_types::{RebaseAction, RebasePlan, RebaseTodoItem};
 
-use super::{DialogAction, footer, header};
+use super::{DialogAction, header};
 
 #[derive(Debug, Clone)]
 pub struct RebaseEdit {
@@ -166,11 +166,10 @@ impl RebaseDialog {
                         }
                     }
                 });
-            if !self.status.is_empty() {
-                ui.weak(&self.status);
-            }
             let enabled = self.plan.is_some() && !self.edits.is_empty();
-            if let Some(confirmed) = footer(ui, "Cancel", "Rebase", enabled) {
+            if let Some(confirmed) =
+                super::footer_status(ui, &self.status, "Cancel", "Rebase", enabled)
+            {
                 if confirmed {
                     if let Some(action) = self.submit() {
                         actions.push(action);

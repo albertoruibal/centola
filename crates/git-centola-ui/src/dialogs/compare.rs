@@ -93,9 +93,6 @@ impl CompareDialog {
             );
             close = header.close;
             self.maximize.set_title_rect(header.title_rect);
-            if !self.status.is_empty() {
-                ui.weak(&self.status);
-            }
             ui.horizontal_wrapped(|ui| {
                 if ai_available
                     && ui
@@ -136,12 +133,11 @@ impl CompareDialog {
             } else {
                 ui.weak("Loading changed files…");
             }
-            ui.horizontal(|ui| {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("Close").clicked() {
-                        close = true;
-                    }
-                });
+            let status = self.status.clone();
+            super::footer_bar(ui, &status, |ui| {
+                if ui.button("Close").clicked() {
+                    close = true;
+                }
             });
         });
         if let Some(window) = &window {

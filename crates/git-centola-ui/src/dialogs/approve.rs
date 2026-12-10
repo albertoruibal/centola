@@ -75,11 +75,9 @@ impl ApproveDialog {
                     changes.mr.source_branch, changes.mr.target_branch
                 ));
             }
-            if !self.status.is_empty() {
-                ui.weak(&self.status);
-            }
+            let status = self.status.clone();
             ui.add_space(8.0);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            super::footer_bar(ui, &status, |ui| {
                 let enabled = self.selected > 0 || self.changes.is_some();
                 if ui
                     .add_enabled(enabled, egui::Button::new("Approve"))

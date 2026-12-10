@@ -58,9 +58,6 @@ impl CodeDialog {
                 ),
             };
             close = header(ui, &self.viewer.path, &subtitle);
-            if !self.status.is_empty() {
-                ui.weak(&self.status);
-            }
             ui.allocate_ui(egui::vec2(ui.available_width(), 460.0), |ui| {
                 show_readonly(
                     ui,
@@ -69,8 +66,9 @@ impl CodeDialog {
                     self.viewer.binary,
                 );
             });
+            let status = self.status.clone();
             ui.add_space(8.0);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            super::footer_bar(ui, &status, |ui| {
                 if ui.button("Close").clicked() {
                     close = true;
                 }

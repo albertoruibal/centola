@@ -369,8 +369,37 @@ fn header_title_styled(ui: &mut egui::Ui, title: &str, subtitle: &str, body_subt
     });
 }
 
+/// Draws one footer row with an optional status message pinned to the left and
+/// the buttons added by `add_buttons` pinned to the right.
+///
+/// Every dialog that shows a status line uses this so the status always sits at
+/// the bottom, to the left of the action buttons. Callers add their own
+/// spacing around the row.
+pub fn footer_bar(ui: &mut egui::Ui, status: &str, add_buttons: impl FnOnce(&mut egui::Ui)) {
+    ui.horizontal(|ui| {
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            add_buttons(ui);
+            if !status.is_empty() {
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.add(egui::Label::new(egui::RichText::new(status).weak()).truncate());
+                });
+            }
+        });
+    });
+}
+
 pub fn footer(ui: &mut egui::Ui, cancel: &str, confirm: &str, enabled: bool) -> Option<bool> {
     footer_variant(ui, cancel, confirm, enabled, false)
+}
+
+pub fn footer_status(
+    ui: &mut egui::Ui,
+    status: &str,
+    cancel: &str,
+    confirm: &str,
+    enabled: bool,
+) -> Option<bool> {
+    footer_status_variant(ui, status, cancel, confirm, enabled, false)
 }
 
 pub fn footer_danger(
@@ -389,29 +418,38 @@ fn footer_variant(
     enabled: bool,
     danger: bool,
 ) -> Option<bool> {
+    footer_status_variant(ui, "", cancel, confirm, enabled, danger)
+}
+
+fn footer_status_variant(
+    ui: &mut egui::Ui,
+    status: &str,
+    cancel: &str,
+    confirm: &str,
+    enabled: bool,
+    danger: bool,
+) -> Option<bool> {
     use crate::widgets::controls;
 
     let mut outcome = None;
     ui.add_space(8.0);
-    ui.horizontal(|ui| {
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let confirmed = ui
-                .add_enabled_ui(enabled, |ui| {
-                    if danger {
-                        controls::danger_button(ui, confirm)
-                    } else {
-                        controls::primary_button(ui, confirm)
-                    }
-                })
-                .inner
-                .clicked();
-            if confirmed {
-                outcome = Some(true);
-            }
-            if controls::secondary_button(ui, cancel).clicked() {
-                outcome = Some(false);
-            }
-        });
+    footer_bar(ui, status, |ui| {
+        let confirmed = ui
+            .add_enabled_ui(enabled, |ui| {
+                if danger {
+                    controls::danger_button(ui, confirm)
+                } else {
+                    controls::primary_button(ui, confirm)
+                }
+            })
+            .inner
+            .clicked();
+        if confirmed {
+            outcome = Some(true);
+        }
+        if controls::secondary_button(ui, cancel).clicked() {
+            outcome = Some(false);
+        }
     });
     outcome
 }

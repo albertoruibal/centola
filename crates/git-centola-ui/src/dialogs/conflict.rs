@@ -92,60 +92,53 @@ impl ConflictDialog {
             let header = header_in_rect(ui, &self.resolver.path, &subtitle, margin);
             close = header.close;
             self.maximize.set_title_rect(header.title_rect);
-            if !self.status.is_empty() {
-                ui.weak(&self.status);
-            }
+            let status = self.status.clone();
             ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
-                ui.horizontal(|ui| {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui
-                            .add_enabled(
-                                !self.resolver.binary,
-                                egui::Button::new("Save & mark resolved"),
+                super::footer_bar(ui, &status, |ui| {
+                    if ui
+                        .add_enabled(
+                            !self.resolver.binary,
+                            egui::Button::new("Save & mark resolved"),
+                        )
+                        .clicked()
+                    {
+                        actions.push(DialogAction::ResolveConflict {
+                            path: self.resolver.path.clone(),
+                            content: self.resolver.result.clone(),
+                        });
+                        self.open = false;
+                    }
+                    let path = self.resolver.path.clone();
+                    if ui.button("Use incoming file").clicked() {
+                        actions.push(DialogAction::ResolveSide {
+                            path: path.clone(),
+                            side: ConflictResolution::Theirs,
+                        });
+                        self.open = false;
+                    }
+                    if ui.button("Use current file").clicked() {
+                        actions.push(DialogAction::ResolveSide {
+                            path,
+                            side: ConflictResolution::Ours,
+                        });
+                        self.open = false;
+                    }
+                    if ai_available
+                        && ui
+                            .add(
+                                egui::Button::new((crate::icons::agent_icon(16.0), "Fix with AI"))
+                                    .gap(6.0),
                             )
                             .clicked()
-                        {
-                            actions.push(DialogAction::ResolveConflict {
-                                path: self.resolver.path.clone(),
-                                content: self.resolver.result.clone(),
-                            });
-                            self.open = false;
-                        }
-                        let path = self.resolver.path.clone();
-                        if ui.button("Use incoming file").clicked() {
-                            actions.push(DialogAction::ResolveSide {
-                                path: path.clone(),
-                                side: ConflictResolution::Theirs,
-                            });
-                            self.open = false;
-                        }
-                        if ui.button("Use current file").clicked() {
-                            actions.push(DialogAction::ResolveSide {
-                                path,
-                                side: ConflictResolution::Ours,
-                            });
-                            self.open = false;
-                        }
-                        if ai_available
-                            && ui
-                                .add(
-                                    egui::Button::new((
-                                        crate::icons::agent_icon(16.0),
-                                        "Fix with AI",
-                                    ))
-                                    .gap(6.0),
-                                )
-                                .clicked()
-                        {
-                            actions.push(DialogAction::ProposeConflictFix {
-                                path: self.resolver.path.clone(),
-                                provider_id: None,
-                            });
-                        }
-                        if ui.button("Close").clicked() {
-                            close = true;
-                        }
-                    });
+                    {
+                        actions.push(DialogAction::ProposeConflictFix {
+                            path: self.resolver.path.clone(),
+                            provider_id: None,
+                        });
+                    }
+                    if ui.button("Close").clicked() {
+                        close = true;
+                    }
                 });
                 ui.add_space(8.0);
                 let size = ui.available_size();

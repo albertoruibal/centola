@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use eframe::egui;
 
-use super::{DialogAction, footer, header};
+use super::{DialogAction, header};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PromptIntent {
@@ -52,11 +52,8 @@ impl PromptDialog {
                 ui.add(egui::TextEdit::singleline(&mut self.value).desired_width(f32::INFINITY));
             let enter =
                 response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
-            if !self.status.is_empty() {
-                ui.weak(&self.status);
-            }
             let enabled = !self.value.trim().is_empty();
-            let footer_outcome = footer(ui, "Cancel", "OK", enabled);
+            let footer_outcome = super::footer_status(ui, &self.status, "Cancel", "OK", enabled);
             let submitted = (enter && enabled) || footer_outcome == Some(true);
             if submitted {
                 if let Some(intent) = self.intent.clone() {

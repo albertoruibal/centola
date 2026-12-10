@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use eframe::egui;
 
-use super::{DialogAction, PromptIntent, footer, header};
+use super::{DialogAction, PromptIntent, header};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WorktreeInputIntent {
@@ -47,11 +47,9 @@ impl WorktreeInputDialog {
             close = header(ui, &self.title, "Worktree");
             ui.label(&self.label);
             ui.add(egui::TextEdit::singleline(&mut self.value).desired_width(f32::INFINITY));
-            if !self.status.is_empty() {
-                ui.weak(&self.status);
-            }
             let enabled = !self.value.trim().is_empty();
-            if let Some(confirmed) = footer(ui, "Cancel", "OK", enabled) {
+            if let Some(confirmed) = super::footer_status(ui, &self.status, "Cancel", "OK", enabled)
+            {
                 if confirmed {
                     let intent = match self.intent.clone() {
                         Some(WorktreeInputIntent::Move { path }) => {

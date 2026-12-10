@@ -149,9 +149,6 @@ impl ReviewStepDialog {
             let body_height = (content_rect.height() - 220.0).clamp(200.0, 720.0);
             ui.set_width(width);
             close = header(ui, title, &subtitle);
-            if !status.is_empty() {
-                ui.weak(&status);
-            }
             ui.allocate_ui_with_layout(
                 egui::vec2(ui.available_width(), body_height),
                 egui::Layout::top_down(egui::Align::Min),
@@ -165,7 +162,7 @@ impl ReviewStepDialog {
                 },
             );
             ui.add_space(8.0);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            super::footer_bar(ui, &status, |ui| {
                 if ui.button("Close").clicked() {
                     close = true;
                 }

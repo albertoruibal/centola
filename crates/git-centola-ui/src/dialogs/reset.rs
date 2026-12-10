@@ -1,7 +1,7 @@
 use eframe::egui;
 use git_centola_types::ResetMode;
 
-use super::{DialogAction, footer, header};
+use super::{DialogAction, header};
 
 #[derive(Debug)]
 pub struct ResetDialog {
@@ -75,11 +75,10 @@ impl ResetDialog {
                         );
                     });
             }
-            if !self.status.is_empty() {
-                ui.weak(&self.status);
-            }
             let enabled = !self.target.trim().is_empty();
-            if let Some(confirmed) = footer(ui, "Cancel", "Reset", enabled) {
+            if let Some(confirmed) =
+                super::footer_status(ui, &self.status, "Cancel", "Reset", enabled)
+            {
                 if confirmed {
                     actions.push(DialogAction::Reset {
                         target: self.target.trim().to_owned(),

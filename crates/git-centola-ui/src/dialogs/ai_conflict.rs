@@ -47,9 +47,6 @@ impl AiConflictDialog {
                 })
                 .unwrap_or_default();
             close = header(ui, &self.path, &subtitle);
-            if !self.status.is_empty() {
-                ui.weak(&self.status);
-            }
             if let Some(fix) = &self.fix {
                 if !fix.explanation.is_empty() {
                     ui.label(&fix.explanation);
@@ -67,8 +64,9 @@ impl AiConflictDialog {
                     });
                 }
             }
+            let status = self.status.clone();
             ui.add_space(8.0);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            super::footer_bar(ui, &status, |ui| {
                 if let Some(fix) = &self.fix
                     && ui.button("Apply").clicked()
                 {

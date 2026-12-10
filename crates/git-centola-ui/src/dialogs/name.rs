@@ -1,6 +1,6 @@
 use eframe::egui;
 
-use super::{DialogAction, footer, header};
+use super::{DialogAction, header};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NameMode {
@@ -75,11 +75,9 @@ impl NameDialog {
             );
             let enter =
                 response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
-            if !self.status.is_empty() {
-                ui.weak(&self.status);
-            }
             let enabled = !self.name.trim().is_empty();
-            let footer_outcome = footer(ui, "Cancel", self.mode.confirm(), enabled);
+            let footer_outcome =
+                super::footer_status(ui, &self.status, "Cancel", self.mode.confirm(), enabled);
             if enter && enabled {
                 let name = self.name.trim().to_owned();
                 let target =

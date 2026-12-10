@@ -1007,6 +1007,72 @@ fn settings_dialog_keeps_its_footer_at_the_bottom_right_across_tabs() {
 }
 
 #[test]
+fn settings_status_sits_at_the_bottom_left_of_the_buttons() {
+    let mut dialog = SettingsDialog::default();
+    dialog.start(Theme::Dark);
+    dialog.loaded = true;
+    dialog.status = "Saved.".to_owned();
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 900.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, dialog: &mut SettingsDialog| {
+                dialog.show(ui.ctx());
+            },
+            dialog,
+        );
+    harness.run();
+
+    let status = harness.get_by_label("Saved.").rect();
+    let save = harness.get_by_label("Save").rect();
+    let close = harness.get_by_label("Close").rect();
+    assert!(
+        status.right() < save.left(),
+        "status is not left of the buttons: status={status:?} save={save:?}"
+    );
+    assert!(
+        (status.center().y - save.center().y).abs() <= 8.0,
+        "status is not on the button row: status={status:?} save={save:?}"
+    );
+    assert!(
+        (status.center().y - close.center().y).abs() <= 8.0,
+        "status is not on the button row: status={status:?} close={close:?}"
+    );
+}
+
+#[test]
+fn commit_status_sits_at_the_bottom_left_of_the_buttons() {
+    let mut dialog = CommitDialog::default();
+    dialog.open(Vec::new());
+    dialog.message = "message".to_owned();
+    dialog.status = "Generating…".to_owned();
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 900.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, dialog: &mut CommitDialog| {
+                dialog.show(ui.ctx(), true);
+            },
+            dialog,
+        );
+    harness.run();
+
+    let status = harness.get_by_label("Generating…").rect();
+    let commit = harness.get_by_label("Commit").rect();
+    let cancel = harness.get_by_label("Cancel").rect();
+    assert!(
+        status.right() < cancel.left(),
+        "status is not left of the buttons: status={status:?} cancel={cancel:?}"
+    );
+    assert!(
+        (status.center().y - commit.center().y).abs() <= 8.0,
+        "status is not on the button row: status={status:?} commit={commit:?}"
+    );
+}
+
+#[test]
 fn settings_fields_stay_clear_of_the_scrollbar() {
     let mut dialog = SettingsDialog::default();
     dialog.start(Theme::Dark);

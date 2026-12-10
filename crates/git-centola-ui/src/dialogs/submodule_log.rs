@@ -37,9 +37,6 @@ impl SubmoduleLogDialog {
                 "Submodule history",
                 &format!("{} · {} commits", self.path, self.commits.len()),
             );
-            if !self.status.is_empty() {
-                ui.weak(&self.status);
-            }
             egui::ScrollArea::vertical()
                 .max_height(460.0)
                 .id_salt("submodule-log")
@@ -59,7 +56,7 @@ impl SubmoduleLogDialog {
                     }
                 });
             ui.add_space(8.0);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            super::footer_bar(ui, &self.status, |ui| {
                 if ui.button("Close").clicked() {
                     close = true;
                 }

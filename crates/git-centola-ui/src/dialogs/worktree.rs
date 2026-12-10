@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use eframe::egui;
 
-use super::{DialogAction, footer, header};
+use super::{DialogAction, header};
 
 #[derive(Debug, Default)]
 pub struct WorktreeDialog {
@@ -46,11 +46,10 @@ impl WorktreeDialog {
                     ui.text_edit_singleline(&mut self.start_point);
                     ui.end_row();
                 });
-            if !self.status.is_empty() {
-                ui.weak(&self.status);
-            }
             let enabled = !self.path.trim().is_empty() && !self.branch.trim().is_empty();
-            if let Some(confirmed) = footer(ui, "Cancel", "Create worktree", enabled) {
+            if let Some(confirmed) =
+                super::footer_status(ui, &self.status, "Cancel", "Create worktree", enabled)
+            {
                 if confirmed {
                     let path = PathBuf::from(self.path.trim());
                     if path.as_os_str().is_empty() {

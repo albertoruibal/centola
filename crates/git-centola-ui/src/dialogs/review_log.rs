@@ -144,11 +144,8 @@ impl ReviewLogDialog {
                         });
                 },
             );
-            if !status.is_empty() {
-                ui.weak(status);
-            }
             ui.add_space(8.0);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            super::footer_bar(ui, status, |ui| {
                 if ui.button("Close").clicked() {
                     close = true;
                 }

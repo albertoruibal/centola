@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use eframe::egui;
 use git_centola_types::{StatusEntry, StatusFile};
 
-use super::{DialogAction, DialogMaximize, footer, header_in_rect};
+use super::{DialogAction, DialogMaximize, footer_status, header_in_rect};
 use crate::theme;
 use crate::widgets::diff::{
     ChangeCounts, DiffViewer, change_count_job_fitted, change_count_widths, diff_is_binary,
@@ -163,13 +163,11 @@ impl CommitDialog {
                     }
                 });
             });
-            if !self.status.is_empty() {
-                ui.weak(&self.status);
-            }
             let enabled =
                 !self.message.trim().is_empty() && self.selected.iter().any(|selected| *selected);
+            let status = self.status.clone();
             ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
-                if let Some(confirmed) = footer(ui, "Cancel", "Commit", enabled) {
+                if let Some(confirmed) = footer_status(ui, &status, "Cancel", "Commit", enabled) {
                     if confirmed {
                         let paths: Vec<String> = self
                             .files

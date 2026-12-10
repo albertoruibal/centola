@@ -88,16 +88,12 @@ impl DiffDialog {
             let header = header_in_rect(ui, &self.path, &self.subtitle, margin);
             close = header.close;
             self.maximize.set_title_rect(header.title_rect);
-            if !self.status.is_empty() {
-                ui.weak(&self.status);
-            }
+            let status = self.status.clone();
             ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
-                ui.horizontal(|ui| {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button("Close").clicked() {
-                            close = true;
-                        }
-                    });
+                super::footer_bar(ui, &status, |ui| {
+                    if ui.button("Close").clicked() {
+                        close = true;
+                    }
                 });
                 ui.add_space(8.0);
                 let size = ui.available_size();

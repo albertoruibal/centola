@@ -371,14 +371,9 @@ impl SettingsDialog {
                         });
                 },
             );
-            ui.scope(|ui| {
-                ui.set_min_height(18.0);
-                if !self.status.is_empty() {
-                    ui.weak(&self.status);
-                }
-            });
+            let status = self.status.clone();
             ui.add_space(8.0);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            super::footer_bar(ui, &status, |ui| {
                 if ui
                     .add_enabled(self.loaded, egui::Button::new("Save"))
                     .clicked()

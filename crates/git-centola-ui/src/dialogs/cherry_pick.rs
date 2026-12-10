@@ -1,6 +1,6 @@
 use eframe::egui;
 
-use super::{DialogAction, footer, header};
+use super::{DialogAction, header};
 
 #[derive(Debug, Default)]
 pub struct CherryPickDialog {
@@ -64,10 +64,9 @@ impl CherryPickDialog {
                 ui.weak("This is a merge commit; choose which parent to follow.");
             }
             ui.checkbox(&mut self.record, "Record source in the message (-x)");
-            if !self.status.is_empty() {
-                ui.weak(&self.status);
-            }
-            if let Some(confirmed) = footer(ui, "Cancel", "Cherry-pick", true) {
+            if let Some(confirmed) =
+                super::footer_status(ui, &self.status, "Cancel", "Cherry-pick", true)
+            {
                 if confirmed {
                     actions.push(DialogAction::CherryPick {
                         id: self.id.clone(),
