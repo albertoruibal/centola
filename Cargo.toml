@@ -15,7 +15,7 @@ portal = ["git-centola-ui/portal"]
 gtk-fallback = ["git-centola-ui/gtk-fallback"]
 
 [dependencies]
-git-centola-ui = { path = "crates/git-centola-ui", version = "0.3.0", default-features = false }
+git-centola-ui = { path = "crates/git-centola-ui", version = "0.4.0", default-features = false }
 
 [build-dependencies]
 winresource = { version = "0.1", default-features = false }
@@ -30,14 +30,14 @@ members = [
 ]
 
 [workspace.package]
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT"
 
 [workspace.dependencies]
-git-centola-types = { path = "crates/git-centola-types", version = "0.3.0" }
-git-centola-backend = { path = "crates/git-centola-backend", version = "0.3.0" }
+git-centola-types = { path = "crates/git-centola-types", version = "0.4.0" }
+git-centola-backend = { path = "crates/git-centola-backend", version = "0.4.0" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
