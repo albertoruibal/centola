@@ -108,6 +108,17 @@ fn positive_line(value: Option<&Value>) -> Option<u32> {
         .map(|line| line.min(u64::from(u32::MAX)) as u32)
 }
 
+/// Prefix a comment body, leaving it untouched when the prefix is blank or
+/// already present (for example when a live prefix update re-parses the same
+/// model output).
+pub fn apply_comment_prefix(prefix: &str, body: &str) -> String {
+    if prefix.trim().is_empty() || body.starts_with(prefix) {
+        body.to_owned()
+    } else {
+        format!("{prefix}{body}")
+    }
+}
+
 #[derive(Debug)]
 pub struct ToolComment {
     pub comment: Option<ReviewComment>,
@@ -130,11 +141,7 @@ pub fn comment_from_tool(
             hint: Some("filePath and body are required".to_owned()),
         };
     }
-    let final_body = if rule.comment_prefix.trim().is_empty() {
-        body.to_owned()
-    } else {
-        format!("{}{body}", rule.comment_prefix)
-    };
+    let final_body = apply_comment_prefix(&rule.comment_prefix, body);
 
     let known: HashSet<&str> = files
         .iter()
@@ -280,6 +287,27 @@ mod tests {
                 .expect("hint")
                 .contains("nearest new-side line is 2")
         );
+    }
+
+    #[test]
+    fn prefixes_comment_bodies_once() {
+        assert_eq!(apply_comment_prefix("", "body"), "body");
+        assert_eq!(apply_comment_prefix("   ", "body"), "body");
+        assert_eq!(apply_comment_prefix("[AI] ", "body"), "[AI] body");
+        assert_eq!(apply_comment_prefix("[AI] ", "[AI] body"), "[AI] body");
+        let files = vec![file("@@ -1 +1 @@\n-a\n+b\n")];
+        let mut prefixed = rule();
+        prefixed.comment_prefix = "[AI] ".to_owned();
+        let raw = serde_json::json!({
+            "filePath": "src/a.rs",
+            "body": "looks wrong",
+            "severity": "warning",
+            "newLine": 1
+        });
+        let comment = comment_from_tool(&raw, &prefixed, &files, "c")
+            .comment
+            .expect("comment");
+        assert_eq!(comment.body, "[AI] looks wrong");
     }
 
     #[test]

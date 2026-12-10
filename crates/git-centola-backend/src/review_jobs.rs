@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::{self, OpenOptions};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -37,9 +37,183 @@ const TOOL_RESULT_CONTEXT_FRACTION: f64 = 0.25;
 const CHARS_PER_TOKEN: f64 = 3.5;
 const MAX_NUDGES: u32 = 2;
 const MAX_REPEAT_ROUNDS: usize = 3;
+/// Longest repeating cycle of tool-call rounds treated as a loop. Models often
+/// alternate between two (or a few) identical rounds instead of repeating one,
+/// so checking only consecutive rounds misses those loops.
+const MAX_REPEAT_PERIOD: usize = 3;
+/// How many times a single round signature may appear anywhere inside the
+/// recent-signatures window before it is treated as a loop. This catches
+/// wandering cycles (A B C D A B E A B F…) whose period exceeds
+/// `MAX_REPEAT_PERIOD` and would otherwise never match `repeats_cycle`.
+const MAX_SIGNATURE_OCCURRENCES: usize = 3;
 const REPEAT_OVERLAP: f64 = 0.6;
 const REPEAT_WINDOW_CHARS: usize = 4000;
 const MAX_LIVE_JOBS: usize = 20;
+/// After a loop guard fires, the model gets this many chances to wrap the
+/// batch up (report the findings it already has or call `finish_batch`)
+/// before the batch is paused for manual resume.
+const MAX_WRAPUP_NUDGES: u32 = 1;
+/// Sent when the loop guard fires: the round contributed nothing the model
+/// has not already seen, so re-searching is pointless.
+const WRAPUP_NUDGE: &str = "The review is looping: the last rounds repeated tool calls that already ran. Wrap up now: if you found anything not yet reported, call add_comment for it; otherwise call finish_batch to end the batch.";
+/// Tool rounds (LLM turns) a single batch may run before it is wrapped up.
+/// Signature guards already cut repeating loops; this caps slowly morphing
+/// loops whose rounds never repeat, bounding the worst case a batch can burn.
+/// Generous on purpose: a healthy batch stays under ~15 rounds.
+const MAX_BATCH_ROUNDS: usize = 40;
+/// LLM busy time a single batch may accumulate before it is wrapped up. Round
+/// counting alone cannot bound a batch whose rounds are slow (long generations,
+/// slow tools); this mirrors what a stalled review actually costs on a local
+/// server.
+const MAX_BATCH_LLM_MS: u64 = 15 * 60 * 1000;
+/// Report-or-finish rounds a batch may run after its round/time limits hit:
+/// `tool_choice: "required"` forces a tool call and read/search are refused,
+/// so the model must add_comment or finish_batch. Rounds that answer in prose
+/// (or that keep re-reporting) burn one each; past this the batch ends with
+/// whatever findings are banked.
+const MAX_CAPPED_ROUNDS: u32 = 3;
+/// Sent on every round after the batch limits hit: the model must report or
+/// finish — read/search calls are refused by the engine, so prose answers can
+/// no longer carry findings nowhere. Wording validated live: with
+/// tool_choice "required" the model emits add_comment immediately.
+const ROUND_LIMIT_NUDGE: &str = "The batch reached its round limit. Do not run more read_file, search_code, or list_files calls — they are refused now. Call add_comment now for each finding you have not reported yet (file, line, description), then call finish_batch to end the batch.";
+
+/// Maximum number of `search_code` calls that return no matches before the
+/// batch stops executing further searches. Code that exists matches within a
+/// couple of searches (the changed files reference it); a string of zero-result
+/// searches is the 224-round rev1a25f8b8a211 attractor — the model hunting a
+/// method that is not in the repository at all. Refusing to run git at all is
+/// the only prevention that survives `prune_messages` condensing the earlier
+/// rounds and that a settled loop cannot argue with.
+const MAX_EMPTY_SEARCHES: usize = 8;
+
+/// Tool result for a `search_code` call refused by the no-match budget.
+fn empty_search_budget_output() -> String {
+    format!(
+        "(search budget: {MAX_EMPTY_SEARCHES} searches in this batch already returned no matches. Searching again — this or any other pattern — will not help: the code you are looking for is not in this repository. Inspect the listed files with read_file, or call finish_batch to end the batch.)"
+    )
+}
+
+/// Failed `read_file` calls per path family before typo-neighbours of already
+/// failed paths are refused. A fresh failure is always allowed regardless of
+/// the budget — only close spellings of paths that already failed get cut, so
+/// a correct path can never be blocked by this.
+const MAX_TYPO_READ_RETRIES: usize = 4;
+
+/// True when `candidate` is a typo-shaped variant of `failed`: the same
+/// normalisation `path_suggestions` uses (`review_tools::normalize_path`) plus
+/// a bounded edit distance. `com/example/app` vs `com.example.app` compares
+/// equal; `ReportExport.java` is `distance<=4` from its 17 incident
+/// mangles; `ReportExportForm.tsx` (a real file) is much farther.
+fn is_close_path_typos(target: &str, candidate: &str) -> bool {
+    let (a, b) = (
+        crate::review_tools::normalize_path(target),
+        crate::review_tools::normalize_path(candidate),
+    );
+    if a == b {
+        return true;
+    }
+    bounded_levenshtein(&a, &b, 4).is_some()
+}
+
+/// True when `candidate` was offered as a "did you mean" alternative for some
+/// earlier failed path (the suggestion line embeds real repository paths:
+/// `"(did you mean one of: a.java, b.java? Read an exact path …)"` per
+/// `missing_path_result` in `review_tools`).
+fn was_suggested(candidate: &str, failed_paths: &[(String, String)]) -> bool {
+    failed_paths
+        .iter()
+        .any(|(_, result)| result.contains(candidate))
+}
+
+/// Bounded Levenshtein copy (shared with `path_suggestions`): `None` when the
+/// distance provably exceeds `limit`.
+fn bounded_levenshtein(a: &str, b: &str, limit: usize) -> Option<usize> {
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    if a.len().abs_diff(b.len()) > limit {
+        return None;
+    }
+    let mut previous: Vec<usize> = (0..=b.len()).collect();
+    for (i, a_char) in a.iter().enumerate() {
+        let mut current = vec![i + 1];
+        for (j, b_char) in b.iter().enumerate() {
+            let cost = usize::from(a_char != b_char);
+            current.push(
+                (previous[j] + cost)
+                    .min(previous[j + 1] + 1)
+                    .min(current[j] + 1),
+            );
+        }
+        if *current.iter().min().unwrap_or(&usize::MAX) > limit {
+            return None;
+        }
+        previous = current;
+    }
+    Some(*previous.last().unwrap_or(&usize::MAX))
+}
+
+/// Tool result for a `read_file` call refused by the typo-read budget:
+/// restates the real paths from the earlier "did you mean" suggestions (the
+/// messages carrying them may already be pruned by the time this fires).
+fn typo_read_budget_output(failed_reads: &[(String, String)]) -> String {
+    let mut real: Vec<&str> = Vec::new();
+    for (_, result) in failed_reads {
+        for line in result.lines() {
+            if let Some(rest) = line.strip_prefix("(did you mean one of: ")
+                && let Some(list) = rest
+                    .strip_suffix("? Read an exact path from list_files or search_code results)")
+            {
+                for suggestion in list.split(", ") {
+                    if !real.contains(&suggestion) {
+                        real.push(suggestion);
+                    }
+                }
+            }
+        }
+    }
+    if real.is_empty() {
+        format!(
+            "(read budget: {MAX_TYPO_READ_RETRIES} reads of misspelled paths already failed. Stop guessing paths: run list_files to find the exact path, or call finish_batch to end the batch.)"
+        )
+    } else {
+        format!(
+            "(read budget: {MAX_TYPO_READ_RETRIES} reads of misspelled paths already failed. The exact paths are: {}. Stop guessing paths — or call finish_batch to end the batch.)",
+            real.join(", ")
+        )
+    }
+}
+
+/// True when a `read_file` call must be refused by the typo-read budget: the
+/// budget is spent and the requested path is a typo variant of an
+/// already-failed path (and was not itself offered as a suggestion).
+fn typo_read_blocked(
+    path: &str,
+    failed_reads: &[(String, String)],
+    typo_read_failures: usize,
+) -> bool {
+    if typo_read_failures < MAX_TYPO_READ_RETRIES {
+        return false;
+    }
+    if was_suggested(path, failed_reads) {
+        return false;
+    }
+    failed_reads
+        .iter()
+        .any(|(failed, _)| is_close_path_typos(failed, path))
+}
+
+/// Tool result for exploration calls (`read_file`, `search_code`, `list_files`,
+/// `git_log`, `show_commit`) during a report-or-finish round: refused without
+/// running git.
+fn capped_round_refusal() -> String {
+    "(round limit: exploration is over — read_file, search_code, list_files, git_log and show_commit are refused for the rest of this batch. Call add_comment for each finding you have not reported (file, line, description), then call finish_batch.)".to_owned()
+}
+
+/// True when a batch has spent its round or LLM-time allowance and must move
+/// to its report-or-finish rounds.
+fn batch_limits_hit(round: usize, llm_ms: u64) -> bool {
+    round >= MAX_BATCH_ROUNDS || llm_ms >= MAX_BATCH_LLM_MS
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -580,6 +754,13 @@ impl ReviewManager {
         handle.prompt(index)
     }
 
+    /// The complete job, including the model input text that status updates
+    /// strip to keep polling cheap. Used to export a log for outside diagnosis.
+    pub fn export(&self, id: &str) -> Option<ReviewJob> {
+        self.handle_for(id)
+            .map(|handle| handle.with_record(|record| record.job.clone()))
+    }
+
     pub fn pause(&self, id: &str) -> bool {
         let Some(handle) = self.live(id) else {
             return false;
@@ -619,6 +800,45 @@ impl ReviewManager {
         handle.stop(true);
         handle.persist();
         true
+    }
+
+    /// Update the comment prefix used by a persisted or live review. Returns
+    /// true when the session was found and its stored rule changed.
+    pub fn set_comment_prefix(&self, id: &str, prefix: &str) -> bool {
+        let Some(handle) = self.handle_for(id) else {
+            return false;
+        };
+        let changed = {
+            let mut record = handle
+                .record
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if record.rule.comment_prefix == prefix {
+                false
+            } else {
+                record.rule.comment_prefix = prefix.to_owned();
+                true
+            }
+        };
+        if changed {
+            handle.persist();
+        }
+        changed
+    }
+
+    /// Refresh the comment prefix for every live review so comments generated
+    /// after Settings is saved use the new value.
+    pub fn set_live_comment_prefix(&self, prefix: &str) -> usize {
+        let ids: Vec<String> = self
+            .jobs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .keys()
+            .cloned()
+            .collect();
+        ids.iter()
+            .filter(|id| self.set_comment_prefix(id, prefix))
+            .count()
     }
 
     pub fn resume(
@@ -1499,14 +1719,57 @@ async fn run_batch(
         .unwrap_or(0);
     let mut batch_comments: Vec<ReviewComment> = Vec::new();
     let mut last_assistant_text = String::new();
-    let mut last_calls: Vec<ToolCall> = Vec::new();
+    let mut seen_calls: HashSet<String> = HashSet::new();
+    let mut recent_signatures: VecDeque<String> = VecDeque::new();
     let mut nudges = 0u32;
-    let mut last_round_signature: Option<String> = None;
-    let mut repeat_rounds = 0usize;
+    let mut wrapup_nudges = 0u32;
+    // Set when the round or LLM-time cap has hit: further rounds are
+    // report-or-finish rounds (tool_choice "required", read/search refused).
+    let mut limit_ask = false;
+    // Report attempts made since the cap hit (see MAX_CAPPED_ROUNDS).
+    let mut capped_rounds = 0u32;
+    // `search_code` calls that returned no matches in this batch. Past the
+    // budget, further searches are refused without running git (see
+    // MAX_EMPTY_SEARCHES). A paused batch that is manually resumed starts
+    // counting again — deliberate, the operator asked for another try.
+    let mut empty_searches = 0usize;
+    // Paths whose read_file calls already failed (path, full error result with
+    // the "did you mean" suggestions). Feeds the typo-read budget below.
+    let mut failed_reads: Vec<(String, String)> = Vec::new();
+    // Failed reads of typo variants of already-failed paths. Once this reaches
+    // MAX_TYPO_READ_RETRIES, further typo-shaped read attempts are refused
+    // without running git — the rev1a2618177971 attractor burned 31 fails on
+    // 17 spellings of one file while ignoring the suggestions verbatim.
+    let mut typo_read_failures = 0usize;
 
     loop {
         if handle.cancelled.load(Ordering::SeqCst) || handle.paused.load(Ordering::SeqCst) {
             return Ok((batch_comments, false));
+        }
+        if batch_limits_hit(step, record_llm_ms(handle)) {
+            // The batch has spent its allowance: remaining rounds are
+            // report-or-finish rounds. `tool_choice: "required"` forces a tool
+            // call and read/search are refused in the loop below, so the only
+            // executable calls left are add_comment and finish_batch — findings
+            // reach the record instead of dying in a text summary. The ask is
+            // pushed fresh each pass and rides the request: a checkpoint
+            // resume replays messages without it, and this re-adds it. Pop
+            // only a trailing ask (a capped round that ended with tool results
+            // must keep them — deleting a tool result would strand its
+            // assistant tool_calls message on the next request).
+            if matches!(
+                messages.last(),
+                Some(message) if message.role == "user" && message.content == ROUND_LIMIT_NUDGE
+            ) {
+                messages.pop();
+            }
+            messages.push(ChatMessage {
+                role: "user".to_owned(),
+                content: ROUND_LIMIT_NUDGE.to_owned(),
+                tool_call_id: None,
+                tool_calls: Vec::new(),
+            });
+            limit_ask = true;
         }
         step += 1;
         {
@@ -1566,6 +1829,22 @@ async fn run_batch(
                 "tools": native_tools(),
                 "tool_choice": "auto",
             });
+            // Report-or-finish final rounds (opencode's max-steps pattern,
+            // adapted: v1's plain max-steps prompt produced prose instead of
+            // tool calls on this model family — rev1a2618177971's cap round
+            // answered a text summary while its findings sat unreported; a
+            // live replay of nudge-with-tools reproduced the prose, while
+            // tool_choice:"required" made the same situation emit add_comment
+            // immediately). At the round/time cap the round RUNS WITH TOOLS
+            // but the model MUST call one: required (not "auto") forces a
+            // tool call, and read/search are refused below, so the only
+            // executable tools left are add_comment and finish_batch.
+            if limit_ask {
+                let object = request.as_object_mut().expect("request is an object");
+                if let Some(choice) = object.get_mut("tool_choice") {
+                    *choice = json!("required");
+                }
+            }
             if streaming {
                 request["stream"] = json!(true);
                 request["stream_options"] = json!({ "include_usage": true });
@@ -1669,6 +1948,33 @@ async fn run_batch(
                 "AI request failed without a response".to_owned(),
             ));
         };
+        if limit_ask {
+            // Capped round: `tool_choice: "required"` forces a tool call.
+            // A compliant round reaches the execution loop below, where the
+            // guards refuse read/search — so only add_comment and finish_batch
+            // can do anything. A prose answer (no calls, despite "required")
+            // gets one retry per MAX_CAPPED_ROUNDS before the batch ends with
+            // what is banked — findings are never silently discarded
+            // (rev1a2618177971 regression).
+            capped_rounds += 1;
+            if result.tool_calls.is_empty() {
+                if capped_rounds >= MAX_CAPPED_ROUNDS {
+                    let finished = !batch_comments.is_empty();
+                    return Ok((batch_comments, finished));
+                }
+                messages.push(ChatMessage {
+                    role: "assistant".to_owned(),
+                    content: result.content.clone(),
+                    tool_call_id: None,
+                    tool_calls: Vec::new(),
+                });
+                continue;
+            }
+            // With calls: fall through — the assistant message and the call
+            // execution happen in the shared path below. When the model
+            // still has not finished after MAX_CAPPED_ROUNDS report rounds,
+            // the batch ends right after this round's calls execute.
+        }
 
         if result.tool_calls.is_empty() {
             if nudges >= MAX_NUDGES {
@@ -1724,6 +2030,34 @@ async fn run_batch(
                     &call.args,
                     &mut batch_comments,
                 )
+            } else if limit_ask
+                && matches!(
+                    call.name.as_str(),
+                    "read_file" | "search_code" | "list_files" | "git_log" | "show_commit"
+                )
+            {
+                // Report-or-finish round: exploration is refused without
+                // running git, so the forced tool call can only report or
+                // finish. Deterministic, prune-survivable, nothing to argue
+                // with.
+                capped_round_refusal()
+            } else if call.name == "search_code" && empty_searches >= MAX_EMPTY_SEARCHES {
+                // Budget spent: refuse without running git. Deterministic
+                // prevention — no prompt wording a settled loop can argue
+                // with, and it lands in the newest tool message every
+                // round, so it survives message pruning.
+                empty_search_budget_output()
+            } else if call.name == "read_file"
+                && call
+                    .args
+                    .get("path")
+                    .and_then(|value| value.as_str())
+                    .is_some_and(|path| typo_read_blocked(path, &failed_reads, typo_read_failures))
+            {
+                // Typo-read budget spent: refuse without running git, restating
+                // the exact paths the earlier suggestions carried (those
+                // messages may already be pruned).
+                typo_read_budget_output(&failed_reads)
             } else {
                 match execute_tool(&context, &call.name, &call.args, cancel).await {
                     Ok(output) => output,
@@ -1731,13 +2065,33 @@ async fn run_batch(
                     Err(error) => format!("error: {error}"),
                 }
             };
-            if last_calls.iter().any(|previous| {
-                previous.name == call.name
-                    && serde_json::to_string(&previous.args).ok()
-                        == serde_json::to_string(&call.args).ok()
-            }) {
+            if call.name == "search_code" && output.starts_with("(no matches for ") {
+                empty_searches += 1;
+            }
+            if call.name == "read_file"
+                && (output.starts_with("error") || output.starts_with("fatal"))
+            {
+                // Feed the typo-read budget: a failure on a suggested path (the
+                // model followed our advice) and a failure on a genuinely new
+                // path are free; a failure on yet another spelling of an
+                // already-failed path burns the budget.
+                if let Some(path) = call.args.get("path").and_then(|value| value.as_str()) {
+                    if was_suggested(path, &failed_reads) {
+                        // followed the suggestion; harmless miss
+                    } else if failed_reads
+                        .iter()
+                        .any(|(failed, _)| is_close_path_typos(failed, path))
+                    {
+                        typo_read_failures += 1;
+                    } else if !failed_reads.iter().any(|(failed, _)| failed == path) {
+                        failed_reads.push((path.to_owned(), output.clone()));
+                    }
+                }
+            }
+            let call_key = call_key(call);
+            if !seen_calls.insert(call_key) {
                 output.push_str(
-                    "\n(hint: you already ran this exact tool call with the same arguments; use different arguments or call finish_batch to end the batch)",
+                    "\n(hint: this exact tool call already ran and returned the result above. Do not repeat it, and do not call it again with different arguments for the same purpose the earlier call already covered. Use the results you already have, or — when you are done and have reported what you found — call finish_batch to end the batch.)",
                 );
             }
             let trace = ReviewTraceStep {
@@ -1766,17 +2120,39 @@ async fn run_batch(
         if finished {
             return Ok((batch_comments, true));
         }
-        let signature = round_signature(&result.tool_calls);
-        repeat_rounds = if Some(&signature) == last_round_signature.as_ref() {
-            repeat_rounds + 1
-        } else {
-            0
-        };
-        last_round_signature = Some(signature);
-        if repeat_rounds >= MAX_REPEAT_ROUNDS {
-            return Ok((batch_comments, false));
+        // After the cap, only add_comment/finish_batch do anything; a model
+        // that keeps "reporting" without finishing burns MAX_CAPPED_ROUNDS
+        // and then the batch ends with the findings banked so far — never
+        // paused-with-undo over exploratory rounds that were refused anyway.
+        if limit_ask && capped_rounds >= MAX_CAPPED_ROUNDS {
+            let has_findings = !batch_comments.is_empty();
+            return Ok((batch_comments, has_findings));
         }
-        last_calls = result.tool_calls;
+        recent_signatures.push_back(round_signature(&result.tool_calls));
+        while recent_signatures.len() > MAX_REPEAT_PERIOD * (MAX_REPEAT_ROUNDS + 1) {
+            recent_signatures.pop_front();
+        }
+        if repeats_cycle(&recent_signatures)
+            || signature_occurrences(&recent_signatures) > MAX_SIGNATURE_OCCURRENCES
+        {
+            // The round contributed nothing the model has not already seen.
+            // A plain loop pause works when nothing was reported yet, but a
+            // review sitting on findings deserves one ask to wrap up first:
+            // report what it found or call finish_batch. If it still loops
+            // after that, end the batch as finished: the comments are in.
+            if batch_comments.is_empty() || wrapup_nudges >= MAX_WRAPUP_NUDGES {
+                let finished = !batch_comments.is_empty();
+                return Ok((batch_comments, finished));
+            }
+            wrapup_nudges += 1;
+            messages.push(ChatMessage {
+                role: "user".to_owned(),
+                content: WRAPUP_NUDGE.to_owned(),
+                tool_call_id: None,
+                tool_calls: Vec::new(),
+            });
+            continue;
+        }
     }
 }
 
@@ -1800,7 +2176,12 @@ fn handle_add_comment(
             rule.max_comments
         );
     }
-    let result = comment_from_tool(args, rule, files, "");
+    // The session snapshots its rule when the review starts, but the comment
+    // prefix is a live setting: pick up changes made in Settings while the
+    // review is running or after it was paused.
+    let mut rule = rule.clone();
+    rule.comment_prefix = handle.with_record(|record| record.rule.comment_prefix.clone());
+    let result = comment_from_tool(args, &rule, files, "");
     let Some(mut comment) = result.comment else {
         return format!(
             "comment rejected: {}",
@@ -1869,6 +2250,21 @@ fn remove_prompt(handle: &JobHandle, index: usize) {
     if index < record.job.prompts.len() {
         record.job.prompts.remove(index);
     }
+}
+
+/// LLM busy time already spent in the current batch, derived from the prompt
+/// journal rather than a loop counter so a resumed batch keeps its spent time.
+fn record_llm_ms(handle: &JobHandle) -> u64 {
+    let batch_index = handle.batch_index();
+    handle.with_record(|record| {
+        record
+            .job
+            .prompts
+            .iter()
+            .filter(|prompt| prompt.batch_index == batch_index)
+            .map(|prompt| prompt.duration_ms)
+            .sum()
+    })
 }
 
 fn record_usage(
@@ -2008,19 +2404,57 @@ fn looks_repeated(current: &str, previous: &str) -> bool {
     (hits as f64) / (a.len().min(b.len()) as f64) > REPEAT_OVERLAP
 }
 
+fn call_key(call: &ToolCall) -> String {
+    format!(
+        "{}\u{0}{}",
+        call.name,
+        serde_json::to_string(&call.args).unwrap_or_default()
+    )
+}
+
 fn round_signature(calls: &[ToolCall]) -> String {
-    let mut parts: Vec<String> = calls
-        .iter()
-        .map(|call| {
-            format!(
-                "{}\u{0}{}",
-                call.name,
-                serde_json::to_string(&call.args).unwrap_or_default()
-            )
-        })
-        .collect();
+    let mut parts: Vec<String> = calls.iter().map(call_key).collect();
     parts.sort();
     parts.join("\u{1}")
+}
+
+/// True when the tail of the recent round `signatures` is a block of length
+/// `1..=MAX_REPEAT_PERIOD` repeated enough times to be a loop. A model that
+/// alternates between two identical rounds (ABAB…) never repeats the same
+/// signature consecutively, so the period must be checked, not just the
+/// immediately previous round.
+fn repeats_cycle(signatures: &VecDeque<String>) -> bool {
+    for period in 1..=MAX_REPEAT_PERIOD {
+        let span = period * (MAX_REPEAT_ROUNDS + 1);
+        if signatures.len() < span {
+            continue;
+        }
+        let tail: Vec<&String> = signatures.iter().skip(signatures.len() - span).collect();
+        if tail
+            .iter()
+            .skip(period)
+            .enumerate()
+            .all(|(index, signature)| *signature == tail[index])
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// Second net for wandering loops: the same signature appearing too often
+/// anywhere inside a window that outgrows every period `repeats_cycle` can
+/// see. A cycle of period MAX_REPEAT_PERIOD + 1 (A B C D A B C D…) never
+/// matches a block of up to MAX_REPEAT_PERIOD rounds, so this count is what
+/// stops it.
+fn signature_occurrences(signatures: &VecDeque<String>) -> usize {
+    let last = signatures.back();
+    last.map_or(0, |signature| {
+        signatures
+            .iter()
+            .filter(|round| *round == signature)
+            .count()
+    })
 }
 
 fn nudge_message(repeated: bool, comment_count: usize) -> String {
@@ -2466,6 +2900,11 @@ fn build_system_prompt(
     lines.push(format!(
         "Before writing a comment, verify the fact against the repository at {head_label} — read the file and search related code, including files that are not part of the diff (callers, interfaces, tests, config). Only report an issue you can substantiate with a concrete file and line; if the code already handles the case, do not comment."
     ));
+    lines.push(String::new());
+    lines.push(
+        "You have a limited search budget per batch. If several searches on a topic return no matches, the code you are looking for is almost certainly not in this repository: STOP searching for it — do not re-run the search rephrased or in parts — and move on to the next topic. When nothing worth inspecting or reporting remains, call finish_batch."
+            .to_owned(),
+    );
     if batching {
         lines.push(String::new());
         lines.push(
@@ -2877,6 +3316,571 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn pauses_on_an_alternating_tool_loop() {
+        let (_directory, root, changes) = fixture();
+        let round_a = sse_tool_calls(&[("a", "search_code", r#"{"pattern":"alpha"}"#)]);
+        let round_b = sse_tool_calls(&[("b", "search_code", r#"{"pattern":"beta"}"#)]);
+        let mut responses = Vec::new();
+        for _ in 0..8 {
+            responses.push(round_a.clone());
+            responses.push(round_b.clone());
+        }
+        let (base, _) = spawn_scripted_server(responses).await;
+        let manager = ReviewManager::new(root.join("sessions"));
+        let provider = provider(&base);
+        let job = manager
+            .start(
+                root.clone(),
+                changes,
+                &provider,
+                "",
+                None,
+                &CancellationToken::new(),
+            )
+            .await
+            .expect("start");
+        let id = job.id.clone();
+        let done = wait_done(&manager, &id).await;
+
+        assert_eq!(
+            done.state,
+            ReviewJobState::Paused,
+            "an ABAB tool-call cycle must be detected as a loop"
+        );
+        assert_eq!(done.stalled_batch, Some(1));
+        assert!(
+            done.trace.len() < 16,
+            "the loop should be cut short, not run to the end"
+        );
+    }
+
+    #[tokio::test]
+    async fn pauses_on_a_wandering_tool_loop() {
+        // The 2026-12-10 incident shape: the model kept rephrasing the same
+        // search across rounds that never repeated in a short period. Every
+        // exact tool call is unique, so seen_calls must fire and hint; and
+        // once round signatures start closing a period > MAX_REPEAT_PERIOD
+        // cycle, the occurrence cap must pause the batch.
+        let (_directory, root, changes) = fixture();
+        let calls = |id: &str, pattern: &str| sse_tool_calls(&[(id, "search_code", pattern)]);
+        let responses = vec![
+            calls("1", r#"{"pattern":"validateWidget_ID|validateId"}"#),
+            calls(
+                "2",
+                r#"{"pattern":"Widget_ID.*validate|validate.*Widget_ID"}"#,
+            ),
+            calls("3", r#"{"pattern":"validateWidget_ID"}"#),
+            calls(
+                "4",
+                r#"{"pattern":"validate.*Widget.*ID|Widget.*ID.*validate"}"#,
+            ),
+            calls("5", r#"{"pattern":"validateWidget_ID|validateId"}"#),
+            calls("6", r#"{"pattern":"validateWidget_ID|validateId"}"#),
+            calls("7", r#"{"pattern":"validateWidget_ID|validateId"}"#),
+        ];
+        let (base, _) = spawn_scripted_server(responses).await;
+        let manager = ReviewManager::new(root.join("sessions"));
+        let provider = provider(&base);
+        let job = manager
+            .start(
+                root.clone(),
+                changes,
+                &provider,
+                "",
+                None,
+                &CancellationToken::new(),
+            )
+            .await
+            .expect("start");
+        let id = job.id.clone();
+        let done = wait_done(&manager, &id).await;
+
+        assert_eq!(
+            done.state,
+            ReviewJobState::Paused,
+            "a rephrasing loop must be detected even when no period-≤3 cycle forms"
+        );
+        assert_eq!(done.stalled_batch, Some(1));
+        // The duplicate hint must push toward finishing, not toward rephrasing.
+        // Round 5 reuses round 1's pattern, so its hint is carried inside the
+        // request for round 6 (prompt index 5).
+        let sixth = manager.log(&id, 5).expect("sixth prompt");
+        assert!(sixth.text.contains("Do not repeat it"));
+        assert!(sixth.text.contains("already covered"));
+        assert!(!sixth.text.contains("use different arguments"));
+    }
+
+    #[tokio::test]
+    async fn finishes_after_a_wrapup_nudge_when_findings_are_in() {
+        // The December 10 rev1a26027cc601 endgame: the occurrence cap fired
+        // while comments were already on the table, and the model kept
+        // re-running an exhausted search. Now the batch gets one wrap-up
+        // nudge, and a further loop ends the batch as Done, not Paused.
+        let (_directory, root, changes) = fixture();
+        let comment =
+            r#"{"filePath":"a.txt","body":"Naming issue","severity":"minor","newLine":1}"#;
+        let exhausted = sse_tool_calls(&[("x", "search_code", r#"{"pattern":"gone"}"#)]);
+        let responses = vec![
+            sse_tool_calls(&[("c", "add_comment", comment)]),
+            exhausted.clone(),
+            exhausted.clone(),
+            exhausted.clone(),
+            exhausted.clone(),
+            exhausted.clone(),
+        ];
+        let (base, requests) = spawn_scripted_http_server(
+            responses
+                .into_iter()
+                .map(|body| (200u16, "text/event-stream", body))
+                .collect(),
+        )
+        .await;
+        let manager = ReviewManager::new(root.join("sessions"));
+        let provider = provider(&base);
+        let job = manager
+            .start(
+                root.clone(),
+                changes,
+                &provider,
+                "",
+                None,
+                &CancellationToken::new(),
+            )
+            .await
+            .expect("start");
+        let id = job.id.clone();
+        let done = wait_done(&manager, &id).await;
+
+        assert_eq!(
+            done.state,
+            ReviewJobState::Done,
+            "one wrap-up nudge and the batch must end with its comments, not pause"
+        );
+        assert_eq!(done.stalled_batch, None);
+        assert!(!done.comments.is_empty());
+        // The wrap-up nudge rode in the last request before the scripted
+        // server's default finish reply.
+        let requests = requests
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        assert!(
+            requests
+                .last()
+                .is_some_and(|body| body.contains("Wrap up now")),
+            "the wrap-up nudge must be sent before the batch ends"
+        );
+    }
+
+    #[tokio::test]
+    async fn still_pauses_a_loop_without_findings() {
+        // No comments on the table: a loop must still pause for a manual
+        // resume rather than silently end an empty review as Done.
+        let (_directory, root, changes) = fixture();
+        let exhausted = sse_tool_calls(&[("x", "search_code", r#"{"pattern":"gone"}"#)]);
+        let responses = vec![exhausted; 6];
+        let (base, _) = spawn_scripted_http_server(
+            responses
+                .into_iter()
+                .map(|body| (200u16, "text/event-stream", body))
+                .collect(),
+        )
+        .await;
+        let manager = ReviewManager::new(root.join("sessions"));
+        let provider = provider(&base);
+        let job = manager
+            .start(
+                root.clone(),
+                changes,
+                &provider,
+                "",
+                None,
+                &CancellationToken::new(),
+            )
+            .await
+            .expect("start");
+        let id = job.id.clone();
+        let done = wait_done(&manager, &id).await;
+
+        assert_eq!(done.state, ReviewJobState::Paused);
+        assert_eq!(done.stalled_batch, Some(1));
+        assert!(done.comments.is_empty());
+    }
+
+    #[tokio::test]
+    async fn wraps_up_after_the_round_cap_even_without_repeats() {
+        // A slowly morphing loop keeps every round unique, so the signature
+        // guards never fire; the round cap must still end the batch. Capped
+        // rounds are report-or-finish: tool_choice "required" + the nudge,
+        // with read/search refused — and the banked comment survives.
+        let (_directory, root, changes) = fixture();
+        let comment =
+            r#"{"filePath":"a.txt","body":"Naming issue","severity":"minor","newLine":1}"#;
+        let mut responses = vec![sse_tool_calls(&[("c", "add_comment", comment)])];
+        for round in 1..MAX_BATCH_ROUNDS {
+            responses.push(sse_tool_calls(&[(
+                "s",
+                "search_code",
+                Box::leak(format!(r#"{{"pattern":"needle{round}.x"}}"#).into_boxed_str()),
+            )]));
+        }
+        // After the cap the model reports one more finding, then finishes.
+        // Fixture default max_comments=1, so the capped report is rejected
+        // with a "comment limit" result — the batch still finishes Done.
+        responses.push(sse_tool_calls(&[("f", "finish_batch", "{}")]));
+        let (base, _) = spawn_scripted_server(responses).await;
+        let manager = ReviewManager::new(root.join("sessions"));
+        let provider = provider(&base);
+        let job = manager
+            .start(
+                root.clone(),
+                changes,
+                &provider,
+                "",
+                None,
+                &CancellationToken::new(),
+            )
+            .await
+            .expect("start");
+        let id = job.id.clone();
+        let done = wait_done(&manager, &id).await;
+
+        assert_eq!(
+            done.state,
+            ReviewJobState::Done,
+            "the capped batch reports and finishes instead of pausing"
+        );
+        assert_eq!(done.stalled_batch, None);
+        assert_eq!(done.comments.len(), 1);
+        assert_eq!(
+            done.trace.len(),
+            MAX_BATCH_ROUNDS + 1,
+            "the capped round executes its finish_batch call"
+        );
+        assert_eq!(done.prompts.len(), MAX_BATCH_ROUNDS + 1);
+        // The first capped request carried the report-or-finish nudge and the
+        // forced tool choice; every earlier round kept "auto".
+        let capped_prompt = manager.log(&id, MAX_BATCH_ROUNDS).expect("capped prompt");
+        assert!(capped_prompt.text.contains("round limit"));
+        assert!(
+            capped_prompt.text.contains("\"tool_choice\": \"required\"")
+                || capped_prompt.text.contains("\"tool_choice\":\"required\""),
+            "capped rounds must force a tool call, not disable tools"
+        );
+        assert!(
+            manager
+                .log(&id, 0)
+                .expect("first prompt")
+                .text
+                .contains("\"tool_choice\": \"auto\"")
+                || manager
+                    .log(&id, 0)
+                    .expect("first prompt")
+                    .text
+                    .contains("\"tool_choice\":\"auto\""),
+            "earlier rounds keep tool_choice auto"
+        );
+    }
+
+    #[tokio::test]
+    async fn capped_prose_round_ends_with_banked_findings() {
+        // rev1a2618177971 regression: the capped round answered a 3k-char text
+        // summary while its findings sat unreported, and the old implementation
+        // discarded the response end ended the batch empty. Now prose burns a
+        // capped round; after MAX_CAPPED_ROUNDS the batch ends with whatever
+        // is banked — never "Done" with nothing.
+        let (_directory, root, changes) = fixture();
+        let comment =
+            r#"{"filePath":"a.txt","body":"Naming issue","severity":"minor","newLine":1}"#;
+        let mut responses = vec![sse_tool_calls(&[("c", "add_comment", comment)])];
+        for round in 1..MAX_BATCH_ROUNDS {
+            responses.push(sse_tool_calls(&[(
+                "s",
+                "search_code",
+                Box::leak(format!(r#"{{"pattern":"needle{round}.x"}}"#).into_boxed_str()),
+            )]));
+        }
+        // Post-cap: prose (despite tool_choice required), then prose again.
+        let prose = concat!(
+            "data: {\"choices\":[{\"delta\":{\"content\":\"## Review Summary\\n\\nthe export function is broken\"},\"finish_reason\":\"stop\"}]}\n\n",
+            "data: [DONE]\n\n",
+            ""
+        );
+        responses.push(prose.to_owned());
+        responses.push(prose.to_owned());
+        let (base, _) = spawn_scripted_server(responses).await;
+        let manager = ReviewManager::new(root.join("sessions"));
+        let provider = provider(&base);
+        let job = manager
+            .start(
+                root.clone(),
+                changes,
+                &provider,
+                "",
+                None,
+                &CancellationToken::new(),
+            )
+            .await
+            .expect("start");
+        let id = job.id.clone();
+        let done = wait_done(&manager, &id).await;
+
+        assert_eq!(done.state, ReviewJobState::Done);
+        assert_eq!(
+            done.comments.len(),
+            1,
+            "the banked comment must survive the capped ending"
+        );
+        assert!(
+            done.trace
+                .iter()
+                .all(|step| step.tool != "read_file" || !step.result.contains("refused")),
+            "no read_file was called here at all"
+        );
+    }
+
+    #[tokio::test]
+    async fn capped_round_refuses_exploration_without_running_it() {
+        // In a report-or-finish round the model still reaches for search_code:
+        // the engine refuses it in-process (no git, no scripted-server hit —
+        // the scripted responses only cover the rounds the model earns).
+        let (_directory, root, changes) = fixture();
+        let comment =
+            r#"{"filePath":"a.txt","body":"Naming issue","severity":"minor","newLine":1}"#;
+        let mut responses = vec![sse_tool_calls(&[("c", "add_comment", comment)])];
+        for round in 1..MAX_BATCH_ROUNDS {
+            responses.push(sse_tool_calls(&[(
+                "s",
+                "search_code",
+                Box::leak(format!(r#"{{"pattern":"needle{round}.x"}}"#).into_boxed_str()),
+            )]));
+        }
+        // Post-cap: more searching (refused), then finish.
+        responses.push(sse_tool_calls(&[(
+            "s",
+            "search_code",
+            r#"{"pattern":"again"}"#,
+        )]));
+        responses.push(sse_tool_calls(&[("f", "finish_batch", "{}")]));
+        let (base, _) = spawn_scripted_server(responses).await;
+        let manager = ReviewManager::new(root.join("sessions"));
+        let provider = provider(&base);
+        let job = manager
+            .start(
+                root.clone(),
+                changes,
+                &provider,
+                "",
+                None,
+                &CancellationToken::new(),
+            )
+            .await
+            .expect("start");
+        let id = job.id.clone();
+        let done = wait_done(&manager, &id).await;
+
+        assert_eq!(done.state, ReviewJobState::Done);
+        let capped = done
+            .trace
+            .iter()
+            .rev()
+            .find(|step| step.tool == "search_code")
+            .expect("capped search");
+        assert!(
+            capped.result.contains("round limit"),
+            "the capped search must be refused in-process, got: {}",
+            capped.result
+        );
+    }
+
+    #[test]
+    fn batch_limits_hit_boundaries() {
+        assert!(batch_limits_hit(MAX_BATCH_ROUNDS, 0));
+        assert!(!batch_limits_hit(MAX_BATCH_ROUNDS - 1, 0));
+        assert!(batch_limits_hit(0, MAX_BATCH_LLM_MS));
+        assert!(!batch_limits_hit(0, MAX_BATCH_LLM_MS - 1));
+    }
+
+    #[tokio::test]
+    async fn refuses_searches_after_the_no_match_budget() {
+        // The rev1a25f8b8a211 attractor: searches keep coming back empty.
+        // After MAX_EMPTY_SEARCHES misses the engine refuses further searches
+        // WITHOUT running them (trace proves git never ran), and the batch
+        // wraps up with the comment that was already on the table.
+        let (_directory, root, changes) = fixture();
+        let comment =
+            r#"{"filePath":"a.txt","body":"Naming issue","severity":"minor","newLine":1}"#;
+        let miss = |i: usize| {
+            sse_tool_calls(&[(
+                "m",
+                "search_code",
+                Box::leak(format!(r#"{{"pattern":"nothing_here{i}"}}"#).into_boxed_str()),
+            )])
+        };
+        // Round 1 adds a comment, rounds 2..=9 run misses with MUTATING
+        // patterns (each round unique — the wandering shape the signature
+        // guards cannot see), round 10 issues two more searches that must be
+        // refused, then the model follows the refusal text and the scripted
+        // server closes with a finish reply.
+        let mut responses = vec![sse_tool_calls(&[("c", "add_comment", comment)])];
+        for i in 1..=MAX_EMPTY_SEARCHES {
+            responses.push(miss(i));
+        }
+        responses.push(sse_tool_calls(&[
+            ("m9", "search_code", r#"{"pattern":"nothing_here2"}"#),
+            ("m10", "search_code", r#"{"pattern":"nothing_here3"}"#),
+        ]));
+        responses.push(sse_comments_and_finish());
+        let (base, _) = spawn_scripted_server(responses).await;
+        let manager = ReviewManager::new(root.join("sessions"));
+        let provider = provider(&base);
+        let job = manager
+            .start(
+                root.clone(),
+                changes,
+                &provider,
+                "",
+                None,
+                &CancellationToken::new(),
+            )
+            .await
+            .expect("start");
+        let id = job.id.clone();
+        let done = wait_done(&manager, &id).await;
+
+        assert_eq!(
+            done.state,
+            ReviewJobState::Done,
+            "the batch wraps up with its comment once searches are refused"
+        );
+        assert_eq!(done.stalled_batch, None);
+        assert_eq!(done.comments.len(), 1);
+        // Exactly MAX_EMPTY_SEARCHES miss results ever entered the trace; the
+        // two post-budget searches were refused (budget text, sub-ms).
+        let misses = done
+            .trace
+            .iter()
+            .filter(|step| step.result.starts_with("(no matches for "))
+            .count();
+        assert_eq!(misses, MAX_EMPTY_SEARCHES);
+        let refusals = done
+            .trace
+            .iter()
+            .filter(|step| step.result.contains("search budget"))
+            .count();
+        assert_eq!(refusals, 2, "post-budget searches must be refused");
+        for step in done
+            .trace
+            .iter()
+            .filter(|step| step.result.contains("search budget"))
+        {
+            assert_eq!(step.duration_ms, 0, "refused searches must not run git");
+        }
+        // The refusal text rode the request for the following round.
+        let final_prompt = manager.log(&id, 10).expect("last prompt");
+        assert!(final_prompt.text.contains("search budget"));
+    }
+
+    #[tokio::test]
+    async fn still_searches_when_the_results_are_hits() {
+        // Negative control: a healthy review searching successfully must never
+        // see the budget. search_code never returns "(no matches", so the
+        // counter stays at zero no matter how many searches run.
+        let (_directory, root, changes) = fixture();
+        let hits = sse_tool_calls(&[("h", "search_code", r#"{"pattern":"fn main"}"#)]);
+        let responses = vec![hits; 12];
+        let (base, _) = spawn_scripted_server(responses).await;
+        let manager = ReviewManager::new(root.join("sessions"));
+        let provider = provider(&base);
+        let job = manager
+            .start(
+                root.clone(),
+                changes,
+                &provider,
+                "",
+                None,
+                &CancellationToken::new(),
+            )
+            .await
+            .expect("start");
+        let id = job.id.clone();
+        let done = wait_done(&manager, &id).await;
+        assert_eq!(
+            done.state,
+            ReviewJobState::Paused,
+            "scripted server runs out of responses - 12 loop hits still hit the repeat guard"
+        );
+        assert_eq!(done.stalled_batch, Some(1));
+        assert!(
+            !done
+                .trace
+                .iter()
+                .any(|step| step.result.contains("search budget")),
+            "hit results never trip the no-match budget"
+        );
+    }
+
+    #[tokio::test]
+    async fn refuses_typo_reads_after_the_budget() {
+        // The rev1a2618177971 attractor: 31 read_file failures across 17
+        // spellings of one path, every failure carrying a "did you mean" with
+        // the exact real path, and the model kept inventing new mangles. A
+        // genuinely new path is always tried; close variants of an already
+        // failed path are refused once the budget burns.
+        let (_directory, root, changes) = fixture();
+        let comment =
+            r#"{"filePath":"a.txt","body":"Naming issue","severity":"minor","newLine":1}"#;
+        let mangle = |n: usize| {
+            let path = format!("b.txx{n}");
+            sse_tool_calls(&[(
+                "r",
+                "read_file",
+                Box::leak(format!(r#"{{"path":"{path}"}}"#).into_boxed_str()),
+            )])
+        };
+        let mut responses = vec![sse_tool_calls(&[("c", "add_comment", comment)])];
+        for n in 0..(MAX_TYPO_READ_RETRIES + 3) {
+            responses.push(mangle(n));
+        }
+        responses.push(sse_tool_calls(&[("f", "finish_batch", "{}")]));
+        let (base, _) = spawn_scripted_server(responses).await;
+        let manager = ReviewManager::new(root.join("sessions"));
+        let provider = provider(&base);
+        let job = manager
+            .start(
+                root.clone(),
+                changes,
+                &provider,
+                "",
+                None,
+                &CancellationToken::new(),
+            )
+            .await
+            .expect("start");
+        let id = job.id.clone();
+        let done = wait_done(&manager, &id).await;
+
+        assert_eq!(done.state, ReviewJobState::Done);
+        let refusals = done
+            .trace
+            .iter()
+            .filter(|step| step.result.contains("read budget"))
+            .count();
+        assert_eq!(
+            refusals, 2,
+            "free read + 4 budget burns, then 2 in-process refusals"
+        );
+        let executed = done
+            .trace
+            .iter()
+            .filter(|step| step.tool == "read_file" && !step.result.contains("read budget"))
+            .count();
+        assert_eq!(
+            executed, 5,
+            "the first read is free and the next 4 burn the budget before refusals start"
+        );
+    }
+
+    #[tokio::test]
     async fn runs_a_review_and_persists_the_session() {
         let (_directory, root, changes) = fixture();
         let (base, _) = spawn_scripted_server(vec![sse_comments_and_finish()]).await;
@@ -2953,6 +3957,63 @@ mod tests {
 
         assert!(manager.delete(&root, &id));
         assert!(manager.list_sessions(&root).is_empty());
+    }
+
+    #[tokio::test]
+    async fn prepends_the_configured_prefix_to_generated_comments() {
+        let (_directory, root, changes) = fixture();
+        let (base, _) = spawn_scripted_server(vec![sse_comments_and_finish()]).await;
+        let manager = ReviewManager::new(root.join("sessions"));
+        let provider = provider(&base);
+        let rule = ReviewRule {
+            comment_prefix: "[AI] ".to_owned(),
+            ..ReviewRule::default()
+        };
+        let job = manager
+            .start(
+                root.clone(),
+                changes,
+                &provider,
+                "",
+                Some(rule),
+                &CancellationToken::new(),
+            )
+            .await
+            .expect("start");
+        let id = job.id.clone();
+        let done = wait_done(&manager, &id).await;
+        assert_eq!(done.state, ReviewJobState::Done, "{:?}", done.error);
+        assert_eq!(done.comments.len(), 1);
+        assert_eq!(done.comments[0].body, "[AI] Looks fine");
+    }
+
+    #[tokio::test]
+    async fn live_settings_changes_update_the_comment_prefix() {
+        let (_directory, root, changes) = fixture();
+        let (base, _) = spawn_scripted_server(vec![
+            sse_comments_and_finish(),
+            sse_tool_calls(&[("call_2", "finish_batch", "{}")]),
+        ])
+        .await;
+        let manager = ReviewManager::new(root.join("sessions"));
+        let provider = provider(&base);
+        let job = manager
+            .start(
+                root.clone(),
+                changes,
+                &provider,
+                "",
+                None,
+                &CancellationToken::new(),
+            )
+            .await
+            .expect("start");
+        let id = job.id.clone();
+        assert!(manager.set_comment_prefix(&id, "[AI] "));
+        let done = wait_done(&manager, &id).await;
+        assert_eq!(done.state, ReviewJobState::Done, "{:?}", done.error);
+        assert_eq!(done.comments.len(), 1);
+        assert_eq!(done.comments[0].body, "[AI] Looks fine");
     }
 
     #[tokio::test]
@@ -3165,6 +4226,62 @@ mod tests {
     }
 
     #[test]
+    fn detects_periodic_round_loops() {
+        let cycle = |signatures: &[&str]| -> VecDeque<String> {
+            signatures.iter().map(|value| (*value).to_owned()).collect()
+        };
+
+        let repeats = MAX_REPEAT_ROUNDS + 1;
+        let repeated = |block: &[&str]| -> VecDeque<String> {
+            let mut values = Vec::new();
+            for _ in 0..repeats {
+                values.extend_from_slice(block);
+            }
+            cycle(&values)
+        };
+
+        assert!(repeats_cycle(&repeated(&["A"])));
+        assert!(
+            repeats_cycle(&repeated(&["A", "B"])),
+            "an ABAB alternation is a loop even though no two consecutive rounds match"
+        );
+        assert!(repeats_cycle(&repeated(&["A", "B", "C"])));
+
+        assert!(!repeats_cycle(&cycle(&["A", "B", "A", "B", "A"])));
+        assert!(!repeats_cycle(&cycle(&[
+            "A", "B", "C", "D", "A", "B", "C", "E"
+        ])));
+        assert!(!repeats_cycle(&cycle(&["A", "B", "A", "B", "A", "B"])));
+
+        // Wandering cycles whose period exceeds MAX_REPEAT_PERIOD escape
+        // repeats_cycle; the occurrence cap on the same window is what
+        // stops them: the window holds MAX_REPEAT_PERIOD * (MAX_REPEAT_ROUNDS
+        // + 1) = 12 signatures, so a period-4 cycle trips the cap on its
+        // 13th round.
+        let slow: VecDeque<String> = cycle(&["A", "B", "C", "D", "A", "B", "C", "D", "A"]);
+        assert!(!repeats_cycle(&slow));
+        assert_eq!(
+            signature_occurrences(&slow),
+            MAX_SIGNATURE_OCCURRENCES,
+            "at the cap, not yet over it: the next three rounds trip it"
+        );
+        let mut caught = slow.clone();
+        caught.push_back("B".to_owned());
+        caught.push_back("C".to_owned());
+        caught.push_back("D".to_owned());
+        caught.push_back("A".to_owned());
+        assert!(
+            signature_occurrences(&caught) > MAX_SIGNATURE_OCCURRENCES,
+            "a period that no repeats_cycle window covers is caught by the cap"
+        );
+        assert!(
+            signature_occurrences(&cycle(&["A", "B", "C", "D", "E", "F"]))
+                <= MAX_SIGNATURE_OCCURRENCES,
+            "fresh signatures must not trip the occurrence cap"
+        );
+    }
+
+    #[test]
     fn request_tokens_count_the_tool_schema() {
         let messages = vec![ChatMessage {
             role: "user".to_owned(),
@@ -3280,6 +4397,42 @@ mod tests {
             "retry prompt {} + tools {} exceeds {ceiling}",
             messages_tokens(&second),
             tools_tokens()
+        );
+    }
+
+    #[tokio::test]
+    async fn export_keeps_the_model_input_that_status_strips() {
+        let (_directory, root, changes) = fixture();
+        let (base, _) =
+            spawn_scripted_server(vec![sse_tool_calls(&[("call_1", "finish_batch", "{}")])]).await;
+        let manager = ReviewManager::new(root.join("sessions"));
+        let provider = provider(&base);
+        let job = manager
+            .start(
+                root.clone(),
+                changes,
+                &provider,
+                "",
+                None,
+                &CancellationToken::new(),
+            )
+            .await
+            .expect("start");
+        let id = job.id.clone();
+        let done = wait_done(&manager, &id).await;
+        assert_eq!(done.state, ReviewJobState::Done, "{:?}", done.error);
+
+        let lean = manager.status(&id).expect("status");
+        assert!(lean.prompts.iter().all(|prompt| prompt.text.is_empty()));
+
+        let exported = manager.export(&id).expect("export");
+        assert!(!exported.prompts.is_empty());
+        assert!(
+            exported
+                .prompts
+                .iter()
+                .any(|prompt| !prompt.text.is_empty()),
+            "export must include the model input text"
         );
     }
 }

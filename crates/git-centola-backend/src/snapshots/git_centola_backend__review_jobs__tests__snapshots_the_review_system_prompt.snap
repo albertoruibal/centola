@@ -19,6 +19,8 @@ Diff:
 
 Before writing a comment, verify the fact against the repository at the merge request head — read the file and search related code, including files that are not part of the diff (callers, interfaces, tests, config). Only report an issue you can substantiate with a concrete file and line; if the code already handles the case, do not comment.
 
+You have a limited search budget per batch. If several searches on a topic return no matches, the code you are looking for is almost certainly not in this repository: STOP searching for it — do not re-run the search rephrased or in parts — and move on to the next topic. When nothing worth inspecting or reporting remains, call finish_batch.
+
 Report every issue by calling add_comment as soon as you can substantiate it — never wait until the end, and never write comments in a final message. Use the provided tools to read the rest of the repository at the merge request head before commenting. Give a line that is present in the diff, or omit the anchor for a comment about the file as a whole rather than guessing a line.
 
 When you have covered the diff and have nothing further to report or inspect, call finish_batch to end this batch. Never write the review as a final message.
