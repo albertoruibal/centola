@@ -3996,13 +3996,9 @@ impl CentolaApp {
         let repo = session.repo;
         let job_id = session.job_id().map(str::to_owned);
         let resume_step = session.job.as_ref().and_then(|job| {
-            matches!(
-                job.state,
-                git_centola_types::ReviewJobState::Done
-                    | git_centola_types::ReviewJobState::Cancelled
-            )
-            .then(|| job.prompts.len().checked_sub(1))
-            .flatten()
+            matches!(job.state, git_centola_types::ReviewJobState::Cancelled)
+                .then(|| job.prompts.len().checked_sub(1))
+                .flatten()
         });
         let target = job_id
             .clone()

@@ -90,9 +90,13 @@ fn session_controls_follow_the_review_state() {
         ReviewJobState::Cancelled,
     ] {
         let running = state == ReviewJobState::Running;
+        let can_resume = matches!(
+            state,
+            ReviewJobState::Paused | ReviewJobState::Error | ReviewJobState::Cancelled
+        );
         let (pause, resume, model_log) = controls(state);
         assert_eq!(pause, running, "{state:?}");
-        assert_eq!(resume, !running, "{state:?}");
+        assert_eq!(resume, can_resume, "{state:?}");
         assert!(model_log, "{state:?}");
     }
 }
