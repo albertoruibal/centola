@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::time::Duration;
 
 use reqwest::Method;
@@ -103,14 +104,129 @@ pub async fn list_requests(
     let Some(entries) = raw.as_array() else {
         return Ok(Vec::new());
     };
-    Ok(entries
+    let mut requests = entries
         .iter()
         .filter_map(Value::as_object)
         .map(|raw| match account.kind {
             ForgeKind::GitLab => map_gitlab_request(raw),
             ForgeKind::GitHub => map_github_request(raw),
         })
-        .collect())
+        .collect::<Vec<_>>();
+    fill_approvals(account, &mut requests, cancel).await;
+    Ok(requests)
+}
+
+struct ApprovalInfo {
+    approved: bool,
+    approvals: u32,
+    approvals_required: u32,
+}
+
+async fn fill_approvals(
+    account: &ForgeAccount,
+    requests: &mut [ReviewRequest],
+    cancel: &CancellationToken,
+) {
+    const MAX_CONCURRENT: usize = 8;
+    for chunk in requests.chunks_mut(MAX_CONCURRENT) {
+        let mut tasks = tokio::task::JoinSet::new();
+        for request in chunk.iter() {
+            let account = account.clone();
+            let cancel = cancel.clone();
+            let iid = request.iid;
+            tasks.spawn(async move {
+                let approval = fetch_approval(&account, iid, &cancel).await.ok();
+                (iid, approval)
+            });
+        }
+        let mut approvals = HashMap::new();
+        while let Some(result) = tasks.join_next().await {
+            if let Ok((iid, Some(approval))) = result {
+                approvals.insert(iid, approval);
+            }
+        }
+        for request in chunk.iter_mut() {
+            if let Some(approval) = approvals.remove(&request.iid) {
+                request.approved = approval.approved;
+                request.approvals = approval.approvals;
+                request.approvals_required = approval.approvals_required;
+            }
+        }
+    }
+}
+
+async fn fetch_approval(
+    account: &ForgeAccount,
+    iid: u64,
+    cancel: &CancellationToken,
+) -> Result<ApprovalInfo, BackendError> {
+    let project = account.require_project()?;
+    match account.kind {
+        ForgeKind::GitLab => {
+            let path = format!(
+                "/api/v4/projects/{}/merge_requests/{iid}/approvals",
+                encode_component(project)
+            );
+            let raw = request(account, Method::GET, &path, None, cancel).await?;
+            Ok(ApprovalInfo {
+                approved: raw["approved"].as_bool().unwrap_or(false),
+                approvals: raw["approved_by"]
+                    .as_array()
+                    .map_or(0, |users| users.len() as u32),
+                approvals_required: raw["approvals_required"]
+                    .as_u64()
+                    .unwrap_or(0)
+                    .min(u64::from(u32::MAX)) as u32,
+            })
+        }
+        ForgeKind::GitHub => {
+            let repo = encode_repo(project);
+            let mut latest: HashMap<String, (u64, String)> = HashMap::new();
+            for page in 1..=10 {
+                let path = format!("/repos/{repo}/pulls/{iid}/reviews?per_page=100&page={page}");
+                let raw = request(account, Method::GET, &path, None, cancel).await?;
+                let Some(entries) = raw.as_array() else {
+                    break;
+                };
+                if entries.is_empty() {
+                    break;
+                }
+                for entry in entries.iter().filter_map(Value::as_object) {
+                    let state = string_field(entry, "state");
+                    if !matches!(
+                        state.as_str(),
+                        "APPROVED" | "CHANGES_REQUESTED" | "DISMISSED"
+                    ) {
+                        continue;
+                    }
+                    let user = nested_string_field(entry, "user", "login");
+                    if user.is_empty() {
+                        continue;
+                    }
+                    let id = number_field(entry, "id");
+                    let latest_review = latest.entry(user).or_insert((0, String::new()));
+                    if id >= latest_review.0 {
+                        *latest_review = (id, state);
+                    }
+                }
+                if entries.len() < 100 {
+                    break;
+                }
+            }
+            let approvals = latest
+                .values()
+                .filter(|(_, state)| state == "APPROVED")
+                .count() as u32;
+            let changes_requested = latest
+                .values()
+                .any(|(_, state)| state == "CHANGES_REQUESTED");
+            Ok(ApprovalInfo {
+                approved: approvals > 0 && !changes_requested,
+                approvals,
+                approvals_required: 0,
+            })
+        }
+    }
 }
 
 pub async fn get_changes(
@@ -481,6 +597,9 @@ fn map_gitlab_request(raw: &serde_json::Map<String, Value>) -> ReviewRequest {
         web_url: string_field(raw, "web_url"),
         updated_at: string_field(raw, "updated_at"),
         draft: raw["draft"].as_bool().unwrap_or(false),
+        approved: false,
+        approvals: 0,
+        approvals_required: 0,
     }
 }
 
@@ -513,6 +632,9 @@ fn map_github_request(raw: &serde_json::Map<String, Value>) -> ReviewRequest {
         web_url: string_field(raw, "html_url"),
         updated_at: string_field(raw, "updated_at"),
         draft: bool_field(raw, "draft"),
+        approved: false,
+        approvals: 0,
+        approvals_required: 0,
     }
 }
 
@@ -968,11 +1090,18 @@ mod tests {
 
     #[tokio::test]
     async fn lists_gitlab_requests() {
-        let base = spawn_server(vec![Route {
-            path: "/api/v4/projects/group%2Fproject/merge_requests",
-            status: 200,
-            body: r#"[{"iid":3,"title":"Add feature","author":{"name":"Ada"},"source_branch":"topic","target_branch":"main","state":"opened","web_url":"https://gitlab.com/group/project/-/merge_requests/3","updated_at":"2026-01-01","draft":true}]"#,
-        }])
+        let base = spawn_server(vec![
+            Route {
+                path: "/api/v4/projects/group%2Fproject/merge_requests",
+                status: 200,
+                body: r#"[{"iid":3,"title":"Add feature","author":{"name":"Ada"},"source_branch":"topic","target_branch":"main","state":"opened","web_url":"https://gitlab.com/group/project/-/merge_requests/3","updated_at":"2026-01-01","draft":true}]"#,
+            },
+            Route {
+                path: "/api/v4/projects/group%2Fproject/merge_requests/3/approvals",
+                status: 200,
+                body: r#"{"approved":true,"approvals_required":2,"approved_by":[{"user":{"username":"ada"}},{"user":{"username":"grace"}}]}"#,
+            },
+        ])
         .await;
 
         let requests = list_requests(
@@ -985,6 +1114,63 @@ mod tests {
         assert_eq!(requests[0].iid, 3);
         assert_eq!(requests[0].author, "Ada");
         assert!(requests[0].draft);
+        assert!(requests[0].approved);
+        assert_eq!(requests[0].approvals, 2);
+        assert_eq!(requests[0].approvals_required, 2);
+    }
+
+    #[tokio::test]
+    async fn lists_github_requests_with_approvals() {
+        let base = spawn_server(vec![
+            Route {
+                path: "/repos/owner/repo/pulls",
+                status: 200,
+                body: r#"[{"number":4,"title":"Fix","user":{"login":"octocat"},"head":{"ref":"topic","sha":"head"},"base":{"ref":"main","sha":"base"},"state":"open","html_url":"https://github.com/owner/repo/pull/4","updated_at":"2026-01-01","draft":false}]"#,
+            },
+            Route {
+                path: "/repos/owner/repo/pulls/4/reviews",
+                status: 200,
+                body: r#"[{"id":1,"state":"APPROVED","user":{"login":"ada"}},{"id":2,"state":"COMMENTED","user":{"login":"grace"}}]"#,
+            },
+        ])
+        .await;
+
+        let requests = list_requests(
+            &account(ForgeKind::GitHub, base, "owner/repo"),
+            &CancellationToken::new(),
+        )
+        .await
+        .expect("requests");
+        assert_eq!(requests.len(), 1);
+        assert!(requests[0].approved);
+        assert_eq!(requests[0].approvals, 1);
+        assert_eq!(requests[0].approvals_required, 0);
+    }
+
+    #[tokio::test]
+    async fn github_changes_requested_blocks_approval() {
+        let base = spawn_server(vec![
+            Route {
+                path: "/repos/owner/repo/pulls",
+                status: 200,
+                body: r#"[{"number":4,"title":"Fix","user":{"login":"octocat"},"head":{"ref":"topic","sha":"head"},"base":{"ref":"main","sha":"base"},"state":"open","html_url":"https://github.com/owner/repo/pull/4","updated_at":"2026-01-01","draft":false}]"#,
+            },
+            Route {
+                path: "/repos/owner/repo/pulls/4/reviews",
+                status: 200,
+                body: r#"[{"id":1,"state":"APPROVED","user":{"login":"ada"}},{"id":2,"state":"CHANGES_REQUESTED","user":{"login":"grace"}}]"#,
+            },
+        ])
+        .await;
+
+        let requests = list_requests(
+            &account(ForgeKind::GitHub, base, "owner/repo"),
+            &CancellationToken::new(),
+        )
+        .await
+        .expect("requests");
+        assert!(!requests[0].approved);
+        assert_eq!(requests[0].approvals, 1);
     }
 
     #[tokio::test]

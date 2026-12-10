@@ -102,24 +102,27 @@ struct MergeRequestColumns {
     title: f32,
     author: f32,
     state: f32,
+    approvals: f32,
     review: Option<f32>,
 }
 
 impl MergeRequestColumns {
     fn for_width(width: f32, show_review: bool) -> Self {
-        let columns = if show_review { 4.0 } else { 3.0 };
+        let columns = if show_review { 5.0 } else { 4.0 };
         let spacing = TABLE_SPACING * columns;
         let usable = (width - spacing).max(0.0);
-        let mr = 44.0_f32.min(usable * 0.14);
-        let author = 64.0_f32.min(usable * 0.18);
-        let state = 64.0_f32.min(usable * 0.18);
-        let review = show_review.then(|| 72.0_f32.min(usable * 0.22));
-        let title = (usable - mr - author - state - review.unwrap_or(0.0)).max(0.0);
+        let mr = 40.0_f32.min(usable * 0.12);
+        let author = 48.0_f32.min(usable * 0.16);
+        let state = 48.0_f32.min(usable * 0.16);
+        let approvals = 56.0_f32.min(usable * 0.18);
+        let review = show_review.then(|| 64.0_f32.min(usable * 0.20));
+        let title = (usable - mr - author - state - approvals - review.unwrap_or(0.0)).max(0.0);
         Self {
             mr,
             title,
             author,
             state,
+            approvals,
             review,
         }
     }
@@ -153,12 +156,54 @@ fn review_state_color(palette: &theme::Palette, state: ReviewJobState) -> egui::
     }
 }
 
+fn approval_cell(
+    request: &ReviewRequest,
+    palette: &theme::Palette,
+) -> (String, egui::Color32, Option<String>) {
+    let count = match (request.approvals, request.approvals_required) {
+        (_, required) if required > 0 => {
+            format!("{}/{}", request.approvals, required)
+        }
+        (approvals, _) if approvals > 0 => approvals.to_string(),
+        _ => String::new(),
+    };
+    if request.approved {
+        let text = if count.is_empty() {
+            "✓".to_owned()
+        } else {
+            format!("✓ {count}")
+        };
+        let hover = if request.approvals_required > 0 {
+            format!(
+                "Approved: {} of {} required approval(s)",
+                request.approvals, request.approvals_required
+            )
+        } else {
+            format!("Approved: {} approval(s)", request.approvals)
+        };
+        (text, palette.success, Some(hover))
+    } else if !count.is_empty() {
+        let hover = if request.approvals_required > 0 {
+            format!(
+                "{} of {} required approval(s)",
+                request.approvals, request.approvals_required
+            )
+        } else {
+            format!("{} approval(s)", request.approvals)
+        };
+        (count, palette.text_muted, Some(hover))
+    } else {
+        ("—".to_owned(), palette.text_faint, None)
+    }
+}
+
 fn merge_requests_header(ui: &mut egui::Ui, columns: &MergeRequestColumns, height: f32) {
     let mut cells = vec![
         ("MR", columns.mr),
         ("Author", columns.author),
         ("Title", columns.title),
         ("State", columns.state),
+        ("Approvals", columns.approvals),
     ];
     if let Some(review) = columns.review {
         cells.push(("AI review", review));
@@ -371,6 +416,17 @@ impl MergeRequestsState {
                                     row_height,
                                     egui::RichText::new(request.state.as_str()),
                                 );
+                                let (approval_text, approval_color, approval_hover) =
+                                    approval_cell(request, palette);
+                                let approval_response = table_cell(
+                                    row,
+                                    columns.approvals,
+                                    row_height,
+                                    egui::RichText::new(approval_text).color(approval_color),
+                                );
+                                if let Some(approval_hover) = approval_hover {
+                                    approval_response.on_hover_text(approval_hover);
+                                }
                                 if let Some(review_width) = columns.review {
                                     let (review_text, review_color, review_hover) =
                                         match &reviews[index] {
@@ -2410,6 +2466,9 @@ mod tests {
             web_url: String::new(),
             updated_at: String::new(),
             draft: false,
+            approved: false,
+            approvals: 0,
+            approvals_required: 0,
         }
     }
 

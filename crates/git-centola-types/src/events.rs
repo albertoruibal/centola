@@ -1132,6 +1132,9 @@ mod tests {
                         web_url: String::new(),
                         updated_at: String::new(),
                         draft: false,
+                        approved: false,
+                        approvals: 0,
+                        approvals_required: 0,
                     },
                     files: Vec::new(),
                     diff_refs: crate::review::DiffRefs {
@@ -1257,6 +1260,9 @@ mod tests {
                 web_url: String::new(),
                 updated_at: String::new(),
                 draft: false,
+                approved: false,
+                approvals: 0,
+                approvals_required: 0,
             },
             files: Vec::new(),
             diff_refs: crate::review::DiffRefs {

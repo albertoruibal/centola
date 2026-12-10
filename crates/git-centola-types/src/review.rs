@@ -14,6 +14,12 @@ pub struct ReviewRequest {
     pub web_url: String,
     pub updated_at: String,
     pub draft: bool,
+    #[serde(default)]
+    pub approved: bool,
+    #[serde(default)]
+    pub approvals: u32,
+    #[serde(default)]
+    pub approvals_required: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

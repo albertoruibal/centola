@@ -1000,13 +1000,33 @@ impl CentolaApp {
             | R::ReviewCancelled { .. }
             | R::ReviewSessionSaved { .. }
             | R::ReviewPosted { .. }
-            | R::ReviewApproved
             | R::ReviewBranchCheckedOut { .. } => {
                 if !self.route_to_agent_session(target.as_ref(), result)
                     && let Some(PendingTarget::MergeRequests { tab }) = target.as_ref()
                     && let Some(tab) = self.workspace.tabs_mut().get_mut(*tab)
                 {
                     tab.merge_requests.handle_result(result);
+                }
+            }
+            R::ReviewApproved => {
+                if !self.route_to_agent_session(target.as_ref(), result)
+                    && let Some(PendingTarget::MergeRequests { tab }) = target.as_ref()
+                {
+                    let repo = self
+                        .workspace
+                        .tabs()
+                        .get(*tab)
+                        .and_then(|tab| tab.repo.as_ref())
+                        .map(|repo| repo.id);
+                    if let Some(tab) = self.workspace.tabs_mut().get_mut(*tab) {
+                        tab.merge_requests.handle_result(result);
+                    }
+                    if let Some(repo) = repo {
+                        self.send_with(
+                            Command::ListReviewRequests { repo },
+                            Some(PendingTarget::MergeRequests { tab: *tab }),
+                        );
+                    }
                 }
             }
             _ => {}
@@ -5162,6 +5182,9 @@ mod tests {
                 web_url: String::new(),
                 updated_at: String::new(),
                 draft: false,
+                approved: false,
+                approvals: 0,
+                approvals_required: 0,
             },
             files: Vec::new(),
             diff_refs: T::DiffRefs {

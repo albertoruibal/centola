@@ -450,6 +450,9 @@ pub async fn review_changes_for_commit(
                 String::new()
             },
             draft: false,
+            approved: false,
+            approvals: 0,
+            approvals_required: 0,
         },
         files: review_files,
         diff_refs: DiffRefs {
@@ -522,6 +525,9 @@ pub async fn review_changes_for_compare(
             web_url: String::new(),
             updated_at: String::new(),
             draft: false,
+            approved: false,
+            approvals: 0,
+            approvals_required: 0,
         },
         files: review_files,
         diff_refs: DiffRefs {

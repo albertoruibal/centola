@@ -32,6 +32,9 @@ expression: stored
     ],
     "forge": "gitlab",
     "mr": {
+      "approvals": 0,
+      "approvalsRequired": 0,
+      "approved": false,
       "author": "Ada",
       "draft": false,
       "iid": 7,
