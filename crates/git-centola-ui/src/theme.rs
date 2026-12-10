@@ -84,11 +84,11 @@ impl Palette {
         Color32::WHITE
     }
 
-    /// Background fill for idle controls.
+    /// Background fill for idle controls and text fields.
     ///
     /// Kept a step away from every surface (`elevated` doubles as the dialog
-    /// overlay in many palettes), so a button never disappears into the panel
-    /// behind it.
+    /// overlay in many palettes), so a control never disappears into the
+    /// surface behind it.
     pub fn control(&self) -> Color32 {
         self.elevated.lerp_to_gamma(self.border_strong, 0.85)
     }
@@ -106,6 +106,15 @@ impl Palette {
     pub fn tab_selected(&self) -> Color32 {
         let tint = if self.dark { 0.30 } else { 0.20 };
         self.elevated.lerp_to_gamma(self.accent, tint)
+    }
+
+    /// Background for a tab close button on hover.
+    ///
+    /// A translucent tint of the text color, so the button reads as a highlight
+    /// on both the selected and inactive tab fills instead of a dark block.
+    pub fn tab_close_hover(&self) -> Color32 {
+        self.text
+            .gamma_multiply(if self.dark { 0.12 } else { 0.06 })
     }
 
     pub fn shadow(&self) -> Color32 {
@@ -582,7 +591,9 @@ pub fn visuals_from(palette: &Palette) -> Visuals {
     };
     visuals.menu_corner_radius = CornerRadius::same(8);
     visuals.extreme_bg_color = palette.canvas;
-    visuals.text_edit_bg_color = Some(palette.elevated);
+    // Text fields sit on the dialog surface (`overlay`), which equals `elevated`
+    // in many palettes, so use the control fill to keep them visible.
+    visuals.text_edit_bg_color = Some(palette.control());
     visuals.faint_bg_color = palette.elevated;
     visuals.code.bg_color = palette.elevated;
     visuals.code.stroke = Stroke::NONE;
@@ -923,6 +934,26 @@ mod tests {
     }
 
     #[test]
+    fn text_fields_stand_out_from_every_surface() {
+        for palette in all_palettes() {
+            let field = visuals_from(&palette).text_edit_bg_color();
+            assert_ne!(field, Color32::TRANSPARENT);
+            for surface in [
+                palette.canvas,
+                palette.panel,
+                palette.elevated,
+                palette.overlay,
+            ] {
+                let contrast = contrast_ratio(field, surface);
+                assert!(
+                    contrast >= 1.2,
+                    "text field contrast {contrast} too low against {surface:?} for {palette:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn selected_tabs_stand_out_from_every_surface() {
         for palette in all_palettes() {
             let tab = palette.tab_selected();
@@ -938,6 +969,17 @@ mod tests {
                     "selected tab contrast {contrast} too low against {surface:?} for {palette:?}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn tab_close_hover_is_a_translucent_overlay() {
+        for palette in all_palettes() {
+            let fill = palette.tab_close_hover();
+            assert!(
+                fill.a() < 255,
+                "tab close hover should tint the tab, not paint over it, for {palette:?}"
+            );
         }
     }
 

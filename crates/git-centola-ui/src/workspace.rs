@@ -650,7 +650,7 @@ pub fn repo_dock_style(ui: &eframe::egui::Ui, reserve_tab_arrows: bool) -> egui_
     style.buttons.show_tab_bar_size = 0.0;
     style.buttons.close_tab_color = palette.text_faint;
     style.buttons.close_tab_active_color = palette.text;
-    style.buttons.close_tab_bg_fill = palette.hover;
+    style.buttons.close_tab_bg_fill = palette.tab_close_hover();
     style.buttons.add_tab_color = palette.text_muted;
     style.buttons.add_tab_active_color = palette.text;
     style.buttons.add_tab_bg_fill = palette.hover;
@@ -728,7 +728,7 @@ pub fn dock_style(ui: &eframe::egui::Ui, reserve_tab_arrows: bool) -> egui_dock:
 
     style.buttons.close_tab_color = palette.text_faint;
     style.buttons.close_tab_active_color = palette.text;
-    style.buttons.close_tab_bg_fill = palette.hover;
+    style.buttons.close_tab_bg_fill = palette.tab_close_hover();
     style.overlay.selection_color = palette.accent_soft();
     style.overlay.button_color = palette.accent;
     style.overlay.button_border_stroke = Stroke::NONE;
