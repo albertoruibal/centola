@@ -7,6 +7,9 @@ use crate::widgets::diff::{self, DiffHunk, DiffLine, LineKind, Side};
 use crate::widgets::highlight::{HighlightPalette, Language, language_for_path};
 use crate::widgets::line::show_line_parts;
 
+#[cfg(test)]
+const EDITOR_SCROLL_TEST_KEY: &str = "centola.conflict-editor-scroll";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConflictSide {
     Ours,
@@ -390,6 +393,27 @@ fn build_display(
     display
 }
 
+fn side_lines(text: Option<&str>) -> Vec<String> {
+    match text {
+        Some(text) if !text.is_empty() => text.split('\n').map(|line| line.to_owned()).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Show the full current and incoming files side by side. Used once every
+/// marker block is gone, so the source panes stay visible while the result is
+/// edited by hand.
+fn build_side_display(ours: Option<&str>, theirs: Option<&str>) -> Vec<DisplayRow> {
+    let ours_lines = side_lines(ours);
+    let theirs_lines = side_lines(theirs);
+    let ours_numbers: Vec<u32> = (1..=ours_lines.len() as u32).collect();
+    let theirs_numbers: Vec<u32> = (1..=theirs_lines.len() as u32).collect();
+    pair_block_lines(&ours_lines, &theirs_lines, &ours_numbers, &theirs_numbers)
+        .into_iter()
+        .map(|row| DisplayRow { block: None, row })
+        .collect()
+}
+
 fn display_pair(row: &BlockRow) -> (Option<DiffLine>, Option<DiffLine>) {
     (
         row.ours.as_ref().map(|line| line.line.clone()),
@@ -502,13 +526,17 @@ pub struct ConflictResolver {
     pub theirs: Option<String>,
     pub original: String,
     pub result: String,
+    computed_result: String,
     pub binary: bool,
     pub blocks: Vec<ConflictBlock>,
     pub selections: Vec<BlockSelection>,
     block_rows: Vec<Vec<BlockRow>>,
     display: Vec<DisplayRow>,
     pub active: usize,
-    pane_scroll_y: f32,
+    scroll_fraction: f32,
+    top_scroll_max: f32,
+    editor_scroll_max: f32,
+    pending_scroll_block: Option<usize>,
 }
 
 impl ConflictResolver {
@@ -520,13 +548,17 @@ impl ConflictResolver {
         self.theirs = None;
         self.original.clear();
         self.result.clear();
+        self.computed_result.clear();
         self.binary = false;
         self.blocks.clear();
         self.selections.clear();
         self.block_rows.clear();
         self.display.clear();
         self.active = 0;
-        self.pane_scroll_y = 0.0;
+        self.scroll_fraction = 0.0;
+        self.top_scroll_max = 0.0;
+        self.editor_scroll_max = 0.0;
+        self.pending_scroll_block = None;
     }
 
     pub fn load(
@@ -545,6 +577,19 @@ impl ConflictResolver {
         self.theirs = theirs;
         self.original = result.into();
         self.binary = binary;
+        self.rebuild_blocks();
+        self.active = 0;
+        self.scroll_fraction = 0.0;
+        self.top_scroll_max = 0.0;
+        self.editor_scroll_max = 0.0;
+        self.pending_scroll_block = None;
+        self.recompute();
+    }
+
+    /// Re-parse the marker blocks from `original` and rebuild the panes and
+    /// per-line selections. Used both after loading and when the editable
+    /// result is adopted as the new baseline.
+    fn rebuild_blocks(&mut self) {
         self.blocks = parse_conflict_blocks(&self.original);
         let ours_numbers =
             side_line_numbers(&self.blocks, self.ours.as_deref(), ConflictSide::Ours);
@@ -563,7 +608,16 @@ impl ConflictResolver {
                 )
             })
             .collect();
-        self.display = build_display(&self.original, &self.blocks, &self.block_rows);
+        self.display = if self.blocks.is_empty() && !self.binary {
+            let side = build_side_display(self.ours.as_deref(), self.theirs.as_deref());
+            if side.is_empty() {
+                build_display(&self.original, &self.blocks, &self.block_rows)
+            } else {
+                side
+            }
+        } else {
+            build_display(&self.original, &self.blocks, &self.block_rows)
+        };
         self.selections = self
             .blocks
             .iter()
@@ -572,9 +626,26 @@ impl ConflictResolver {
                 theirs: vec![false; block.theirs.len()],
             })
             .collect();
-        self.active = 0;
-        self.pane_scroll_y = 0.0;
-        self.recompute();
+    }
+
+    /// The result editor is editable, so its text can change outside a pane
+    /// pick. Adopt those edits as the new baseline instead of throwing them
+    /// away the next time a line is picked from another conflict block.
+    fn adopt_result_edits(&mut self) {
+        self.original = self.result.clone();
+        if self.blocks.is_empty() {
+            // Nothing left to resolve; keep the source panes as they are.
+            self.computed_result = self.result.clone();
+            return;
+        }
+        self.rebuild_blocks();
+        if self.blocks.is_empty() {
+            self.active = 0;
+        } else {
+            self.active = self.active.min(self.blocks.len() - 1);
+        }
+        self.pending_scroll_block = None;
+        self.computed_result = self.result.clone();
     }
 
     pub fn editable(&self) -> bool {
@@ -588,6 +659,7 @@ impl ConflictResolver {
             &self.block_rows,
             &self.selections,
         );
+        self.computed_result = self.result.clone();
     }
 
     pub fn toggle_line(&mut self, block: usize, side: ConflictSide, index: usize) {
@@ -653,11 +725,15 @@ impl ConflictResolver {
     pub fn next_block(&mut self) {
         if !self.blocks.is_empty() {
             self.active = (self.active + 1).min(self.blocks.len() - 1);
+            self.pending_scroll_block = Some(self.active);
         }
     }
 
     pub fn previous_block(&mut self) {
-        self.active = self.active.saturating_sub(1);
+        if !self.blocks.is_empty() {
+            self.active = self.active.saturating_sub(1);
+            self.pending_scroll_block = Some(self.active);
+        }
     }
 
     pub fn show_body(
@@ -665,6 +741,11 @@ impl ConflictResolver {
         ui: &mut egui::Ui,
         operation: Option<OperationKind>,
     ) -> Option<ConflictOutcome> {
+        if self.result != self.computed_result {
+            // The Result pane is editable; adopt any manual edits as the new
+            // baseline before handling picks, so earlier fixes are not lost.
+            self.adopt_result_edits();
+        }
         let language = language_for_path(&self.path);
         let palette = HighlightPalette::for_visuals(ui.visuals());
         let base_color = ui.visuals().text_color();
@@ -674,45 +755,106 @@ impl ConflictResolver {
         if self.blocks.is_empty() {
             ui.label(if self.binary {
                 "Binary content — choose a side to resolve this file."
-            } else {
+            } else if self.display.is_empty() {
                 "No conflict markers found. Edit the result, or choose a side."
+            } else {
+                "No conflict markers remain — edit the result below."
             });
         } else {
-            ui.horizontal(|ui| {
-                ui.label(format!("{} conflict block(s)", self.blocks.len()));
-                if ui
-                    .small_button("↑")
-                    .on_hover_text("Previous conflict")
-                    .clicked()
-                {
-                    self.previous_block();
-                }
-                ui.label(format!("{} / {}", self.active + 1, self.blocks.len()));
-                if ui
-                    .small_button("↓")
-                    .on_hover_text("Next conflict")
-                    .clicked()
-                {
-                    self.next_block();
-                }
-                if ui.small_button("All current").clicked() {
-                    self.choose_all(ConflictSide::Ours);
-                }
-                if ui.small_button("All incoming").clicked() {
-                    self.choose_all(ConflictSide::Theirs);
-                }
-            });
+            let block_count = self.blocks.len();
+            let active = self.active;
+            let mut previous = false;
+            let mut next = false;
+            let mut all_current = false;
+            let mut all_incoming = false;
+            egui::Sides::new().shrink_left().show(
+                ui,
+                |ui| {
+                    ui.label(format!("{block_count} conflict block(s)"));
+                },
+                |ui| {
+                    // The right side is laid out right-to-left, so add the
+                    // controls in reverse to read left-to-right on screen.
+                    if ui
+                        .small_button("All incoming blocks")
+                        .on_hover_text(
+                            "Resolve every conflict block using the incoming (theirs) side",
+                        )
+                        .clicked()
+                    {
+                        all_incoming = true;
+                    }
+                    if ui
+                        .small_button("All current blocks")
+                        .on_hover_text("Resolve every conflict block using the current (ours) side")
+                        .clicked()
+                    {
+                        all_current = true;
+                    }
+                    ui.add_space(8.0);
+                    if ui
+                        .small_button("↓")
+                        .on_hover_text("Next conflict")
+                        .clicked()
+                    {
+                        next = true;
+                    }
+                    ui.label(format!("{} / {block_count}", active + 1));
+                    if ui
+                        .small_button("↑")
+                        .on_hover_text("Previous conflict")
+                        .clicked()
+                    {
+                        previous = true;
+                    }
+                },
+            );
+            if previous {
+                self.previous_block();
+            }
+            if next {
+                self.next_block();
+            }
+            if all_current {
+                self.choose_all(ConflictSide::Ours);
+            }
+            if all_incoming {
+                self.choose_all(ConflictSide::Theirs);
+            }
         }
 
-        let has_panes = !self.blocks.is_empty() && !self.display.is_empty();
+        let has_panes = !self.binary && !self.display.is_empty();
         let body_height = ui.available_height().max(220.0);
         let chrome_height = 96.0;
         let flexible_height = (body_height - chrome_height).max(180.0);
         let pane_height = if has_panes {
-            (flexible_height * 0.6).clamp(140.0, (flexible_height - 100.0).max(140.0))
+            (flexible_height * 0.5).clamp(140.0, (flexible_height - 110.0).max(140.0))
         } else {
             0.0
         };
+
+        let pending_block = self.pending_scroll_block.take();
+        if let Some(block) = pending_block
+            && has_panes
+        {
+            if self.top_scroll_max > 0.0 {
+                if let Some(row) = self.display.iter().position(|row| row.block == Some(block)) {
+                    let row_height = source_row_height(ui, &font);
+                    let target = (row as f32 * row_height - pane_height * 0.5)
+                        .clamp(0.0, self.top_scroll_max);
+                    self.scroll_fraction = (target / self.top_scroll_max).clamp(0.0, 1.0);
+                }
+            } else {
+                // Wait until the first layout has measured the pane height.
+                self.pending_scroll_block = Some(block);
+            }
+        }
+
+        let top_target = self.scroll_fraction * self.top_scroll_max;
+        let mut top_wheel = 0.0;
+        let mut top_pointer_down = false;
+        let mut top_actual = top_target;
+        let mut top_max_actual = self.top_scroll_max;
 
         if has_panes {
             ui.horizontal_top(|ui| {
@@ -721,6 +863,7 @@ impl ConflictResolver {
                     egui::vec2(width, 0.0),
                     egui::Layout::top_down(Align::Min),
                     |ui| {
+                        ui.set_min_width(width);
                         ui.strong(current_label).on_hover_text(current_hint);
                     },
                 );
@@ -728,13 +871,28 @@ impl ConflictResolver {
                     egui::vec2(width, 0.0),
                     egui::Layout::top_down(Align::Min),
                     |ui| {
+                        ui.set_min_width(width);
                         ui.strong(incoming_label).on_hover_text(incoming_hint);
                     },
                 );
             });
             ui.add_space(4.0);
 
-            let mut shared_scroll = self.pane_scroll_y;
+            let panes_rect = egui::Rect::from_min_size(
+                ui.available_rect_before_wrap().min,
+                egui::vec2(ui.available_width(), pane_height),
+            );
+            ui.ctx().input(|input| {
+                if input
+                    .pointer
+                    .hover_pos()
+                    .is_some_and(|pos| panes_rect.contains(pos))
+                {
+                    top_wheel = input.smooth_scroll_delta.y;
+                    top_pointer_down = input.pointer.any_down();
+                }
+            });
+
             let mut toggled = None;
             ui.horizontal_top(|ui| {
                 let width = (ui.available_width() - 12.0).max(240.0) / 2.0;
@@ -745,7 +903,7 @@ impl ConflictResolver {
                         egui::ScrollArea::both()
                             .id_salt("conflict-current-pane")
                             .auto_shrink([false, false])
-                            .vertical_scroll_offset(shared_scroll)
+                            .vertical_scroll_offset(top_target)
                             .show(ui, |ui| {
                                 show_side(
                                     ui,
@@ -761,10 +919,9 @@ impl ConflictResolver {
                             })
                     },
                 );
-                let left_scroll = left.inner.state.clamped_offset().y;
-                if (left_scroll - shared_scroll).abs() > 0.5 {
-                    shared_scroll = left_scroll;
-                }
+                let left_actual = left.inner.state.clamped_offset().y;
+                top_max_actual =
+                    (left.inner.content_size.y - left.inner.inner_rect.height()).max(0.0);
 
                 let right = ui.allocate_ui_with_layout(
                     egui::vec2(width, pane_height),
@@ -773,7 +930,7 @@ impl ConflictResolver {
                         egui::ScrollArea::both()
                             .id_salt("conflict-incoming-pane")
                             .auto_shrink([false, false])
-                            .vertical_scroll_offset(shared_scroll)
+                            .vertical_scroll_offset(top_target)
                             .show(ui, |ui| {
                                 show_side(
                                     ui,
@@ -789,45 +946,132 @@ impl ConflictResolver {
                             })
                     },
                 );
-                let right_scroll = right.inner.state.clamped_offset().y;
-                if (right_scroll - shared_scroll).abs() > 0.5 {
-                    shared_scroll = right_scroll;
-                    ui.ctx().request_repaint();
-                }
+                let right_actual = right.inner.state.clamped_offset().y;
+                top_max_actual = top_max_actual
+                    .max((right.inner.content_size.y - right.inner.inner_rect.height()).max(0.0));
+                top_actual = if (right_actual - top_target).abs() > (left_actual - top_target).abs()
+                {
+                    right_actual
+                } else {
+                    left_actual
+                };
             });
-            self.pane_scroll_y = shared_scroll;
             if let Some((block, side, index)) = toggled {
                 self.toggle_line(block, side, index);
             }
         }
 
         ui.add_space(8.0);
-        ui.horizontal(|ui| {
+        if self.blocks.is_empty() {
             ui.strong("Result — edit to resolve");
-            if !self.blocks.is_empty() {
-                if ui.small_button("Use current lines").clicked() {
-                    self.choose_active(ConflictSide::Ours);
-                }
-                if ui.small_button("Use incoming lines").clicked() {
-                    self.choose_active(ConflictSide::Theirs);
-                }
+        } else {
+            let mut use_current = false;
+            let mut use_incoming = false;
+            egui::Sides::new().shrink_left().show(
+                ui,
+                |ui| {
+                    ui.strong("Result — edit to resolve");
+                },
+                |ui| {
+                    // Laid out right-to-left; add incoming first so the pair
+                    // reads "current, incoming" from left to right.
+                    if ui
+                        .small_button("Use incoming block")
+                        .on_hover_text(
+                            "Resolve only the active block using the incoming (theirs) lines",
+                        )
+                        .clicked()
+                    {
+                        use_incoming = true;
+                    }
+                    if ui
+                        .small_button("Use current block")
+                        .on_hover_text(
+                            "Resolve only the active block using the current (ours) lines",
+                        )
+                        .clicked()
+                    {
+                        use_current = true;
+                    }
+                },
+            );
+            if use_current {
+                self.choose_active(ConflictSide::Ours);
             }
-        });
-        let before = self.result.clone();
+            if use_incoming {
+                self.choose_active(ConflictSide::Theirs);
+            }
+        }
         let editor_height = if has_panes {
             (flexible_height - pane_height).max(110.0)
         } else {
             (body_height - 48.0).max(110.0)
         };
-        ui.allocate_ui(egui::vec2(ui.available_width(), editor_height), |ui| {
-            code_editor::show_editable(ui, &mut self.result, 10);
-        });
-        if before != self.result {
-            for selection in &mut self.selections {
-                selection.ours.fill(false);
-                selection.theirs.fill(false);
+        let editor_rect = egui::Rect::from_min_size(
+            ui.available_rect_before_wrap().min,
+            egui::vec2(ui.available_width(), editor_height),
+        );
+        let mut editor_wheel = 0.0;
+        let mut editor_pointer_down = false;
+        ui.ctx().input(|input| {
+            if input
+                .pointer
+                .hover_pos()
+                .is_some_and(|pos| editor_rect.contains(pos))
+            {
+                editor_wheel = input.smooth_scroll_delta.y;
+                editor_pointer_down = input.pointer.any_down();
             }
+        });
+        let editor_target = self.scroll_fraction * self.editor_scroll_max;
+        let editor = ui.allocate_ui(egui::vec2(ui.available_width(), editor_height), |ui| {
+            code_editor::show_editable(ui, &self.path, &mut self.result, 10, Some(editor_target))
+        });
+        let (editor_actual, editor_max_actual) = editor.inner;
+        self.top_scroll_max = top_max_actual;
+        self.editor_scroll_max = editor_max_actual;
+
+        // A panel that deviates from the shared fraction was scrolled by the
+        // user; update the fraction so the other panels follow it.
+        let top_dev = top_actual - top_target;
+        let editor_dev = editor_actual - editor_target;
+        let top_moved = if top_wheel < 0.0 {
+            top_dev > 0.5
+        } else if top_wheel > 0.0 {
+            top_dev < -0.5
+        } else {
+            top_dev.abs() > 0.5
+        };
+        let editor_moved = if editor_wheel < 0.0 {
+            editor_dev > 0.5
+        } else if editor_wheel > 0.0 {
+            editor_dev < -0.5
+        } else {
+            editor_dev.abs() > 0.5
+        };
+        let top_candidate =
+            (top_wheel != 0.0 || top_pointer_down) && top_moved && top_max_actual > 0.0;
+        let editor_candidate =
+            (editor_wheel != 0.0 || editor_pointer_down) && editor_moved && editor_max_actual > 0.0;
+        let next_fraction =
+            if top_candidate && (!editor_candidate || top_dev.abs() >= editor_dev.abs()) {
+                Some((top_actual / top_max_actual).clamp(0.0, 1.0))
+            } else if editor_candidate {
+                Some((editor_actual / editor_max_actual).clamp(0.0, 1.0))
+            } else {
+                None
+            };
+        if let Some(fraction) = next_fraction {
+            self.scroll_fraction = fraction;
+            ui.ctx().request_repaint();
         }
+        #[cfg(test)]
+        ui.ctx().data_mut(|data| {
+            data.insert_temp(
+                egui::Id::unique(EDITOR_SCROLL_TEST_KEY),
+                (top_actual, editor_actual, editor_max_actual),
+            );
+        });
         None
     }
 }
@@ -850,6 +1094,15 @@ fn side_labels(
     )
 }
 
+fn source_row_height(ui: &egui::Ui, font: &FontId) -> f32 {
+    ui.fonts_mut(|fonts| {
+        fonts
+            .layout_no_wrap(" ".to_owned(), font.clone(), Color32::WHITE)
+            .size()
+            .y
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
 fn show_side(
     ui: &mut egui::Ui,
@@ -866,7 +1119,21 @@ fn show_side(
         Side::Old => ConflictSide::Ours,
         Side::New => ConflictSide::Theirs,
     };
+    let item_spacing = ui.spacing().item_spacing;
+    ui.spacing_mut().item_spacing.y = 0.0;
+    // Reserve the same fixed slot for every row in both panes. The row contents
+    // are selectable labels, and pinning the slot height keeps the two panes
+    // from drifting apart line by line.
+    let row_height = source_row_height(ui, font);
+    let row_size = egui::vec2(ui.available_width().max(1.0), row_height);
     for display_row in display {
+        let (_, row_rect) = ui.allocate_space(row_size);
+        let mut row_ui = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(row_rect)
+                .layout(egui::Layout::left_to_right(Align::Min)),
+        );
+        let ui = &mut row_ui;
         let pair = display_pair(&display_row.row);
         let indexed = match side {
             Side::Old => display_row.row.ours.as_ref(),
@@ -878,9 +1145,24 @@ fn show_side(
             let block = display_row.block.expect("clickable rows belong to a block");
             let line = indexed.expect("clickable rows have a line");
             let selected = is_selected(selections.get(block), conflict_side, line.index);
-            let job = diff::split_row_job(&pair, side, language, palette, base, font);
-            let response = ui
-                .add(egui::Button::new(job).selected(selected).frame(false))
+            if selected {
+                let clip = ui.clip_rect();
+                ui.painter().rect_filled(
+                    egui::Rect::from_x_y_ranges(clip.x_range(), row_rect.y_range()),
+                    0.0,
+                    ui.visuals().selection.bg_fill,
+                );
+                ui.painter().rect_filled(
+                    egui::Rect::from_min_max(
+                        row_rect.left_top(),
+                        egui::pos2(row_rect.left() + 3.0, row_rect.bottom()),
+                    ),
+                    0.0,
+                    ui.visuals().selection.stroke.color,
+                );
+            }
+            let parts = diff::split_row_parts(&pair, side, language, palette, base, font);
+            let response = show_line_parts(ui, parts, egui::TextWrapMode::Extend)
                 .on_hover_text("Click to include or exclude this line");
             if response.clicked() {
                 *toggled = Some((block, conflict_side, line.index));
@@ -894,6 +1176,7 @@ fn show_side(
             );
         }
     }
+    ui.spacing_mut().item_spacing = item_spacing;
 }
 
 #[cfg(test)]
@@ -1105,5 +1388,214 @@ mod tests {
         resolver.toggle_line(0, ConflictSide::Ours, 0);
         resolver.toggle_line(0, ConflictSide::Theirs, 0);
         assert_eq!(resolver.result, "one\na\nx\nthree\n");
+    }
+
+    #[test]
+    fn navigating_blocks_scrolls_the_source_panes() {
+        use egui_kittest::Harness;
+        use egui_kittest::kittest::Queryable;
+
+        let mut result =
+            String::from("<<<<<<< HEAD\nfirst ours\n=======\nfirst theirs\n>>>>>>> branch\n");
+        let mut ours = String::from("first ours\n");
+        let mut theirs = String::from("first theirs\n");
+        for index in 0..80 {
+            let line = format!("common {index}");
+            result.push_str(&line);
+            result.push('\n');
+            ours.push_str(&line);
+            ours.push('\n');
+            theirs.push_str(&line);
+            theirs.push('\n');
+        }
+        result.push_str("<<<<<<< HEAD\nsecond ours\n=======\nsecond theirs\n>>>>>>> branch\n");
+        ours.push_str("second ours\n");
+        theirs.push_str("second theirs\n");
+
+        let mut resolver = ConflictResolver::default();
+        resolver.load("src/main.rs", None, Some(ours), Some(theirs), result, false);
+
+        let mut harness = Harness::builder()
+            .with_size([900.0, 700.0])
+            .with_max_steps(64)
+            .with_accessibility_check(false)
+            .allow_missing_glyphs()
+            .build_ui_state(
+                |ui, resolver: &mut ConflictResolver| {
+                    resolver.show_body(ui, None);
+                },
+                resolver,
+            );
+        harness.run();
+
+        assert_eq!(harness.state().active, 0);
+        let before = harness.state().scroll_fraction;
+        harness.get_by_label("↓").click();
+        harness.run();
+
+        assert_eq!(harness.state().active, 1);
+        assert!(
+            harness.state().scroll_fraction > before,
+            "panes did not scroll to the next block: {before} -> {}",
+            harness.state().scroll_fraction
+        );
+    }
+
+    #[test]
+    fn scrolling_the_incoming_pane_moves_the_current_pane() {
+        use egui_kittest::Harness;
+        use egui_kittest::kittest::Queryable;
+
+        let mut result = String::from("<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> branch\n");
+        let mut ours = String::from("ours\n");
+        let mut theirs = String::from("theirs\n");
+        for index in 0..80 {
+            let line = format!("common {index}");
+            result.push_str(&line);
+            result.push('\n');
+            ours.push_str(&line);
+            ours.push('\n');
+            theirs.push_str(&line);
+            theirs.push('\n');
+        }
+        let mut resolver = ConflictResolver::default();
+        resolver.load("src/main.rs", None, Some(ours), Some(theirs), result, false);
+
+        let mut harness = Harness::builder()
+            .with_size([900.0, 700.0])
+            .with_max_steps(64)
+            .with_accessibility_check(false)
+            .allow_missing_glyphs()
+            .build_ui_state(
+                |ui, resolver: &mut ConflictResolver| {
+                    resolver.show_body(ui, None);
+                },
+                resolver,
+            );
+        harness.run();
+
+        let before = harness
+            .query_all_by_label("common 10")
+            .next()
+            .expect("current line")
+            .rect()
+            .top();
+        let incoming = harness
+            .query_all_by_label("common 10")
+            .nth(1)
+            .expect("incoming line")
+            .rect()
+            .center();
+        harness.hover_at(incoming);
+        harness.run();
+        harness.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -300.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run();
+
+        let after = harness
+            .query_all_by_label("common 10")
+            .next()
+            .expect("current line")
+            .rect()
+            .top();
+        assert!(
+            after < before - 1.0,
+            "current pane did not follow the incoming pane: {before} -> {after}"
+        );
+    }
+
+    #[test]
+    fn scrolling_a_source_pane_scrolls_the_result_editor() {
+        use egui_kittest::Harness;
+        use egui_kittest::kittest::Queryable;
+
+        let mut result = String::from("<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> branch\n");
+        let mut ours = String::from("ours\n");
+        let mut theirs = String::from("theirs\n");
+        for index in 0..160 {
+            let line = format!("common {index}");
+            result.push_str(&line);
+            result.push('\n');
+            ours.push_str(&line);
+            ours.push('\n');
+            theirs.push_str(&line);
+            theirs.push('\n');
+        }
+        let mut resolver = ConflictResolver::default();
+        resolver.load("src/main.rs", None, Some(ours), Some(theirs), result, false);
+
+        let mut harness = Harness::builder()
+            .with_size([900.0, 700.0])
+            .with_max_steps(16)
+            .with_accessibility_check(false)
+            .allow_missing_glyphs()
+            .build_ui_state(
+                |ui, resolver: &mut ConflictResolver| {
+                    resolver.show_body(ui, None);
+                },
+                resolver,
+            );
+        harness.run();
+
+        let target = harness
+            .query_all_by_label_contains("common 1")
+            .next()
+            .expect("common line in a source pane")
+            .rect()
+            .center();
+        harness.hover_at(target);
+        harness.run();
+        harness.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -120.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run();
+
+        let (top, editor, _) = editor_scroll(&harness);
+        assert!(top > 0.0, "source pane did not scroll: {top}");
+        assert!(editor > 0.0, "result editor did not follow: {editor}");
+
+        // The editor keeps its own scroll position, so it must be able to reach
+        // its own bottom even when it is taller than the source panes.
+        let editor_pos = harness
+            .get_by_label("Result — edit to resolve")
+            .rect()
+            .center()
+            + egui::vec2(0.0, 30.0);
+        harness.hover_at(editor_pos);
+        harness.run();
+        harness.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -100_000.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run();
+
+        let (top_after, editor_after, editor_max) = editor_scroll(&harness);
+        assert!(
+            editor_after >= editor_max - 0.5,
+            "result editor did not reach the bottom: {editor_after} / {editor_max}"
+        );
+        assert!(
+            top_after > top,
+            "source panes did not follow the editor: {top} -> {top_after}"
+        );
+    }
+
+    fn editor_scroll(harness: &egui_kittest::Harness<'_, ConflictResolver>) -> (f32, f32, f32) {
+        harness
+            .ctx
+            .data(|data| data.get_temp::<(f32, f32, f32)>(egui::Id::unique(EDITOR_SCROLL_TEST_KEY)))
+            .expect("scroll offsets recorded")
     }
 }

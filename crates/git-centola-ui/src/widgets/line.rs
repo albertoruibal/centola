@@ -10,8 +10,9 @@ pub(crate) struct LineParts {
 }
 
 impl LineParts {
-    /// Combine the gutter and content back into one layout job. Used where a
-    /// single widget is required, such as a clickable conflict row button.
+    /// Combine the gutter and content back into one layout job. Only used by
+    /// tests that inspect a row as a single text layout.
+    #[cfg(test)]
     pub(crate) fn combined(self) -> egui::text::LayoutJob {
         let mut job = self.gutter;
         let offset = job.text.len();

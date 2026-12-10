@@ -418,6 +418,37 @@ pub fn change_count_job_fitted(
     )
 }
 
+/// Builds a status-and-path label whose path is left-ellipsized to fit the
+/// available width. Matches [`change_count_job_fitted`] without the change
+/// counts, for lists whose entries have no line statistics.
+pub fn file_path_job_fitted(
+    ui: &mut egui::Ui,
+    path: &str,
+    prefix: &str,
+    font: &egui::FontId,
+    base: egui::Color32,
+) -> egui::text::LayoutJob {
+    let char_width = ui
+        .ctx()
+        .fonts_mut(|fonts| fonts.glyph_width(font, '0'))
+        .max(1.0);
+    let padding = ui.spacing().button_padding.x * 2.0 + 4.0;
+    let label_cols = ((ui.available_width() - padding).max(0.0) / char_width).floor() as usize;
+    let name_cols = label_cols.saturating_sub(prefix.chars().count());
+    let name = ellipsize_left(path, name_cols);
+    let mut job = egui::text::LayoutJob::default();
+    job.append(
+        &format!("{prefix}{name}"),
+        0.0,
+        egui::TextFormat {
+            font_id: font.clone(),
+            color: base,
+            ..Default::default()
+        },
+    );
+    job
+}
+
 pub fn pair_hunk(hunk: &DiffHunk) -> Vec<(Option<DiffLine>, Option<DiffLine>)> {
     let mut rows = Vec::new();
     let lines = &hunk.lines;
@@ -972,6 +1003,7 @@ pub(crate) fn split_row_parts(
     }
 }
 
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn split_row_job(
     row: &(Option<DiffLine>, Option<DiffLine>),
@@ -1553,6 +1585,54 @@ mod tests {
                 "comments should keep their syntax color"
             );
         }
+    }
+
+    #[test]
+    fn next_diff_button_scrolls_to_the_next_change() {
+        use egui_kittest::Harness;
+        use egui_kittest::kittest::Queryable;
+
+        let mut patch =
+            String::from("diff --git a/a.rs b/a.rs\n--- a/a.rs\n+++ b/a.rs\n@@ -1,200 +1,200 @@\n");
+        for line in 0..200 {
+            match line {
+                0 => patch.push_str("-old first\n+new first\n"),
+                150 => patch.push_str("-old second\n+new second\n"),
+                _ => patch.push_str(&format!(" line {line}\n")),
+            }
+        }
+
+        let mut harness = Harness::builder()
+            .with_size([600.0, 300.0])
+            .with_max_steps(64)
+            .allow_missing_glyphs()
+            .build_ui_state(
+                move |ui, viewer: &mut DiffViewer| {
+                    viewer.show(ui, &patch, "src/main.rs");
+                },
+                DiffViewer::with_layout(DiffView::Split),
+            );
+        harness.run();
+
+        let before = harness
+            .ctx
+            .data(|data| data.get_temp::<(f32, f32)>(egui::Id::unique(SPLIT_SCROLL_TEST_KEY)))
+            .expect("split scroll offsets were recorded");
+        harness.get_by_label("↓").click();
+        harness.run();
+        let after = harness
+            .ctx
+            .data(|data| data.get_temp::<(f32, f32)>(egui::Id::unique(SPLIT_SCROLL_TEST_KEY)))
+            .expect("split scroll offsets were recorded");
+
+        assert!(
+            after.0 > before.0 + 1.0,
+            "next diff did not scroll: {before:?} -> {after:?}"
+        );
+        assert!(
+            (after.0 - after.1).abs() < 0.5,
+            "panes are not aligned after navigating: {after:?}"
+        );
     }
 
     #[test]

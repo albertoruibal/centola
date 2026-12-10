@@ -45,6 +45,22 @@ pub struct StatusEntry {
     pub worktree: char,
 }
 
+impl StatusEntry {
+    /// Whether this entry represents a path with unresolved merge conflicts.
+    pub fn is_unmerged(self) -> bool {
+        matches!(
+            (self.index, self.worktree),
+            ('D', 'D')
+                | ('A', 'U')
+                | ('U', 'D')
+                | ('U', 'A')
+                | ('D', 'U')
+                | ('A', 'A')
+                | ('U', 'U')
+        )
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StatusFile {
     pub path: String,

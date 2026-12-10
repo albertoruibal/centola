@@ -988,7 +988,7 @@ pub async fn conflicts(
     Ok(status
         .files
         .into_iter()
-        .filter(|file| is_unmerged(file.status))
+        .filter(|file| file.status.is_unmerged())
         .map(|file| ConflictEntry {
             path: file.path,
             status: file.status,
@@ -1583,6 +1583,19 @@ fn push_rejected(stderr: &str) -> bool {
         "Updates were rejected because",
     ];
     MARKERS.iter().any(|marker| stderr.contains(marker))
+}
+
+pub async fn fetch_all(
+    path: impl AsRef<Path>,
+    cancel: &CancellationToken,
+) -> Result<(), BackendError> {
+    run_git_checked(
+        path,
+        &["fetch".to_owned(), "--all".to_owned(), "--prune".to_owned()],
+        cancel,
+    )
+    .await?;
+    Ok(())
 }
 
 pub async fn pull(
@@ -2585,13 +2598,6 @@ pub fn parse_stashes(output: &str) -> Vec<StashEntry> {
         .collect()
 }
 
-fn is_unmerged(status: StatusEntry) -> bool {
-    matches!(
-        (status.index, status.worktree),
-        ('D', 'D') | ('A', 'U') | ('U', 'D') | ('U', 'A') | ('D', 'U') | ('A', 'A') | ('U', 'U')
-    )
-}
-
 pub fn parse_remotes(output: &str) -> Vec<RemoteInfo> {
     let mut remotes: Vec<RemoteInfo> = Vec::new();
     for line in output.lines() {
@@ -2928,14 +2934,20 @@ mod tests {
     #[test]
     fn detects_unmerged_status_pairs() {
         for pair in [('U', 'U'), ('A', 'A'), ('D', 'D'), ('A', 'U'), ('U', 'D')] {
-            assert!(is_unmerged(StatusEntry {
-                index: pair.0,
-                worktree: pair.1,
-            }));
+            assert!(
+                StatusEntry {
+                    index: pair.0,
+                    worktree: pair.1,
+                }
+                .is_unmerged()
+            );
         }
-        assert!(!is_unmerged(StatusEntry {
-            index: ' ',
-            worktree: 'M',
-        }));
+        assert!(
+            !StatusEntry {
+                index: ' ',
+                worktree: 'M',
+            }
+            .is_unmerged()
+        );
     }
 }

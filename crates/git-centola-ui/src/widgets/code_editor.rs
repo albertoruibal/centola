@@ -2,7 +2,9 @@ use std::borrow::Cow;
 
 use eframe::egui::{self, FontId, TextStyle};
 
-use crate::widgets::highlight::{HighlightPalette, language_for_path};
+use crate::widgets::highlight::{
+    HighlightPalette, Language, append_highlighted, language_for_path,
+};
 use crate::widgets::line::{code_line_parts, show_line_parts};
 
 /// Model logs embed whole diffs as JSON strings, so a single logical line can
@@ -87,19 +89,142 @@ pub fn show_readonly(ui: &mut egui::Ui, path: &str, content: &str, binary: bool)
 }
 
 /// Editable code area used by the conflict Result pane.
-pub fn show_editable(ui: &mut egui::Ui, content: &mut String, rows: usize) -> egui::Response {
-    egui::ScrollArea::both()
+///
+/// When `scroll_y` is set, the surrounding scroll area is forced to that
+/// offset (used to follow the source panes). It returns the offset the editor
+/// actually settled on and the largest offset it supports.
+pub fn show_editable(
+    ui: &mut egui::Ui,
+    path: &str,
+    content: &mut String,
+    rows: usize,
+    scroll_y: Option<f32>,
+) -> (f32, f32) {
+    let language = language_for_path(path);
+    let font_id = egui::TextStyle::Monospace.resolve(ui.style());
+    let line_height =
+        ui.fonts_mut(|fonts| fonts.row_height(&font_id)) + ui.spacing().extra_text_line_spacing;
+    let mut layouter = |ui: &egui::Ui, buffer: &dyn egui::TextBuffer, wrap_width: f32| {
+        let job = highlighted_code_job(ui, buffer.as_str(), language, wrap_width);
+        ui.fonts_mut(|fonts| fonts.layout_job(job))
+    };
+    let mut area = egui::ScrollArea::both()
         .id_salt("code-editor")
-        .auto_shrink([false, false])
-        .show(ui, |ui| {
+        .auto_shrink([false, false]);
+    if let Some(scroll_y) = scroll_y {
+        area = area.vertical_scroll_offset(scroll_y);
+    }
+    let output = area.show(ui, |ui| {
+        let numbers = line_number_job(ui, content.as_str(), &font_id, line_height);
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            ui.add(
+                egui::Label::new(numbers)
+                    .selectable(false)
+                    .wrap_mode(egui::TextWrapMode::Extend),
+            );
             ui.add(
                 egui::TextEdit::multiline(content)
                     .code_editor()
                     .desired_width(f32::INFINITY)
-                    .desired_rows(rows),
-            )
-        })
-        .inner
+                    .desired_rows(rows)
+                    .margin(egui::Margin {
+                        left: 6,
+                        right: 4,
+                        top: 0,
+                        bottom: 0,
+                    })
+                    .layouter(&mut layouter),
+            );
+        });
+    });
+    (
+        output.state.clamped_offset().y,
+        (output.content_size.y - output.inner_rect.height()).max(0.0),
+    )
+}
+
+/// Build the line-number gutter with the same line height as the editor text.
+fn line_number_job(
+    ui: &egui::Ui,
+    content: &str,
+    font_id: &egui::FontId,
+    line_height: f32,
+) -> egui::text::LayoutJob {
+    let count = content.split('\n').count().max(1);
+    let width = count.to_string().len();
+    let mut text = String::new();
+    for number in 1..=count {
+        if number > 1 {
+            text.push('\n');
+        }
+        text.push_str(&format!("{number:>width$} "));
+    }
+    let mut job = egui::text::LayoutJob::default();
+    job.wrap.max_width = f32::INFINITY;
+    job.keep_trailing_whitespace = true;
+    job.append(
+        &text,
+        0.0,
+        egui::TextFormat {
+            font_id: font_id.clone(),
+            color: ui.visuals().text_color().gamma_multiply(0.5),
+            line_height: Some(line_height),
+            ..Default::default()
+        },
+    );
+    job
+}
+
+/// Build a syntax-highlighted layout job that keeps the source text intact, so
+/// the editable text area still maps clicks and carets to the right characters.
+fn highlighted_code_job(
+    ui: &egui::Ui,
+    text: &str,
+    language: Language,
+    wrap_width: f32,
+) -> egui::text::LayoutJob {
+    let font_id = egui::TextStyle::Monospace.resolve(ui.style());
+    let palette = HighlightPalette::for_visuals(ui.visuals());
+    let base = ui.visuals().text_color();
+    let line_height =
+        ui.fonts_mut(|fonts| fonts.row_height(&font_id)) + ui.spacing().extra_text_line_spacing;
+    let mut job = egui::text::LayoutJob::default();
+    job.wrap.max_width = wrap_width;
+    job.keep_trailing_whitespace = true;
+    for segment in text.split_inclusive('\n') {
+        let (line, newline) = match segment.strip_suffix('\n') {
+            Some(line) => (line, true),
+            None => (segment, false),
+        };
+        append_highlighted(&mut job, line, language, &font_id, palette, base);
+        if newline {
+            job.append(
+                "\n",
+                0.0,
+                egui::TextFormat {
+                    font_id: font_id.clone(),
+                    color: base,
+                    ..Default::default()
+                },
+            );
+        }
+    }
+    if job.sections.is_empty() {
+        job.append(
+            "",
+            0.0,
+            egui::TextFormat {
+                font_id: font_id.clone(),
+                color: base,
+                ..Default::default()
+            },
+        );
+    }
+    for section in &mut job.sections {
+        section.format.line_height = Some(line_height);
+    }
+    job
 }
 
 #[cfg(test)]
@@ -114,6 +239,50 @@ mod tests {
         assert!(!viewer.is_empty());
         viewer.clear();
         assert!(viewer.is_empty());
+    }
+
+    #[test]
+    fn editable_editor_keeps_the_text_and_highlights_it() {
+        egui::__run_test_ui(|ui| {
+            let text = "fn main() {\n    let x = 42;\n}\n";
+            let job = highlighted_code_job(ui, text, Language::Rust, f32::INFINITY);
+            assert_eq!(job.text, text);
+            let palette = HighlightPalette::for_visuals(ui.visuals());
+            let colors: Vec<_> = job
+                .sections
+                .iter()
+                .map(|section| section.format.color)
+                .collect();
+            assert!(
+                colors.contains(&palette.keyword),
+                "keywords should be highlighted: {colors:?}"
+            );
+            assert!(
+                colors.contains(&palette.number),
+                "numbers should be highlighted: {colors:?}"
+            );
+        });
+    }
+
+    #[test]
+    fn line_number_gutter_matches_the_editor_lines() {
+        egui::__run_test_ui(|ui| {
+            let font_id = TextStyle::Monospace.resolve(ui.style());
+            let line_height = ui.fonts_mut(|fonts| fonts.row_height(&font_id));
+            let job = line_number_job(ui, "a\nb\nc", &font_id, line_height);
+            assert_eq!(job.text, "1 \n2 \n3 ");
+            let job = line_number_job(ui, "a\n", &font_id, line_height);
+            assert_eq!(job.text, "1 \n2 ");
+        });
+    }
+
+    #[test]
+    fn empty_editor_text_still_lays_out_one_line() {
+        egui::__run_test_ui(|ui| {
+            let job = highlighted_code_job(ui, "", Language::Plain, 120.0);
+            assert_eq!(job.text, "");
+            assert!(!job.sections.is_empty());
+        });
     }
 
     #[test]
