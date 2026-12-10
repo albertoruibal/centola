@@ -88,6 +88,47 @@ pub fn show_readonly(ui: &mut egui::Ui, path: &str, content: &str, binary: bool)
         });
 }
 
+/// Read-only viewer that wraps long lines instead of scrolling horizontally.
+///
+/// Wrapped lines have variable visual height, so this cannot use the fixed-height
+/// row virtualization in [`show_readonly`]. It is meant for prose-like content
+/// such as the model output, not for large source files.
+pub fn show_readonly_wrapped(ui: &mut egui::Ui, path: &str, content: &str, binary: bool) {
+    if binary {
+        ui.label("Binary file — cannot display.");
+        return;
+    }
+    let language = language_for_path(path);
+    let palette = HighlightPalette::for_visuals(ui.visuals());
+    let base = ui.visuals().text_color();
+    let font = FontId::monospace(12.0);
+    let lines: Vec<&str> = if content.is_empty() {
+        Vec::new()
+    } else {
+        content.split('\n').collect()
+    };
+    let gutter_width = format!("{}", lines.len().max(1)).len().max(3);
+    egui::ScrollArea::vertical()
+        .id_salt(("code-viewer-wrapped", path))
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            for (index, line) in lines.iter().enumerate() {
+                let display = display_line(line);
+                let mut parts = code_line_parts(
+                    index + 1,
+                    gutter_width,
+                    &display,
+                    language,
+                    &palette,
+                    base,
+                    &font,
+                );
+                parts.content.wrap.break_anywhere = true;
+                show_line_parts(ui, parts, egui::TextWrapMode::Wrap);
+            }
+        });
+}
+
 /// Editable code area used by the conflict Result pane.
 ///
 /// When `scroll_y` is set, the surrounding scroll area is forced to that

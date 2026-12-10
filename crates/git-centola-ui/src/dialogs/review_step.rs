@@ -2,7 +2,7 @@ use eframe::egui;
 use git_centola_types::{ReviewOutputKind, ReviewOutputSegment, ReviewPromptStep, ReviewTraceStep};
 
 use super::header;
-use crate::widgets::code_editor::show_readonly;
+use crate::widgets::code_editor::{show_readonly, show_readonly_wrapped};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ReviewStepContent {
@@ -189,7 +189,7 @@ fn show_prompt_body(ui: &mut egui::Ui, content: ReviewStepContent, prompt: &Revi
             if text.is_empty() {
                 ui.weak("No model output captured.");
             } else {
-                show_readonly(ui, "model-output.txt", &text, false);
+                show_readonly_wrapped(ui, "model-output.txt", &text, false);
             }
         }
     }

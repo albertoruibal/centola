@@ -92,7 +92,7 @@ pub(crate) fn show_line_parts(
     let interact_height = ui.spacing().interact_size.y;
     ui.spacing_mut().interact_size.y = 0.0;
     let mut response = None;
-    ui.horizontal(|ui| {
+    ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
         if !parts.gutter.text.is_empty() {
             ui.add(
