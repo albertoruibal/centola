@@ -476,8 +476,8 @@ fn tokens_per_second(tokens: u64, duration_ms: u64) -> Option<f64> {
     Some(tokens as f64 / (duration_ms as f64 / 1000.0))
 }
 
-/// Draw the function name with the value of its first argument beside it so a
-/// tool call is identifiable without opening its input.
+/// Draw the function name with the argument that identifies the call beside it,
+/// so a tool call is recognizable without opening its input.
 fn show_trace_kind(row: &mut egui::Ui, width: f32, height: f32, trace: &ReviewTraceStep) {
     row.allocate_ui_with_layout(
         egui::vec2(width, height),
@@ -490,7 +490,7 @@ fn show_trace_kind(row: &mut egui::Ui, width: f32, height: f32, trace: &ReviewTr
                     .truncate()
                     .selectable(false),
             );
-            if let Some(argument) = first_argument_value(&trace.args) {
+            if let Some(argument) = trace_argument_value(&trace.tool, &trace.args) {
                 ui.add(
                     egui::Label::new(egui::RichText::new(argument).weak())
                         .truncate()
@@ -501,14 +501,43 @@ fn show_trace_kind(row: &mut egui::Ui, width: f32, height: f32, trace: &ReviewTr
     );
 }
 
-/// Render the first argument's value on one line. Objects keep insertion order
-/// only when serde_json preserves it, so this is the first key the map yields.
-fn first_argument_value(args: &serde_json::Value) -> Option<String> {
-    let value = match args {
-        serde_json::Value::Object(args) => args.values().next()?,
-        value => value,
-    };
-    let text = match value {
+/// The arguments that identify each tool call, in the order they should be
+/// tried. This comes from the tool schema rather than serde's field order, so a
+/// `read_file` call always shows `path` even when other fields serialize first.
+fn preferred_arguments(tool: &str) -> &'static [&'static str] {
+    match tool {
+        "read_file" => &["path"],
+        "list_files" => &["pattern", "ref"],
+        "search_code" => &["pattern", "glob", "ref"],
+        "git_log" => &["path", "ref"],
+        "show_commit" => &["sha"],
+        "add_comment" => &["filePath", "body"],
+        "finish_batch" => &[],
+        _ => &[],
+    }
+}
+
+/// Render the value that identifies a tool call on one line. Unknown tools and
+/// known tools missing their preferred fields fall back to the first usable
+/// argument so unexpected input still shows something.
+fn trace_argument_value(tool: &str, args: &serde_json::Value) -> Option<String> {
+    if let serde_json::Value::Object(args) = args {
+        for key in preferred_arguments(tool) {
+            if let Some(text) = argument_text(args.get(*key)) {
+                return Some(text);
+            }
+        }
+        if tool == "finish_batch" {
+            return None;
+        }
+        args.values().find_map(|value| argument_text(Some(value)))
+    } else {
+        argument_text(Some(args))
+    }
+}
+
+fn argument_text(value: Option<&serde_json::Value>) -> Option<String> {
+    let text = match value? {
         serde_json::Value::String(text) => text.clone(),
         serde_json::Value::Null => return None,
         value => value.to_string(),
@@ -614,17 +643,81 @@ mod tests {
     }
 
     #[test]
-    fn first_argument_value_prefers_the_first_object_field() {
+    fn trace_argument_value_uses_the_argument_that_identifies_the_call() {
         assert_eq!(
-            first_argument_value(&serde_json::json!({ "path": "src/lib.rs", "startLine": 3 })),
+            trace_argument_value(
+                "read_file",
+                &serde_json::json!({ "startLine": 3, "path": "src/lib.rs", "ref": "main" })
+            ),
             Some("src/lib.rs".to_owned())
         );
         assert_eq!(
-            first_argument_value(&serde_json::json!({ "body": "line one\nline two" })),
+            trace_argument_value(
+                "list_files",
+                &serde_json::json!({ "pattern": "src/**/*.rs" })
+            ),
+            Some("src/**/*.rs".to_owned())
+        );
+        assert_eq!(
+            trace_argument_value("list_files", &serde_json::json!({ "ref": "main" })),
+            Some("main".to_owned())
+        );
+        assert_eq!(
+            trace_argument_value(
+                "search_code",
+                &serde_json::json!({ "glob": "src/**", "pattern": "todo" })
+            ),
+            Some("todo".to_owned())
+        );
+        assert_eq!(
+            trace_argument_value("git_log", &serde_json::json!({ "max": 5, "path": "src" })),
+            Some("src".to_owned())
+        );
+        assert_eq!(
+            trace_argument_value("git_log", &serde_json::json!({ "max": 5 })),
+            Some("5".to_owned())
+        );
+        assert_eq!(
+            trace_argument_value("show_commit", &serde_json::json!({ "sha": "abc123" })),
+            Some("abc123".to_owned())
+        );
+        assert_eq!(
+            trace_argument_value(
+                "add_comment",
+                &serde_json::json!({ "body": "looks wrong", "filePath": "src/lib.rs" })
+            ),
+            Some("src/lib.rs".to_owned())
+        );
+        assert_eq!(
+            trace_argument_value("finish_batch", &serde_json::json!({})),
+            None
+        );
+    }
+
+    #[test]
+    fn trace_argument_value_falls_back_for_unknown_or_unexpected_input() {
+        assert_eq!(
+            trace_argument_value(
+                "unknown_tool",
+                &serde_json::json!({ "first": "value", "second": 2 })
+            ),
+            Some("value".to_owned())
+        );
+        assert_eq!(
+            trace_argument_value(
+                "add_comment",
+                &serde_json::json!({ "body": "line one\nline two" })
+            ),
             Some("line one line two".to_owned())
         );
-        assert_eq!(first_argument_value(&serde_json::json!({})), None);
-        assert_eq!(first_argument_value(&serde_json::json!(null)), None);
+        assert_eq!(
+            trace_argument_value("read_file", &serde_json::json!({})),
+            None
+        );
+        assert_eq!(
+            trace_argument_value("read_file", &serde_json::json!(null)),
+            None
+        );
     }
 
     #[test]
