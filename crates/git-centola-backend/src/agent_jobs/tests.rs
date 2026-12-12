@@ -125,6 +125,7 @@ async fn setup(
     let sessions = tempfile::tempdir().expect("sessions");
     let job = AgentJob {
         id: config.job_id.clone(),
+        title: String::new(),
         mode,
         state: AgentJobState::Running,
         todos: Vec::new(),
@@ -574,6 +575,7 @@ async fn live_agent_smoke() {
     let sessions = tempfile::tempdir().expect("sessions");
     let job = AgentJob {
         id: "live".to_owned(),
+        title: String::new(),
         mode: AgentTaskMode::Fix,
         state: AgentJobState::Running,
         todos: Vec::new(),

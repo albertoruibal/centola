@@ -101,20 +101,33 @@ impl CodingAgentState {
             .map(|job| job.id.as_str())
     }
 
-    /// Short caption for an agent session tab.
+    /// Short caption for an agent session tab: the task title. The job status
+    /// lives in the session header and footer, not the tab.
     pub fn tab_label(&self) -> String {
-        if let Some(job) = self
-            .selected
-            .as_deref()
-            .and_then(|selected| self.jobs.iter().find(|job| job.id == selected))
-        {
-            return format!("{} · {}", short_id(&job.id), state_label(&job.state));
+        if let Some(job) = self.selected_job().or_else(|| self.jobs.last()) {
+            let title = tab_title(&job.title);
+            if !title.is_empty() {
+                return title;
+            }
+            if let Some(summary) = job
+                .summary
+                .as_deref()
+                .map(str::trim)
+                .filter(|summary| !summary.is_empty())
+            {
+                return tab_title(summary);
+            }
         }
-        let task = self.task.trim().lines().next().unwrap_or("").trim();
+        let task = self
+            .task
+            .lines()
+            .map(str::trim)
+            .find(|line| !line.is_empty())
+            .unwrap_or("");
         if task.is_empty() {
             "New session".to_owned()
         } else {
-            task.chars().take(40).collect()
+            tab_title(task)
         }
     }
 
@@ -529,7 +542,55 @@ fn state_label(state: &AgentJobState) -> &'static str {
     }
 }
 
-fn short_id(id: &str) -> &str {
-    let keep = id.len().saturating_sub(10);
-    &id[keep..]
+fn tab_title(text: &str) -> String {
+    let text = text.trim();
+    if text.chars().count() <= 48 {
+        return text.to_owned();
+    }
+    let mut title: String = text.chars().take(47).collect();
+    title.push('…');
+    title
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn job(id: &str, title: &str, state: AgentJobState) -> AgentJob {
+        AgentJob {
+            id: id.to_owned(),
+            title: title.to_owned(),
+            mode: AgentTaskMode::Fix,
+            state,
+            todos: Vec::new(),
+            commits: Vec::new(),
+            resumable: false,
+            prompt_count: 0,
+            llm_duration_ms: 0,
+            trace: Vec::new(),
+            summary: None,
+            diff_bytes: 0,
+            diff_preview: String::new(),
+            error: None,
+        }
+    }
+
+    #[test]
+    fn tab_label_uses_the_task_title_without_the_status() {
+        let state = CodingAgentState {
+            jobs: vec![job("agent-1", "Fix the flaky test", AgentJobState::Running)],
+            selected: Some("agent-1".to_owned()),
+            ..CodingAgentState::default()
+        };
+        assert_eq!(state.tab_label(), "Fix the flaky test");
+    }
+
+    #[test]
+    fn tab_label_falls_back_to_the_task_for_a_draft() {
+        let state = CodingAgentState {
+            task: "\n  Add a settings page\nwith details".to_owned(),
+            ..CodingAgentState::default()
+        };
+        assert_eq!(state.tab_label(), "Add a settings page");
+    }
 }

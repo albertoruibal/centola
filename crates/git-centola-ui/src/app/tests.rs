@@ -142,6 +142,7 @@ fn sample_agent_job(
 ) -> git_centola_types::AgentJob {
     git_centola_types::AgentJob {
         id: id.to_owned(),
+        title: String::new(),
         mode: git_centola_types::AgentTaskMode::Feature,
         state,
         todos: Vec::new(),

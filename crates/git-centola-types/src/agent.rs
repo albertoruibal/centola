@@ -103,6 +103,10 @@ impl AgentJobState {
 #[serde(rename_all = "camelCase")]
 pub struct AgentJob {
     pub id: String,
+    /// Short human title for the session: the first non-empty line of the
+    /// task. Kept on the job so restored sessions show a useful tab title.
+    #[serde(default)]
+    pub title: String,
     pub mode: AgentTaskMode,
     pub state: AgentJobState,
     #[serde(default)]

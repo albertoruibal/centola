@@ -4,6 +4,7 @@ use crate::common::snapshot_tree;
 fn agent_job(id: &str, state: AgentJobState) -> AgentJob {
     AgentJob {
         id: id.to_owned(),
+        title: String::new(),
         mode: AgentTaskMode::Fix,
         state,
         todos: Vec::new(),

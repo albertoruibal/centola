@@ -823,6 +823,7 @@ mod tests {
     fn agent_jobs_render_as_one_batch_in_the_model_log() {
         let job = AgentJob {
             id: "agent-1".to_owned(),
+            title: String::new(),
             mode: git_centola_types::AgentTaskMode::Fix,
             state: AgentJobState::Done {
                 summary: "done".to_owned(),
@@ -864,6 +865,7 @@ mod tests {
     fn agent_model_log_syncs_function_calls_and_late_prompts() {
         let job = AgentJob {
             id: "agent-1".to_owned(),
+            title: String::new(),
             mode: git_centola_types::AgentTaskMode::Fix,
             state: AgentJobState::Running,
             todos: Vec::new(),

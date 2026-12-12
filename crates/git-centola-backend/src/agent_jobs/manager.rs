@@ -54,6 +54,9 @@ impl AgentManager {
             else {
                 continue;
             };
+            if job.title.trim().is_empty() {
+                job.title = task_title(&config.task).unwrap_or_default();
+            }
             let checkpoint = session
                 .content
                 .get("checkpoint")
@@ -155,6 +158,7 @@ impl AgentManager {
         };
         let job = AgentJob {
             id: config.job_id.clone(),
+            title: task_title(&config.task).unwrap_or_default(),
             mode: config.mode,
             state: AgentJobState::Running,
             todos: Vec::new(),
@@ -387,15 +391,21 @@ impl AgentManager {
 }
 
 fn agent_title(config: &AgentRunConfig, job: &AgentJob) -> String {
-    config
-        .task
-        .lines()
-        .map(str::trim)
-        .find(|line| !line.is_empty())
-        .map(ToOwned::to_owned)
+    let title = job.title.trim();
+    if !title.is_empty() {
+        return title.to_owned();
+    }
+    task_title(&config.task)
         .or_else(|| job.summary.clone())
         .filter(|title| !title.trim().is_empty())
         .unwrap_or_else(|| job.id.clone())
+}
+
+fn task_title(task: &str) -> Option<String> {
+    task.lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .map(ToOwned::to_owned)
 }
 
 fn agent_session_state(state: &AgentJobState) -> SessionState {

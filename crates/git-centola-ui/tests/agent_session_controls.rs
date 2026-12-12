@@ -533,6 +533,7 @@ fn dock_new_session_menu_adds_an_implementation_session() {
 fn agent_job(id: &str, state: AgentJobState) -> AgentJob {
     AgentJob {
         id: id.to_owned(),
+        title: String::new(),
         mode: AgentTaskMode::Feature,
         state,
         todos: Vec::new(),
