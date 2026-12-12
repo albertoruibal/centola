@@ -184,8 +184,44 @@ fn coding_agent_follow_up_composer_emits_a_prompt() {
     harness.run_steps(2);
     assert!(harness.state().1.iter().any(|action| matches!(
         action,
-        CodingAgentAction::SendPrompt { job_id, text }
-            if job_id == "agent-4" && text == "add another test"
+        CodingAgentAction::SendPrompt { job_id, text, mode }
+            if job_id == "agent-4"
+                && text == "add another test"
+                && *mode == Some(AgentTaskMode::Fix)
+    )));
+}
+
+#[test]
+fn coding_agent_plan_follow_up_defaults_to_implement() {
+    let mut job = agent_job(
+        "agent-plan",
+        AgentJobState::Done {
+            summary: "plan".to_owned(),
+            commits: Vec::new(),
+        },
+    );
+    job.mode = AgentTaskMode::Plan;
+    let mut state = CodingAgentState::default();
+    state.jobs = vec![job];
+    state.selected = Some("agent-plan".to_owned());
+    state.follow_up_text = "implement it".to_owned();
+
+    let mut harness = Harness::builder().allow_missing_glyphs().build_ui_state(
+        |ui, (state, actions): &mut (CodingAgentState, Vec<CodingAgentAction>)| {
+            actions.extend(state.show_follow_up_composer(ui, true));
+        },
+        (state, Vec::new()),
+    );
+    harness.run();
+    assert!(harness.query_by_label("Implement plan").is_some());
+    harness.get_by_label("Implement plan").click();
+    harness.run_steps(2);
+    assert!(harness.state().1.iter().any(|action| matches!(
+        action,
+        CodingAgentAction::SendPrompt { job_id, text, mode }
+            if job_id == "agent-plan"
+                && text == "implement it"
+                && *mode == Some(AgentTaskMode::Feature)
     )));
 }
 
@@ -214,4 +250,45 @@ fn coding_agent_requests_history_for_a_restored_session() {
         action,
         CodingAgentAction::LoadHistory(job_id) if job_id == "agent-5"
     )));
+}
+
+#[test]
+fn coding_agent_history_shows_questions_and_answers() {
+    let mut job = agent_job(
+        "agent-6",
+        AgentJobState::Done {
+            summary: "implemented".to_owned(),
+            commits: Vec::new(),
+        },
+    );
+    job.history_count = 2;
+    let mut state = CodingAgentState::default();
+    state.jobs = vec![job];
+    state.selected = Some("agent-6".to_owned());
+    state.history = vec![
+        AgentTurn {
+            role: AgentTurnRole::Question,
+            text: "which option?".to_owned(),
+            step: 1,
+            at: 0,
+        },
+        AgentTurn {
+            role: AgentTurnRole::Answer,
+            text: "selected: safe".to_owned(),
+            step: 1,
+            at: 0,
+        },
+    ];
+
+    let mut harness = Harness::builder().allow_missing_glyphs().build_ui_state(
+        |ui, state: &mut CodingAgentState| {
+            let _ = state.show_in_session(ui, true);
+        },
+        state,
+    );
+    harness.run();
+    assert!(harness.query_by_label("Agent question").is_some());
+    assert!(harness.query_by_label("You answered").is_some());
+    assert!(harness.query_by_label("which option?").is_some());
+    assert!(harness.query_by_label("selected: safe").is_some());
 }

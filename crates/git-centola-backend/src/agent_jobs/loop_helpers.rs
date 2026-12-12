@@ -22,6 +22,9 @@ pub(super) fn system_prompt(config: &AgentRunConfig) -> String {
         AgentTaskMode::Fix => {
             "Fix mode: diagnose the defect, make the smallest faithful repair, run the relevant check, and commit."
         }
+        AgentTaskMode::Plan => {
+            "Plan mode: this run is read-only. Do not modify, create, or delete files, run shell commands, or commit. Inspect the repository and call finish with a concrete implementation plan: the affected files and symbols, the intended approach, risks, and the checks that should be run."
+        }
         AgentTaskMode::Feature => {
             "Feature mode: follow existing repo patterns, keep a todo_write plan, add or update tests, run the test command, and commit in logical steps."
         }
@@ -32,16 +35,20 @@ pub(super) fn system_prompt(config: &AgentRunConfig) -> String {
             "Refactor mode: preserve behavior, then run the existing test suite."
         }
     };
-    let test = config
-        .test_command
-        .as_deref()
-        .filter(|command| !command.trim().is_empty())
-        .map(|command| {
-            format!(
-                "The project's test command is `{command}`; run it through bash when relevant. "
-            )
-        })
-        .unwrap_or_default();
+    let test = if config.mode == AgentTaskMode::Plan {
+        String::new()
+    } else {
+        config
+            .test_command
+            .as_deref()
+            .filter(|command| !command.trim().is_empty())
+            .map(|command| {
+                format!(
+                    "The project's test command is `{command}`; run it through bash when relevant. "
+                )
+            })
+            .unwrap_or_default()
+    };
     format!(
         "You are Centola's coding agent. Work only inside the scratch worktree. \
          Use the structured tools to read, search, write, edit, and commit. \
@@ -57,11 +64,12 @@ pub(super) fn build_request(
     provider: &StoredProvider,
     messages: &[ChatMessage],
     limit_ask: bool,
+    mode: AgentTaskMode,
 ) -> Value {
     let mut request = json!({
         "model": provider.model,
         "messages": messages.iter().map(to_wire).collect::<Vec<_>>(),
-        "tools": native_tools(),
+        "tools": native_tools(mode),
         "tool_choice": if limit_ask { "required" } else { "auto" },
     });
     if provider.max_tokens > 0 {
@@ -70,9 +78,10 @@ pub(super) fn build_request(
     request
 }
 
-pub(super) fn native_tools() -> Vec<Value> {
+pub(super) fn native_tools(mode: AgentTaskMode) -> Vec<Value> {
     tool_definitions()
         .into_iter()
+        .filter(|tool| tool_allowed_in_mode(mode, &tool.name))
         .map(|tool| {
             json!({
                 "type": "function",
@@ -86,12 +95,29 @@ pub(super) fn native_tools() -> Vec<Value> {
         .collect()
 }
 
-pub(super) fn message_budget(provider: &StoredProvider) -> usize {
-    let tools = serde_json::to_string(&native_tools()).unwrap_or_default();
+pub(super) fn message_budget(provider: &StoredProvider, mode: AgentTaskMode) -> usize {
+    let tools = serde_json::to_string(&native_tools(mode)).unwrap_or_default();
     let reserve = estimate_tokens(&tools).saturating_add(1024);
     (provider.context_window as usize)
         .saturating_sub(reserve)
         .max(1024)
+}
+
+pub(super) fn tool_allowed_in_mode(mode: AgentTaskMode, name: &str) -> bool {
+    match mode {
+        AgentTaskMode::Plan => matches!(
+            name,
+            "list_files"
+                | "read_file"
+                | "search_code"
+                | "git_log"
+                | "show_commit"
+                | "todo_write"
+                | "ask_user"
+                | "finish"
+        ),
+        _ => true,
+    }
 }
 
 pub(super) fn chat_error(error: ChatError) -> String {

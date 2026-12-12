@@ -25,6 +25,7 @@ pub struct CodingAgentState {
     pub history: Vec<AgentTurn>,
     pub panel: CodingAgentPanel,
     pub follow_up_text: String,
+    pub follow_up_mode: Option<AgentTaskMode>,
     pub diff: Option<String>,
     pub diff_for: Option<String>,
     pub status: String,
@@ -52,6 +53,7 @@ impl Default for CodingAgentState {
             history: Vec::new(),
             panel: CodingAgentPanel::Conversation,
             follow_up_text: String::new(),
+            follow_up_mode: None,
             diff: None,
             diff_for: None,
             status: String::new(),
@@ -87,6 +89,7 @@ pub enum CodingAgentAction {
     SendPrompt {
         job_id: String,
         text: String,
+        mode: Option<AgentTaskMode>,
     },
     OpenLog {
         job: Box<AgentJob>,
@@ -202,6 +205,7 @@ impl CodingAgentState {
                 .show_ui(ui, |ui| {
                     for mode in [
                         AgentTaskMode::Fix,
+                        AgentTaskMode::Plan,
                         AgentTaskMode::Feature,
                         AgentTaskMode::Tests,
                         AgentTaskMode::Refactor,
@@ -224,6 +228,7 @@ impl CodingAgentState {
                 self.prompts.clear();
                 self.history.clear();
                 self.panel = CodingAgentPanel::Conversation;
+                self.follow_up_mode = None;
                 self.diff = None;
                 self.diff_for = None;
                 actions.push(CodingAgentAction::Start {
@@ -285,6 +290,7 @@ impl CodingAgentState {
             self.selected = Some(job.id.clone());
             self.prompts.clear();
             self.history.clear();
+            self.follow_up_mode = None;
             self.diff = None;
             self.diff_for = None;
             self.refresh_requested = true;
@@ -428,7 +434,11 @@ impl CodingAgentState {
                     ui.add_space(4.0);
                     let (label, color) = match turn.role {
                         AgentTurnRole::User => ("You", ui.visuals().strong_text_color()),
+                        AgentTurnRole::Answer => ("You answered", ui.visuals().strong_text_color()),
                         AgentTurnRole::Assistant => ("Agent", ui.visuals().weak_text_color()),
+                        AgentTurnRole::Question => {
+                            ("Agent question", ui.visuals().weak_text_color())
+                        }
                     };
                     ui.label(egui::RichText::new(label).strong().color(color));
                     ui.add(egui::Label::new(&turn.text).wrap());
@@ -528,6 +538,40 @@ impl CodingAgentState {
             ui.weak("Start a new run to continue this session.");
             return actions;
         }
+        let can_change_mode = matches!(
+            job.state,
+            AgentJobState::Paused { .. } | AgentJobState::Done { .. }
+        );
+        let mut mode = self.follow_up_mode.unwrap_or_else(|| {
+            if job.mode == AgentTaskMode::Plan && can_change_mode {
+                AgentTaskMode::Feature
+            } else {
+                job.mode
+            }
+        });
+        if can_change_mode {
+            ui.horizontal(|ui| {
+                let label = ui.label("Follow-up mode");
+                egui::ComboBox::from_id_salt(("coding-agent-follow-up-mode", job.id.as_str()))
+                    .selected_text(mode_label(mode))
+                    .show_ui(ui, |ui| {
+                        for option in [
+                            AgentTaskMode::Plan,
+                            AgentTaskMode::Fix,
+                            AgentTaskMode::Feature,
+                            AgentTaskMode::Tests,
+                            AgentTaskMode::Refactor,
+                        ] {
+                            ui.selectable_value(&mut mode, option, mode_label(option));
+                        }
+                    })
+                    .response
+                    .labelled_by(label.id);
+            });
+            self.follow_up_mode = Some(mode);
+        } else {
+            mode = job.mode;
+        }
         ui.add(
             egui::TextEdit::multiline(&mut self.follow_up_text)
                 .desired_rows(2)
@@ -535,9 +579,14 @@ impl CodingAgentState {
                 .hint_text("Add another prompt to this session…"),
         );
         ui.horizontal(|ui| {
-            let label = match job.state {
-                AgentJobState::Running | AgentJobState::AwaitingInput { .. } => "Queue prompt",
-                _ => "Send and continue",
+            let label = if can_change_mode {
+                if job.mode == AgentTaskMode::Plan && mode != AgentTaskMode::Plan {
+                    "Implement plan"
+                } else {
+                    "Send and continue"
+                }
+            } else {
+                "Queue prompt"
             };
             if ui
                 .add_enabled(
@@ -551,6 +600,7 @@ impl CodingAgentState {
                 actions.push(CodingAgentAction::SendPrompt {
                     job_id: job.id.clone(),
                     text: self.follow_up_text.trim().to_owned(),
+                    mode: can_change_mode.then_some(mode),
                 });
                 self.follow_up_text.clear();
             }
@@ -671,6 +721,7 @@ fn repo_label(
 fn mode_label(mode: AgentTaskMode) -> &'static str {
     match mode {
         AgentTaskMode::Fix => "Fix",
+        AgentTaskMode::Plan => "Plan",
         AgentTaskMode::Feature => "Feature",
         AgentTaskMode::Tests => "Tests",
         AgentTaskMode::Refactor => "Refactor",
@@ -720,6 +771,11 @@ mod tests {
             diff_preview: String::new(),
             error: None,
         }
+    }
+
+    #[test]
+    fn plan_mode_is_labelled() {
+        assert_eq!(mode_label(AgentTaskMode::Plan), "Plan");
     }
 
     #[test]

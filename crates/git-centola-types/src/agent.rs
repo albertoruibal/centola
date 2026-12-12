@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 pub enum AgentTaskMode {
     #[default]
     Fix,
+    Plan,
     Feature,
     Tests,
     Refactor,
@@ -104,6 +105,8 @@ impl AgentJobState {
 pub enum AgentTurnRole {
     User,
     Assistant,
+    Question,
+    Answer,
 }
 
 /// One human-readable turn in an agent session's conversation. The raw model

@@ -141,6 +141,47 @@ impl AgentHandle {
         });
     }
 
+    pub fn append_question_turn(&self, question: &AgentQuestion, step: u32) {
+        let mut text = question.prompt.clone();
+        if !question.options.is_empty() {
+            text.push_str("\n\nOptions:");
+            for option in &question.options {
+                text.push_str("\n- ");
+                text.push_str(&option.label);
+                if let Some(description) = &option.description {
+                    text.push_str(": ");
+                    text.push_str(description);
+                }
+            }
+        }
+        let mut record = self
+            .record
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        record.history.push(AgentTurn {
+            role: AgentTurnRole::Question,
+            text,
+            step,
+            at: sessions::now_ms(),
+        });
+    }
+
+    pub fn append_answer_turn(&self, text: String, step: u32) {
+        if text.trim().is_empty() {
+            return;
+        }
+        let mut record = self
+            .record
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        record.history.push(AgentTurn {
+            role: AgentTurnRole::Answer,
+            text,
+            step,
+            at: sessions::now_ms(),
+        });
+    }
+
     pub fn enqueue_prompt(&self, prompt: String) {
         self.record
             .lock()
@@ -164,6 +205,18 @@ impl AgentHandle {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .pending_prompts
             .is_empty()
+    }
+
+    pub fn set_mode(&self, mode: AgentTaskMode) {
+        {
+            let mut record = self
+                .record
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            record.config.mode = mode;
+            record.job.mode = mode;
+        }
+        self.persist();
     }
 
     pub fn set_pending_prompts(&self, prompts: Vec<String>) {

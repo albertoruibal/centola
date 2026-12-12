@@ -304,6 +304,67 @@ async fn finish_snapshots_dirty_edits() {
     assert!(diff.contains("+dirty"));
 }
 
+#[test]
+fn plan_mode_exposes_only_read_only_tools() {
+    let names = |mode| {
+        native_tools(mode)
+            .into_iter()
+            .filter_map(|tool| tool["function"]["name"].as_str().map(ToOwned::to_owned))
+            .collect::<Vec<_>>()
+    };
+    let plan = names(AgentTaskMode::Plan);
+    for expected in [
+        "list_files",
+        "read_file",
+        "search_code",
+        "git_log",
+        "show_commit",
+        "todo_write",
+        "ask_user",
+        "finish",
+    ] {
+        assert!(plan.iter().any(|name| name == expected), "{plan:?}");
+    }
+    for forbidden in ["write_file", "edit_file", "bash", "scratch_commit"] {
+        assert!(!plan.iter().any(|name| name == forbidden), "{plan:?}");
+    }
+    assert!(
+        names(AgentTaskMode::Fix)
+            .iter()
+            .any(|name| name == "write_file")
+    );
+}
+
+#[tokio::test]
+async fn plan_mode_refuses_writes_and_finishes() {
+    let responses = vec![
+        tool_response(vec![
+            (
+                "write_file",
+                json!({ "path": "plan.txt", "content": "should not exist" }),
+            ),
+            ("bash", json!({ "command": "touch plan.txt" })),
+        ]),
+        finish_response("plan"),
+    ];
+    let (fixture, task) = setup(
+        responses,
+        "plan a change",
+        AgentTaskMode::Plan,
+        AgentLimits::default(),
+    )
+    .await;
+    let state = wait_done(task).await;
+    assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
+    assert!(!fixture.workspace.root.join("plan.txt").exists());
+    let trace = fixture.handle.status().trace;
+    for step in trace.iter().filter(|step| step.tool != "finish") {
+        assert!(step.result_summary.contains("read-only"), "{trace:?}");
+    }
+    let diff = fixture.workspace.diff().await.expect("diff");
+    assert!(diff.is_empty(), "{diff}");
+}
+
 #[tokio::test]
 async fn ask_user_pauses_and_resumes() {
     let responses = vec![
@@ -339,6 +400,12 @@ async fn ask_user_pauses_and_resumes() {
     .await
     .expect("waiting for question");
 
+    let history = fixture.handle.history();
+    assert_eq!(history.len(), 2, "{history:?}");
+    assert_eq!(history[1].role, AgentTurnRole::Question);
+    assert!(history[1].text.contains("which option?"));
+    assert!(history[1].text.contains("- a"));
+
     assert!(!fixture.handle.answer(AgentAnswer {
         option: Some("not-an-option".to_owned()),
         free_text: None,
@@ -351,6 +418,10 @@ async fn ask_user_pauses_and_resumes() {
     let state = wait_done(task).await;
     assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
     assert_eq!(fixture.handle.prompts().len(), 2);
+    let history = fixture.handle.history();
+    assert_eq!(history.len(), 3, "{history:?}");
+    assert_eq!(history[2].role, AgentTurnRole::Answer);
+    assert_eq!(history[2].text, "selected: b");
 }
 
 #[tokio::test]
@@ -466,6 +537,67 @@ async fn feature_mode_plans_commits_and_finishes() {
 }
 
 #[tokio::test]
+async fn plan_follow_up_can_switch_to_implementation_mode() {
+    let responses = vec![finish_response("plan")];
+    let (fixture, task) = setup(
+        responses,
+        "plan the change",
+        AgentTaskMode::Plan,
+        AgentLimits::default(),
+    )
+    .await;
+    let state = wait_done(task).await;
+    assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
+
+    let manager = AgentManager::new(fixture._sessions.path().to_path_buf());
+    manager.restore().expect("restore");
+    let base_url = scripted_server(vec![
+        tool_response(vec![(
+            "write_file",
+            json!({ "path": "implemented.txt", "content": "done" }),
+        )]),
+        finish_response("implemented"),
+    ])
+    .await;
+    let provider = StoredProvider {
+        base_url,
+        model: "test".to_owned(),
+        context_window: 65_536,
+        max_tokens: 1024,
+        tool_result_chars: 4096,
+        ..StoredProvider::default()
+    };
+    manager
+        .send_prompt(
+            "job",
+            "implement it".to_owned(),
+            Some(AgentTaskMode::Feature),
+            provider,
+            String::new(),
+        )
+        .await
+        .expect("implement plan");
+
+    timeout(Duration::from_secs(10), async {
+        loop {
+            if let Some(job) = manager.status("job")
+                && matches!(job.state, AgentJobState::Done { .. })
+                && job.mode == AgentTaskMode::Feature
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("plan follow-up timed out");
+
+    assert!(fixture.workspace.root.join("implemented.txt").is_file());
+    let diff = fixture.workspace.diff().await.expect("diff");
+    assert!(diff.contains("implemented.txt"), "{diff}");
+}
+
+#[tokio::test]
 async fn follow_up_after_done_continues_and_keeps_history() {
     let responses = vec![finish_response_with_content("first", "first reply")];
     let (fixture, task) = setup(
@@ -498,7 +630,7 @@ async fn follow_up_after_done_continues_and_keeps_history() {
         ..StoredProvider::default()
     };
     manager
-        .send_prompt("job", "do more".to_owned(), provider, String::new())
+        .send_prompt("job", "do more".to_owned(), None, provider, String::new())
         .await
         .expect("send follow-up");
 
@@ -555,7 +687,7 @@ async fn follow_up_rejected_for_cancelled_job() {
         ..StoredProvider::default()
     };
     let error = manager
-        .send_prompt("job", "continue".to_owned(), provider, String::new())
+        .send_prompt("job", "continue".to_owned(), None, provider, String::new())
         .await
         .expect_err("cancelled jobs cannot continue");
     assert!(error.to_string().contains("cannot continue"), "{error}");

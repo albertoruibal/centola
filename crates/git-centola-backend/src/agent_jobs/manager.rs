@@ -262,6 +262,7 @@ impl AgentManager {
         &self,
         id: &str,
         prompt: String,
+        mode: Option<AgentTaskMode>,
         provider: StoredProvider,
         api_key: String,
     ) -> Result<AgentJob, BackendError> {
@@ -277,6 +278,14 @@ impl AgentManager {
         let state = handle.status().state;
         match state {
             AgentJobState::Running | AgentJobState::AwaitingInput { .. } => {
+                if let Some(mode) = mode
+                    && mode != handle.config().mode
+                {
+                    return Err(BackendError::Conflict(
+                        "the agent mode can only change when the session is paused or finished"
+                            .to_owned(),
+                    ));
+                }
                 handle.append_user_turn(prompt.clone(), handle.status().prompt_count + 1);
                 handle.enqueue_prompt(prompt);
                 handle.persist();
@@ -309,6 +318,9 @@ impl AgentManager {
                 } else {
                     None
                 };
+                if let Some(mode) = mode {
+                    handle.set_mode(mode);
+                }
                 handle.append_user_turn(prompt.clone(), checkpoint.step as u32 + 1);
                 handle.enqueue_prompt(prompt);
                 handle.reset_for_resume();
@@ -494,6 +506,7 @@ fn reconstruct_history(task: &str, checkpoint: Option<&AgentCheckpoint>) -> Vec<
         return history;
     };
     let mut assistant_step = 0u32;
+    let mut questions: HashMap<String, ()> = HashMap::new();
     for message in &checkpoint.messages {
         match message.role.as_str() {
             "user"
@@ -508,19 +521,72 @@ fn reconstruct_history(task: &str, checkpoint: Option<&AgentCheckpoint>) -> Vec<
                     at: 0,
                 });
             }
-            "assistant" if !message.content.trim().is_empty() => {
-                assistant_step = assistant_step.saturating_add(1);
-                history.push(AgentTurn {
-                    role: AgentTurnRole::Assistant,
-                    text: message.content.clone(),
-                    step: assistant_step,
-                    at: 0,
-                });
+            "assistant" => {
+                if !message.content.trim().is_empty() {
+                    assistant_step = assistant_step.saturating_add(1);
+                    history.push(AgentTurn {
+                        role: AgentTurnRole::Assistant,
+                        text: message.content.clone(),
+                        step: assistant_step,
+                        at: 0,
+                    });
+                }
+                for call in &message.tool_calls {
+                    if call.name == "ask_user"
+                        && let Some(text) = question_text_from_args(&call.args)
+                    {
+                        history.push(AgentTurn {
+                            role: AgentTurnRole::Question,
+                            text,
+                            step: assistant_step.saturating_add(1),
+                            at: 0,
+                        });
+                        questions.insert(call.id.clone(), ());
+                    }
+                }
+            }
+            "tool" => {
+                if let Some(id) = &message.tool_call_id
+                    && questions.remove(id).is_some()
+                    && !message.content.trim().is_empty()
+                {
+                    history.push(AgentTurn {
+                        role: AgentTurnRole::Answer,
+                        text: message.content.clone(),
+                        step: assistant_step,
+                        at: 0,
+                    });
+                }
             }
             _ => {}
         }
     }
     history
+}
+
+fn question_text_from_args(args: &Value) -> Option<String> {
+    let prompt = args.get("question").and_then(Value::as_str)?.trim();
+    if prompt.is_empty() {
+        return None;
+    }
+    let mut text = prompt.to_owned();
+    if let Some(options) = args.get("options").and_then(Value::as_array)
+        && !options.is_empty()
+    {
+        text.push_str("\n\nOptions:");
+        for option in options {
+            let Some(label) = option.get("label").and_then(Value::as_str) else {
+                continue;
+            };
+            text.push_str("\n- ");
+            text.push_str(label);
+            if let Some(description) = option.get("description").and_then(Value::as_str) {
+                text.push_str(": ");
+                text.push_str(description);
+            }
+        }
+    }
+    Some(text)
 }
 
 fn agent_title(config: &AgentRunConfig, job: &AgentJob) -> String {

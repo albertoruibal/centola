@@ -447,6 +447,8 @@ pub enum Command {
         repo: RepoId,
         job_id: String,
         prompt: String,
+        #[serde(default)]
+        mode: Option<AgentTaskMode>,
     },
     PauseAgent {
         repo: RepoId,

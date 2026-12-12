@@ -1198,7 +1198,29 @@ to the diff.
   of losing the prompt.
 - Model log: agent prompt steps now carry reasoning/content segments, so the
   existing log can show model output as well as input.
+- Question history: `ask_user` questions and their answers are transcript
+  turns too (`Question` / `Answer`), including the offered options. Legacy
+  sessions rebuild them from the checkpoint's `ask_user` tool call and tool
+  result.
 - UI: implementation sessions gain **Conversation** and **Diff** subtabs.
-  Conversation renders user prompts, assistant replies and compact tool-call
-  summaries, with the todo list beneath it. The pending question card stays
-  visible above the subtabs. A follow-up composer is pinned below both tabs.
+  Conversation renders user prompts, assistant replies, questions, answers
+  and compact tool-call summaries, with the todo list beneath it. The pending
+  question card stays visible above the subtabs. A follow-up composer is
+  pinned below both tabs.
+
+## Rev 8 — read-only Plan mode
+
+- `AgentTaskMode::Plan` is a new task preset. It exposes only read-only tools:
+  `list_files`, `read_file`, `search_code`, `git_log`, `show_commit`,
+  `todo_write`, `ask_user`, and `finish`.
+- `write_file`, `edit_file`, `bash`, and `scratch_commit` are removed from the
+  request's tool list and are refused if a model hallucinates them anyway.
+- The system prompt tells the model not to modify files, run shell commands, or
+  commit, and to finish with a concrete plan: affected files and symbols,
+  approach, risks, and checks to run.
+- The start form lists Plan beside Fix, Feature, Tests, and Refactor.
+- A finished Plan session can continue in the same tab: the follow-up
+  composer defaults to Feature for a Done/Paused Plan job, shows an
+  **Implement plan** action, and can switch the next turn back to Plan or to
+  any other mode. Changing mode refreshes the stored system prompt and tool
+  list before the next request.

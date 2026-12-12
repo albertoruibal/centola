@@ -401,6 +401,7 @@ impl Backend {
                 repo,
                 job_id,
                 prompt,
+                mode,
             } => {
                 let info = self.registry.get(repo)?.clone();
                 if self.agents.repo_of(&job_id).as_deref() != Some(info.path.as_path()) {
@@ -419,7 +420,7 @@ impl Backend {
                 let api_key = self.settings.provider_api_key(&provider);
                 let job = self
                     .agents
-                    .send_prompt(&job_id, prompt, provider, api_key)
+                    .send_prompt(&job_id, prompt, mode, provider, api_key)
                     .await?;
                 Ok(CommandResult::AgentPromptQueued { job })
             }

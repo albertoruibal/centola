@@ -476,6 +476,7 @@ fn sample_commands() -> Vec<Command> {
             repo: RepoId(1),
             job_id: "agent".to_owned(),
             prompt: "keep going".to_owned(),
+            mode: None,
         },
         Command::PauseAgent {
             repo: RepoId(1),

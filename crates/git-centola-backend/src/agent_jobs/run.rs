@@ -45,6 +45,11 @@ pub(super) async fn run_agent_loop(
         .as_ref()
         .map(|checkpoint| checkpoint.messages.clone())
         .unwrap_or_else(|| fresh_messages(config));
+    if let Some(system) = messages.first_mut()
+        && system.role == "system"
+    {
+        system.content = system_prompt(config);
+    }
     let mut step = checkpoint.as_ref().map_or(0, |checkpoint| checkpoint.step);
     let mut llm_ms = checkpoint
         .as_ref()
@@ -95,6 +100,7 @@ pub(super) async fn run_agent_loop(
         )));
         match ask_question(handle, &question, config.question_timeout_ms).await {
             ParkOutcome::Answered(text) => {
+                handle.append_answer_turn(text.clone(), step as u32);
                 messages.push(tool_message(question.tool_call_id.clone(), text));
                 pending_question = None;
                 handle.set_state(AgentJobState::Running);
@@ -168,7 +174,7 @@ pub(super) async fn run_agent_loop(
         }
 
         step += 1;
-        let budget = message_budget(provider);
+        let budget = message_budget(provider, config.mode);
         if !prune_messages(&mut messages, budget) {
             return failed_state(
                 handle,
@@ -189,7 +195,7 @@ pub(super) async fn run_agent_loop(
         )));
         handle.persist();
 
-        let request = build_request(provider, &messages, limit_ask);
+        let request = build_request(provider, &messages, limit_ask, config.mode);
         let prompt_text = serde_json::to_string(&request).unwrap_or_default();
         let started = Instant::now();
         let result = chat_completion(
@@ -282,6 +288,9 @@ pub(super) async fn run_agent_loop(
             let text = if limit_ask && call.name != "finish" {
                 "(round limit: only finish is executable — call finish with a summary of the work.)"
                     .to_owned()
+            } else if !tool_allowed_in_mode(config.mode, &call.name) {
+                "(this run is read-only: write, bash, and commit tools are unavailable; inspect the repository and call finish with a plan.)"
+                    .to_owned()
             } else if call.name == "search_code"
                 && (empty_searches as u32) >= limits.max_empty_searches
             {
@@ -350,6 +359,7 @@ pub(super) async fn run_agent_loop(
                         } else {
                             questions_asked = questions_asked.saturating_add(1);
                             let question = make_question(call, request, questions_asked);
+                            handle.append_question_turn(&question, step as u32);
                             handle.set_checkpoint(Some(make_checkpoint(
                                 step,
                                 turn_start_step,
@@ -374,6 +384,7 @@ pub(super) async fn run_agent_loop(
                             match ask_question(handle, &question, config.question_timeout_ms).await
                             {
                                 ParkOutcome::Answered(text) => {
+                                    handle.append_answer_turn(text.clone(), step as u32);
                                     handle.push_trace(ReviewTraceStep {
                                         batch_index: 0,
                                         step: step as u32,
