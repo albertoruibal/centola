@@ -1,5 +1,7 @@
 use eframe::egui;
-use git_centola_types::{RepoId, ReviewJob, ReviewJobState, ReviewPromptStep, ReviewTraceStep};
+use git_centola_types::{
+    AgentJob, AgentJobState, RepoId, ReviewJob, ReviewJobState, ReviewPromptStep, ReviewTraceStep,
+};
 
 use super::review_step::{ReviewStepContent, ReviewStepDialog};
 use super::{DialogAction, header_body};
@@ -11,6 +13,7 @@ pub struct ReviewLogDialog {
     pub job: Option<ReviewJob>,
     repo: Option<RepoId>,
     viewer: ReviewStepDialog,
+    agent: bool,
     pub status: String,
 }
 
@@ -25,11 +28,24 @@ impl ReviewLogDialog {
         self.start_with_repo(Some(repo), job);
     }
 
+    /// Open the model log for a coding-agent job. Agent prompts are already
+    /// loaded in the panel, so the log renders without extra backend requests.
+    pub fn start_agent_for_repo(
+        &mut self,
+        repo: RepoId,
+        job: &AgentJob,
+        prompts: Vec<ReviewPromptStep>,
+    ) {
+        self.start_with_repo(Some(repo), Some(agent_log_job(job, prompts)));
+        self.agent = true;
+    }
+
     fn start_with_repo(&mut self, repo: Option<RepoId>, job: Option<ReviewJob>) {
         self.open = true;
         self.repo = repo;
         self.job = job;
         self.viewer = ReviewStepDialog::default();
+        self.agent = false;
         self.status.clear();
     }
 
@@ -90,6 +106,7 @@ impl ReviewLogDialog {
         let body_height = (content.height() - 220.0).clamp(200.0, 760.0);
         let mut viewer = std::mem::take(&mut self.viewer);
         let job = self.job.as_ref();
+        let agent = self.agent;
         let status = self.status.as_str();
         let response = super::show_modal(ctx, egui::Id::unique("review-log-dialog"), |ui| {
             ui.set_width(width);
@@ -140,7 +157,7 @@ impl ReviewLogDialog {
                         .id_salt("review-log-timeline")
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
-                            show_log(ui, job, &mut viewer, &mut actions);
+                            show_log(ui, job, &mut viewer, &mut actions, agent);
                         });
                 },
             );
@@ -149,12 +166,13 @@ impl ReviewLogDialog {
                 if ui.button("Close").clicked() {
                     close = true;
                 }
-                if ui
-                    .button("Download")
-                    .on_hover_text(
-                        "Save the full model log as JSON so another model can diagnose it",
-                    )
-                    .clicked()
+                if !agent
+                    && ui
+                        .button("Download")
+                        .on_hover_text(
+                            "Save the full model log as JSON so another model can diagnose it",
+                        )
+                        .clicked()
                 {
                     actions.push(DialogAction::ExportReviewLog {
                         job_id: job.id.clone(),
@@ -178,6 +196,7 @@ fn show_log(
     job: &ReviewJob,
     viewer: &mut ReviewStepDialog,
     actions: &mut Vec<DialogAction>,
+    agent: bool,
 ) {
     if job.prompts.is_empty() && job.trace.is_empty() {
         ui.weak("Nothing logged yet.");
@@ -209,7 +228,7 @@ fn show_log(
         let striped = row_index % 2 == 1;
         if is_prompt {
             show_prompt(
-                ui, job, index, viewer, actions, &columns, row_height, striped,
+                ui, job, index, viewer, actions, &columns, row_height, striped, agent,
             );
         } else {
             show_trace(
@@ -322,6 +341,7 @@ fn show_prompt(
     columns: &ReviewLogColumns,
     row_height: f32,
     striped: bool,
+    agent: bool,
 ) {
     let prompt = &job.prompts[index];
     let token = |value: Option<u32>| {
@@ -338,10 +358,11 @@ fn show_prompt(
     let input_tokens = token(prompt.prompt_tokens);
     let output_tokens = token(prompt.completion_tokens);
     let time = format_duration_ms(prompt.duration_ms);
-    let can_resume = matches!(
-        job.state,
-        ReviewJobState::Paused | ReviewJobState::Error | ReviewJobState::Cancelled
-    );
+    let can_resume = !agent
+        && matches!(
+            job.state,
+            ReviewJobState::Paused | ReviewJobState::Error | ReviewJobState::Cancelled
+        );
     crate::review::table_row(
         ui,
         row_height,
@@ -394,6 +415,7 @@ fn show_prompt(
                         prompt,
                         ReviewStepContent::Input,
                         actions,
+                        agent,
                     );
                 }
                 if !prompt.segments.is_empty()
@@ -409,6 +431,7 @@ fn show_prompt(
                         prompt,
                         ReviewStepContent::Output,
                         actions,
+                        agent,
                     );
                 }
             });
@@ -432,12 +455,49 @@ fn open_step(
     prompt: &ReviewPromptStep,
     content: ReviewStepContent,
     actions: &mut Vec<DialogAction>,
+    loaded: bool,
 ) {
-    viewer.open(&job.id, prompt, content);
-    actions.push(DialogAction::ReviewLog {
-        job_id: job.id.clone(),
-        index,
-    });
+    if loaded {
+        viewer.open_loaded(&job.id, prompt, content);
+    } else {
+        viewer.open(&job.id, prompt, content);
+        actions.push(DialogAction::ReviewLog {
+            job_id: job.id.clone(),
+            index,
+        });
+    }
+}
+
+/// Present an agent job through the same model-log view as a review job. Agent
+/// prompts have no batches or tool-call trace, so they are logged as one batch.
+fn agent_log_job(job: &AgentJob, mut prompts: Vec<ReviewPromptStep>) -> ReviewJob {
+    for prompt in &mut prompts {
+        prompt.batch_index = prompt.batch_index.saturating_add(1);
+    }
+    let state = match &job.state {
+        AgentJobState::Running | AgentJobState::AwaitingInput { .. } => ReviewJobState::Running,
+        AgentJobState::Done { .. } => ReviewJobState::Done,
+        AgentJobState::Paused { .. } => ReviewJobState::Paused,
+        AgentJobState::Cancelled { .. } => ReviewJobState::Cancelled,
+        AgentJobState::Failed { .. } => ReviewJobState::Error,
+    };
+    let llm_duration_ms = prompts
+        .iter()
+        .map(|prompt| prompt.duration_ms)
+        .fold(0u64, u64::saturating_add);
+    ReviewJob {
+        id: job.id.clone(),
+        state,
+        batch_index: 1,
+        batch_total: 1,
+        batch_step: 0,
+        trace: Vec::new(),
+        prompts,
+        llm_duration_ms,
+        comments: Vec::new(),
+        error: job.error.clone(),
+        stalled_batch: None,
+    }
 }
 
 /// Default file name for an exported model log. Job ids are generated, but
@@ -628,6 +688,45 @@ mod tests {
             error: None,
             stalled_batch: None,
         }
+    }
+
+    #[test]
+    fn agent_jobs_render_as_one_batch_in_the_model_log() {
+        let job = AgentJob {
+            id: "agent-1".to_owned(),
+            mode: git_centola_types::AgentTaskMode::Fix,
+            state: AgentJobState::Done {
+                summary: "done".to_owned(),
+                commits: Vec::new(),
+            },
+            todos: Vec::new(),
+            commits: Vec::new(),
+            resumable: false,
+            prompt_count: 2,
+            summary: Some("done".to_owned()),
+            diff_bytes: 0,
+            diff_preview: String::new(),
+            error: None,
+        };
+        let prompt = |step: u32, duration_ms: u64| ReviewPromptStep {
+            batch_index: 0,
+            step,
+            text: format!("step {step}"),
+            chars: 6,
+            truncated: false,
+            duration_ms,
+            prompt_tokens: None,
+            completion_tokens: None,
+            usage_estimated: false,
+            nudges: 0,
+            segments: Vec::new(),
+        };
+        let review = agent_log_job(&job, vec![prompt(1, 100), prompt(2, 250)]);
+        assert_eq!(review.id, "agent-1");
+        assert_eq!(review.state, ReviewJobState::Done);
+        assert_eq!(review.batch_total, 1);
+        assert!(review.prompts.iter().all(|prompt| prompt.batch_index == 1));
+        assert_eq!(review.llm_duration_ms, 350);
     }
 
     #[test]

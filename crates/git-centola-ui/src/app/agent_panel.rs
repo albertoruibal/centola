@@ -9,7 +9,17 @@ impl CentolaApp {
             .and_then(|tab| tab.repo.as_ref())
             .map(|repo| repo.id);
         let mut state = std::mem::take(&mut self.workspace.tabs_mut()[tab_index].coding_agent);
-        let actions = state.show(ui, self.ai_available);
+        let ai_available = self.ai_available;
+        let actions = {
+            let mut actions = Vec::new();
+            egui::ScrollArea::vertical()
+                .id_salt(("repo-agent-panel", tab_index))
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    actions = state.show(ui, ai_available);
+                });
+            actions
+        };
         let needs_load = repo.is_some() && self.ai_available && !state.loaded;
         if needs_load {
             state.loaded = true;
@@ -47,6 +57,12 @@ impl CentolaApp {
                     index,
                 },
                 CodingAgentAction::LoadDiff(job_id) => Command::AgentDiff { repo, job_id },
+                CodingAgentAction::OpenLog { job, prompts } => {
+                    self.dialogs
+                        .review_log
+                        .start_agent_for_repo(repo, &job, prompts);
+                    continue;
+                }
                 CodingAgentAction::Pause(job_id) => Command::PauseAgent { repo, job_id },
                 CodingAgentAction::Resume(job_id) => Command::ResumeAgent { repo, job_id },
                 CodingAgentAction::Cancel(job_id) => Command::CancelAgent { repo, job_id },
@@ -149,6 +165,12 @@ impl CentolaApp {
                     index,
                 },
                 CodingAgentAction::LoadDiff(job_id) => Command::AgentDiff { repo, job_id },
+                CodingAgentAction::OpenLog { job, prompts } => {
+                    self.dialogs
+                        .review_log
+                        .start_agent_for_repo(repo, &job, prompts);
+                    continue;
+                }
                 CodingAgentAction::Pause(job_id) => Command::PauseAgent { repo, job_id },
                 CodingAgentAction::Resume(job_id) => Command::ResumeAgent { repo, job_id },
                 CodingAgentAction::Cancel(job_id) => Command::CancelAgent { repo, job_id },

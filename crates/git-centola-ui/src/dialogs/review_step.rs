@@ -67,6 +67,22 @@ impl ReviewStepDialog {
         self.status = content.loading().to_owned();
     }
 
+    pub fn open_loaded(
+        &mut self,
+        job_id: &str,
+        prompt: &ReviewPromptStep,
+        content: ReviewStepContent,
+    ) {
+        self.open = true;
+        self.content = content;
+        self.job_id = job_id.to_owned();
+        self.batch_index = prompt.batch_index;
+        self.step = prompt.step;
+        self.prompt = Some(prompt.clone());
+        self.trace = None;
+        self.status.clear();
+    }
+
     pub fn open_trace(
         &mut self,
         job_id: &str,

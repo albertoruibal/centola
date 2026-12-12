@@ -150,14 +150,8 @@ expression: tree
                   "role": "GenericContainer"
                 },
                 {
-                  "children": [
-                    {
-                      "role": "TextRun",
-                      "value": "Model log (0 prompts)"
-                    }
-                  ],
-                  "role": "Label",
-                  "value": "Model log (0 prompts)"
+                  "label": "Model log (0 prompts)",
+                  "role": "Button"
                 },
                 {
                   "children": [

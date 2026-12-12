@@ -2,7 +2,7 @@ use egui_kittest::{Harness, kittest::Queryable};
 use git_centola_types::{
     AgentJob, AgentJobState, AgentTaskMode, DiffRefs, ForgeKind, RepoId, ReviewChanges,
     ReviewComment, ReviewCommentStage, ReviewCommentStatus, ReviewFile, ReviewJob, ReviewJobState,
-    ReviewRequest, ReviewSession, ReviewSeverity,
+    ReviewPromptStep, ReviewRequest, ReviewSession, ReviewSeverity,
 };
 use git_centola_ui::coding_agent::CodingAgentAction;
 use git_centola_ui::review::{
@@ -965,4 +965,138 @@ fn saved_sessions_dialog_switching_repo_requests_that_repo() {
 
     assert_eq!(harness.state().2, Some((true, Some(RepoId(2)))));
     assert_eq!(harness.state().0.saved_repo, Some(RepoId(2)));
+}
+
+#[test]
+fn implementation_session_model_log_opens_with_loaded_prompts() {
+    let mut window = AgentWindowState::default();
+    window.open = true;
+    let mut job = agent_job("agent-1", AgentJobState::Running);
+    job.prompt_count = 1;
+    window.add_agent_session(RepoId(1), Some(job));
+    window.sessions[0]
+        .agent
+        .as_mut()
+        .expect("implementation session")
+        .prompts = vec![ReviewPromptStep {
+        batch_index: 0,
+        step: 1,
+        text: "hello model".to_owned(),
+        chars: 11,
+        truncated: false,
+        duration_ms: 10,
+        prompt_tokens: Some(1),
+        completion_tokens: Some(2),
+        usage_estimated: false,
+        nudges: 0,
+        segments: Vec::new(),
+    }];
+
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui,
+             state: &mut (
+                AgentWindowState,
+                DiffViewer,
+                Vec<(AgentKey, CodingAgentAction)>,
+            )| {
+                let response = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+                state.2.extend(response.coding_actions);
+            },
+            (window, DiffViewer::default(), Vec::new()),
+        );
+    harness.run_steps(2);
+
+    harness.get_by_label("Model log (1 prompts)").click();
+    harness.run_steps(2);
+
+    assert!(harness.state().2.iter().any(|(_, action)| matches!(
+        action,
+        CodingAgentAction::OpenLog { prompts, .. } if prompts.len() == 1
+    )));
+}
+
+#[test]
+fn implementation_session_body_scrolls_when_it_does_not_fit() {
+    let mut window = AgentWindowState::default();
+    window.open = true;
+    let mut job = agent_job("agent-1", AgentJobState::Running);
+    job.todos = (0..40)
+        .map(|index| git_centola_types::AgentTodo {
+            text: format!("todo {index}"),
+            status: git_centola_types::AgentTodoStatus::Pending,
+        })
+        .collect();
+    window.add_agent_session(RepoId(1), Some(job));
+    let mut harness = Harness::builder()
+        .with_size([520.0, 380.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (AgentWindowState, DiffViewer)| {
+                let _ = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+            },
+            (window, DiffViewer::default()),
+        );
+    harness.run_steps(2);
+
+    assert!(
+        harness
+            .query_all_by_role(egui::accesskit::Role::ScrollBar)
+            .map(|node| node.rect())
+            .any(|rect| rect.height() > rect.width()),
+        "overflowing implementation session content must scroll"
+    );
+}
+
+#[test]
+fn implementation_session_footer_pauses_and_resumes_its_job() {
+    for (state, pause, resume) in [
+        (AgentJobState::Running, true, false),
+        (
+            AgentJobState::Paused {
+                reason: "stopped".to_owned(),
+                commits: Vec::new(),
+            },
+            false,
+            true,
+        ),
+    ] {
+        let mut window = AgentWindowState::default();
+        window.open = true;
+        window.add_agent_session(RepoId(1), Some(agent_job("agent-1", state)));
+        let mut harness = Harness::builder()
+            .with_size([1000.0, 700.0])
+            .allow_missing_glyphs()
+            .with_accessibility_check(false)
+            .build_ui_state(
+                |ui,
+                 state: &mut (
+                    AgentWindowState,
+                    DiffViewer,
+                    Vec<(AgentKey, CodingAgentAction)>,
+                )| {
+                    let response = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+                    state.2.extend(response.coding_actions);
+                },
+                (window, DiffViewer::default(), Vec::new()),
+            );
+        harness.run_steps(2);
+
+        assert_eq!(harness.query_by_label("Pause").is_some(), pause);
+        assert_eq!(harness.query_by_label("Resume").is_some(), resume);
+        let label = if pause { "Pause" } else { "Resume" };
+        harness.get_by_label(label).click();
+        harness.run_steps(2);
+        assert!(harness.state().2.iter().any(|(_, action)| {
+            if pause {
+                matches!(action, CodingAgentAction::Pause(id) if id == "agent-1")
+            } else {
+                matches!(action, CodingAgentAction::Resume(id) if id == "agent-1")
+            }
+        }));
+    }
 }

@@ -406,6 +406,65 @@ impl AgentSession {
         actions
     }
 
+    /// Render the pause/resume action for an implementation session's footer.
+    ///
+    /// Must be called from a right-to-left layout so the button lines up with
+    /// the dialog's bottom-right edge.
+    pub(super) fn show_footer_agent_actions(&self, ui: &mut egui::Ui) -> Vec<CodingAgentAction> {
+        use crate::widgets::controls;
+        use git_centola_types::AgentJobState;
+
+        let mut actions = Vec::new();
+        let Some(agent) = &self.agent else {
+            return actions;
+        };
+        let job = agent
+            .selected_job()
+            .filter(|job| {
+                matches!(
+                    job.state,
+                    AgentJobState::Running
+                        | AgentJobState::AwaitingInput { .. }
+                        | AgentJobState::Paused { .. }
+                )
+            })
+            .or_else(|| {
+                agent.jobs.iter().find(|job| {
+                    matches!(
+                        job.state,
+                        AgentJobState::Running
+                            | AgentJobState::AwaitingInput { .. }
+                            | AgentJobState::Paused { .. }
+                    )
+                })
+            });
+        let Some(job) = job else {
+            return actions;
+        };
+        let toggle = match job.state {
+            AgentJobState::Running | AgentJobState::AwaitingInput { .. } => Some((
+                crate::icons::Icon::Pause,
+                "Pause",
+                "Pause agent",
+                CodingAgentAction::Pause(job.id.clone()),
+            )),
+            AgentJobState::Paused { .. } => Some((
+                crate::icons::Icon::Play,
+                "Resume",
+                "Resume agent",
+                CodingAgentAction::Resume(job.id.clone()),
+            )),
+            _ => None,
+        };
+        if let Some((icon, label, tooltip, action)) = toggle {
+            let response = controls::secondary_icon_button(ui, icon, label, tooltip, true);
+            if response.clicked() {
+                actions.push(action);
+            }
+        }
+        actions
+    }
+
     fn review_status(&self) -> Option<String> {
         self.job.as_ref().map(|job| {
             let mut status = format!("Review {:?}", job.state);

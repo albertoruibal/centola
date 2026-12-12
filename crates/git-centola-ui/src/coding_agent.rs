@@ -67,6 +67,10 @@ pub enum CodingAgentAction {
         index: u32,
     },
     LoadDiff(String),
+    OpenLog {
+        job: AgentJob,
+        prompts: Vec<AgentPromptStep>,
+    },
     Pause(String),
     Resume(String),
     Cancel(String),
@@ -116,6 +120,25 @@ impl CodingAgentState {
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, ai_available: bool) -> Vec<CodingAgentAction> {
+        self.show_with(ui, ai_available, true)
+    }
+
+    /// Render the panel inside an Axente session tab, where pause/resume live in
+    /// the session footer instead of the job action row.
+    pub fn show_in_session(
+        &mut self,
+        ui: &mut egui::Ui,
+        ai_available: bool,
+    ) -> Vec<CodingAgentAction> {
+        self.show_with(ui, ai_available, false)
+    }
+
+    fn show_with(
+        &mut self,
+        ui: &mut egui::Ui,
+        ai_available: bool,
+        show_pause_resume: bool,
+    ) -> Vec<CodingAgentAction> {
         let mut actions = Vec::new();
         ui.heading("Agent");
         ui.add(
@@ -249,7 +272,7 @@ impl CodingAgentState {
 
         ui.horizontal(|ui| match &job.state {
             AgentJobState::Running => {
-                if ui.button("Pause").clicked() {
+                if show_pause_resume && ui.button("Pause").clicked() {
                     actions.push(CodingAgentAction::Pause(job.id.clone()));
                 }
                 if ui.button("Cancel").clicked() {
@@ -262,7 +285,7 @@ impl CodingAgentState {
                 }
             }
             AgentJobState::Paused { .. } => {
-                if ui.button("Resume").clicked() {
+                if show_pause_resume && ui.button("Resume").clicked() {
                     actions.push(CodingAgentAction::Resume(job.id.clone()));
                 }
                 if ui.button("Discard").clicked() {
@@ -368,7 +391,16 @@ impl CodingAgentState {
         }
 
         ui.separator();
-        ui.label(format!("Model log ({} prompts)", job.prompt_count));
+        if ui
+            .button(format!("Model log ({} prompts)", job.prompt_count))
+            .on_hover_text("Open model log")
+            .clicked()
+        {
+            actions.push(CodingAgentAction::OpenLog {
+                job: job.clone(),
+                prompts: self.prompts.clone(),
+            });
+        }
         if (job.prompt_count as usize) > self.prompts.len() && !self.log_loading {
             let index = self.prompts.len() as u32;
             self.log_loading = true;
@@ -473,7 +505,7 @@ impl CodingAgentState {
         }
     }
 
-    fn selected_job(&self) -> Option<&AgentJob> {
+    pub fn selected_job(&self) -> Option<&AgentJob> {
         let selected = self.selected.as_deref()?;
         self.jobs.iter().find(|job| job.id == selected)
     }

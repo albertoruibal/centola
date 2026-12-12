@@ -451,12 +451,21 @@ impl AgentWindowState {
                             },
                             |ui| {
                                 if let Some((index, session)) = active_session {
-                                    let actions = session.show_footer_actions(ui);
-                                    response.session_actions.extend(
-                                        actions
-                                            .into_iter()
-                                            .map(|action| (index, action)),
-                                    );
+                                    if session.is_implementation() {
+                                        let actions = session.show_footer_agent_actions(ui);
+                                        response.coding_actions.extend(
+                                            actions
+                                                .into_iter()
+                                                .map(|action| (session.id, action)),
+                                        );
+                                    } else {
+                                        let actions = session.show_footer_actions(ui);
+                                        response.session_actions.extend(
+                                            actions
+                                                .into_iter()
+                                                .map(|action| (index, action)),
+                                        );
+                                    }
                                 }
                             },
                         );
@@ -823,11 +832,19 @@ impl TabViewer for AgentDockViewer<'_> {
         };
         *self.active = Some(index);
         if self.sessions[index].is_implementation() {
-            let actions = self.sessions[index]
-                .agent
-                .as_mut()
-                .map(|agent| agent.show(ui, true))
-                .unwrap_or_default();
+            let actions = {
+                let session = &mut self.sessions[index];
+                let mut actions = Vec::new();
+                egui::ScrollArea::vertical()
+                    .id_salt(("agent-session-body", tab.0))
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        if let Some(agent) = session.agent.as_mut() {
+                            actions = agent.show_in_session(ui, true);
+                        }
+                    });
+                actions
+            };
             let status = self.sessions[index]
                 .agent
                 .as_ref()
