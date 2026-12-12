@@ -1,0 +1,427 @@
+use super::*;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CommandKind {
+    OpenRepo,
+    CloseRepo,
+    ListRepos,
+    RepoInfo,
+    Log,
+    LogPage,
+    CommitDetails,
+    Diff,
+    WorktreeDiff,
+    FileContents,
+    Status,
+    Refs,
+    Stashes,
+    StagePaths,
+    UnstagePaths,
+    Conflicts,
+    ConflictSides,
+    ResolveConflict,
+    ResolveConflictSide,
+    ProposeConflictFix,
+    ApplyConflictFix,
+    Remotes,
+    RemoteStatus,
+    TestRemote,
+    Submodules,
+    Worktrees,
+    UpdateSubmodule,
+    SyncSubmodules,
+    AddSubmodule,
+    DeinitSubmodule,
+    SubmoduleLog,
+    AddWorktree,
+    RemoveWorktree,
+    PruneWorktrees,
+    LockWorktree,
+    UnlockWorktree,
+    MoveWorktree,
+    Commit,
+    Push,
+    Pull,
+    Fetch,
+    CreateBranch,
+    CheckoutBranch,
+    FastForwardBranch,
+    RenameBranch,
+    RenameRemoteBranch,
+    CreateTag,
+    DeleteTag,
+    StashPush,
+    StashApply,
+    StashPop,
+    StashDrop,
+    MergeBranch,
+    Rebase,
+    RebasePlan,
+    ExecuteRebase,
+    ContinueOperation,
+    SkipOperation,
+    DeleteBranch,
+    Reset,
+    CherryPick,
+    Revert,
+    AbortOperation,
+    ReadFile,
+    WriteFile,
+    GetSettings,
+    UpdateSettings,
+    ResolveForge,
+    ListAiModels,
+    TestAi,
+    GenerateCommitMessage,
+    ListSessions,
+    ReadSession,
+    SaveSession,
+    DeleteSession,
+    ForgeTest,
+    ListReviewRequests,
+    GetReviewChanges,
+    CompareChanges,
+    EnsureReviewRefs,
+    CheckoutReviewBranch,
+    ApproveReview,
+    StartReview,
+    StartCommitReview,
+    StartCompareReview,
+    StartAgentJob,
+    ReviewStatus,
+    ReviewLog,
+    ExportReviewLog,
+    PauseReview,
+    ResumeReview,
+    ResumeReviewAtStep,
+    CancelReview,
+    AgentStatus,
+    AgentLog,
+    AgentDiff,
+    PauseAgent,
+    ResumeAgent,
+    AnswerAgentQuestion,
+    CancelAgent,
+    DiscardAgent,
+    MergeAgentResult,
+    ListAgentSessions,
+    ListReviewSessions,
+    LoadReviewSession,
+    SaveReviewSessionComments,
+    DeleteReviewSession,
+    PostReviewComments,
+    ReviewFileContents,
+    Cancel,
+    Activity,
+    Shutdown,
+}
+
+impl CommandKind {
+    pub const ALL: &'static [Self] = &[
+        Self::OpenRepo,
+        Self::CloseRepo,
+        Self::ListRepos,
+        Self::RepoInfo,
+        Self::Log,
+        Self::LogPage,
+        Self::CommitDetails,
+        Self::Diff,
+        Self::WorktreeDiff,
+        Self::FileContents,
+        Self::Status,
+        Self::Refs,
+        Self::Stashes,
+        Self::StagePaths,
+        Self::UnstagePaths,
+        Self::Conflicts,
+        Self::ConflictSides,
+        Self::ResolveConflict,
+        Self::ResolveConflictSide,
+        Self::ProposeConflictFix,
+        Self::ApplyConflictFix,
+        Self::Remotes,
+        Self::RemoteStatus,
+        Self::TestRemote,
+        Self::Submodules,
+        Self::Worktrees,
+        Self::UpdateSubmodule,
+        Self::SyncSubmodules,
+        Self::AddSubmodule,
+        Self::DeinitSubmodule,
+        Self::SubmoduleLog,
+        Self::AddWorktree,
+        Self::RemoveWorktree,
+        Self::PruneWorktrees,
+        Self::LockWorktree,
+        Self::UnlockWorktree,
+        Self::MoveWorktree,
+        Self::Commit,
+        Self::Push,
+        Self::Pull,
+        Self::Fetch,
+        Self::CreateBranch,
+        Self::CheckoutBranch,
+        Self::FastForwardBranch,
+        Self::RenameBranch,
+        Self::RenameRemoteBranch,
+        Self::CreateTag,
+        Self::DeleteTag,
+        Self::StashPush,
+        Self::StashApply,
+        Self::StashPop,
+        Self::StashDrop,
+        Self::MergeBranch,
+        Self::Rebase,
+        Self::RebasePlan,
+        Self::ExecuteRebase,
+        Self::ContinueOperation,
+        Self::SkipOperation,
+        Self::DeleteBranch,
+        Self::Reset,
+        Self::CherryPick,
+        Self::Revert,
+        Self::AbortOperation,
+        Self::ReadFile,
+        Self::WriteFile,
+        Self::GetSettings,
+        Self::UpdateSettings,
+        Self::ResolveForge,
+        Self::ListAiModels,
+        Self::TestAi,
+        Self::GenerateCommitMessage,
+        Self::ListSessions,
+        Self::ReadSession,
+        Self::SaveSession,
+        Self::DeleteSession,
+        Self::ForgeTest,
+        Self::ListReviewRequests,
+        Self::GetReviewChanges,
+        Self::CompareChanges,
+        Self::EnsureReviewRefs,
+        Self::CheckoutReviewBranch,
+        Self::ApproveReview,
+        Self::StartReview,
+        Self::StartCommitReview,
+        Self::StartCompareReview,
+        Self::StartAgentJob,
+        Self::ReviewStatus,
+        Self::ReviewLog,
+        Self::ExportReviewLog,
+        Self::PauseReview,
+        Self::ResumeReview,
+        Self::ResumeReviewAtStep,
+        Self::CancelReview,
+        Self::AgentStatus,
+        Self::AgentLog,
+        Self::AgentDiff,
+        Self::PauseAgent,
+        Self::ResumeAgent,
+        Self::AnswerAgentQuestion,
+        Self::CancelAgent,
+        Self::DiscardAgent,
+        Self::MergeAgentResult,
+        Self::ListAgentSessions,
+        Self::ListReviewSessions,
+        Self::LoadReviewSession,
+        Self::SaveReviewSessionComments,
+        Self::DeleteReviewSession,
+        Self::PostReviewComments,
+        Self::ReviewFileContents,
+        Self::Cancel,
+        Self::Activity,
+        Self::Shutdown,
+    ];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::OpenRepo => "open repo",
+            Self::CloseRepo => "close repo",
+            Self::ListRepos => "list repos",
+            Self::RepoInfo => "repo info",
+            Self::Log => "log",
+            Self::LogPage => "log page",
+            Self::CommitDetails => "commit details",
+            Self::Diff => "diff",
+            Self::WorktreeDiff => "worktree diff",
+            Self::FileContents => "file contents",
+            Self::Status => "status",
+            Self::Refs => "refs",
+            Self::Stashes => "stashes",
+            Self::StagePaths => "stage paths",
+            Self::UnstagePaths => "unstage paths",
+            Self::Conflicts => "conflicts",
+            Self::ConflictSides => "conflict sides",
+            Self::ResolveConflict => "resolve conflict",
+            Self::ResolveConflictSide => "resolve conflict side",
+            Self::ProposeConflictFix => "propose conflict fix",
+            Self::ApplyConflictFix => "apply conflict fix",
+            Self::Remotes => "remotes",
+            Self::RemoteStatus => "remote status",
+            Self::TestRemote => "test remote",
+            Self::Submodules => "submodules",
+            Self::Worktrees => "worktrees",
+            Self::UpdateSubmodule => "update submodule",
+            Self::SyncSubmodules => "sync submodules",
+            Self::AddSubmodule => "add submodule",
+            Self::DeinitSubmodule => "deinit submodule",
+            Self::SubmoduleLog => "submodule log",
+            Self::AddWorktree => "add worktree",
+            Self::RemoveWorktree => "remove worktree",
+            Self::PruneWorktrees => "prune worktrees",
+            Self::LockWorktree => "lock worktree",
+            Self::UnlockWorktree => "unlock worktree",
+            Self::MoveWorktree => "move worktree",
+            Self::Commit => "commit",
+            Self::Push => "push",
+            Self::Pull => "pull",
+            Self::Fetch => "fetch",
+            Self::CreateBranch => "create branch",
+            Self::CheckoutBranch => "checkout branch",
+            Self::FastForwardBranch => "fast-forward branch",
+            Self::RenameBranch => "rename branch",
+            Self::RenameRemoteBranch => "rename remote branch",
+            Self::CreateTag => "create tag",
+            Self::DeleteTag => "delete tag",
+            Self::StashPush => "stash push",
+            Self::StashApply => "stash apply",
+            Self::StashPop => "stash pop",
+            Self::StashDrop => "stash drop",
+            Self::MergeBranch => "merge branch",
+            Self::Rebase => "rebase",
+            Self::RebasePlan => "rebase plan",
+            Self::ExecuteRebase => "execute rebase",
+            Self::ContinueOperation => "continue operation",
+            Self::SkipOperation => "skip operation",
+            Self::DeleteBranch => "delete branch",
+            Self::Reset => "reset",
+            Self::CherryPick => "cherry-pick",
+            Self::Revert => "revert",
+            Self::AbortOperation => "abort operation",
+            Self::ReadFile => "read file",
+            Self::WriteFile => "write file",
+            Self::GetSettings => "get settings",
+            Self::UpdateSettings => "update settings",
+            Self::ResolveForge => "resolve forge",
+            Self::ListAiModels => "list AI models",
+            Self::TestAi => "test AI",
+            Self::GenerateCommitMessage => "generate commit message",
+            Self::ListSessions => "list sessions",
+            Self::ReadSession => "read session",
+            Self::SaveSession => "save session",
+            Self::DeleteSession => "delete session",
+            Self::ForgeTest => "test forge",
+            Self::ListReviewRequests => "list review requests",
+            Self::GetReviewChanges => "get review changes",
+            Self::CompareChanges => "get compare changes",
+            Self::EnsureReviewRefs => "ensure review refs",
+            Self::CheckoutReviewBranch => "checkout review branch",
+            Self::ApproveReview => "approve review",
+            Self::StartReview => "start review",
+            Self::StartCommitReview => "start commit review",
+            Self::StartCompareReview => "start compare review",
+            Self::StartAgentJob => "start agent job",
+            Self::ReviewStatus => "review status",
+            Self::ReviewLog => "review log",
+            Self::ExportReviewLog => "export review log",
+            Self::PauseReview => "pause review",
+            Self::ResumeReview => "resume review",
+            Self::ResumeReviewAtStep => "resume review at step",
+            Self::CancelReview => "cancel review",
+            Self::AgentStatus => "agent status",
+            Self::AgentLog => "agent log",
+            Self::AgentDiff => "agent diff",
+            Self::PauseAgent => "pause agent",
+            Self::ResumeAgent => "resume agent",
+            Self::AnswerAgentQuestion => "answer agent question",
+            Self::CancelAgent => "cancel agent",
+            Self::DiscardAgent => "discard agent",
+            Self::MergeAgentResult => "merge agent result",
+            Self::ListAgentSessions => "list agent sessions",
+            Self::ListReviewSessions => "list review sessions",
+            Self::LoadReviewSession => "load review session",
+            Self::SaveReviewSessionComments => "save review session comments",
+            Self::DeleteReviewSession => "delete review session",
+            Self::PostReviewComments => "post review comments",
+            Self::ReviewFileContents => "review file contents",
+            Self::Cancel => "cancel",
+            Self::Activity => "activity",
+            Self::Shutdown => "shutdown",
+        }
+    }
+
+    pub const fn is_user_initiated(self) -> bool {
+        matches!(
+            self,
+            Self::OpenRepo
+                | Self::Commit
+                | Self::Push
+                | Self::Pull
+                | Self::Fetch
+                | Self::CreateBranch
+                | Self::CheckoutBranch
+                | Self::FastForwardBranch
+                | Self::RenameBranch
+                | Self::RenameRemoteBranch
+                | Self::CreateTag
+                | Self::DeleteTag
+                | Self::StashPush
+                | Self::StashApply
+                | Self::StashPop
+                | Self::StashDrop
+                | Self::StagePaths
+                | Self::UnstagePaths
+                | Self::ResolveConflict
+                | Self::ResolveConflictSide
+                | Self::ProposeConflictFix
+                | Self::ApplyConflictFix
+                | Self::UpdateSubmodule
+                | Self::SyncSubmodules
+                | Self::AddSubmodule
+                | Self::DeinitSubmodule
+                | Self::AddWorktree
+                | Self::RemoveWorktree
+                | Self::PruneWorktrees
+                | Self::LockWorktree
+                | Self::UnlockWorktree
+                | Self::MoveWorktree
+                | Self::MergeBranch
+                | Self::Rebase
+                | Self::ExecuteRebase
+                | Self::ContinueOperation
+                | Self::SkipOperation
+                | Self::DeleteBranch
+                | Self::Reset
+                | Self::CherryPick
+                | Self::Revert
+                | Self::AbortOperation
+                | Self::WriteFile
+                | Self::UpdateSettings
+                | Self::SaveSession
+                | Self::DeleteSession
+                | Self::CheckoutReviewBranch
+                | Self::ApproveReview
+                | Self::StartReview
+                | Self::StartCommitReview
+                | Self::StartCompareReview
+                | Self::StartAgentJob
+                | Self::PauseReview
+                | Self::ResumeReview
+                | Self::ResumeReviewAtStep
+                | Self::CancelReview
+                | Self::PauseAgent
+                | Self::ResumeAgent
+                | Self::AnswerAgentQuestion
+                | Self::CancelAgent
+                | Self::DiscardAgent
+                | Self::MergeAgentResult
+                | Self::ExportReviewLog
+                | Self::SaveReviewSessionComments
+                | Self::DeleteReviewSession
+                | Self::PostReviewComments
+                | Self::GenerateCommitMessage
+                | Self::TestRemote
+                | Self::Cancel
+        )
+    }
+}
