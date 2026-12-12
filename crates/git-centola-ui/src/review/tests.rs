@@ -171,6 +171,43 @@ fn commit_tab_label_omits_the_hash() {
 }
 
 #[test]
+fn reviewed_ref_uses_the_reviewed_head() {
+    let mut request_changes = changes(7);
+    request_changes.diff_refs.head_sha = "b".repeat(40);
+    let request_session = AgentSession::with_job(RepoId(1), request_changes, job("session-1"));
+    assert_eq!(request_session.reviewed_ref(), Some("b".repeat(40)));
+
+    let mut commit_changes = changes(0);
+    commit_changes.commit = Some(ReviewCommitInfo {
+        hash: "c".repeat(40),
+        short_hash: "cccccccc".to_owned(),
+        subject: "Fix the thing".to_owned(),
+        author: "Ada".to_owned(),
+        timestamp: 0,
+        base_hash: None,
+    });
+    let commit_session = AgentSession::with_job(RepoId(1), commit_changes, job("session-1"));
+    assert_eq!(commit_session.reviewed_ref(), Some("c".repeat(40)));
+}
+
+#[test]
+fn fix_task_includes_the_comment_and_its_hunk() {
+    let mut changes = changes(7);
+    changes.files[0].diff = "diff --git a/src/lib.rs b/src/lib.rs\n--- a/src/lib.rs\n+++ b/src/lib.rs\n@@ -1,3 +1,4 @@\n fn main() {\n+    let answer = 42;\n     println!(\"{answer}\");\n }\n"
+        .to_owned();
+    let session = AgentSession::with_job(RepoId(1), changes, job("session-1"));
+    let mut target = comment(ReviewCommentStatus::Pending);
+    target.new_line = Some(2);
+
+    let task = session.fix_task(&target);
+
+    assert!(task.contains("src/lib.rs"));
+    assert!(task.contains("Check this"));
+    assert!(task.contains("Warning"));
+    assert!(task.contains("let answer = 42"));
+}
+
+#[test]
 fn saves_edited_comments_automatically() {
     let mut session = AgentSession::with_job(RepoId(1), changes(7), job("session-1"));
     session.job.as_mut().expect("job").comments = vec![comment(ReviewCommentStatus::Pending)];

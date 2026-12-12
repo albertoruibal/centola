@@ -4,6 +4,7 @@ use super::*;
 pub(super) struct CommentsOutcome {
     pub(super) dirty: bool,
     pub(super) send: Vec<ReviewComment>,
+    pub(super) fix: Vec<ReviewComment>,
 }
 
 pub(super) fn comment_file<'a>(files: &'a [ReviewFile], path: &str) -> Option<&'a ReviewFile> {
@@ -88,6 +89,13 @@ pub(super) fn show_comments(
                 }
                 if editable {
                     ui.horizontal_wrapped(|ui| {
+                        if ui
+                            .button("Fix with AI")
+                            .on_hover_text("Start a coding agent session to fix this comment")
+                            .clicked()
+                        {
+                            outcome.fix.push(comment.clone());
+                        }
                         let mut approved = matches!(
                             comment.status,
                             ReviewCommentStatus::Approved | ReviewCommentStatus::Posted

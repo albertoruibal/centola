@@ -13,8 +13,8 @@ use crate::coding_agent::{CodingAgentAction, CodingAgentState};
 use crate::dialogs::DialogMaximize;
 use crate::theme;
 use crate::widgets::diff::{
-    ChangeCounts, DiffViewer, change_count_job_fitted, change_count_widths, diff_line_counts,
-    show_code_excerpt,
+    ChangeCounts, DiffViewer, EXCERPT_CONTEXT, change_count_job_fitted, change_count_widths,
+    diff_line_counts, excerpt_lines, show_code_excerpt,
 };
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -139,6 +139,9 @@ pub enum ReviewAction {
     },
     OpenLog(Box<ReviewJob>),
     OpenUrl(String),
+    FixWithAi {
+        comment: ReviewComment,
+    },
 }
 
 #[derive(Debug, Clone)]

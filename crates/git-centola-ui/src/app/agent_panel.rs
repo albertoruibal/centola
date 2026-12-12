@@ -280,6 +280,36 @@ impl CentolaApp {
                     target,
                 );
             }
+            ReviewAction::FixWithAi { comment } => {
+                let Some(session) = self.agent.sessions.get(index) else {
+                    return;
+                };
+                let repo = session.repo;
+                let task = session.fix_task(&comment);
+                let base_ref = session.reviewed_ref();
+                let key = self.agent.add_agent_session(repo, None);
+                if let Some(new_index) = self.agent.index_of_key(key)
+                    && let Some(agent) = self.agent.sessions[new_index].agent.as_mut()
+                {
+                    agent.mode = git_centola_types::AgentTaskMode::Fix;
+                    agent.task = task.clone();
+                    agent.starting = true;
+                    agent.status = "Starting fix from review comment…".to_owned();
+                }
+                self.send_with(
+                    Command::StartAgentJob {
+                        repo,
+                        mode: git_centola_types::AgentTaskMode::Fix,
+                        task,
+                        base_ref,
+                        provider_id: None,
+                        network_allowed: None,
+                        mount_git: None,
+                        test_command: None,
+                    },
+                    Some(PendingTarget::AgentWindowCoding { key }),
+                );
+            }
         }
     }
 

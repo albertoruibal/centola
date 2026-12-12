@@ -1207,6 +1207,61 @@ fn implementation_session_start_sends_start_agent_job() {
 }
 
 #[test]
+fn fix_with_ai_launches_an_agent_session() {
+    let (mut app, mut commands) = app_with_workspace(Workspace::default());
+    let repo = RepoId(7);
+    let comment = git_centola_types::ReviewComment {
+        id: "c1".to_owned(),
+        file_path: "src/lib.rs".to_owned(),
+        old_line: None,
+        new_line: Some(2),
+        severity: git_centola_types::ReviewSeverity::Warning,
+        body: "Check this".to_owned(),
+        status: git_centola_types::ReviewCommentStatus::Pending,
+        stage: git_centola_types::ReviewCommentStage::Parsed,
+        hidden: false,
+        discussion_id: None,
+        error: None,
+    };
+    app.agent.add_session(AgentSession::with_job(
+        repo,
+        sample_changes(7),
+        sample_job("rev-1"),
+    ));
+
+    app.handle_agent_action(
+        &egui::Context::default(),
+        0,
+        ReviewAction::FixWithAi { comment },
+    );
+
+    let envelope = commands.try_recv().expect("start command");
+    let Command::StartAgentJob {
+        repo: command_repo,
+        mode,
+        task,
+        base_ref,
+        ..
+    } = envelope.command
+    else {
+        panic!("expected a start agent job command");
+    };
+    assert_eq!(command_repo, repo);
+    assert_eq!(mode, git_centola_types::AgentTaskMode::Fix);
+    assert_eq!(base_ref, Some("b".repeat(40)));
+    assert!(task.contains("Check this"));
+
+    assert_eq!(app.agent.sessions.len(), 2);
+    let agent = app.agent.sessions[1]
+        .agent
+        .as_ref()
+        .expect("implementation session");
+    assert_eq!(agent.mode, git_centola_types::AgentTaskMode::Fix);
+    assert_eq!(agent.task, task);
+    assert!(agent.starting);
+}
+
+#[test]
 fn agent_results_route_to_axente_implementation_sessions() {
     let (mut app, _commands) = app_with_workspace(Workspace::default());
     let repo = RepoId(7);

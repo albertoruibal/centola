@@ -94,6 +94,68 @@ impl AgentSession {
         self.job.as_ref().map(|job| job.id.as_str())
     }
 
+    /// The ref the reviewed changes were taken from, so a fix starts from the
+    /// same code the reviewer saw.
+    pub fn reviewed_ref(&self) -> Option<String> {
+        if let Some(compare) = &self.changes.compare
+            && !compare.head_sha.trim().is_empty()
+        {
+            return Some(compare.head_sha.clone());
+        }
+        if let Some(commit) = &self.changes.commit
+            && !commit.hash.trim().is_empty()
+        {
+            return Some(commit.hash.clone());
+        }
+        let head = self.changes.diff_refs.head_sha.trim();
+        if !head.is_empty() {
+            return Some(head.to_owned());
+        }
+        let branch = self.changes.mr.source_branch.trim();
+        (!branch.is_empty()).then(|| branch.to_owned())
+    }
+
+    /// Build the coding-agent task for a "Fix with AI" request on a comment.
+    pub fn fix_task(&self, comment: &ReviewComment) -> String {
+        let mut task = String::from("Fix the issue reported by this code review comment.\n\n");
+        task.push_str(&format!("File: {}\n", comment.file_path));
+        if let Some(line) = comment.new_line {
+            task.push_str(&format!("New line: {line}\n"));
+        }
+        if let Some(line) = comment.old_line {
+            task.push_str(&format!("Old line: {line}\n"));
+        }
+        task.push_str(&format!("Severity: {:?}\n\n", comment.severity));
+        let body = comment.body.trim();
+        if body.is_empty() {
+            task.push_str("Review comment: (no text provided)\n");
+        } else {
+            task.push_str("Review comment:\n");
+            task.push_str(body);
+            task.push('\n');
+        }
+        if let Some(file) = comment_file(&self.changes.files, &comment.file_path) {
+            let lines = excerpt_lines(
+                &file.diff,
+                comment.old_line,
+                comment.new_line,
+                EXCERPT_CONTEXT,
+            );
+            if !lines.is_empty() {
+                task.push_str("\nDiff context:\n```diff\n");
+                for line in lines {
+                    task.push_str(&line.text);
+                    task.push('\n');
+                }
+                task.push_str("```\n");
+            }
+        }
+        task.push_str(
+            "\nMake the minimal change that resolves the comment and run the relevant tests.",
+        );
+        task
+    }
+
     pub fn running_job_id(&self) -> Option<&str> {
         self.job
             .as_ref()
@@ -473,6 +535,7 @@ impl AgentSession {
             }
             ReviewPanelTab::Comments => {
                 let mut outgoing = Vec::new();
+                let mut fixes = Vec::new();
                 if let Some(job) = self.job.as_mut() {
                     if job.comments.is_empty() {
                         ui.weak("No review comments yet.");
@@ -492,9 +555,13 @@ impl AgentSession {
                             self.pending_save = true;
                         }
                         outgoing = outcome.send;
+                        fixes = outcome.fix;
                     }
                 } else {
                     ui.weak("Start a review to collect comments.");
+                }
+                for comment in fixes {
+                    actions.push(ReviewAction::FixWithAi { comment });
                 }
                 for comment in outgoing {
                     actions.push(ReviewAction::PostComments {

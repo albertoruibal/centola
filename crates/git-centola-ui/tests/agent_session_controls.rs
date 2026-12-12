@@ -754,6 +754,51 @@ fn agent_comments_show_the_code_they_target() {
     );
 }
 
+#[test]
+fn review_comments_offer_fix_with_ai() {
+    let mut changes = changes();
+    changes.files[0].diff = "diff --git a/src/lib.rs b/src/lib.rs\n--- a/src/lib.rs\n+++ b/src/lib.rs\n@@ -1,3 +1,4 @@\n fn main() {\n+    let answer = 42;\n     println!(\"{answer}\");\n }\n"
+        .to_owned();
+    let mut job = job(ReviewJobState::Done);
+    job.comments = vec![ReviewComment {
+        id: "c1".to_owned(),
+        file_path: "src/lib.rs".to_owned(),
+        old_line: None,
+        new_line: Some(2),
+        severity: ReviewSeverity::Warning,
+        body: "Check this".to_owned(),
+        status: ReviewCommentStatus::Pending,
+        stage: ReviewCommentStage::Parsed,
+        hidden: false,
+        discussion_id: None,
+        error: None,
+    }];
+    let mut session = AgentSession::with_job(RepoId(1), changes, job);
+    session.panel = ReviewPanelTab::Comments;
+    let mut window = AgentWindowState::default();
+    window.add_session(session);
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (AgentWindowState, DiffViewer, Vec<(usize, ReviewAction)>)| {
+                let response = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+                state.2.extend(response.session_actions);
+            },
+            (window, DiffViewer::default(), Vec::new()),
+        );
+    harness.run_steps(3);
+
+    harness.get_by_label("Fix with AI").click();
+    harness.run_steps(2);
+
+    assert!(harness.state().2.iter().any(|(_, action)| matches!(
+        action,
+        ReviewAction::FixWithAi { comment } if comment.id == "c1"
+    )));
+}
+
 fn agent_window_rect(harness: &Harness<'_, (AgentWindowState, DiffViewer)>) -> egui::Rect {
     harness
         .ctx
