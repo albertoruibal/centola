@@ -120,6 +120,7 @@ impl CodingAgentState {
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, ai_available: bool) -> Vec<CodingAgentAction> {
+        ui.heading("Agent");
         self.show_with(ui, ai_available, true)
     }
 
@@ -140,7 +141,6 @@ impl CodingAgentState {
         show_pause_resume: bool,
     ) -> Vec<CodingAgentAction> {
         let mut actions = Vec::new();
-        ui.heading("Agent");
         ui.add(
             egui::Label::new(
                 egui::RichText::new(
@@ -176,7 +176,7 @@ impl CodingAgentState {
             if ui
                 .add_enabled(
                     !self.starting && !self.task.trim().is_empty(),
-                    egui::Button::new("Start"),
+                    egui::Button::new("Start").min_size(egui::vec2(0.0, 30.0)),
                 )
                 .clicked()
             {

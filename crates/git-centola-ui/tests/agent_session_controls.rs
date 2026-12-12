@@ -510,6 +510,14 @@ fn new_session_menu_adds_an_implementation_session() {
     assert_eq!(window.sessions[0].tab_label(), "New session");
     assert!(harness.query_by_label("No agent jobs yet.").is_some());
     assert!(harness.query_by_label("Start").is_some());
+    assert!(
+        harness.query_by_label("Agent").is_none(),
+        "the session tab already names the agent, so it has no heading"
+    );
+    let start = harness.get_by_label("Start").rect();
+    let refresh = harness.get_by_label("Refresh").rect();
+    assert_eq!(start.height(), refresh.height());
+    assert!((start.center().y - refresh.center().y).abs() < 0.5);
 }
 
 #[test]
