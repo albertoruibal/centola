@@ -36,6 +36,7 @@ pub struct ChangedFile {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CommitDetails {
     pub commit: Commit,
+    pub message: String,
     pub files: Vec<ChangedFile>,
 }
 

@@ -65,6 +65,7 @@ async fn opens_inspects_and_reports_activity() {
         panic!("expected commit details");
     };
     assert_eq!(details.commit.id, head);
+    assert_eq!(details.message, "Second commit");
     assert_eq!(details.files.len(), 1);
     assert_eq!(details.files[0].path, "README.md");
     assert_eq!(details.files[0].additions, 1);

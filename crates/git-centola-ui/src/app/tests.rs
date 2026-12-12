@@ -742,6 +742,7 @@ fn the_detail_panel_shows_conflicts_instead_of_the_commit_detail() {
     app.state.selected_commit = Some(commit.id.clone());
     app.state.commit_details = Some(git_centola_types::CommitDetails {
         commit,
+        message: "Selected commit summary".to_owned(),
         files: Vec::new(),
     });
     app.state.conflicts = vec![git_centola_types::ConflictEntry {
@@ -796,6 +797,7 @@ fn the_detail_panel_renders_commit_metadata() {
     app.state.selected_commit = Some(commit.id.clone());
     app.state.commit_details = Some(git_centola_types::CommitDetails {
         commit,
+        message: "Selected commit summary\n\nThis is the full commit description.".to_owned(),
         files: Vec::new(),
     });
     app.detail_view = DetailView::Commit;
@@ -808,6 +810,11 @@ fn the_detail_panel_renders_commit_metadata() {
     harness.run();
 
     assert!(harness.query_by_label("Selected commit summary").is_some());
+    assert!(
+        harness
+            .query_by_label("This is the full commit description.")
+            .is_some()
+    );
     assert!(harness.query_by_label("Ada Lovelace").is_some());
     assert!(harness.query_by_label("<ada@example.com>").is_some());
     assert!(harness.query_by_label("0123456").is_some());

@@ -21,6 +21,7 @@ expression: details
         "feature"
       ]
     },
+    "message": "Second commit",
     "files": [
       {
         "path": "README.md",

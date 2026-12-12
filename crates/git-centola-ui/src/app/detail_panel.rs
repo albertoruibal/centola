@@ -184,18 +184,22 @@ impl CentolaApp {
                     }
                 });
             } else {
-                let comment = ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(&details.commit.summary)
-                            .strong()
-                            .size(15.0),
-                    )
-                    .wrap(),
-                );
+                let message = details.message.trim_end();
+                let (subject, body) = match message.split_once('\n') {
+                    Some((subject, body)) => (subject, body.trim_start_matches('\n')),
+                    None => (message, ""),
+                };
+                let subject = if subject.is_empty() {
+                    details.commit.summary.as_str()
+                } else {
+                    subject
+                };
+                let comment = ui
+                    .add(egui::Label::new(egui::RichText::new(subject).strong().size(15.0)).wrap());
                 theme::context_menu(&comment, |ui| {
                     theme::menu_title(ui, format!("Commit {}", details.commit.short_id));
                     if ui.button("Copy comment").clicked() {
-                        ui.ctx().copy_text(details.commit.summary.clone());
+                        ui.ctx().copy_text(details.message.clone());
                         ui.close();
                     }
                     if ui.button("Edit comment…").clicked() {
@@ -203,6 +207,16 @@ impl CentolaApp {
                         ui.close();
                     }
                 });
+                if !body.is_empty() {
+                    let body = ui.add(egui::Label::new(egui::RichText::new(body)).wrap());
+                    theme::context_menu(&body, |ui| {
+                        theme::menu_title(ui, format!("Commit {}", details.commit.short_id));
+                        if ui.button("Copy comment").clicked() {
+                            ui.ctx().copy_text(details.message.clone());
+                            ui.close();
+                        }
+                    });
+                }
 
                 ui.horizontal(|ui| {
                     let (avatar, _) =
@@ -241,7 +255,7 @@ impl CentolaApp {
                             ui.close();
                         }
                         if ui.button("Copy comment").clicked() {
-                            ui.ctx().copy_text(details.commit.summary.clone());
+                            ui.ctx().copy_text(details.message.clone());
                             ui.close();
                         }
                     });

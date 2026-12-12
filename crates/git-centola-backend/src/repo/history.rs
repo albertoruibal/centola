@@ -108,6 +108,8 @@ pub async fn commit_details(
         .next()
         .ok_or_else(|| BackendError::InvalidInput(format!("commit {id} was not found")))?;
 
+    let message = commit_message(path, id, cancel).await?;
+
     let numstat = run_git_checked(
         path,
         &[
@@ -126,6 +128,7 @@ pub async fn commit_details(
 
     Ok(CommitDetails {
         commit,
+        message,
         files: parse_numstat(&numstat.stdout),
     })
 }
