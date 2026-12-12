@@ -1,0 +1,213 @@
+use super::*;
+
+fn all_palettes() -> [Palette; 16] {
+    [
+        DARK,
+        LIGHT,
+        MIDNIGHT,
+        DRACULA,
+        NORD,
+        GRUVBOX,
+        SOLARIZED,
+        PHOSPHOR,
+        TOKYO_NIGHT,
+        CATPPUCCIN,
+        ONE_DARK,
+        MONOKAI,
+        ROSE_PINE,
+        EVERFOREST,
+        SYNTHWAVE,
+        AYU_DARK,
+    ]
+}
+
+#[test]
+fn maps_explicit_themes() {
+    assert!(!visuals_for(Theme::Light, true).dark_mode);
+    assert!(visuals_for(Theme::Dark, false).dark_mode);
+    assert!(visuals_for(Theme::Midnight, false).dark_mode);
+    assert!(visuals_for(Theme::Dracula, false).dark_mode);
+    assert!(visuals_for(Theme::Nord, false).dark_mode);
+    assert!(visuals_for(Theme::Gruvbox, false).dark_mode);
+    assert!(visuals_for(Theme::Solarized, false).dark_mode);
+    assert!(visuals_for(Theme::Phosphor, false).dark_mode);
+    assert!(visuals_for(Theme::TokyoNight, false).dark_mode);
+    assert!(visuals_for(Theme::Catppuccin, false).dark_mode);
+    assert!(visuals_for(Theme::OneDark, false).dark_mode);
+    assert!(visuals_for(Theme::Monokai, false).dark_mode);
+    assert!(visuals_for(Theme::RosePine, false).dark_mode);
+    assert!(visuals_for(Theme::Everforest, false).dark_mode);
+    assert!(visuals_for(Theme::Synthwave, false).dark_mode);
+    assert!(visuals_for(Theme::AyuDark, false).dark_mode);
+}
+
+#[test]
+fn follows_system_theme() {
+    assert!(!visuals_for(Theme::System, false).dark_mode);
+    assert!(visuals_for(Theme::System, true).dark_mode);
+}
+
+#[test]
+fn text_styles_are_scaled_for_readability() {
+    let styles = text_styles();
+    assert!(styles[&TextStyle::Body].size > styles[&TextStyle::Small].size);
+    assert!(styles[&TextStyle::Heading].size > styles[&TextStyle::Body].size);
+    assert_eq!(styles[&TextStyle::Monospace].family, FontFamily::Monospace);
+    assert_eq!(styles[&TextStyle::Heading].family, semibold_family());
+}
+
+#[test]
+fn settings_lists_every_curated_theme() {
+    let listed: Vec<Theme> = THEMES.iter().map(|(theme, _, _)| *theme).collect();
+    assert_eq!(listed, Theme::ALL.to_vec());
+}
+
+#[test]
+fn curated_themes_have_distinct_accents() {
+    let accents: std::collections::BTreeSet<_> = all_palettes()
+        .iter()
+        .map(|palette| (palette.accent.r(), palette.accent.g(), palette.accent.b()))
+        .collect();
+    assert_eq!(accents.len(), all_palettes().len());
+}
+
+#[test]
+fn every_palette_keeps_text_readable() {
+    for palette in all_palettes() {
+        let contrast = contrast_ratio(palette.text, palette.canvas);
+        assert!(
+            contrast >= 7.0,
+            "text/canvas contrast {contrast} too low for {:?}",
+            palette
+        );
+        let muted = contrast_ratio(palette.text_muted, palette.panel);
+        assert!(
+            muted >= 4.0,
+            "muted text contrast {muted} too low for {:?}",
+            palette
+        );
+    }
+}
+
+#[test]
+fn selected_text_stays_readable_in_every_palette() {
+    for palette in all_palettes() {
+        let visuals = visuals_from(&palette);
+        assert_ne!(visuals.selection.stroke.color, Color32::TRANSPARENT);
+        let background = over(palette.accent_soft(), palette.panel);
+        let contrast = contrast_ratio(visuals.selection.stroke.color, background);
+        assert!(
+            contrast >= 4.5,
+            "selected text contrast {contrast} too low for {:?}",
+            palette
+        );
+    }
+}
+
+fn over(top: Color32, bottom: Color32) -> Color32 {
+    let alpha = f32::from(top.a()) / 255.0;
+    let blend = |top: u8, bottom: u8| {
+        (f32::from(top) * alpha + f32::from(bottom) * (1.0 - alpha)).round() as u8
+    };
+    Color32::from_rgb(
+        blend(top.r(), bottom.r()),
+        blend(top.g(), bottom.g()),
+        blend(top.b(), bottom.b()),
+    )
+}
+
+#[test]
+fn every_palette_distinguishes_surfaces() {
+    for palette in all_palettes() {
+        assert_ne!(palette.canvas, palette.panel);
+        assert_ne!(palette.panel, palette.elevated);
+        assert_ne!(palette.border, palette.panel);
+    }
+}
+
+#[test]
+fn idle_controls_stand_out_from_every_surface() {
+    for palette in all_palettes() {
+        let widgets = visuals_from(&palette).widgets;
+        let idle = widgets.inactive.weak_bg_fill;
+        let hovered = widgets.hovered.weak_bg_fill;
+        assert_ne!(idle, Color32::TRANSPARENT);
+        assert_ne!(idle, hovered);
+        for surface in [palette.canvas, palette.panel, palette.overlay] {
+            let contrast = contrast_ratio(idle, surface);
+            assert!(
+                contrast >= 1.2,
+                "idle control contrast {contrast} too low against {surface:?} for {palette:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn text_fields_stand_out_from_every_surface() {
+    for palette in all_palettes() {
+        let field = visuals_from(&palette).text_edit_bg_color();
+        assert_ne!(field, Color32::TRANSPARENT);
+        for surface in [
+            palette.canvas,
+            palette.panel,
+            palette.elevated,
+            palette.overlay,
+        ] {
+            let contrast = contrast_ratio(field, surface);
+            assert!(
+                contrast >= 1.2,
+                "text field contrast {contrast} too low against {surface:?} for {palette:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn selected_tabs_stand_out_from_every_surface() {
+    for palette in all_palettes() {
+        let tab = palette.tab_selected();
+        for surface in [
+            palette.canvas,
+            palette.panel,
+            palette.elevated,
+            palette.overlay,
+        ] {
+            let contrast = contrast_ratio(tab, surface);
+            assert!(
+                contrast >= 1.2,
+                "selected tab contrast {contrast} too low against {surface:?} for {palette:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn tab_close_hover_is_a_translucent_overlay() {
+    for palette in all_palettes() {
+        let fill = palette.tab_close_hover();
+        assert!(
+            fill.a() < 255,
+            "tab close hover should tint the tab, not paint over it, for {palette:?}"
+        );
+    }
+}
+
+fn contrast_ratio(a: Color32, b: Color32) -> f32 {
+    let la = luminance(a);
+    let lb = luminance(b);
+    let (light, dark) = if la > lb { (la, lb) } else { (lb, la) };
+    (light + 0.05) / (dark + 0.05)
+}
+
+fn luminance(color: Color32) -> f32 {
+    let channel = |value: u8| {
+        let value = f32::from(value) / 255.0;
+        if value <= 0.03928 {
+            value / 12.92
+        } else {
+            ((value + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * channel(color.r()) + 0.7152 * channel(color.g()) + 0.0722 * channel(color.b())
+}
