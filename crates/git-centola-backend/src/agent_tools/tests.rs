@@ -1,0 +1,274 @@
+use std::fs;
+
+use serde_json::json;
+
+use super::*;
+
+async fn fixture() -> (tempfile::TempDir, tempfile::TempDir, AgentWorkspace) {
+    let repo = tempfile::tempdir().expect("repo");
+    git(repo.path(), &["init", "-q"]).await;
+    git(repo.path(), &["config", "user.email", "test@example.com"]).await;
+    git(repo.path(), &["config", "user.name", "Test"]).await;
+    fs::write(repo.path().join("tracked.txt"), "tracked\n").expect("file");
+    git(repo.path(), &["add", "-A"]).await;
+    git(repo.path(), &["commit", "-qm", "init"]).await;
+
+    let parent = tempfile::tempdir().expect("worktree parent");
+    let workspace = AgentWorkspace::provision(repo.path(), "HEAD", "tools", Some(parent.path()))
+        .await
+        .expect("workspace");
+    (repo, parent, workspace)
+}
+
+async fn git(repo: &Path, args: &[&str]) {
+    let cancel = CancellationToken::new();
+    let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
+    run_git_checked(repo, &args, &cancel)
+        .await
+        .expect("git command");
+}
+
+fn call(name: &str, args: Value) -> ToolCall {
+    ToolCall {
+        id: "call-1".to_owned(),
+        name: name.to_owned(),
+        args,
+    }
+}
+
+async fn run(
+    context: &AgentToolContext<'_>,
+    name: &str,
+    args: Value,
+) -> Result<AgentToolOutcome, BackendError> {
+    execute(context, &call(name, args), &CancellationToken::new()).await
+}
+
+#[tokio::test]
+async fn writes_reads_and_edits_inside_the_worktree() {
+    let (_repo, _parent, workspace) = fixture().await;
+    let context = AgentToolContext {
+        workspace: &workspace,
+        sandbox: None,
+        exec_timeout_ms: 120_000,
+        tool_result_chars: 10_000,
+    };
+
+    let outcome = run(
+        &context,
+        "write_file",
+        json!({ "path": "src/new.rs", "content": "fn a() {}\n" }),
+    )
+    .await
+    .expect("write");
+    assert!(matches!(outcome, AgentToolOutcome::Result(text) if text.contains("src/new.rs")));
+    assert_eq!(
+        fs::read_to_string(workspace.root.join("src/new.rs")).expect("file"),
+        "fn a() {}\n"
+    );
+
+    let outcome = run(&context, "read_file", json!({ "path": "src/new.rs" }))
+        .await
+        .expect("read");
+    assert!(matches!(outcome, AgentToolOutcome::Result(text) if text.contains("fn a()")));
+
+    let outcome = run(
+        &context,
+        "edit_file",
+        json!({
+            "path": "src/new.rs",
+            "old_string": "fn a()",
+            "new_string": "fn b()"
+        }),
+    )
+    .await
+    .expect("edit");
+    assert!(matches!(outcome, AgentToolOutcome::Result(text) if text.contains("applied edit")));
+    assert_eq!(
+        fs::read_to_string(workspace.root.join("src/new.rs")).expect("file"),
+        "fn b() {}\n"
+    );
+
+    workspace.discard().await.expect("discard");
+}
+
+#[tokio::test]
+async fn reads_see_uncommitted_edits_and_list_includes_untracked() {
+    let (_repo, _parent, workspace) = fixture().await;
+    let context = AgentToolContext {
+        workspace: &workspace,
+        sandbox: None,
+        exec_timeout_ms: 120_000,
+        tool_result_chars: 10_000,
+    };
+
+    run(
+        &context,
+        "write_file",
+        json!({ "path": "fresh.txt", "content": "needle\n" }),
+    )
+    .await
+    .expect("write");
+
+    let outcome = run(&context, "read_file", json!({ "path": "fresh.txt" }))
+        .await
+        .expect("read");
+    assert!(matches!(outcome, AgentToolOutcome::Result(text) if text.contains("needle")));
+
+    let outcome = run(&context, "list_files", json!({})).await.expect("list");
+    assert!(matches!(outcome, AgentToolOutcome::Result(text) if text.contains("fresh.txt")));
+
+    let outcome = run(&context, "search_code", json!({ "pattern": "needle" }))
+        .await
+        .expect("search");
+    assert!(matches!(outcome, AgentToolOutcome::Result(text) if text.contains("fresh.txt")));
+
+    workspace.discard().await.expect("discard");
+}
+
+#[tokio::test]
+async fn rejects_paths_outside_the_worktree() {
+    let (_repo, _parent, workspace) = fixture().await;
+    let context = AgentToolContext {
+        workspace: &workspace,
+        sandbox: None,
+        exec_timeout_ms: 120_000,
+        tool_result_chars: 10_000,
+    };
+
+    let error = run(
+        &context,
+        "write_file",
+        json!({ "path": "../evil.txt", "content": "x" }),
+    )
+    .await
+    .expect_err("outside path");
+    assert!(error.to_string().contains("outside"));
+
+    #[cfg(unix)]
+    {
+        let outside = tempfile::tempdir().expect("outside");
+        std::os::unix::fs::symlink(outside.path(), workspace.root.join("escape")).expect("symlink");
+        let error = run(
+            &context,
+            "write_file",
+            json!({ "path": "escape/evil.txt", "content": "x" }),
+        )
+        .await
+        .expect_err("symlink escape");
+        assert!(error.to_string().contains("outside"));
+        assert!(!outside.path().join("evil.txt").exists());
+    }
+
+    workspace.discard().await.expect("discard");
+}
+
+#[tokio::test]
+async fn edit_requires_a_unique_match() {
+    let (_repo, _parent, workspace) = fixture().await;
+    let context = AgentToolContext {
+        workspace: &workspace,
+        sandbox: None,
+        exec_timeout_ms: 120_000,
+        tool_result_chars: 10_000,
+    };
+
+    run(
+        &context,
+        "write_file",
+        json!({ "path": "dup.txt", "content": "aa\naa\n" }),
+    )
+    .await
+    .expect("write");
+
+    let outcome = run(
+        &context,
+        "edit_file",
+        json!({ "path": "dup.txt", "old_string": "aa", "new_string": "bb" }),
+    )
+    .await
+    .expect("edit");
+    assert!(matches!(outcome, AgentToolOutcome::Result(text) if text.contains("matches 2 times")));
+
+    workspace.discard().await.expect("discard");
+}
+
+#[tokio::test]
+async fn todo_ask_and_finish_are_control_outcomes() {
+    let (_repo, _parent, workspace) = fixture().await;
+    let context = AgentToolContext {
+        workspace: &workspace,
+        sandbox: None,
+        exec_timeout_ms: 120_000,
+        tool_result_chars: 10_000,
+    };
+
+    let outcome = run(
+        &context,
+        "todo_write",
+        json!({ "items": [
+                { "text": "a", "status": "pending" },
+                { "text": "b", "status": "in_progress" },
+                { "text": "c", "status": "done" }
+            ] }),
+    )
+    .await
+    .expect("todo");
+    assert!(matches!(outcome, AgentToolOutcome::UpdateTodos(items) if items.len() == 3));
+
+    let outcome = run(
+        &context,
+        "ask_user",
+        json!({ "question": "pick", "options": [{ "label": "a" }, { "label": "b" }] }),
+    )
+    .await
+    .expect("ask");
+    assert!(matches!(outcome, AgentToolOutcome::AskUser(request) if request.options.len() == 2));
+
+    let error = run(
+        &context,
+        "ask_user",
+        json!({ "question": "pick", "options": [{ "label": "a" }] }),
+    )
+    .await
+    .expect_err("one option");
+    assert!(error.to_string().contains("2..=5"));
+
+    let outcome = run(&context, "finish", json!({ "summary": "done" }))
+        .await
+        .expect("finish");
+    assert!(matches!(outcome, AgentToolOutcome::Finish { summary } if summary == "done"));
+
+    workspace.discard().await.expect("discard");
+}
+
+#[tokio::test]
+async fn scratch_commit_commits_and_bash_degrades_without_sandbox() {
+    let (_repo, _parent, workspace) = fixture().await;
+    let context = AgentToolContext {
+        workspace: &workspace,
+        sandbox: None,
+        exec_timeout_ms: 120_000,
+        tool_result_chars: 10_000,
+    };
+
+    run(
+        &context,
+        "write_file",
+        json!({ "path": "file.txt", "content": "changed\n" }),
+    )
+    .await
+    .expect("write");
+    let outcome = run(&context, "scratch_commit", json!({ "message": "change" }))
+        .await
+        .expect("commit");
+    assert!(matches!(outcome, AgentToolOutcome::Result(text) if text.starts_with("committed ")));
+    assert_eq!(workspace.commits().await.expect("commits").len(), 1);
+
+    let outcome = run(&context, "bash", json!({ "command": "echo hi" }))
+        .await
+        .expect("bash");
+    assert!(matches!(outcome, AgentToolOutcome::Result(text) if text.contains("unavailable")));
+
+    workspace.discard().await.expect("discard");
+}
