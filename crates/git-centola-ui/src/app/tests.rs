@@ -66,7 +66,8 @@ fn app_with_workspace(workspace: Workspace) -> (CentolaApp, mpsc::Receiver<Comma
         diff_viewer: DiffViewer::default(),
         diff_view: DiffView::default(),
         dialogs: Dialogs::default(),
-        agent: AgentWindowState::default(),
+        coder: AgentWindowState::coder(),
+        reviewer: AgentWindowState::reviewer(),
         toasts: Toasts::default(),
         theme: Theme::default(),
         ai_available: true,
@@ -516,7 +517,7 @@ fn background_repo_open_attaches_without_switching_the_active_repository() {
 }
 
 #[test]
-fn review_with_ai_opens_the_agent_and_starts_commit_review() {
+fn review_with_ai_opens_the_reviewer_and_starts_commit_review() {
     let mut workspace = Workspace::default();
     workspace.open_path(PathBuf::from("/tmp/repo"));
     workspace.set_active(0);
@@ -535,7 +536,8 @@ fn review_with_ai_opens_the_agent_and_starts_commit_review() {
     );
 
     assert_eq!(app.state.selected_commit.as_deref(), Some("abc123"));
-    assert!(app.agent.open);
+    assert!(app.reviewer.open);
+    assert!(!app.coder.open);
     assert_eq!(
         commands.try_recv().expect("review command").command,
         Command::StartCommitReview {
@@ -548,24 +550,54 @@ fn review_with_ai_opens_the_agent_and_starts_commit_review() {
 }
 
 #[test]
-fn agent_toggle_opens_and_closes_the_agent_window() {
+fn session_toggles_open_and_close_each_window_independently() {
     let (mut app, _commands) = app_with_workspace(Workspace::default());
 
-    assert!(!app.agent.open);
-    app.toggle_agent();
-    assert!(app.agent.open);
-    app.toggle_agent();
-    assert!(!app.agent.open);
+    assert!(!app.coder.open);
+    assert!(!app.reviewer.open);
+    app.toggle_coder();
+    assert!(app.coder.open);
+    assert!(!app.reviewer.open);
+    app.toggle_reviewer();
+    assert!(app.coder.open);
+    assert!(app.reviewer.open);
+    app.toggle_coder();
+    assert!(!app.coder.open);
+    assert!(app.reviewer.open);
+    app.toggle_reviewer();
+    assert!(!app.reviewer.open);
 }
 
 #[test]
-fn agent_toggle_does_nothing_when_ai_is_disabled() {
+fn toolbar_shows_independent_coder_and_reviewer_buttons() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, _commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+    let mut harness = Harness::builder()
+        .with_size([900.0, 120.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.toolbar(ui), app);
+    harness.run();
+
+    assert!(harness.query_by_label("Centola Coder").is_some());
+    assert!(harness.query_by_label("Centola Reviewer").is_some());
+}
+
+#[test]
+fn agent_toggles_do_nothing_when_ai_is_disabled() {
     let (mut app, _commands) = app_with_workspace(Workspace::default());
     app.ai_available = false;
 
-    app.toggle_agent();
+    app.toggle_coder();
+    app.toggle_reviewer();
 
-    assert!(!app.agent.open);
+    assert!(!app.coder.open);
+    assert!(!app.reviewer.open);
 }
 
 #[test]
@@ -582,15 +614,16 @@ fn review_with_ai_is_ignored_when_ai_is_disabled() {
         &egui::Context::default(),
     );
 
-    assert!(!app.agent.open);
+    assert!(!app.reviewer.open);
     assert!(app.state.selected_commit.is_none());
     assert!(commands.try_recv().is_err());
 }
 
 #[test]
-fn disabling_ai_closes_the_agent_and_applies_to_the_app() {
+fn disabling_ai_closes_both_windows_and_applies_to_the_app() {
     let (mut app, _commands) = app_with_workspace(Workspace::default());
-    app.agent.open = true;
+    app.coder.open = true;
+    app.reviewer.open = true;
     app.dialogs.ai_conflict.open = true;
     let mut settings = Settings::default();
     settings.ai.enabled = false;
@@ -607,7 +640,8 @@ fn disabling_ai_closes_the_agent_and_applies_to_the_app() {
     app.drain_events(0.0);
 
     assert!(!app.ai_available);
-    assert!(!app.agent.open);
+    assert!(!app.coder.open);
+    assert!(!app.reviewer.open);
     assert!(!app.dialogs.ai_conflict.open);
 }
 
@@ -618,7 +652,7 @@ fn enabling_ai_without_a_configured_model_keeps_ai_actions_hidden() {
     workspace.set_active(0);
     let (mut app, mut commands) = app_with_workspace(workspace);
     app.state.repo = Some(repo("/tmp/repo", 7));
-    app.agent.open = true;
+    app.reviewer.open = true;
     let settings = Settings::default();
 
     app.event_tx
@@ -632,7 +666,7 @@ fn enabling_ai_without_a_configured_model_keeps_ai_actions_hidden() {
     app.drain_events(0.0);
 
     assert!(!app.ai_available);
-    assert!(!app.agent.open);
+    assert!(!app.reviewer.open);
 
     app.handle_graph_action(
         GraphAction::ReviewWithAi("abc123".to_owned()),
@@ -1153,23 +1187,24 @@ fn merge_request_changes_start_a_review_and_add_an_agent_session() {
         },
         pending,
     );
-    assert!(app.agent.open);
-    assert_eq!(app.agent.sessions.len(), 1);
-    assert_eq!(app.agent.sessions[0].repo, repo.id);
-    assert_eq!(app.agent.sessions[0].job_id(), Some("rev-1"));
+    assert!(app.reviewer.open);
+    assert!(!app.coder.open);
+    assert_eq!(app.reviewer.sessions.len(), 1);
+    assert_eq!(app.reviewer.sessions[0].repo, repo.id);
+    assert_eq!(app.reviewer.sessions[0].job_id(), Some("rev-1"));
 }
 
 #[test]
-fn closing_a_running_agent_tab_pauses_its_review() {
+fn closing_a_running_review_tab_pauses_its_review() {
     let (mut app, mut commands) = app_with_workspace(Workspace::default());
     let repo = RepoId(7);
-    app.agent.add_session(AgentSession::with_job(
+    app.reviewer.add_session(AgentSession::with_job(
         repo,
         sample_changes(7),
         sample_job("rev-1"),
     ));
 
-    app.close_agent_session(0);
+    app.close_reviewer_session(0);
 
     assert_eq!(
         commands.try_recv().expect("pause command").command,
@@ -1178,17 +1213,17 @@ fn closing_a_running_agent_tab_pauses_its_review() {
             job_id: "rev-1".to_owned(),
         }
     );
-    assert!(app.agent.sessions.is_empty());
+    assert!(app.reviewer.sessions.is_empty());
 }
 
 #[test]
 fn implementation_session_start_sends_start_agent_job() {
     let (mut app, mut commands) = app_with_workspace(Workspace::default());
     let repo = RepoId(7);
-    app.agent.add_agent_session(repo, None);
-    let key = app.agent.sessions[0].id;
+    app.coder.add_agent_session(repo, None);
+    let key = app.coder.sessions[0].id;
 
-    app.handle_agent_response(
+    app.handle_coder_response(
         &egui::Context::default(),
         AgentWindowResponse {
             coding_actions: vec![(
@@ -1202,6 +1237,8 @@ fn implementation_session_start_sends_start_agent_job() {
         },
     );
 
+    assert!(app.coder.open);
+    assert!(!app.reviewer.open);
     assert_eq!(
         commands.try_recv().expect("start command").command,
         Command::StartAgentJob {
@@ -1234,7 +1271,7 @@ fn fix_with_ai_launches_an_agent_session() {
         discussion_id: None,
         error: None,
     };
-    app.agent.add_session(AgentSession::with_job(
+    app.reviewer.add_session(AgentSession::with_job(
         repo,
         sample_changes(7),
         sample_job("rev-1"),
@@ -1262,8 +1299,10 @@ fn fix_with_ai_launches_an_agent_session() {
     assert_eq!(base_ref, Some("b".repeat(40)));
     assert!(task.contains("Check this"));
 
-    assert_eq!(app.agent.sessions.len(), 2);
-    let agent = app.agent.sessions[1]
+    assert_eq!(app.reviewer.sessions.len(), 1);
+    assert_eq!(app.coder.sessions.len(), 1);
+    assert!(app.coder.open);
+    let agent = app.coder.sessions[0]
         .agent
         .as_ref()
         .expect("implementation session");
@@ -1273,11 +1312,11 @@ fn fix_with_ai_launches_an_agent_session() {
 }
 
 #[test]
-fn agent_results_route_to_axente_implementation_sessions() {
+fn agent_results_route_to_coder_sessions() {
     let (mut app, _commands) = app_with_workspace(Workspace::default());
     let repo = RepoId(7);
-    app.agent.add_agent_session(repo, None);
-    let key = app.agent.sessions[0].id;
+    app.coder.add_agent_session(repo, None);
+    let key = app.coder.sessions[0].id;
     let job = sample_agent_job("agent-1", git_centola_types::AgentJobState::Running);
 
     app.route_review_event(
@@ -1293,7 +1332,7 @@ fn agent_results_route_to_axente_implementation_sessions() {
         }),
     );
 
-    let agent = app.agent.sessions[0].agent.as_ref().expect("agent state");
+    let agent = app.coder.sessions[0].agent.as_ref().expect("agent state");
     assert_eq!(agent.selected.as_deref(), Some("agent-1"));
     assert_eq!(agent.jobs, vec![job]);
 }
@@ -1302,14 +1341,14 @@ fn agent_results_route_to_axente_implementation_sessions() {
 fn agent_status_updates_an_open_model_log_with_function_calls() {
     let (mut app, _commands) = app_with_workspace(Workspace::default());
     let repo = RepoId(7);
-    let key = app.agent.add_agent_session(
+    let key = app.coder.add_agent_session(
         repo,
         Some(sample_agent_job(
             "agent-1",
             git_centola_types::AgentJobState::Running,
         )),
     );
-    let started = app.agent.sessions[0]
+    let started = app.coder.sessions[0]
         .agent
         .as_ref()
         .expect("agent state")
@@ -1352,7 +1391,7 @@ fn agent_status_updates_an_open_model_log_with_function_calls() {
 fn polling_running_jobs_refreshes_agent_tool_traces_outside_the_active_tab() {
     let (mut app, mut commands) = app_with_workspace(Workspace::default());
     let repo = RepoId(7);
-    let key = app.agent.add_agent_session(
+    let key = app.coder.add_agent_session(
         repo,
         Some(sample_agent_job(
             "agent-1",
@@ -1394,7 +1433,7 @@ fn polling_running_jobs_refreshes_agent_tool_traces_outside_the_active_tab() {
 fn agent_session_list_splits_into_one_tab_per_job() {
     let (mut app, _commands) = app_with_workspace(Workspace::default());
     let repo = RepoId(7);
-    let draft = app.agent.add_agent_session(repo, None);
+    let draft = app.coder.add_agent_session(repo, None);
     let jobs = vec![
         sample_agent_job("agent-1", git_centola_types::AgentJobState::Running),
         sample_agent_job(
@@ -1421,10 +1460,10 @@ fn agent_session_list_splits_into_one_tab_per_job() {
         }),
     );
 
-    assert_eq!(app.agent.sessions.len(), 2);
-    assert_eq!(app.agent.session_order().len(), 2);
-    assert_eq!(app.agent.index_of_key(draft), Some(0));
-    for (session, job) in app.agent.sessions.iter().zip(&jobs) {
+    assert_eq!(app.coder.sessions.len(), 2);
+    assert_eq!(app.coder.session_order().len(), 2);
+    assert_eq!(app.coder.index_of_key(draft), Some(0));
+    for (session, job) in app.coder.sessions.iter().zip(&jobs) {
         let agent = session.agent.as_ref().expect("agent state");
         assert_eq!(agent.jobs, vec![job.clone()]);
     }
@@ -1458,15 +1497,15 @@ fn auto_loaded_agent_jobs_become_tabs() {
         }),
     );
 
-    assert_eq!(app.agent.sessions.len(), 2);
-    assert_eq!(app.agent.session_order().len(), 2);
+    assert_eq!(app.coder.sessions.len(), 2);
+    assert_eq!(app.coder.session_order().len(), 2);
 }
 
 #[test]
 fn discarding_an_agent_job_closes_its_tab() {
     let (mut app, _commands) = app_with_workspace(Workspace::default());
     let repo = RepoId(7);
-    let key = app.agent.add_agent_session(
+    let key = app.coder.add_agent_session(
         repo,
         Some(sample_agent_job(
             "agent-1",
@@ -1490,21 +1529,21 @@ fn discarding_an_agent_job_closes_its_tab() {
         }),
     );
 
-    assert!(app.agent.sessions.is_empty());
+    assert!(app.coder.sessions.is_empty());
 }
 
 #[test]
 fn closing_a_running_implementation_tab_pauses_its_job() {
     let (mut app, mut commands) = app_with_workspace(Workspace::default());
     let repo = RepoId(7);
-    app.agent.add_agent_session(repo, None);
+    app.coder.add_agent_session(repo, None);
     let job = sample_agent_job("agent-1", git_centola_types::AgentJobState::Running);
-    if let Some(agent) = app.agent.sessions[0].agent.as_mut() {
+    if let Some(agent) = app.coder.sessions[0].agent.as_mut() {
         agent.jobs = vec![job];
         agent.selected = Some("agent-1".to_owned());
     }
 
-    app.close_agent_session(0);
+    app.close_coder_session(0);
 
     assert_eq!(
         commands.try_recv().expect("pause command").command,
@@ -1513,7 +1552,7 @@ fn closing_a_running_implementation_tab_pauses_its_job() {
             job_id: "agent-1".to_owned(),
         }
     );
-    assert!(app.agent.sessions.is_empty());
+    assert!(app.coder.sessions.is_empty());
 }
 
 #[test]
@@ -1521,7 +1560,7 @@ fn restoring_sessions_requests_the_unified_saved_list() {
     let (mut app, mut commands) = app_with_workspace(Workspace::default());
     let repo = RepoId(7);
 
-    app.handle_agent_response(
+    app.handle_reviewer_response(
         &egui::Context::default(),
         AgentWindowResponse {
             refresh_sessions: true,
@@ -1537,10 +1576,10 @@ fn restoring_sessions_requests_the_unified_saved_list() {
 }
 
 #[test]
-fn agent_session_list_fills_the_restore_dialog() {
+fn coder_session_list_fills_the_restore_dialog() {
     let (mut app, _commands) = app_with_workspace(Workspace::default());
     let repo = RepoId(7);
-    app.agent.saved_repo = Some(repo);
+    app.coder.saved_repo = Some(repo);
     let job = sample_agent_job(
         "agent-1",
         git_centola_types::AgentJobState::Done {
@@ -1566,14 +1605,17 @@ fn agent_session_list_fills_the_restore_dialog() {
             },
         },
         Some(PendingRequest {
-            target: Some(PendingTarget::SavedSessions { repo }),
+            target: Some(PendingTarget::SavedSessions {
+                repo,
+                kind: AgentWindowKind::Coder,
+            }),
             repo: Some(repo),
             kind: CommandKind::ListSavedSessions,
             label: None,
         }),
     );
 
-    assert_eq!(app.agent.saved_sessions, vec![summary]);
+    assert_eq!(app.coder.saved_sessions, vec![summary]);
 }
 
 #[test]
@@ -1647,21 +1689,24 @@ fn restored_agent_sessions_keep_their_order_and_do_not_open_the_window() {
     }
 
     let ids: Vec<_> = app
-        .agent
+        .reviewer
         .sessions
         .iter()
         .map(|session| session.job_id().expect("job id"))
         .collect();
     assert_eq!(ids, ["first", "second"]);
     assert_eq!(
-        app.agent
+        app.reviewer
             .active
-            .and_then(|index| app.agent.sessions.get(index))
+            .and_then(|index| app.reviewer.sessions.get(index))
             .and_then(|session| session.job_id()),
         Some("first")
     );
-    assert!(!app.agent.open);
-    assert_eq!(app.agent.sessions[0].repo_path, PathBuf::from("/tmp/repo"));
+    assert!(!app.reviewer.open);
+    assert_eq!(
+        app.reviewer.sessions[0].repo_path,
+        PathBuf::from("/tmp/repo")
+    );
 }
 
 #[test]

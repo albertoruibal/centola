@@ -497,7 +497,7 @@ fn the_dock_add_button_opens_the_saved_sessions_dialog() {
 
 #[test]
 fn dock_new_session_menu_adds_an_implementation_session() {
-    let mut window = AgentWindowState::default();
+    let mut window = AgentWindowState::coder();
     window.add_session(AgentSession::with_job(
         RepoId(1),
         changes(),
@@ -552,7 +552,7 @@ fn agent_job(id: &str, state: AgentJobState) -> AgentJob {
 
 #[test]
 fn new_session_menu_adds_an_implementation_session() {
-    let mut window = AgentWindowState::default();
+    let mut window = AgentWindowState::coder();
     window.open = true;
     let mut harness = Harness::builder()
         .with_size([1000.0, 700.0])
@@ -605,7 +605,7 @@ fn new_session_menu_adds_an_implementation_session() {
 
 #[test]
 fn implementation_session_start_emits_a_coding_agent_action() {
-    let mut window = AgentWindowState::default();
+    let mut window = AgentWindowState::coder();
     window.open = true;
     let mut harness = Harness::builder()
         .with_size([1000.0, 700.0])
@@ -647,7 +647,7 @@ fn implementation_session_start_emits_a_coding_agent_action() {
 
 #[test]
 fn draft_composer_lets_you_choose_the_repository() {
-    let mut window = AgentWindowState::default();
+    let mut window = AgentWindowState::coder();
     window.open_repos = vec![repo_info(1, "one"), repo_info(2, "two")];
     window.add_agent_session(RepoId(1), None);
     let mut harness = Harness::builder()
@@ -672,7 +672,7 @@ fn draft_composer_lets_you_choose_the_repository() {
 
 #[test]
 fn saved_agent_sessions_can_be_restored() {
-    let mut window = AgentWindowState::default();
+    let mut window = AgentWindowState::coder();
     window.open = true;
     window.saved_open = true;
     window.saved_repo = Some(RepoId(1));
@@ -728,7 +728,7 @@ fn saved_agent_sessions_show_their_time() {
         },
     );
     job.llm_duration_ms = 65_000;
-    let mut window = AgentWindowState::default();
+    let mut window = AgentWindowState::coder();
     window.open = true;
     window.saved_open = true;
     window.saved_repo = Some(RepoId(1));
@@ -780,7 +780,7 @@ fn saved_sessions_dialog_fits_small_windows_and_exposes_close_button() {
 
     let modal = harness
         .ctx
-        .memory(|memory| memory.area_rect(egui::Id::unique("agent-saved-sessions")))
+        .memory(|memory| memory.area_rect(egui::Id::unique(("centola-saved-sessions", "reviewer"))))
         .expect("saved sessions modal");
     assert!(
         modal.left() >= 0.0 && modal.right() <= 960.0,
@@ -842,7 +842,7 @@ fn saved_sessions_table_fills_the_dialog_and_clips_long_titles() {
 
     let modal = harness
         .ctx
-        .memory(|memory| memory.area_rect(egui::Id::unique("agent-saved-sessions")))
+        .memory(|memory| memory.area_rect(egui::Id::unique(("centola-saved-sessions", "reviewer"))))
         .expect("saved sessions modal");
     let delete = harness.get_by_label("Delete").rect();
     let title = harness.query_by_label(title).expect("title cell").rect();
@@ -948,7 +948,7 @@ fn review_comments_offer_fix_with_ai() {
 fn agent_window_rect(harness: &Harness<'_, (AgentWindowState, DiffViewer)>) -> egui::Rect {
     harness
         .ctx
-        .memory(|memory| memory.area_rect(egui::Id::unique("centola-agent")))
+        .memory(|memory| memory.area_rect(egui::Id::unique(("centola-session-window", "reviewer"))))
         .expect("agent window")
 }
 
@@ -1001,7 +1001,7 @@ fn dragging_a_file_name_does_not_move_the_agent_window() {
 fn dragging_the_agent_header_moves_the_window() {
     let mut harness = agent_window_harness();
     let before = agent_window_rect(&harness);
-    let start = harness.get_by_label("Axente Centola").rect().center();
+    let start = harness.get_by_label("Centola Reviewer").rect().center();
     let end = start + egui::vec2(60.0, 40.0);
     harness.hover_at(start);
     harness.step();
@@ -1043,7 +1043,7 @@ fn regression_double_click_at<State>(harness: &mut Harness<'_, State>, pos: egui
 fn agent_window_maximizes_and_restores_on_title_bar_double_click() {
     let mut harness = agent_window_harness();
     let before = agent_window_rect(&harness);
-    let title = harness.get_by_label("Axente Centola").rect().center();
+    let title = harness.get_by_label("Centola Reviewer").rect().center();
     regression_double_click_at(&mut harness, title);
 
     let content = harness.ctx.content_rect();
@@ -1060,7 +1060,7 @@ fn agent_window_maximizes_and_restores_on_title_bar_double_click() {
         "agent window did not fill the content area: content={content:?} maximized={maximized:?}"
     );
 
-    let title = harness.get_by_label("Axente Centola").rect().center();
+    let title = harness.get_by_label("Centola Reviewer").rect().center();
     regression_double_click_at(&mut harness, title);
     let restored = agent_window_rect(&harness);
     assert!(

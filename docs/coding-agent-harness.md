@@ -780,7 +780,7 @@ through `bash`.
   "needs answer" badge; on Paused show "Resume" driven by the status
   `resumable` flag (checkpoint + worktree exist) plus reason; on
   Paused/Failed show "discard worktree".
-- UI (git-centola-ui, egui): agent tasks live in the Axente Centola window,
+- UI (git-centola-ui, egui): agent tasks live in the Centola Coder window,
   one tab per job; the repo sidebar "Agent" panel was removed. A draft tab
   shows the task mode selector (Fix/Feature/Tests/Refactor) + task
   multiline input → start; live log (reuse the review model log widget,

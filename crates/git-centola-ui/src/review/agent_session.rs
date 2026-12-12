@@ -311,7 +311,7 @@ impl AgentSession {
         }
     }
 
-    /// Render the review actions for the Axente window footer.
+    /// Render the review actions for the Centola Reviewer window footer.
     ///
     /// Must be called from a right-to-left layout so the buttons line up with
     /// the dialog's bottom-right edge.

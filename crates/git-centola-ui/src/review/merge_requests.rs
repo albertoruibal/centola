@@ -363,7 +363,7 @@ impl MergeRequestsState {
                                 && ui
                                     .add(
                                         egui::Button::new((
-                                            crate::icons::agent_icon(16.0),
+                                            crate::icons::reviewer_icon(16.0),
                                             "Review with AI",
                                         ))
                                         .gap(6.0),

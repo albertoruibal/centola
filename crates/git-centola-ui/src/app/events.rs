@@ -1,6 +1,20 @@
 use super::*;
 
 impl CentolaApp {
+    pub(in crate::app) fn window(&self, kind: AgentWindowKind) -> &AgentWindowState {
+        match kind {
+            AgentWindowKind::Coder => &self.coder,
+            AgentWindowKind::Reviewer => &self.reviewer,
+        }
+    }
+
+    pub(in crate::app) fn window_mut(&mut self, kind: AgentWindowKind) -> &mut AgentWindowState {
+        match kind {
+            AgentWindowKind::Coder => &mut self.coder,
+            AgentWindowKind::Reviewer => &mut self.reviewer,
+        }
+    }
+
     pub(in crate::app) fn poll_activity(&mut self, ui: &egui::Ui) {
         let now = ui.input(|input| input.time);
         if now - self.last_activity_poll >= ACTIVITY_POLL_SECONDS {
@@ -163,9 +177,9 @@ impl CentolaApp {
         result: &git_centola_types::CommandResult,
     ) -> bool {
         if let Some(PendingTarget::AgentSession { session_id }) = target
-            && let Some(index) = self.agent.session_index(session_id)
+            && let Some(index) = self.reviewer.session_index(session_id)
         {
-            self.agent.sessions[index].handle_result(result);
+            self.reviewer.sessions[index].handle_result(result);
             return true;
         }
         false
@@ -188,22 +202,22 @@ impl CentolaApp {
                 }
             }
             PendingTarget::AgentStart { .. } | PendingTarget::AgentNewSession { .. } => {
-                self.agent.open = true;
+                self.reviewer.open = true;
             }
             PendingTarget::AgentWindowCoding { key } => {
-                if let Some(index) = self.agent.index_of_key(key)
-                    && let Some(agent) = self.agent.sessions[index].agent.as_mut()
+                if let Some(index) = self.coder.index_of_key(key)
+                    && let Some(agent) = self.coder.sessions[index].agent.as_mut()
                 {
                     agent.status = message.to_owned();
                     agent.starting = false;
                 }
             }
-            PendingTarget::SavedSessions { .. } => {
-                self.agent.saved_status = message.to_owned();
+            PendingTarget::SavedSessions { kind, .. } => {
+                self.window_mut(kind).saved_status = message.to_owned();
             }
             PendingTarget::AgentSession { session_id } => {
-                if let Some(index) = self.agent.session_index(&session_id) {
-                    self.agent.sessions[index].status = message.to_owned();
+                if let Some(index) = self.reviewer.session_index(&session_id) {
+                    self.reviewer.sessions[index].status = message.to_owned();
                 }
             }
             _ => {}
@@ -222,7 +236,7 @@ impl CentolaApp {
                 self.dialogs.review_log.sync_agent_job(job);
             }
             R::AgentLog { prompt } => {
-                let job_id = self.agent.sessions[index]
+                let job_id = self.coder.sessions[index]
                     .agent
                     .as_ref()
                     .and_then(|agent| agent.selected_job())
@@ -252,20 +266,15 @@ impl CentolaApp {
         if let R::AgentSessions { sessions } = result {
             match target.as_ref() {
                 Some(PendingTarget::AgentCodingList { repo }) => {
-                    if self.agent.sync_agent_jobs(*repo, sessions, None) {
-                        self.persist_workspace();
-                    }
+                    let _ = self.coder.sync_agent_jobs(*repo, sessions, None);
                     return;
                 }
                 Some(PendingTarget::AgentWindowCoding { key }) => {
-                    if let Some(index) = self.agent.index_of_key(*key) {
-                        let repo = self.agent.sessions[index].repo;
-                        let changed = self.agent.sync_agent_jobs(repo, sessions, Some(*key));
-                        if let Some(agent) = self.agent.sessions[index].agent.as_mut() {
+                    if let Some(index) = self.coder.index_of_key(*key) {
+                        let repo = self.coder.sessions[index].repo;
+                        let _ = self.coder.sync_agent_jobs(repo, sessions, Some(*key));
+                        if let Some(agent) = self.coder.sessions[index].agent.as_mut() {
                             agent.loaded = true;
-                        }
-                        if changed {
-                            self.persist_workspace();
                         }
                     }
                     return;
@@ -275,26 +284,25 @@ impl CentolaApp {
         }
 
         if let Some(PendingTarget::AgentWindowCoding { key }) = target.as_ref()
-            && let Some(index) = self.agent.index_of_key(*key)
+            && let Some(index) = self.coder.index_of_key(*key)
         {
             let close = matches!(result, R::AgentDiscarded { .. } | R::AgentMerged { .. });
-            let applied = self.agent.sessions[index]
+            let applied = self.coder.sessions[index]
                 .agent
                 .as_mut()
                 .is_some_and(|agent| agent.apply_result(result));
             if applied {
                 self.sync_open_agent_log(index, result);
                 if close {
-                    self.agent.remove_session(index);
-                    self.persist_workspace();
+                    self.coder.remove_session(index);
                 }
                 return;
             }
         }
 
         if let R::ReviewStatus { job } | R::ReviewResumed { job } = result {
-            if let Some(index) = self.agent.session_index(&job.id) {
-                self.agent.sessions[index].handle_result(result);
+            if let Some(index) = self.reviewer.session_index(&job.id) {
+                self.reviewer.sessions[index].handle_result(result);
             }
             return;
         }
@@ -306,7 +314,7 @@ impl CentolaApp {
                     if let Some(path) = self.repo_path_for(*repo) {
                         session.repo_path = path;
                     }
-                    self.agent.add_session(session);
+                    self.reviewer.add_session(session);
                     self.persist_workspace();
                 }
             }
@@ -316,7 +324,7 @@ impl CentolaApp {
                     if let Some(path) = self.repo_path_for(*repo) {
                         session.repo_path = path;
                     }
-                    self.agent.add_session(session);
+                    self.reviewer.add_session(session);
                     self.persist_workspace();
                 }
             }
@@ -326,14 +334,14 @@ impl CentolaApp {
                     if let Some(path) = self.repo_path_for(*repo) {
                         session.repo_path = path;
                     }
-                    if let Some(index) = self.agent.session_index(&view.session.id) {
-                        let key = self.agent.sessions[index].id;
+                    if let Some(index) = self.reviewer.session_index(&view.session.id) {
+                        let key = self.reviewer.sessions[index].id;
                         session.id = key;
-                        self.agent.sessions[index] = session;
-                        self.agent.set_active_index(index);
-                        self.agent.open = true;
+                        self.reviewer.sessions[index] = session;
+                        self.reviewer.set_active_index(index);
+                        self.reviewer.open = true;
                     } else {
-                        self.agent.add_session(session);
+                        self.reviewer.add_session(session);
                     }
                     self.persist_workspace();
                 }
@@ -353,9 +361,9 @@ impl CentolaApp {
                     session.panel = *panel;
                     session.show_hidden_comments = *show_hidden_comments;
                     session.status = format!("restored session {}", view.session.id);
-                    let key = self.agent.insert_session_at(*position, session);
+                    let key = self.reviewer.insert_session_at(*position, session);
                     if *active {
-                        self.agent.set_active_key(key);
+                        self.reviewer.set_active_key(key);
                     }
                     self.persist_workspace();
                 }
@@ -370,31 +378,38 @@ impl CentolaApp {
             }
             R::AgentSessions { .. } => {}
             R::SavedSessions { sessions } => {
-                if let Some(PendingTarget::SavedSessions { repo }) = target.as_ref()
+                if let Some(PendingTarget::SavedSessions { repo, kind }) = target.as_ref()
                     && self
-                        .agent
+                        .window(*kind)
                         .saved_repo
                         .is_none_or(|selected| selected == *repo)
                 {
-                    self.agent.saved_repo = Some(*repo);
-                    self.agent.saved_sessions = sessions.clone();
-                    self.agent.saved_status = format!("{} saved session(s)", sessions.len());
+                    let filtered: Vec<_> = sessions
+                        .iter()
+                        .filter(|session| session_matches_window(session.kind, *kind))
+                        .cloned()
+                        .collect();
+                    let window = self.window_mut(*kind);
+                    window.saved_repo = Some(*repo);
+                    window.saved_status = format!("{} saved session(s)", filtered.len());
+                    window.saved_sessions = filtered;
                 }
             }
             R::SavedSessionDeleted { id, deleted } => {
-                if let Some(PendingTarget::SavedSessions { repo }) = target.as_ref()
+                if let Some(PendingTarget::SavedSessions { repo, kind }) = target.as_ref()
                     && self
-                        .agent
+                        .window(*kind)
                         .saved_repo
                         .is_none_or(|selected| selected == *repo)
                 {
-                    let pending = self.agent.pending_delete.take();
+                    let window = self.window_mut(*kind);
+                    let pending = window.pending_delete.take();
                     if *deleted {
                         let id = pending.as_deref().unwrap_or(id.as_str());
-                        self.agent.saved_sessions.retain(|session| session.id != id);
-                        self.agent.saved_status = "deleted saved session".to_owned();
+                        window.saved_sessions.retain(|session| session.id != id);
+                        window.saved_status = "deleted saved session".to_owned();
                     } else {
-                        self.agent.saved_status = "could not delete saved session".to_owned();
+                        window.saved_status = "could not delete saved session".to_owned();
                     }
                 }
             }
@@ -481,10 +496,10 @@ impl CentolaApp {
     /// Refresh every live review and coding-agent job, not only the tabs that
     /// happen to be drawn. An open model log for an agent job must keep
     /// receiving `AgentStatus` so its tool-call trace fills in even when the
-    /// Axente window is closed or another tab is active.
+    /// Centola Coder window is closed or another tab is active.
     pub(in crate::app) fn poll_running_jobs(&mut self) {
         let polls: Vec<(RepoId, String)> = self
-            .agent
+            .reviewer
             .sessions
             .iter()
             .filter_map(|session| {
@@ -503,7 +518,7 @@ impl CentolaApp {
             );
         }
         let agent_polls: Vec<(RepoId, AgentKey, String)> = self
-            .agent
+            .coder
             .sessions
             .iter()
             .filter_map(|session| {

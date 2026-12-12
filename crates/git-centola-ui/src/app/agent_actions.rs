@@ -1,16 +1,59 @@
 use super::*;
 
 impl CentolaApp {
-    pub(in crate::app) fn handle_agent_response(
+    pub(in crate::app) fn handle_reviewer_response(
         &mut self,
         ctx: &egui::Context,
         response: AgentWindowResponse,
     ) {
-        let active_repo = self.repo_id();
         let sessions_repo = response
             .sessions_repo
-            .or(self.agent.saved_repo)
-            .or(active_repo);
+            .or(self.reviewer.saved_repo)
+            .or_else(|| self.repo_id());
+        if response.refresh_sessions
+            && let Some(repo) = sessions_repo
+        {
+            self.send_with(
+                Command::ListSavedSessions { repo },
+                Some(PendingTarget::SavedSessions {
+                    repo,
+                    kind: AgentWindowKind::Reviewer,
+                }),
+            );
+        }
+        if let Some(session) = response.open_saved_session
+            && let Some(repo) = sessions_repo
+        {
+            self.open_saved_session(repo, session);
+        }
+        if let Some(session) = response.delete_saved_session
+            && let Some(repo) = sessions_repo
+        {
+            self.delete_saved_session(session, repo);
+        }
+        let changed = response.changed;
+        for (index, action) in response.session_actions {
+            self.handle_agent_action(ctx, index, action);
+        }
+        for key in response.close_sessions {
+            if let Some(index) = self.reviewer.index_of_key(key) {
+                self.close_reviewer_session(index);
+            }
+        }
+        if changed {
+            self.persist_workspace();
+        }
+    }
+
+    pub(in crate::app) fn handle_coder_response(
+        &mut self,
+        _ctx: &egui::Context,
+        response: AgentWindowResponse,
+    ) {
+        let sessions_repo = response
+            .sessions_repo
+            .or(self.coder.saved_repo)
+            .or_else(|| self.repo_id());
         if let Some(repo) = response.load_agent_jobs {
             self.send_with(
                 Command::ListAgentSessions { repo },
@@ -22,74 +65,27 @@ impl CentolaApp {
         {
             self.send_with(
                 Command::ListSavedSessions { repo },
-                Some(PendingTarget::SavedSessions { repo }),
+                Some(PendingTarget::SavedSessions {
+                    repo,
+                    kind: AgentWindowKind::Coder,
+                }),
             );
         }
         if let Some(session) = response.open_saved_session
             && let Some(repo) = sessions_repo
         {
-            match session.kind {
-                SessionKind::Review => {
-                    self.send_with(
-                        Command::LoadReviewSession {
-                            repo,
-                            session_id: session.id,
-                        },
-                        Some(PendingTarget::AgentNewSession { repo }),
-                    );
-                }
-                SessionKind::Agent => {
-                    if let Some(job) = session.agent {
-                        self.agent.add_agent_session(repo, Some(job));
-                        self.agent.saved_open = false;
-                        self.persist_workspace();
-                    }
-                }
-            }
+            self.open_saved_session(repo, session);
         }
         if let Some(session) = response.delete_saved_session
             && let Some(repo) = sessions_repo
         {
-            match session.kind {
-                SessionKind::Review => {
-                    self.send_with(
-                        Command::DeleteSavedSession {
-                            repo,
-                            id: session.id,
-                        },
-                        Some(PendingTarget::SavedSessions { repo }),
-                    );
-                }
-                SessionKind::Agent => {
-                    self.dialogs.confirm.ask(
-                        "Delete agent session",
-                        format!(
-                            "Delete {} and discard its scratch worktree and branch?",
-                            session.id
-                        ),
-                        "Delete",
-                        true,
-                        Some(
-                            "The saved session and any unmerged agent work will be removed."
-                                .to_owned(),
-                        ),
-                        ConfirmIntent::DeleteSavedSession {
-                            repo,
-                            id: session.id,
-                        },
-                    );
-                }
-            }
-        }
-        let changed = response.changed;
-        for (index, action) in response.session_actions {
-            self.handle_agent_action(ctx, index, action);
+            self.delete_saved_session(session, repo);
         }
         for (key, action) in response.coding_actions {
-            let Some(index) = self.agent.index_of_key(key) else {
+            let Some(index) = self.coder.index_of_key(key) else {
                 continue;
             };
-            let repo = self.agent.sessions[index].repo;
+            let repo = self.coder.sessions[index].repo;
             let command = match action {
                 CodingAgentAction::Start { mode, task } => Command::StartAgentJob {
                     repo,
@@ -156,12 +152,65 @@ impl CentolaApp {
             self.send_with(command, Some(PendingTarget::AgentWindowCoding { key }));
         }
         for key in response.close_sessions {
-            if let Some(index) = self.agent.index_of_key(key) {
-                self.close_agent_session(index);
+            if let Some(index) = self.coder.index_of_key(key) {
+                self.close_coder_session(index);
             }
         }
-        if changed {
-            self.persist_workspace();
+    }
+
+    fn open_saved_session(&mut self, repo: RepoId, session: git_centola_types::SessionSummary) {
+        match session.kind {
+            SessionKind::Review => {
+                self.send_with(
+                    Command::LoadReviewSession {
+                        repo,
+                        session_id: session.id,
+                    },
+                    Some(PendingTarget::AgentNewSession { repo }),
+                );
+            }
+            SessionKind::Agent => {
+                if let Some(job) = session.agent {
+                    self.coder.add_agent_session(repo, Some(job));
+                    self.coder.saved_open = false;
+                }
+            }
+        }
+    }
+
+    fn delete_saved_session(&mut self, session: git_centola_types::SessionSummary, repo: RepoId) {
+        match session.kind {
+            SessionKind::Review => {
+                self.send_with(
+                    Command::DeleteSavedSession {
+                        repo,
+                        id: session.id,
+                    },
+                    Some(PendingTarget::SavedSessions {
+                        repo,
+                        kind: AgentWindowKind::Reviewer,
+                    }),
+                );
+            }
+            SessionKind::Agent => {
+                self.dialogs.confirm.ask(
+                    "Delete agent session",
+                    format!(
+                        "Delete {} and discard its scratch worktree and branch?",
+                        session.id
+                    ),
+                    "Delete",
+                    true,
+                    Some(
+                        "The saved session and any unmerged agent work will be removed.".to_owned(),
+                    ),
+                    ConfirmIntent::DeleteSavedSession {
+                        repo,
+                        id: session.id,
+                        window: AgentWindowKind::Coder,
+                    },
+                );
+            }
         }
     }
 
@@ -171,7 +220,7 @@ impl CentolaApp {
         index: usize,
         action: ReviewAction,
     ) {
-        let Some(session) = self.agent.sessions.get(index) else {
+        let Some(session) = self.reviewer.sessions.get(index) else {
             return;
         };
         let repo = session.repo;
@@ -253,15 +302,15 @@ impl CentolaApp {
                 );
             }
             ReviewAction::FixWithAi { comment } => {
-                let Some(session) = self.agent.sessions.get(index) else {
+                let Some(session) = self.reviewer.sessions.get(index) else {
                     return;
                 };
                 let repo = session.repo;
                 let task = session.fix_task(&comment);
                 let base_ref = session.reviewed_ref();
-                let key = self.agent.add_agent_session(repo, None);
-                if let Some(new_index) = self.agent.index_of_key(key)
-                    && let Some(agent) = self.agent.sessions[new_index].agent.as_mut()
+                let key = self.coder.add_agent_session(repo, None);
+                if let Some(new_index) = self.coder.index_of_key(key)
+                    && let Some(agent) = self.coder.sessions[new_index].agent.as_mut()
                 {
                     agent.mode = git_centola_types::AgentTaskMode::Fix;
                     agent.task = task.clone();
@@ -285,18 +334,12 @@ impl CentolaApp {
         }
     }
 
-    pub(in crate::app) fn close_agent_session(&mut self, index: usize) {
-        let Some(session) = self.agent.sessions.get(index) else {
+    pub(in crate::app) fn close_reviewer_session(&mut self, index: usize) {
+        let Some(session) = self.reviewer.sessions.get(index) else {
             return;
         };
         let repo = session.repo;
-        let key = session.id;
-        let review_job = session.running_job_id().map(str::to_owned);
-        let coding_job = session
-            .agent
-            .as_ref()
-            .and_then(|agent| agent.running_job_id().map(str::to_owned));
-        if let Some(job_id) = review_job {
+        if let Some(job_id) = session.running_job_id().map(str::to_owned) {
             self.send_with(
                 Command::PauseReview {
                     repo,
@@ -305,6 +348,20 @@ impl CentolaApp {
                 Some(PendingTarget::AgentSession { session_id: job_id }),
             );
         }
+        self.reviewer.remove_session(index);
+        self.persist_workspace();
+    }
+
+    pub(in crate::app) fn close_coder_session(&mut self, index: usize) {
+        let Some(session) = self.coder.sessions.get(index) else {
+            return;
+        };
+        let repo = session.repo;
+        let key = session.id;
+        let coding_job = session
+            .agent
+            .as_ref()
+            .and_then(|agent| agent.running_job_id().map(str::to_owned));
         if let Some(job_id) = coding_job {
             self.send_with(
                 Command::PauseAgent {
@@ -314,7 +371,6 @@ impl CentolaApp {
                 Some(PendingTarget::AgentWindowCoding { key }),
             );
         }
-        self.agent.remove_session(index);
-        self.persist_workspace();
+        self.coder.remove_session(index);
     }
 }

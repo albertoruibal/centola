@@ -151,7 +151,7 @@ impl CommitDialog {
                             .add_enabled(
                                 !self.generating,
                                 egui::Button::new((
-                                    crate::icons::agent_icon(16.0),
+                                    crate::icons::coder_icon(16.0),
                                     "Generate with AI",
                                 ))
                                 .gap(6.0),

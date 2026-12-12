@@ -36,7 +36,8 @@ pub enum PanelKind {
     Operations,
     Terminal,
     /// Legacy panel kept so older `ui-state.json` files still deserialize.
-    /// Agent tasks live in the Axente Centola window now.
+    /// Agent tasks live in the Centola Coder window now; reviews live in the
+    /// Centola Reviewer window.
     Agent,
     MergeRequests,
 }

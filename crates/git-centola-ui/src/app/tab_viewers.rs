@@ -173,7 +173,7 @@ impl TabViewer for RepoDockViewer<'_> {
             PanelKind::Stashes => self.app.stashes_panel(ui),
             PanelKind::Operations => self.app.operations_panel(ui),
             PanelKind::Terminal => self.app.terminal_panel(ui, self.tab_index),
-            // Legacy panel; agent tasks live in the Axente window.
+            // Legacy panel; agent tasks live in the Centola Coder window.
             PanelKind::Agent => {}
             PanelKind::MergeRequests => self.app.merge_requests_panel(ui, self.tab_index),
         }

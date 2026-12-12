@@ -263,8 +263,11 @@ impl CentolaApp {
                         if self.ai_available
                             && ui
                                 .add(
-                                    egui::Button::new((icons::agent_icon(16.0), "Review with AI"))
-                                        .gap(6.0),
+                                    egui::Button::new((
+                                        icons::reviewer_icon(16.0),
+                                        "Review with AI",
+                                    ))
+                                    .gap(6.0),
                                 )
                                 .clicked()
                         {

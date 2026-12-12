@@ -121,16 +121,23 @@ impl CentolaApp {
         self.persist_workspace();
     }
 
-    pub(in crate::app) fn toggle_agent(&mut self) {
+    pub(in crate::app) fn toggle_coder(&mut self) {
         if self.ai_available {
-            self.agent.open = !self.agent.open;
+            self.coder.open = !self.coder.open;
+        }
+    }
+
+    pub(in crate::app) fn toggle_reviewer(&mut self) {
+        if self.ai_available {
+            self.reviewer.open = !self.reviewer.open;
         }
     }
 
     pub(in crate::app) fn set_ai_available(&mut self, available: bool) {
         self.ai_available = available;
         if !available {
-            self.agent.open = false;
+            self.coder.open = false;
+            self.reviewer.open = false;
             self.dialogs.ai_conflict.open = false;
         }
     }

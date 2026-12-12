@@ -98,8 +98,11 @@ impl CompareDialog {
                     && ui
                         .add_enabled(
                             self.changes.is_some(),
-                            egui::Button::new((crate::icons::agent_icon(16.0), "Review with AI"))
-                                .gap(6.0),
+                            egui::Button::new((
+                                crate::icons::reviewer_icon(16.0),
+                                "Review with AI",
+                            ))
+                            .gap(6.0),
                         )
                         .clicked()
                 {

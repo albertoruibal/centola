@@ -171,7 +171,7 @@ name, and toast screens.
 | --- | --- |
 | Activity / status refresher | `opens_inspects_and_reports_activity` in `tests/walking_skeleton.rs` |
 | Repository watcher | `watch::tests` debounce and sentinel coverage |
-| Review job progress | `review_jobs` unit tests plus Axente Centola session polling keyed by job id |
+| Review job progress | `review_jobs` unit tests plus Centola Reviewer session polling keyed by job id |
 | Forge request listing | `forge_client` request/auth tests |
 
 ## Acceptance checklist

@@ -53,16 +53,21 @@ pub(super) fn logo_layout(rect: Rect, text_size: Vec2) -> (Rect, Rect) {
     (text_rect, mark_rect)
 }
 
-/// Toolbar button for the agent window. Reserves room for the spinner next to
-/// the agent mark so a running review never replaces or shifts the mark. Hover
-/// and click feedback stays on the mark, matching the other toolbar buttons.
-pub fn agent_button(ui: &mut egui::Ui, busy: bool, tooltip: &str) -> Response {
+/// Toolbar button for a session window. Reserves room for the spinner next to
+/// the mark so running work never replaces or shifts the mark. Hover and click
+/// feedback stays on the mark, matching the other toolbar buttons.
+pub fn session_button(
+    ui: &mut egui::Ui,
+    paint: fn(&egui::Painter, Rect),
+    busy: bool,
+    tooltip: &str,
+) -> Response {
     let width = MARK_BUTTON_WIDTH + AGENT_ICON_GAP + AGENT_SPINNER_SIZE;
     let (rect, allocated) = ui.allocate_exact_size(vec2(width, MARK_BUTTON_HEIGHT), Sense::hover());
     let button_rect = agent_button_rect(rect);
     let response = ui.interact(button_rect, allocated.id.with("button"), Sense::click());
     let (_, spinner_rect) = agent_button_layout(rect, busy);
-    let visuals = paint_mark_button(ui, button_rect, &response, paint_agent_logo);
+    let visuals = paint_mark_button(ui, button_rect, &response, paint);
     if let Some(spinner_rect) = spinner_rect {
         ui.place(
             spinner_rect,
@@ -71,7 +76,25 @@ pub fn agent_button(ui: &mut egui::Ui, busy: bool, tooltip: &str) -> Response {
                 .color(visuals.fg_stroke.color),
         );
     }
-    response.on_hover_text(tooltip)
+    let response = response.on_hover_text(tooltip);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tooltip));
+
+    response
+}
+
+/// Toolbar button for the Centola Coder window (green mark).
+pub fn coder_button(ui: &mut egui::Ui, busy: bool, tooltip: &str) -> Response {
+    session_button(ui, paint_coder_logo, busy, tooltip)
+}
+
+/// Toolbar button for the Centola Reviewer window (blue glasses mark).
+pub fn reviewer_button(ui: &mut egui::Ui, busy: bool, tooltip: &str) -> Response {
+    session_button(ui, paint_reviewer_logo, busy, tooltip)
+}
+
+/// Backwards-compatible alias for the reviewer button.
+pub fn agent_button(ui: &mut egui::Ui, busy: bool, tooltip: &str) -> Response {
+    reviewer_button(ui, busy, tooltip)
 }
 
 /// Paints the shared mark button chrome (hover fill, centered mark, hover

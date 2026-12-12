@@ -197,7 +197,7 @@ pub(super) fn show_saved_sessions_dialog(
     let content = ctx.content_rect();
     let width = (content.width() - 96.0).clamp(760.0, 1100.0);
     let table_height = (content.height() - 260.0).clamp(140.0, 460.0);
-    let modal = crate::dialogs::show_modal(ctx, egui::Id::unique("agent-saved-sessions"), |ui| {
+    let modal = crate::dialogs::show_modal(ctx, state.save_dialog_id(), |ui| {
         ui.set_width(width);
         let subtitle = format!("{} saved session(s)", state.saved_sessions.len());
         close = crate::dialogs::header(ui, "Saved sessions", &subtitle);
@@ -215,7 +215,11 @@ pub(super) fn show_saved_sessions_dialog(
                 .or_else(|| state.saved_repo.map(|id| format!("repo {}", id.0)))
                 .unwrap_or_else(|| "Select a repository".to_owned());
             let selected_label = selected_text.clone();
-            let combo_salt = ("agent-saved-sessions-repo", state.saved_generation);
+            let combo_salt = (
+                "agent-saved-sessions-repo",
+                state.kind.id_prefix(),
+                state.saved_generation,
+            );
             let combo = egui::ComboBox::from_id_salt(combo_salt)
                 .selected_text(selected_text)
                 .width(220.0)

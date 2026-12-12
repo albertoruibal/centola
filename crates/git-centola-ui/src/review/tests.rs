@@ -279,7 +279,7 @@ fn agent_window_tracks_sessions_by_job_id() {
 
 #[test]
 fn syncing_agent_jobs_creates_one_tab_per_job() {
-    let mut window = AgentWindowState::default();
+    let mut window = AgentWindowState::coder();
     let jobs = vec![
         agent_job("agent-1"),
         agent_job("agent-2"),
@@ -298,7 +298,7 @@ fn syncing_agent_jobs_creates_one_tab_per_job() {
 
 #[test]
 fn syncing_agent_jobs_is_idempotent_and_reuses_the_draft_sponsor() {
-    let mut window = AgentWindowState::default();
+    let mut window = AgentWindowState::coder();
     let draft = window.add_agent_session(RepoId(1), None);
     let jobs = vec![agent_job("agent-1"), agent_job("agent-2")];
     assert!(window.sync_agent_jobs(RepoId(1), &jobs, Some(draft)));
@@ -324,6 +324,36 @@ fn closing_the_agent_window_keeps_running_reviews() {
     assert!(!window.open);
     assert_eq!(window.sessions.len(), 1);
     assert!(window.has_running_review());
+}
+
+#[test]
+fn coder_and_reviewer_windows_have_distinct_identities() {
+    let coder = AgentWindowState::coder();
+    let reviewer = AgentWindowState::reviewer();
+    assert_eq!(coder.kind, AgentWindowKind::Coder);
+    assert_eq!(reviewer.kind, AgentWindowKind::Reviewer);
+    assert_eq!(coder.kind.title(), "Centola Coder");
+    assert_eq!(reviewer.kind.title(), "Centola Reviewer");
+    assert_ne!(
+        coder.kind.id_prefix(),
+        reviewer.kind.id_prefix(),
+        "ids must not collide when both windows are open"
+    );
+}
+
+#[test]
+fn coder_tracks_running_agent_work_and_reviewer_tracks_running_reviews() {
+    let mut coder = AgentWindowState::coder();
+    coder.add_agent_session(RepoId(1), Some(agent_job("agent-1")));
+    assert!(coder.has_running_agent());
+    assert!(!coder.has_running_review());
+
+    let mut reviewer = AgentWindowState::default();
+    let mut running = job("session-1");
+    running.state = ReviewJobState::Running;
+    reviewer.add_session(AgentSession::with_job(RepoId(1), changes(7), running));
+    assert!(reviewer.has_running_review());
+    assert!(!reviewer.has_running_agent());
 }
 
 #[test]
@@ -367,7 +397,9 @@ fn agent_window_keeps_its_height_when_switching_panel_tabs() {
     let height = |harness: &Harness<'_, (AgentWindowState, DiffViewer)>| {
         harness
             .ctx
-            .memory(|memory| memory.area_rect(egui::Id::unique("centola-agent")))
+            .memory(|memory| {
+                memory.area_rect(egui::Id::unique(("centola-session-window", "reviewer")))
+            })
             .expect("agent window")
             .height()
     };

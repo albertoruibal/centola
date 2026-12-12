@@ -311,7 +311,7 @@ impl CentolaApp {
                     }
                     if let Some(repo) = repo {
                         self.dialogs.compare.open = false;
-                        self.agent.open = true;
+                        self.reviewer.open = true;
                         self.send_with(
                             Command::StartCompareReview {
                                 repo,
@@ -371,18 +371,18 @@ impl CentolaApp {
                             });
                         }
                         ConfirmIntent::MergeAgentSession { key, job_id } => {
-                            if let Some(index) = self.agent.index_of_key(key) {
-                                let repo = self.agent.sessions[index].repo;
+                            if let Some(index) = self.coder.index_of_key(key) {
+                                let repo = self.coder.sessions[index].repo;
                                 self.send_with(
                                     Command::MergeAgentResult { repo, job_id },
                                     Some(PendingTarget::AgentWindowCoding { key }),
                                 );
                             }
                         }
-                        ConfirmIntent::DeleteSavedSession { repo, id } => {
+                        ConfirmIntent::DeleteSavedSession { repo, id, window } => {
                             self.send_with(
                                 Command::DeleteSavedSession { repo, id },
-                                Some(PendingTarget::SavedSessions { repo }),
+                                Some(PendingTarget::SavedSessions { repo, kind: window }),
                             );
                         }
                         ConfirmIntent::Generic => {}

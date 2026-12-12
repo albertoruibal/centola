@@ -28,7 +28,7 @@ impl CentolaApp {
             return;
         }
         self.persist_active_selection();
-        let mut agent_state = self.agent.persisted();
+        let mut agent_state = self.reviewer.persisted();
         for entry in self.agent_restore.iter().flatten() {
             let already_stored = agent_state.sessions.iter().any(|session| {
                 session.repo_path == entry.repo_path && session.session_id == entry.session_id

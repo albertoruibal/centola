@@ -31,10 +31,10 @@ enum SessionMenuAction {
     RestorePrevious,
 }
 
-/// Shared contents of the Axente add-button menu.
-fn session_menu(ui: &mut egui::Ui) -> Option<SessionMenuAction> {
+/// Shared contents of a session window's add-button menu.
+fn session_menu(ui: &mut egui::Ui, kind: AgentWindowKind) -> Option<SessionMenuAction> {
     let mut action = None;
-    if ui.button("New session").clicked() {
+    if kind.allows_new_session() && ui.button("New session").clicked() {
         action = Some(SessionMenuAction::NewSession);
     }
     if ui.button("Restore previous session").clicked() {
@@ -162,7 +162,7 @@ mod saved_sessions;
 mod tests;
 
 pub use agent_session::AgentSession;
-pub use agent_window::{AgentWindowResponse, AgentWindowState};
+pub use agent_window::{AgentWindowKind, AgentWindowResponse, AgentWindowState};
 pub use changes::show_changes;
 pub use merge_requests::MergeRequestsState;
 

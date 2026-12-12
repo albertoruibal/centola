@@ -157,7 +157,7 @@ impl CentolaApp {
         }
         self.state.selected_commit = Some(id.clone());
         self.detail_view = DetailView::Commit;
-        self.agent.open = true;
+        self.reviewer.open = true;
         self.send_with(
             Command::StartCommitReview {
                 repo,

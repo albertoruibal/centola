@@ -139,14 +139,23 @@ impl CentolaApp {
                     }
                     ui.add_space(8.0);
                     if self.ai_available {
-                        let review_running = self.agent.has_running_review();
-                        let agent_tooltip = if review_running {
-                            "Axente Centola · review in progress"
+                        let agent_running = self.coder.has_running_agent();
+                        let coder_tooltip = if agent_running {
+                            "Centola Coder · agent running"
                         } else {
-                            "Axente Centola"
+                            "Centola Coder"
                         };
-                        if icons::agent_button(ui, review_running, agent_tooltip).clicked() {
-                            self.toggle_agent();
+                        if icons::coder_button(ui, agent_running, coder_tooltip).clicked() {
+                            self.toggle_coder();
+                        }
+                        let review_running = self.reviewer.has_running_review();
+                        let reviewer_tooltip = if review_running {
+                            "Centola Reviewer · review in progress"
+                        } else {
+                            "Centola Reviewer"
+                        };
+                        if icons::reviewer_button(ui, review_running, reviewer_tooltip).clicked() {
+                            self.toggle_reviewer();
                         }
                         ui.add_space(8.0);
                     }

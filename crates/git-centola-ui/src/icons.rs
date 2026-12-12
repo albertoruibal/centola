@@ -52,11 +52,14 @@ mod svg;
 #[cfg(test)]
 mod tests;
 
-pub use agent_button::{agent_button, logo_button};
+pub use agent_button::{agent_button, coder_button, logo_button, reviewer_button};
 pub use avatar::{avatar_color, initials};
 pub use buttons::{button, compact_button, small_button};
 pub use icon_paint::paint;
-pub use logo::{agent_icon, paint_agent_logo, paint_logo};
+pub use logo::{
+    agent_icon, coder_icon, paint_agent_logo, paint_coder_logo, paint_logo, paint_reviewer_logo,
+    reviewer_icon,
+};
 pub use refs::{
     is_current_branch, paint_ref, ref_chip_label, ref_icon, ref_icon_widget, ref_label,
 };

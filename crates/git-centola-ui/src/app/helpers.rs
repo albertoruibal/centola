@@ -1,5 +1,13 @@
 use super::*;
 
+pub(super) fn session_matches_window(kind: SessionKind, window: AgentWindowKind) -> bool {
+    matches!(
+        (kind, window),
+        (SessionKind::Review, AgentWindowKind::Reviewer)
+            | (SessionKind::Agent, AgentWindowKind::Coder)
+    )
+}
+
 pub(super) fn same_path(left: &std::path::Path, right: &std::path::Path) -> bool {
     if left == right {
         return true;
@@ -152,6 +160,7 @@ pub(super) enum PendingTarget {
     },
     SavedSessions {
         repo: RepoId,
+        kind: AgentWindowKind,
     },
     AgentRestore {
         repo: RepoId,

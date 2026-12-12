@@ -126,7 +126,7 @@ impl ConflictDialog {
                     if ai_available
                         && ui
                             .add(
-                                egui::Button::new((crate::icons::agent_icon(16.0), "Fix with AI"))
+                                egui::Button::new((crate::icons::coder_icon(16.0), "Fix with AI"))
                                     .gap(6.0),
                             )
                             .clicked()

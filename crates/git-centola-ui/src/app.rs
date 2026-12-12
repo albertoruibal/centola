@@ -23,8 +23,9 @@ use crate::dialogs::{
 use crate::host;
 use crate::icons::{self, Icon};
 use crate::review::{
-    AgentKey, AgentSession, AgentWindowResponse, AgentWindowState, MergeRequestAction,
-    PersistedAgentSession, ReviewAction, ReviewPanelTab, TABLE_SPACING, table_cell, table_row,
+    AgentKey, AgentSession, AgentWindowKind, AgentWindowResponse, AgentWindowState,
+    MergeRequestAction, PersistedAgentSession, ReviewAction, ReviewPanelTab, TABLE_SPACING,
+    table_cell, table_row,
 };
 use crate::search::{branch_matches, filter_commits, tag_matches};
 use crate::state::{AppState, HISTORY_PAGE_SIZE};
@@ -98,7 +99,8 @@ pub struct CentolaApp {
     diff_viewer: DiffViewer,
     diff_view: DiffView,
     dialogs: Dialogs,
-    agent: AgentWindowState,
+    coder: AgentWindowState,
+    reviewer: AgentWindowState,
     toasts: Toasts,
     theme: Theme,
     ai_available: bool,
@@ -199,20 +201,25 @@ impl eframe::App for CentolaApp {
 
         let ctx = ui.ctx().clone();
         let agent_repo = self.repo_id();
-        self.agent.open_repos = self
+        let open_repos: Vec<_> = self
             .workspace
             .tabs()
             .iter()
             .filter_map(|tab| tab.repo.clone())
             .collect();
-        if let Some(repo) = &self.state.repo
-            && !self.agent.open_repos.iter().any(|open| open.id == repo.id)
-        {
-            self.agent.open_repos.push(repo.clone());
+        for window in [&mut self.coder, &mut self.reviewer] {
+            window.open_repos = open_repos.clone();
+            if let Some(repo) = &self.state.repo
+                && !window.open_repos.iter().any(|open| open.id == repo.id)
+            {
+                window.open_repos.push(repo.clone());
+            }
         }
         if self.ai_available {
-            let agent_response = self.agent.show(&ctx, &mut self.diff_viewer, agent_repo);
-            self.handle_agent_response(&ctx, agent_response);
+            let reviewer_response = self.reviewer.show(&ctx, &mut self.diff_viewer, agent_repo);
+            self.handle_reviewer_response(&ctx, reviewer_response);
+            let coder_response = self.coder.show(&ctx, &mut self.diff_viewer, agent_repo);
+            self.handle_coder_response(&ctx, coder_response);
         }
 
         let actions = self.dialogs.show_all(ui.ctx(), self.ai_available);

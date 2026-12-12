@@ -93,8 +93,13 @@ pub(super) fn paint_logo_colored(painter: &egui::Painter, rect: Rect, accent: Co
     }
 }
 
-/// Paint the agent mark: the centola mascot wearing round glasses.
-pub fn paint_agent_logo(painter: &egui::Painter, rect: Rect) {
+/// Paint the coder mark: a green centola mascot, tying it to build/run work.
+pub fn paint_coder_logo(painter: &egui::Painter, rect: Rect) {
+    paint_logo_colored(painter, rect, Color32::from_rgb(76, 195, 138));
+}
+
+/// Paint the reviewer mark: the centola mascot wearing round glasses.
+pub fn paint_reviewer_logo(painter: &egui::Painter, rect: Rect) {
     paint_logo_colored(painter, rect, Color32::from_rgb(74, 144, 255));
     let scale = rect.width().min(rect.height()) / 64.0;
     let point = |x: f32, y: f32| {
@@ -123,9 +128,28 @@ pub fn paint_agent_logo(painter: &egui::Painter, rect: Rect) {
     ));
 }
 
-/// Inline Axente Centola mark for buttons and menu items.
-pub fn agent_icon(size: f32) -> egui::Atom<'static> {
-    egui::Atom::paint(egui::vec2(size, size), |ui, args| {
-        paint_agent_logo(ui.painter(), args.rect.shrink(1.0));
+/// Backwards-compatible alias for the reviewer mark.
+pub fn paint_agent_logo(painter: &egui::Painter, rect: Rect) {
+    paint_reviewer_logo(painter, rect);
+}
+
+fn logo_icon(size: f32, paint: fn(&egui::Painter, Rect)) -> egui::Atom<'static> {
+    egui::Atom::paint(egui::vec2(size, size), move |ui, args| {
+        paint(ui.painter(), args.rect.shrink(1.0));
     })
+}
+
+/// Inline coder mark for buttons and menu items.
+pub fn coder_icon(size: f32) -> egui::Atom<'static> {
+    logo_icon(size, paint_coder_logo)
+}
+
+/// Inline reviewer mark for buttons and menu items.
+pub fn reviewer_icon(size: f32) -> egui::Atom<'static> {
+    logo_icon(size, paint_reviewer_logo)
+}
+
+/// Backwards-compatible alias for the reviewer mark.
+pub fn agent_icon(size: f32) -> egui::Atom<'static> {
+    reviewer_icon(size)
 }

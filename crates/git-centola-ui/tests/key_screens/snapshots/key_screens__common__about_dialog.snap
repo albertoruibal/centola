@@ -1,5 +1,5 @@
 ---
-source: crates/git-centola-ui/tests/key_screens.rs
+source: crates/git-centola-ui/tests/key_screens/common.rs
 expression: tree
 ---
 {
@@ -144,11 +144,46 @@ expression: tree
                   "children": [
                     {
                       "role": "TextRun",
-                      "value": "Axente Centola"
+                      "value": "Axente agents"
                     }
                   ],
                   "role": "Label",
-                  "value": "Axente Centola"
+                  "value": "Axente agents"
+                },
+                {
+                  "children": [
+                    {
+                      "children": [
+                        {
+                          "role": "TextRun",
+                          "value": "Centola Coder"
+                        }
+                      ],
+                      "role": "Label",
+                      "value": "Centola Coder"
+                    },
+                    {
+                      "children": [
+                        {
+                          "role": "TextRun",
+                          "value": "Centola Reviewer"
+                        }
+                      ],
+                      "role": "Label",
+                      "value": "Centola Reviewer"
+                    }
+                  ],
+                  "role": "GenericContainer"
+                },
+                {
+                  "children": [
+                    {
+                      "role": "TextRun",
+                      "value": "• Write code in a scratch worktree and follow up with more prompts"
+                    }
+                  ],
+                  "role": "Label",
+                  "value": "• Write code in a scratch worktree and follow up with more prompts"
                 },
                 {
                   "children": [

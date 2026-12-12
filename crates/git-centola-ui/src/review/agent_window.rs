@@ -1,6 +1,47 @@
 use super::*;
 
+/// The two independent Centola session windows. The coder hosts coding-agent
+/// jobs, the reviewer hosts AI code reviews.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AgentWindowKind {
+    Coder,
+    #[default]
+    Reviewer,
+}
+
+impl AgentWindowKind {
+    pub fn title(self) -> &'static str {
+        match self {
+            AgentWindowKind::Coder => "Centola Coder",
+            AgentWindowKind::Reviewer => "Centola Reviewer",
+        }
+    }
+
+    pub fn id_prefix(self) -> &'static str {
+        match self {
+            AgentWindowKind::Coder => "coder",
+            AgentWindowKind::Reviewer => "reviewer",
+        }
+    }
+
+    pub fn empty_message(self) -> &'static str {
+        match self {
+            AgentWindowKind::Coder => {
+                "No agent sessions yet. Start a new session to describe a task."
+            }
+            AgentWindowKind::Reviewer => {
+                "No reviews yet. Review a merge request, commit, or branch compare to open one here."
+            }
+        }
+    }
+
+    pub(super) fn allows_new_session(self) -> bool {
+        matches!(self, AgentWindowKind::Coder)
+    }
+}
+
 pub struct AgentWindowState {
+    pub kind: AgentWindowKind,
     pub open: bool,
     pub sessions: Vec<AgentSession>,
     pub active: Option<usize>,
@@ -24,6 +65,7 @@ pub struct AgentWindowState {
 impl Default for AgentWindowState {
     fn default() -> Self {
         Self {
+            kind: AgentWindowKind::default(),
             open: false,
             sessions: Vec::new(),
             active: None,
@@ -60,6 +102,28 @@ pub struct AgentWindowResponse {
 }
 
 impl AgentWindowState {
+    pub fn coder() -> Self {
+        Self {
+            kind: AgentWindowKind::Coder,
+            ..Self::default()
+        }
+    }
+
+    pub fn reviewer() -> Self {
+        Self {
+            kind: AgentWindowKind::Reviewer,
+            ..Self::default()
+        }
+    }
+
+    fn area_id(&self) -> egui::Id {
+        egui::Id::unique(("centola-session-window", self.kind.id_prefix()))
+    }
+
+    pub(super) fn save_dialog_id(&self) -> egui::Id {
+        egui::Id::unique(("centola-saved-sessions", self.kind.id_prefix()))
+    }
+
     fn alloc_key(&mut self) -> AgentKey {
         let key = AgentKey(self.next_key);
         self.next_key += 1;
@@ -284,6 +348,15 @@ impl AgentWindowState {
             .any(|session| session.running_job_id().is_some())
     }
 
+    pub fn has_running_agent(&self) -> bool {
+        self.sessions.iter().any(|session| {
+            session
+                .agent
+                .as_ref()
+                .is_some_and(CodingAgentState::is_busy)
+        })
+    }
+
     pub(super) fn open_repo_entries(&self) -> Vec<(RepoId, String)> {
         let mut entries: Vec<(RepoId, String)> = Vec::new();
         for repo in self.open_repos.iter().chain(self.repos.iter()) {
@@ -332,8 +405,10 @@ impl AgentWindowState {
         let active_before = self.active;
         let palette = *theme::active_palette(ui);
         let repos = self.open_repo_entries();
+        let kind = self.kind;
         let (open_saved, new_session, actions, coding_actions) = {
             let mut viewer = AgentDockViewer {
+                kind,
                 sessions: &mut self.sessions,
                 active: &mut self.active,
                 diff,
@@ -345,7 +420,7 @@ impl AgentWindowState {
                 new_session: false,
             };
             DockArea::new(&mut dock)
-                .id(egui::Id::unique("agent-session-dock"))
+                .id(egui::Id::unique(("agent-session-dock", kind.id_prefix())))
                 .style(agent_dock_style(ui, reserve))
                 .allowed_splits(AllowedSplits::None)
                 .show_add_buttons(true)
@@ -364,7 +439,7 @@ impl AgentWindowState {
             )
         };
         self.dock = dock;
-        agent_tab_arrows(ui, &mut self.dock, &self.sessions, reserve);
+        agent_tab_arrows(ui, &mut self.dock, &self.sessions, reserve, kind);
         let order_after = self.session_order();
         let removed: Vec<AgentKey> = order_before
             .iter()
@@ -396,7 +471,10 @@ impl AgentWindowState {
         if !self.open {
             return response;
         }
-        if let Some(repo) = active_repo
+        let kind = self.kind;
+        let area_id = self.area_id();
+        if kind == AgentWindowKind::Coder
+            && let Some(repo) = active_repo
             && self.requested_agent_repos.insert(repo)
         {
             response.load_agent_jobs = Some(repo);
@@ -418,201 +496,205 @@ impl AgentWindowState {
 
         // Header drags are applied before `egui::Area` loads its state for the
         // frame, because the area writes its cached state back at the end.
-        let pending_drag_id = egui::Id::unique("centola-agent-header-drag");
+        let pending_drag_id = area_id.with("header-drag");
         let pending_drag = ctx
             .data_mut(|data| data.remove_temp::<egui::Vec2>(pending_drag_id))
             .unwrap_or_default();
-        if pending_drag != egui::Vec2::ZERO {
-            let area_id = egui::Id::unique("centola-agent");
-            if let Some(mut state) = egui::AreaState::load(ctx, area_id) {
-                state.set_left_top_pos(state.left_top_pos() + pending_drag);
-                ctx.memory_mut(|memory| {
-                    memory
-                        .areas_mut()
-                        .set_state(egui::LayerId::new(egui::Order::Middle, area_id), state);
-                });
-            }
+        if pending_drag != egui::Vec2::ZERO
+            && let Some(mut state) = egui::AreaState::load(ctx, area_id)
+        {
+            state.set_left_top_pos(state.left_top_pos() + pending_drag);
+            ctx.memory_mut(|memory| {
+                memory
+                    .areas_mut()
+                    .set_state(egui::LayerId::new(egui::Order::Middle, area_id), state);
+            });
         }
 
         self.maximize.toggle_on_title_double_click(ctx);
         let force_rect = self.maximize.take_force_rect();
         let maximized = self.maximize.is_maximized();
         let mut open = true;
-        let mut window = egui::Window::new("centola-agent")
-            .id(egui::Id::unique("centola-agent"))
+        let base_pos = ctx.content_rect().center() - egui::vec2(500.0, 350.0);
+        let default_pos = match kind {
+            AgentWindowKind::Coder => base_pos - egui::vec2(28.0, 28.0),
+            AgentWindowKind::Reviewer => base_pos,
+        };
+        let window_name = match kind {
+            AgentWindowKind::Coder => "centola coder window",
+            AgentWindowKind::Reviewer => "centola reviewer window",
+        };
+        let mut window = egui::Window::new(window_name)
+            .id(area_id)
             .title_bar(false)
             .collapsible(false)
             .movable(false)
             .resizable(!maximized)
             .constrain(force_rect.is_none())
             .default_size(egui::vec2(1000.0, 700.0))
-            .default_pos(ctx.content_rect().center() - egui::vec2(500.0, 350.0))
+            .default_pos(default_pos)
             .min_size(egui::vec2(520.0, 380.0));
         if let Some(rect) = force_rect {
             window = window.fixed_rect(rect);
         }
-        let window = window
-            .show(ctx, |ui| {
-                if maximized {
-                    let size = ui.available_size();
-                    ui.set_min_size(size);
+        let window = window.show(ctx, |ui| {
+            if maximized {
+                let size = ui.available_size();
+                ui.set_min_size(size);
+            }
+            let palette = theme::active_palette(ui);
+            let mut controls_rect = egui::Rect::NOTHING;
+            let header = ui.horizontal(|ui| {
+                let (logo_rect, _) =
+                    ui.allocate_exact_size(egui::vec2(28.0, 28.0), egui::Sense::hover());
+                match kind {
+                    AgentWindowKind::Coder => {
+                        crate::icons::paint_coder_logo(ui.painter(), logo_rect)
+                    }
+                    AgentWindowKind::Reviewer => {
+                        crate::icons::paint_reviewer_logo(ui.painter(), logo_rect)
+                    }
                 }
-                let palette = theme::active_palette(ui);
-                let mut controls_rect = egui::Rect::NOTHING;
-                let header = ui.horizontal(|ui| {
-                    let (logo_rect, _) = ui
-                        .allocate_exact_size(egui::vec2(28.0, 28.0), egui::Sense::hover());
-                    crate::icons::paint_agent_logo(ui.painter(), logo_rect);
-                    ui.add_space(4.0);
-                    ui.label(
-                        egui::RichText::new("Axente Centola")
-                            .font(egui::FontId::new(16.0, theme::semibold_family()))
-                            .color(palette.text),
-                    );
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let close = crate::icons::button(
-                            ui,
-                            crate::icons::Icon::Close,
-                            "Hide agent window",
-                            true,
-                        );
-                        controls_rect = controls_rect.union(close.rect);
-                        if close.clicked() {
-                            open = false;
-                        }
-                    });
-                });
-                // Only the header moves the window; dragging diff contents (such
-                // as file names) must not shift it. Keep the title-bar controls
-                // out of the drag area so they keep receiving clicks.
-                let mut drag_rect = header.response.rect;
-                if controls_rect != egui::Rect::NOTHING {
-                    drag_rect.max.x = controls_rect.min.x - ui.spacing().item_spacing.x;
-                }
-                self.maximize.set_title_rect(drag_rect);
-                let drag = ui.interact(
-                    drag_rect,
-                    ui.scope_id().with("centola-agent-drag"),
-                    if maximized {
-                        egui::Sense::hover()
-                    } else {
-                        egui::Sense::drag()
-                    },
+                ui.add_space(4.0);
+                ui.label(
+                    egui::RichText::new(kind.title())
+                        .font(egui::FontId::new(16.0, theme::semibold_family()))
+                        .color(palette.text),
                 );
-                if !maximized && drag.dragged() {
-                    let delta = drag.drag_delta();
-                    ui.ctx().data_mut(|data| {
-                        *data.get_temp_mut_or_default::<egui::Vec2>(pending_drag_id) += delta;
-                    });
-                }
-
-                ui.add_space(6.0);
-                let status = if self.saved_open && !self.saved_status.is_empty() {
-                    self.saved_status.clone()
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let close_tooltip = match kind {
+                        AgentWindowKind::Coder => "Hide coder window",
+                        AgentWindowKind::Reviewer => "Hide reviewer window",
+                    };
+                    let close =
+                        crate::icons::button(ui, crate::icons::Icon::Close, close_tooltip, true);
+                    controls_rect = controls_rect.union(close.rect);
+                    if close.clicked() {
+                        open = false;
+                    }
+                });
+            });
+            // Only the header moves the window; dragging diff contents (such
+            // as file names) must not shift it. Keep the title-bar controls
+            // out of the drag area so they keep receiving clicks.
+            let mut drag_rect = header.response.rect;
+            if controls_rect != egui::Rect::NOTHING {
+                drag_rect.max.x = controls_rect.min.x - ui.spacing().item_spacing.x;
+            }
+            self.maximize.set_title_rect(drag_rect);
+            let drag = ui.interact(
+                drag_rect,
+                ui.scope_id()
+                    .with(("centola-session-drag", kind.id_prefix())),
+                if maximized {
+                    egui::Sense::hover()
                 } else {
-                    self.active
-                        .and_then(|index| self.sessions.get(index))
-                        .map(|session| session.status.clone())
-                        .unwrap_or_else(|| self.notice.clone())
-                };
-                let active = if self.saved_open { None } else { self.active };
-                egui::Panel::bottom("centola-agent-status")
-                    .frame(
-                        egui::Frame::new()
-                            .fill(palette.overlay)
-                            .inner_margin(egui::Margin::symmetric(6, 5)),
-                    )
-                    .show(ui, |ui| {
-                        ui.set_min_width(ui.available_width());
-                        let active_session = active
-                            .and_then(|index| self.sessions.get(index).map(|session| (index, session)));
-                        egui::Sides::new().shrink_left().truncate().show(
-                            ui,
-                            |ui| {
-                                if status.is_empty() {
-                                    ui.weak(
-                                        egui::RichText::new("Ready")
-                                            .size(theme::STATUS_FONT_SIZE),
+                    egui::Sense::drag()
+                },
+            );
+            if !maximized && drag.dragged() {
+                let delta = drag.drag_delta();
+                ui.ctx().data_mut(|data| {
+                    *data.get_temp_mut_or_default::<egui::Vec2>(pending_drag_id) += delta;
+                });
+            }
+
+            ui.add_space(6.0);
+            let status = if self.saved_open && !self.saved_status.is_empty() {
+                self.saved_status.clone()
+            } else {
+                self.active
+                    .and_then(|index| self.sessions.get(index))
+                    .map(|session| session.status.clone())
+                    .unwrap_or_else(|| self.notice.clone())
+            };
+            let active = if self.saved_open { None } else { self.active };
+            egui::Panel::bottom(("centola-session-status", kind.id_prefix()))
+                .frame(
+                    egui::Frame::new()
+                        .fill(palette.overlay)
+                        .inner_margin(egui::Margin::symmetric(6, 5)),
+                )
+                .show(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    let active_session = active
+                        .and_then(|index| self.sessions.get(index).map(|session| (index, session)));
+                    egui::Sides::new().shrink_left().truncate().show(
+                        ui,
+                        |ui| {
+                            if status.is_empty() {
+                                ui.weak(egui::RichText::new("Ready").size(theme::STATUS_FONT_SIZE));
+                            } else {
+                                ui.weak(egui::RichText::new(&status).size(theme::STATUS_FONT_SIZE));
+                            }
+                        },
+                        |ui| {
+                            if let Some((index, session)) = active_session {
+                                if session.is_implementation() {
+                                    let actions = session.show_footer_agent_actions(ui);
+                                    response.coding_actions.extend(
+                                        actions.into_iter().map(|action| (session.id, action)),
                                     );
                                 } else {
-                                    ui.weak(
-                                        egui::RichText::new(&status)
-                                            .size(theme::STATUS_FONT_SIZE),
-                                    );
+                                    let actions = session.show_footer_actions(ui);
+                                    response
+                                        .session_actions
+                                        .extend(actions.into_iter().map(|action| (index, action)));
                                 }
-                            },
-                            |ui| {
-                                if let Some((index, session)) = active_session {
-                                    if session.is_implementation() {
-                                        let actions = session.show_footer_agent_actions(ui);
-                                        response.coding_actions.extend(
-                                            actions
-                                                .into_iter()
-                                                .map(|action| (session.id, action)),
-                                        );
-                                    } else {
-                                        let actions = session.show_footer_actions(ui);
-                                        response.session_actions.extend(
-                                            actions
-                                                .into_iter()
-                                                .map(|action| (index, action)),
-                                        );
-                                    }
-                                }
-                            },
-                        );
-                    });
-                let menu_action = if self.sessions.is_empty() {
-                    ui.weak(
-                        "No sessions yet. Start a new implementation session or open a review from a merge request, commit, or branch compare.",
-                    );
-                    let response = crate::icons::compact_button(
-                        ui,
-                        crate::icons::Icon::Plus,
-                        "Session menu",
-                        true,
-                    );
-                    let mut action = None;
-                    egui::Popup::menu(&response)
-                        .style(crate::theme::menu_style)
-                        .show(|ui| {
-                            ui.set_min_width(theme::MENU_WIDTH);
-                            action = session_menu(ui);
-                        });
-                    ui.set_min_height(ui.available_height());
-                    action
-                } else {
-                    self.show_session_dock(ui, diff, &mut response)
-                };
-                match menu_action {
-                    Some(SessionMenuAction::NewSession) => {
-                        let repo = active_repo
-                            .or(self.saved_repo)
-                            .or_else(|| self.open_repos.first().map(|repo| repo.id));
-                        if let Some(repo) = repo {
-                            self.add_agent_session(repo, None);
-                        } else {
-                            self.notice = "Open a repository first.".to_owned();
-                        }
-                    }
-                    Some(SessionMenuAction::RestorePrevious) => {
-                        self.saved_open = true;
-                        self.saved_generation = self.saved_generation.wrapping_add(1);
-                        if let Some(repo) = active_repo {
-                            if self.saved_repo != Some(repo) {
-                                self.saved_repo = Some(repo);
-                                self.saved_sessions.clear();
-                                self.pending_delete = None;
                             }
-                            response.sessions_repo = Some(repo);
-                        } else if let Some(repo) = self.saved_repo {
-                            response.sessions_repo = Some(repo);
-                        }
-                        response.refresh_sessions = true;
+                        },
+                    );
+                });
+            let menu_action = if self.sessions.is_empty() {
+                ui.weak(kind.empty_message());
+                let response = crate::icons::compact_button(
+                    ui,
+                    crate::icons::Icon::Plus,
+                    "Session menu",
+                    true,
+                );
+                let mut action = None;
+                egui::Popup::menu(&response)
+                    .style(crate::theme::menu_style)
+                    .show(|ui| {
+                        ui.set_min_width(theme::MENU_WIDTH);
+                        action = session_menu(ui, kind);
+                    });
+                ui.set_min_height(ui.available_height());
+                action
+            } else {
+                self.show_session_dock(ui, diff, &mut response)
+            };
+            match menu_action {
+                Some(SessionMenuAction::NewSession) if kind.allows_new_session() => {
+                    let repo = active_repo
+                        .or(self.saved_repo)
+                        .or_else(|| self.open_repos.first().map(|repo| repo.id));
+                    if let Some(repo) = repo {
+                        self.add_agent_session(repo, None);
+                    } else {
+                        self.notice = "Open a repository first.".to_owned();
                     }
-                    None => {}
                 }
-            });
+                Some(SessionMenuAction::NewSession) => {}
+                Some(SessionMenuAction::RestorePrevious) => {
+                    self.saved_open = true;
+                    self.saved_generation = self.saved_generation.wrapping_add(1);
+                    if let Some(repo) = active_repo {
+                        if self.saved_repo != Some(repo) {
+                            self.saved_repo = Some(repo);
+                            self.saved_sessions.clear();
+                            self.pending_delete = None;
+                        }
+                        response.sessions_repo = Some(repo);
+                    } else if let Some(repo) = self.saved_repo {
+                        response.sessions_repo = Some(repo);
+                    }
+                    response.refresh_sessions = true;
+                }
+                None => {}
+            }
+        });
         if let Some(window) = &window {
             self.maximize.observe_rect(window.response.rect);
         }
@@ -626,7 +708,7 @@ impl AgentWindowState {
     }
 }
 
-/// Width of the reserved strips at both ends of the Axente tab bar when the
+/// Width of the reserved strips at both ends of a session tab bar when the
 /// session tabs overflow. Arrows are drawn inside these strips, so they never
 /// cover a tab.
 pub(super) const AGENT_TAB_GUTTER: f32 = crate::workspace::SIDEBAR_TAB_GUTTER as f32;
@@ -709,6 +791,7 @@ pub(super) fn agent_tab_arrows(
     dock: &mut DockState<AgentKey>,
     sessions: &[AgentSession],
     reserve: bool,
+    kind: AgentWindowKind,
 ) {
     let style = agent_dock_style(ui, reserve);
     let margin = style.tab_bar.inner_margin.left as f32;
@@ -755,7 +838,7 @@ pub(super) fn agent_tab_arrows(
 
         let arrow = crate::widgets::controls::TAB_SCROLL_ARROW_WIDTH;
         let step = (available * 0.8).max(arrow);
-        let id = egui::Id::unique(("agent-tabs", position));
+        let id = egui::Id::unique(("agent-tabs", kind.id_prefix(), position));
         if crate::widgets::controls::tab_scroll_arrow(
             ui,
             id.with("left"),
@@ -811,7 +894,7 @@ pub(super) fn agent_arrow_rects(
     (inner, left, right)
 }
 
-/// Dock styling for the tabs inside the Axente dialog: the tab bar and tab
+/// Dock styling for the tabs inside a session dialog: the tab bar and tab
 /// bodies use the dialog background so the dock does not punch a canvas-colored
 /// hole through the window.
 pub(super) fn agent_dock_style(ui: &egui::Ui, reserve_tab_arrows: bool) -> egui_dock::Style {
@@ -893,6 +976,7 @@ pub(super) fn agent_dock_style(ui: &egui::Ui, reserve_tab_arrows: bool) -> egui_
 }
 
 pub(super) struct AgentDockViewer<'a> {
+    kind: AgentWindowKind,
     sessions: &'a mut Vec<AgentSession>,
     active: &'a mut Option<usize>,
     diff: &'a mut DiffViewer,
@@ -908,7 +992,7 @@ impl TabViewer for AgentDockViewer<'_> {
     type Tab = AgentKey;
 
     fn id(&mut self, tab: &mut Self::Tab) -> egui::Id {
-        egui::Id::unique(("agent-session", tab.0))
+        egui::Id::unique(("agent-session", self.kind.id_prefix(), tab.0))
     }
 
     fn title(&mut self, tab: &mut Self::Tab) -> egui::WidgetText {
@@ -922,6 +1006,7 @@ impl TabViewer for AgentDockViewer<'_> {
         let Some(index) = self.sessions.iter().position(|session| session.id == *tab) else {
             return;
         };
+        let kind = self.kind;
         *self.active = Some(index);
         if self.sessions[index].is_implementation() {
             let repos = self.repos;
@@ -938,23 +1023,25 @@ impl TabViewer for AgentDockViewer<'_> {
                 {
                     let repo = &mut session.repo;
                     if let Some(agent) = session.agent.as_mut() {
-                        let composer_actions = egui::Panel::bottom(("agent-composer", tab.0))
-                            .resizable(false)
-                            .frame(egui::Frame::side_top_panel(ui.style()).fill(overlay))
-                            .show(ui, |ui| agent.show_composer(ui, true, repo, repos))
-                            .inner;
+                        let composer_actions =
+                            egui::Panel::bottom(("agent-composer", kind.id_prefix(), tab.0))
+                                .resizable(false)
+                                .frame(egui::Frame::side_top_panel(ui.style()).fill(overlay))
+                                .show(ui, |ui| agent.show_composer(ui, true, repo, repos))
+                                .inner;
                         actions.extend(composer_actions);
                     }
                 } else if let Some(agent) = session.agent.as_mut() {
-                    let composer_actions = egui::Panel::bottom(("agent-follow-up", tab.0))
-                        .resizable(false)
-                        .frame(egui::Frame::side_top_panel(ui.style()).fill(overlay))
-                        .show(ui, |ui| agent.show_follow_up_composer(ui, true))
-                        .inner;
+                    let composer_actions =
+                        egui::Panel::bottom(("agent-follow-up", kind.id_prefix(), tab.0))
+                            .resizable(false)
+                            .frame(egui::Frame::side_top_panel(ui.style()).fill(overlay))
+                            .show(ui, |ui| agent.show_follow_up_composer(ui, true))
+                            .inner;
                     actions.extend(composer_actions);
                 }
                 egui::ScrollArea::vertical()
-                    .id_salt(("agent-session-body", tab.0))
+                    .id_salt(("agent-session-body", kind.id_prefix(), tab.0))
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         if let Some(agent) = session.agent.as_mut() {
@@ -997,7 +1084,7 @@ impl TabViewer for AgentDockViewer<'_> {
         ui.set_min_width(theme::MENU_WIDTH);
         ui.with_layout(egui::Layout::top_down_justified(egui::Align::Min), |ui| {
             ui.set_min_width(theme::MENU_WIDTH);
-            match session_menu(ui) {
+            match session_menu(ui, self.kind) {
                 Some(SessionMenuAction::NewSession) => self.new_session = true,
                 Some(SessionMenuAction::RestorePrevious) => self.open_saved = true,
                 None => {}

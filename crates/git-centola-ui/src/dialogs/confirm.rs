@@ -4,7 +4,7 @@ use eframe::egui;
 use git_centola_types::RepoId;
 
 use super::{DialogAction, footer, footer_danger, header};
-use crate::review::AgentKey;
+use crate::review::{AgentKey, AgentWindowKind};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConfirmIntent {
@@ -37,6 +37,7 @@ pub enum ConfirmIntent {
     DeleteSavedSession {
         repo: RepoId,
         id: String,
+        window: AgentWindowKind,
     },
     Generic,
 }

@@ -10,9 +10,9 @@ It supports a commit graph, commit / merge / rebase (interactive and
 non-interactive) / cherry-pick / revert, tags, branches and remotes, stash,
 file-level conflict resolution, submodules, worktrees, an embedded terminal, and
 multiple repositories in tabs.
-Its Axente Centola agent provides forge-agnostic (GitLab / GitHub) review of
-merge requests, pull requests, individual commits, and branch diffs, with
-AI-drafted comments and commit messages.
+Its Axente agents provide forge-agnostic (GitLab / GitHub) review of merge
+requests, pull requests, individual commits, and branch diffs in the Centola
+Reviewer window, plus a coding-agent harness in the Centola Coder window.
 
 ## Workspace
 

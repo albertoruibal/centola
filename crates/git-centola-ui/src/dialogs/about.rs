@@ -53,21 +53,22 @@ impl AboutDialog {
             }
             ui.add_space(6.0);
 
-            let agent_logo_size = 44.0;
-            let agent_logo_center = egui::pos2(
-                ui.max_rect().center().x,
-                ui.cursor().top() + agent_logo_size / 2.0,
-            );
-            crate::icons::paint_agent_logo(
-                ui.painter(),
-                egui::Rect::from_center_size(
-                    agent_logo_center,
-                    egui::vec2(agent_logo_size, agent_logo_size),
-                ),
-            );
-            ui.add_space(agent_logo_size + 2.0);
-            ui.strong("Axente Centola");
+            ui.strong("Axente agents");
+            let agent_logo_size = 32.0;
+            ui.horizontal(|ui| {
+                let (coder_rect, _) = ui
+                    .allocate_exact_size(egui::Vec2::splat(agent_logo_size), egui::Sense::hover());
+                crate::icons::paint_coder_logo(ui.painter(), coder_rect);
+                ui.strong("Centola Coder");
+                ui.add_space(16.0);
+                let (reviewer_rect, _) = ui
+                    .allocate_exact_size(egui::Vec2::splat(agent_logo_size), egui::Sense::hover());
+                crate::icons::paint_reviewer_logo(ui.painter(), reviewer_rect);
+                ui.strong("Centola Reviewer");
+            });
+            ui.add_space(4.0);
             for item in [
+                "Write code in a scratch worktree and follow up with more prompts",
                 "Review GitLab merge requests and GitHub pull requests",
                 "Review individual commits and branch diffs",
                 "Fix merge and rebase conflicts with AI",
