@@ -1,0 +1,178 @@
+use super::*;
+
+#[test]
+fn compare_dialog_emits_a_compare_review_action() {
+    let mut dialog = CompareDialog::default();
+    dialog.start("main".to_owned(), "feature".to_owned());
+    dialog.load_changes(ReviewChanges {
+        forge: ForgeKind::GitLab,
+        mr: ReviewRequest {
+            iid: 0,
+            title: "main → feature".to_owned(),
+            author: String::new(),
+            source_branch: "feature".to_owned(),
+            target_branch: "main".to_owned(),
+            state: "opened".to_owned(),
+            web_url: String::new(),
+            updated_at: String::new(),
+            draft: false,
+            approved: false,
+            approvals: 0,
+            approvals_required: 0,
+        },
+        files: vec![ReviewFile {
+            old_path: "src/lib.rs".to_owned(),
+            new_path: "src/lib.rs".to_owned(),
+            new_file: false,
+            deleted_file: false,
+            renamed_file: false,
+            diff: "diff --git a/src/lib.rs b/src/lib.rs\n--- a/src/lib.rs\n+++ b/src/lib.rs\n@@ -1 +1 @@\n-old\n+new\n"
+                .to_owned(),
+            binary: None,
+            is_submodule: None,
+        }],
+        diff_refs: DiffRefs {
+            base_sha: "a".repeat(40),
+            head_sha: "b".repeat(40),
+            start_sha: "a".repeat(40),
+        },
+        commit: None,
+        compare: Some(ReviewCompareInfo {
+            base_ref: "main".to_owned(),
+            head_ref: "feature".to_owned(),
+            base_sha: "a".repeat(40),
+            head_sha: "b".repeat(40),
+            merge_base_sha: None,
+            mode: CompareMode::MergeBase,
+            ahead: 3,
+            behind: 0,
+        }),
+    });
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 800.0])
+        .allow_missing_glyphs()
+        .build_ui_state(
+            |ui, state: &mut (CompareDialog, Vec<DialogAction>)| {
+                state.1.extend(state.0.show(ui.ctx(), true));
+            },
+            (dialog, Vec::new()),
+        );
+    harness.run();
+
+    harness.get_by_label("Review with AI").click();
+    harness.run();
+
+    assert!(matches!(
+        harness.state().1.as_slice(),
+        [DialogAction::StartCompareReview { base, head }]
+            if base == "main" && head == "feature"
+    ));
+}
+
+#[test]
+fn compare_dialog_hides_review_with_ai_when_disabled() {
+    let mut dialog = CompareDialog::default();
+    dialog.start("main".to_owned(), "feature".to_owned());
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 800.0])
+        .allow_missing_glyphs()
+        .build_ui_state(
+            |ui, dialog: &mut CompareDialog| {
+                dialog.show(ui.ctx(), false);
+            },
+            dialog,
+        );
+    harness.run();
+
+    assert!(harness.query_by_label("Review with AI").is_none());
+}
+
+#[test]
+fn diff_dialog_opens_interactive_above_its_backdrop() {
+    let mut dialog = DiffDialog::default();
+    dialog.start_loading("src/main.rs".to_owned(), "Commit abcdef12".to_owned());
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 800.0])
+        .allow_missing_glyphs()
+        .build_ui_state(
+            |ui, dialog: &mut DiffDialog| {
+                dialog.show(ui.ctx());
+            },
+            dialog,
+        );
+    harness.run();
+
+    assert!(harness.state().open);
+    harness.get_by_label("Close").click();
+    harness.run();
+    assert!(!harness.state().open);
+}
+
+#[test]
+fn diff_dialog_can_be_resized() {
+    let mut dialog = DiffDialog::default();
+    dialog.start_loading("src/main.rs".to_owned(), "Working tree".to_owned());
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 800.0])
+        .allow_missing_glyphs()
+        .build_ui_state(
+            |ui, dialog: &mut DiffDialog| {
+                dialog.show(ui.ctx());
+            },
+            dialog,
+        );
+    harness.run();
+    harness.get_by_label("Split").click();
+    harness.run();
+
+    let before = harness.get_by_role(egui::accesskit::Role::Window).rect();
+    let start = egui::pos2(before.right() - 2.0, before.center().y);
+    let end = egui::pos2(before.right() + 40.0, before.center().y);
+    harness.hover_at(start);
+    harness.step();
+    harness.drag_at(start);
+    harness.step();
+    harness.hover_at(start + egui::vec2(20.0, 0.0));
+    harness.step();
+    harness.hover_at(end);
+    harness.step();
+    harness.drop_at(end);
+    harness.run();
+
+    let after = harness.get_by_role(egui::accesskit::Role::Window).rect();
+    assert!(
+        after.width() > before.width(),
+        "window did not grow: {before:?} -> {after:?}"
+    );
+}
+
+#[test]
+fn diff_dialog_survives_the_click_that_opens_it() {
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 800.0])
+        .allow_missing_glyphs()
+        .build_ui_state(
+            |ui, dialog: &mut DiffDialog| {
+                if !dialog.open && ui.input(|input| input.pointer.any_click()) {
+                    dialog.start_loading("src/main.rs".to_owned(), "Working tree".to_owned());
+                }
+                dialog.show(ui.ctx());
+            },
+            DiffDialog::default(),
+        );
+    harness
+        .input_mut()
+        .events
+        .push(egui::Event::PointerMoved(egui::pos2(5.0, 5.0)));
+    for pressed in [true, false] {
+        harness.input_mut().events.push(egui::Event::PointerButton {
+            pos: egui::pos2(5.0, 5.0),
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::default(),
+        });
+    }
+    harness.step();
+
+    assert!(harness.state().open);
+}

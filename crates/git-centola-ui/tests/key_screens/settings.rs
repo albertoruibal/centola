@@ -1,0 +1,215 @@
+use super::*;
+
+#[test]
+fn settings_save_emits_a_patch_and_keeps_the_dialog_open() {
+    let mut dialog = SettingsDialog::default();
+    dialog.start(Theme::Dark);
+    dialog.loaded = true;
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 900.0])
+        .allow_missing_glyphs()
+        .build_ui_state(
+            |ui, state: &mut (SettingsDialog, Vec<DialogAction>)| {
+                state.1.extend(state.0.show(ui.ctx()));
+            },
+            (dialog, Vec::new()),
+        );
+    harness.run();
+
+    harness.get_by_label("Save").click();
+    harness.run();
+
+    assert!(harness.state().0.open);
+    assert!(matches!(
+        harness.state().1.as_slice(),
+        [DialogAction::UpdateSettings { .. }]
+    ));
+}
+
+#[test]
+fn settings_toggle_hides_ai_tabs_and_disables_ai() {
+    let mut dialog = SettingsDialog::default();
+    dialog.start(Theme::Dark);
+    dialog.loaded = true;
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 900.0])
+        .allow_missing_glyphs()
+        .build_ui_state(
+            |ui, state: &mut (SettingsDialog, Vec<DialogAction>)| {
+                state.1.extend(state.0.show(ui.ctx()));
+            },
+            (dialog, Vec::new()),
+        );
+    harness.run();
+
+    assert!(harness.query_by_label("AI providers").is_some());
+    harness.get_by_label("Enable AI features").click();
+    harness.run();
+
+    assert!(harness.query_by_label("AI providers").is_none());
+    assert!(harness.query_by_label("AI review rules").is_none());
+    assert!(harness.query_by_label("AI commit").is_none());
+
+    harness.get_by_label("Save").click();
+    harness.run();
+
+    let [DialogAction::UpdateSettings { patch }] = harness.state().1.as_slice() else {
+        panic!("expected one settings patch");
+    };
+    assert_eq!(patch.ai.as_ref().and_then(|ai| ai.enabled), Some(false));
+}
+
+#[test]
+fn settings_dialog_keeps_its_footer_at_the_bottom_right_across_tabs() {
+    let mut dialog = SettingsDialog::default();
+    dialog.start(Theme::Dark);
+    dialog.loaded = true;
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 900.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, dialog: &mut SettingsDialog| {
+                dialog.show(ui.ctx());
+            },
+            dialog,
+        );
+    harness.run();
+
+    let area = |harness: &Harness<'_, SettingsDialog>| {
+        harness
+            .ctx
+            .memory(|memory| memory.area_rect(egui::Id::unique("settings-dialog")))
+            .expect("settings dialog area")
+    };
+    let first = area(&harness);
+    for tab in [
+        "General",
+        "Theme",
+        "Git hosting",
+        "AI providers",
+        "AI review rules",
+        "AI commit",
+    ] {
+        harness.get_by_label(tab).click();
+        harness.run();
+
+        assert_eq!(area(&harness), first);
+        let save = harness.get_by_label("Save").rect();
+        let close = harness.get_by_label("Close").rect();
+        assert!((first.right() - save.right()).abs() <= 24.0);
+        assert!((first.bottom() - save.bottom()).abs() <= 24.0);
+        assert!((first.bottom() - close.bottom()).abs() <= 24.0);
+    }
+}
+
+#[test]
+fn settings_status_sits_at_the_bottom_left_of_the_buttons() {
+    let mut dialog = SettingsDialog::default();
+    dialog.start(Theme::Dark);
+    dialog.loaded = true;
+    dialog.status = "Saved.".to_owned();
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 900.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, dialog: &mut SettingsDialog| {
+                dialog.show(ui.ctx());
+            },
+            dialog,
+        );
+    harness.run();
+
+    let status = harness.get_by_label("Saved.").rect();
+    let save = harness.get_by_label("Save").rect();
+    let close = harness.get_by_label("Close").rect();
+    assert!(
+        status.right() < save.left(),
+        "status is not left of the buttons: status={status:?} save={save:?}"
+    );
+    assert!(
+        (status.center().y - save.center().y).abs() <= 8.0,
+        "status is not on the button row: status={status:?} save={save:?}"
+    );
+    assert!(
+        (status.center().y - close.center().y).abs() <= 8.0,
+        "status is not on the button row: status={status:?} close={close:?}"
+    );
+}
+
+#[test]
+fn commit_status_sits_at_the_bottom_left_of_the_buttons() {
+    let mut dialog = CommitDialog::default();
+    dialog.open(Vec::new());
+    dialog.message = "message".to_owned();
+    dialog.status = "Generating…".to_owned();
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 900.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, dialog: &mut CommitDialog| {
+                dialog.show(ui.ctx(), true);
+            },
+            dialog,
+        );
+    harness.run();
+
+    let status = harness.get_by_label("Generating…").rect();
+    let commit = harness.get_by_label("Commit").rect();
+    let cancel = harness.get_by_label("Cancel").rect();
+    assert!(
+        status.right() < cancel.left(),
+        "status is not left of the buttons: status={status:?} cancel={cancel:?}"
+    );
+    assert!(
+        (status.center().y - commit.center().y).abs() <= 8.0,
+        "status is not on the button row: status={status:?} commit={commit:?}"
+    );
+}
+
+#[test]
+fn settings_fields_stay_clear_of_the_scrollbar() {
+    let mut dialog = SettingsDialog::default();
+    dialog.start(Theme::Dark);
+    dialog.loaded = true;
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, dialog: &mut SettingsDialog| {
+                dialog.show(ui.ctx());
+            },
+            dialog,
+        );
+    harness.run();
+
+    harness.get_by_label("AI providers").click();
+    harness.run();
+    for _ in 0..3 {
+        harness.get_by_label("Add provider").click();
+        harness.run();
+    }
+    for _ in 0..3 {
+        harness.run();
+    }
+
+    let scrollbar = harness
+        .query_all_by_role(egui::accesskit::Role::ScrollBar)
+        .map(|node| node.rect())
+        .find(|rect| rect.height() > rect.width())
+        .expect("settings body scrollbar");
+    let fields: Vec<_> = harness
+        .query_all_by_role(egui::accesskit::Role::TextInput)
+        .map(|node| node.rect())
+        .collect();
+    assert!(!fields.is_empty(), "expected provider text fields");
+    for field in fields {
+        assert!(
+            !field.intersects(scrollbar),
+            "field {field:?} overlaps scrollbar {scrollbar:?}"
+        );
+    }
+}

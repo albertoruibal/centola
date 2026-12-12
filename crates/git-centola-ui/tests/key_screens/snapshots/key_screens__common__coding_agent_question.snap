@@ -1,5 +1,5 @@
 ---
-source: crates/git-centola-ui/tests/key_screens.rs
+source: crates/git-centola-ui/tests/key_screens/common.rs
 expression: tree
 ---
 {
@@ -53,7 +53,7 @@ expression: tree
                     },
                     {
                       "label": "Refresh",
-                      "role": "Button"
+                      "role": "Unknown"
                     }
                   ],
                   "role": "GenericContainer"
