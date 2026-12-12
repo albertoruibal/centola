@@ -1,0 +1,459 @@
+use super::*;
+
+impl CentolaApp {
+    pub(in crate::app) fn poll_activity(&mut self, ui: &egui::Ui) {
+        let now = ui.input(|input| input.time);
+        if now - self.last_activity_poll >= ACTIVITY_POLL_SECONDS {
+            self.last_activity_poll = now;
+            self.send(Command::Activity);
+        }
+    }
+
+    pub(in crate::app) fn drain_events(&mut self, now: f64) {
+        let mut opened = None;
+        while let Ok(event) = self.event_rx.try_recv() {
+            if matches!(
+                &event,
+                Event::CommandCompleted {
+                    result: git_centola_types::CommandResult::PushCompleted
+                        | git_centola_types::CommandResult::PullCompleted { .. },
+                    ..
+                } | Event::CommandFailed { .. }
+            ) {
+                self.dialogs.sync.close();
+            }
+            let pending = match &event {
+                Event::CommandCompleted { request_id, .. }
+                | Event::CommandFailed { request_id, .. } => self.pending.remove(request_id),
+                _ => None,
+            };
+            let workspace_repo = matches!(
+                pending.as_ref().and_then(|request| request.target.as_ref()),
+                Some(PendingTarget::WorkspaceRepo)
+            );
+            if let Event::CommandCompleted {
+                result: git_centola_types::CommandResult::RepoOpened { repo },
+                ..
+            } = &event
+            {
+                if workspace_repo {
+                    self.workspace.attach_repo(repo);
+                    self.restore_agent_sessions_for_repo(repo);
+                } else {
+                    opened = Some(repo.clone());
+                }
+            }
+            let stale = pending
+                .as_ref()
+                .and_then(|request| request.repo)
+                .is_some_and(|repo| self.repo_id() != Some(repo));
+            let rejected_push = match (&event, pending.as_ref()) {
+                (
+                    Event::CommandFailed { error, .. },
+                    Some(PendingRequest {
+                        target:
+                            Some(PendingTarget::Push {
+                                remote,
+                                branch,
+                                force_with_lease,
+                            }),
+                        ..
+                    }),
+                ) if error.code == "push_rejected" && !*force_with_lease => {
+                    Some((remote.clone(), branch.clone()))
+                }
+                _ => None,
+            };
+            if let Event::CommandCompleted {
+                result:
+                    git_centola_types::CommandResult::SettingsLoaded { settings }
+                    | git_centola_types::CommandResult::SettingsUpdated { settings },
+                ..
+            } = &event
+            {
+                self.set_ai_available(settings.ai.is_configured());
+            }
+            self.route_review_event(&event, pending);
+            self.dialogs.handle_event(&event);
+            if !stale && !workspace_repo {
+                self.state.apply_event(event);
+                if let Some((remote, branch)) = rejected_push
+                    && !self.dialogs.confirm.open
+                {
+                    self.state.error = None;
+                    self.dialogs.confirm.ask(
+                        "Push rejected",
+                        format!(
+                            "The remote rejected the push of {branch} to {remote} because it has commits you do not have. Force-push with lease to overwrite it?"
+                        ),
+                        "Force-push",
+                        true,
+                        Some(
+                            "Force-pushing replaces the remote branch. With lease, git refuses if the remote changed since your last fetch."
+                                .to_owned(),
+                        ),
+                        ConfirmIntent::ForcePush { remote, branch },
+                    );
+                }
+            }
+        }
+
+        let notice = self.state.notice.clone();
+        if notice != self.last_notice {
+            if let Some(notice) = &notice {
+                self.toasts.push(notice.clone(), ToastKind::Info, now);
+            }
+            self.last_notice = notice;
+        }
+        let error = self.state.error.clone();
+        if error != self.last_error {
+            if let Some(error) = &error {
+                self.toasts.push(error.clone(), ToastKind::Error, now);
+            }
+            self.last_error = error;
+        }
+
+        if let Some(repo) = opened {
+            self.stash_active_history();
+            let index = self.workspace.open_repo(repo.clone());
+            self.restore_agent_sessions_for_repo(&repo);
+            self.workspace.set_active(index);
+            let selection = self.workspace.tabs()[index].selection.clone();
+            self.state.clear_repo_data();
+            self.reset_history_layout();
+            self.restore_history(index);
+            self.state.selected_commit = selection.selected_commit.clone();
+            self.detail_view = if selection.selected_commit.is_some() {
+                DetailView::Commit
+            } else {
+                DetailView::Empty
+            };
+            self.state.diff_path = selection.diff_path.clone();
+            self.state.search = selection.search;
+            self.state.branch_search = selection.branch_search;
+            self.state.tag_search = selection.tag_search;
+            self.graph.zoom = selection.graph_zoom;
+            self.graph.pan_x = selection.graph_pan_x;
+            self.state.needs_refresh = true;
+            self.start_watcher(repo);
+            if let Some(id) = selection.selected_commit
+                && let Some(repo) = self.repo_id()
+            {
+                self.send(Command::CommitDetails { repo, id });
+            }
+            self.persist_workspace();
+        }
+
+        if self.state.needs_refresh {
+            self.state.needs_refresh = false;
+            self.refresh();
+        }
+        if self.refresh_pending
+            && self
+                .last_refresh
+                .is_some_and(|last| last.elapsed() >= REFRESH_DEBOUNCE)
+        {
+            self.refresh();
+        }
+    }
+
+    pub(in crate::app) fn route_to_agent_session(
+        &mut self,
+        target: Option<&PendingTarget>,
+        result: &git_centola_types::CommandResult,
+    ) -> bool {
+        if let Some(PendingTarget::AgentSession { session_id }) = target
+            && let Some(index) = self.agent.session_index(session_id)
+        {
+            self.agent.sessions[index].handle_result(result);
+            return true;
+        }
+        false
+    }
+
+    pub(in crate::app) fn route_review_failure(
+        &mut self,
+        message: &str,
+        pending: Option<PendingRequest>,
+    ) {
+        let Some(target) = pending.and_then(|pending| pending.target) else {
+            return;
+        };
+        match target {
+            PendingTarget::MergeRequests { tab } | PendingTarget::MergeRequestStart { tab, .. } => {
+                if let Some(tab) = self.workspace.tabs_mut().get_mut(tab) {
+                    tab.merge_requests.loading = false;
+                    tab.merge_requests.sessions_loading = false;
+                    tab.merge_requests.status = message.to_owned();
+                }
+            }
+            PendingTarget::AgentStart { .. } | PendingTarget::AgentNewSession { .. } => {
+                self.agent.open = true;
+            }
+            PendingTarget::AgentWindowCoding { key } => {
+                if let Some(index) = self.agent.index_of_key(key)
+                    && let Some(agent) = self.agent.sessions[index].agent.as_mut()
+                {
+                    agent.status = message.to_owned();
+                    agent.starting = false;
+                }
+            }
+            PendingTarget::AgentCodingSessions { .. } => {
+                self.agent.saved_status = message.to_owned();
+            }
+            PendingTarget::AgentSession { session_id } => {
+                if let Some(index) = self.agent.session_index(&session_id) {
+                    self.agent.sessions[index].status = message.to_owned();
+                }
+            }
+            PendingTarget::CodingAgent { tab } => {
+                if let Some(tab) = self.workspace.tabs_mut().get_mut(tab) {
+                    tab.coding_agent.status = message.to_owned();
+                    tab.coding_agent.starting = false;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub(in crate::app) fn route_review_event(
+        &mut self,
+        event: &Event,
+        pending: Option<PendingRequest>,
+    ) {
+        let Event::CommandCompleted { result, .. } = event else {
+            if let Event::CommandFailed { error, .. } = event {
+                self.route_review_failure(&error.message, pending);
+            }
+            return;
+        };
+        use git_centola_types::CommandResult as R;
+        let target = pending.and_then(|pending| pending.target);
+
+        if let Some(PendingTarget::CodingAgent { tab }) = target.as_ref()
+            && let Some(tab) = self.workspace.tabs_mut().get_mut(*tab)
+            && tab.coding_agent.apply_result(result)
+        {
+            return;
+        }
+
+        if let Some(PendingTarget::AgentWindowCoding { key }) = target.as_ref()
+            && let Some(index) = self.agent.index_of_key(*key)
+            && let Some(agent) = self.agent.sessions[index].agent.as_mut()
+            && agent.apply_result(result)
+        {
+            return;
+        }
+
+        if let R::ReviewStatus { job } | R::ReviewResumed { job } = result {
+            if let Some(index) = self.agent.session_index(&job.id) {
+                self.agent.sessions[index].handle_result(result);
+            }
+            return;
+        }
+
+        match result {
+            R::ReviewStarted { job } => {
+                if let Some(PendingTarget::AgentStart { repo, changes }) = target.as_ref() {
+                    let mut session = AgentSession::with_job(*repo, *changes.clone(), job.clone());
+                    if let Some(path) = self.repo_path_for(*repo) {
+                        session.repo_path = path;
+                    }
+                    self.agent.add_session(session);
+                    self.persist_workspace();
+                }
+            }
+            R::ReviewStartedWithChanges { job, changes } => {
+                if let Some(PendingTarget::AgentNewSession { repo }) = target.as_ref() {
+                    let mut session = AgentSession::with_job(*repo, changes.clone(), job.clone());
+                    if let Some(path) = self.repo_path_for(*repo) {
+                        session.repo_path = path;
+                    }
+                    self.agent.add_session(session);
+                    self.persist_workspace();
+                }
+            }
+            R::ReviewSessionLoaded { view } => match target.as_ref() {
+                Some(PendingTarget::AgentNewSession { repo }) => {
+                    let mut session = AgentSession::from_view(*repo, view.clone());
+                    if let Some(path) = self.repo_path_for(*repo) {
+                        session.repo_path = path;
+                    }
+                    if let Some(index) = self.agent.session_index(&view.session.id) {
+                        let key = self.agent.sessions[index].id;
+                        session.id = key;
+                        self.agent.sessions[index] = session;
+                        self.agent.set_active_index(index);
+                        self.agent.open = true;
+                    } else {
+                        self.agent.add_session(session);
+                    }
+                    self.persist_workspace();
+                }
+                Some(PendingTarget::AgentRestore {
+                    repo,
+                    position,
+                    selected_file,
+                    panel,
+                    show_hidden_comments,
+                    active,
+                }) => {
+                    let mut session = AgentSession::from_view(*repo, view.clone());
+                    if let Some(path) = self.repo_path_for(*repo) {
+                        session.repo_path = path;
+                    }
+                    session.selected_file = *selected_file;
+                    session.panel = *panel;
+                    session.show_hidden_comments = *show_hidden_comments;
+                    session.status = format!("restored session {}", view.session.id);
+                    let key = self.agent.insert_session_at(*position, session);
+                    if *active {
+                        self.agent.set_active_key(key);
+                    }
+                    self.persist_workspace();
+                }
+                _ => {}
+            },
+            R::ReviewSessions { sessions } => {
+                if let Some(PendingTarget::MergeRequests { tab }) = target.as_ref()
+                    && let Some(tab) = self.workspace.tabs_mut().get_mut(*tab)
+                {
+                    tab.merge_requests.handle_result(result);
+                }
+                if let Some(PendingTarget::AgentSessions { repo }) = target.as_ref()
+                    && self
+                        .agent
+                        .saved_repo
+                        .is_none_or(|selected| selected == *repo)
+                {
+                    self.agent.saved_repo = Some(*repo);
+                    self.agent.saved_sessions = sessions.clone();
+                    self.agent.saved_status = format!("{} saved session(s)", sessions.len());
+                }
+            }
+            R::AgentSessions { sessions } => {
+                if let Some(PendingTarget::AgentCodingSessions { repo }) = target.as_ref()
+                    && self
+                        .agent
+                        .saved_repo
+                        .is_none_or(|selected| selected == *repo)
+                {
+                    self.agent.saved_repo = Some(*repo);
+                    self.agent.saved_agent_sessions = sessions.clone();
+                }
+            }
+            R::ReviewChanges { changes } => {
+                if let Some(PendingTarget::MergeRequestStart { tab, iid }) = target.as_ref() {
+                    let repo = self
+                        .workspace
+                        .tabs()
+                        .get(*tab)
+                        .and_then(|tab| tab.repo.as_ref())
+                        .map(|repo| repo.id);
+                    if let Some(repo) = repo {
+                        self.state.notice = Some(format!("starting review of #{iid}"));
+                        self.send_with(
+                            Command::StartReview {
+                                repo,
+                                changes: Box::new(changes.clone()),
+                                provider_id: None,
+                                rule: None,
+                            },
+                            Some(PendingTarget::AgentStart {
+                                repo,
+                                changes: Box::new(changes.clone()),
+                            }),
+                        );
+                    }
+                }
+            }
+            R::ReviewRequests { requests } => {
+                if let Some(PendingTarget::MergeRequests { tab }) = target.as_ref()
+                    && let Some(tab) = self.workspace.tabs_mut().get_mut(*tab)
+                {
+                    tab.merge_requests.handle_result(result);
+                }
+                let _ = requests;
+            }
+            R::ReviewSessionDeleted { deleted } => {
+                if let Some(PendingTarget::AgentSessions { repo }) = target.as_ref()
+                    && self
+                        .agent
+                        .saved_repo
+                        .is_none_or(|selected| selected == *repo)
+                {
+                    let pending = self.agent.pending_delete.take();
+                    if *deleted {
+                        if let Some(id) = pending {
+                            self.agent.saved_sessions.retain(|session| session.id != id);
+                        }
+                        self.agent.saved_status = "deleted review session".to_owned();
+                    } else {
+                        self.agent.saved_status = "could not delete review session".to_owned();
+                    }
+                }
+            }
+            R::ReviewPaused { .. }
+            | R::ReviewCancelled { .. }
+            | R::ReviewSessionSaved { .. }
+            | R::ReviewPosted { .. }
+            | R::ReviewBranchCheckedOut { .. } => {
+                if !self.route_to_agent_session(target.as_ref(), result)
+                    && let Some(PendingTarget::MergeRequests { tab }) = target.as_ref()
+                    && let Some(tab) = self.workspace.tabs_mut().get_mut(*tab)
+                {
+                    tab.merge_requests.handle_result(result);
+                }
+            }
+            R::ReviewApproved => {
+                if !self.route_to_agent_session(target.as_ref(), result)
+                    && let Some(PendingTarget::MergeRequests { tab }) = target.as_ref()
+                {
+                    let repo = self
+                        .workspace
+                        .tabs()
+                        .get(*tab)
+                        .and_then(|tab| tab.repo.as_ref())
+                        .map(|repo| repo.id);
+                    if let Some(tab) = self.workspace.tabs_mut().get_mut(*tab) {
+                        tab.merge_requests.handle_result(result);
+                    }
+                    if let Some(repo) = repo {
+                        self.send_with(
+                            Command::ListReviewRequests { repo },
+                            Some(PendingTarget::MergeRequests { tab: *tab }),
+                        );
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub(in crate::app) fn poll_review_jobs(&mut self, ui: &egui::Ui) {
+        let now = ui.input(|input| input.time);
+        if now - self.last_review_poll < 1.0 {
+            return;
+        }
+        self.last_review_poll = now;
+        let polls: Vec<(RepoId, String)> = self
+            .agent
+            .sessions
+            .iter()
+            .filter_map(|session| {
+                session
+                    .running_job_id()
+                    .map(|job_id| (session.repo, job_id.to_owned()))
+            })
+            .collect();
+        for (repo, job_id) in polls {
+            self.send_with(
+                Command::ReviewStatus {
+                    repo,
+                    job_id: job_id.clone(),
+                },
+                Some(PendingTarget::AgentSession { session_id: job_id }),
+            );
+        }
+    }
+}

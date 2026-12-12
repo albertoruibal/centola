@@ -1,0 +1,100 @@
+use super::*;
+
+impl CentolaApp {
+    pub(in crate::app) fn persist_active_selection(&mut self) {
+        let selected_commit = self.state.selected_commit.clone();
+        let diff_path = self.state.diff_path.clone();
+        let search = self.state.search.clone();
+        let branch_search = self.state.branch_search.clone();
+        let tag_search = self.state.tag_search.clone();
+        let graph = self.graph.clone();
+        if let Some(tab) = self.workspace.active_tab_mut() {
+            tab.selection.selected_commit = selected_commit;
+            tab.selection.diff_path = diff_path;
+            tab.selection.search = search;
+            tab.selection.branch_search = branch_search;
+            tab.selection.tag_search = tag_search;
+            tab.selection.graph_zoom = graph.zoom;
+            tab.selection.graph_pan_x = graph.pan_x;
+            if let Some((_, panel)) = tab.dock.find_active_focused() {
+                tab.selection.active_panel = *panel;
+            }
+        }
+    }
+
+    pub(in crate::app) fn persist_workspace(&mut self) {
+        if self.repo_dock_suspended {
+            self.pending_persist = true;
+            return;
+        }
+        self.persist_active_selection();
+        let mut agent_state = self.agent.persisted();
+        for entry in self.agent_restore.iter().flatten() {
+            let already_stored = agent_state.sessions.iter().any(|session| {
+                session.repo_path == entry.repo_path && session.session_id == entry.session_id
+            });
+            if !already_stored {
+                agent_state.sessions.push(entry.clone());
+            }
+        }
+        self.workspace.set_agent_state(agent_state);
+        if let Err(error) = self.workspace.save(&self.ui_state_path) {
+            self.state.error = Some(format!("could not save UI state: {error}"));
+        }
+    }
+
+    pub(in crate::app) fn stash_active_history(&mut self) {
+        if !self.state.history_loaded {
+            return;
+        }
+        let Some(index) = self.workspace.active_index() else {
+            return;
+        };
+        let layout = if self.history_layout_revision == self.state.history_revision {
+            self.history_layout.take()
+        } else {
+            None
+        };
+        let snapshot = HistorySnapshot {
+            commits: std::mem::take(&mut self.state.commits),
+            stashes: std::mem::take(&mut self.state.stashes),
+            operation: self.state.history_operation.or_else(|| {
+                self.state
+                    .status
+                    .as_ref()
+                    .and_then(|status| status.operation)
+            }),
+            status: self.state.status.clone(),
+            exhausted: self.state.history_exhausted,
+            layout,
+        };
+        if let Some(tab) = self.workspace.tabs_mut().get_mut(index) {
+            tab.history = Some(snapshot);
+        }
+    }
+
+    pub(in crate::app) fn restore_history(&mut self, index: usize) {
+        let snapshot = self
+            .workspace
+            .tabs_mut()
+            .get_mut(index)
+            .and_then(|tab| tab.history.take());
+        if let Some(snapshot) = snapshot {
+            self.state.commits = snapshot.commits;
+            self.state.stashes = snapshot.stashes;
+            self.state.status = snapshot.status;
+            self.state.history_exhausted = snapshot.exhausted;
+            self.state.history_loaded = true;
+            self.state.history_operation = snapshot.operation;
+            self.history_layout = snapshot.layout;
+        } else {
+            self.history_layout = None;
+        }
+        self.history_layout_revision = self.state.history_revision;
+    }
+
+    pub(in crate::app) fn reset_history_layout(&mut self) {
+        self.history_layout = None;
+        self.history_layout_revision = self.state.history_revision;
+    }
+}

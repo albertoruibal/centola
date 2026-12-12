@@ -1,0 +1,213 @@
+use super::*;
+
+impl CentolaApp {
+    pub(in crate::app) fn apply_actions(
+        &mut self,
+        actions: Vec<UiAction>,
+        context: Option<&egui::Context>,
+    ) {
+        let Some(repo) = self.repo_id() else {
+            return;
+        };
+        for action in actions {
+            match action {
+                UiAction::ContinueOperation => {
+                    self.send(Command::ContinueOperation { repo });
+                }
+                UiAction::SkipOperation => {
+                    self.send(Command::SkipOperation { repo });
+                }
+                UiAction::AbortOperation => {
+                    self.send(Command::AbortOperation { repo });
+                }
+                UiAction::LoadConflictSides(path) => {
+                    self.open_conflict(path);
+                }
+                UiAction::ResolveConflictSide { path, side } => {
+                    self.send(Command::ResolveConflictSide { repo, path, side });
+                }
+                UiAction::ProposeConflictFix(path) => {
+                    if self.ai_available {
+                        self.dialogs.ai_conflict.start(path.clone());
+                        self.send(Command::ProposeConflictFix {
+                            repo,
+                            path,
+                            provider_id: None,
+                        });
+                    }
+                }
+                UiAction::CheckoutBranch { name, remote } => {
+                    self.send(Command::CheckoutBranch {
+                        repo,
+                        name,
+                        remote,
+                        update: false,
+                    });
+                }
+                UiAction::DeleteBranch {
+                    name,
+                    force,
+                    remote,
+                } => {
+                    self.dialogs.confirm.ask(
+                        "Delete branch?",
+                        format!("Delete branch {name}?"),
+                        "Delete",
+                        true,
+                        None,
+                        ConfirmIntent::DeleteBranch {
+                            name,
+                            force,
+                            remote,
+                        },
+                    );
+                }
+                UiAction::DeleteTag(name) => {
+                    self.dialogs.confirm.ask(
+                        "Delete tag?",
+                        format!("Delete tag {name}?"),
+                        "Delete",
+                        true,
+                        None,
+                        ConfirmIntent::DeleteTag { name },
+                    );
+                }
+                UiAction::TestRemote(remote) => {
+                    self.send(Command::TestRemote { repo, remote });
+                }
+                UiAction::UpdateSubmodule { path, remote, init } => {
+                    self.send(Command::UpdateSubmodule {
+                        repo,
+                        path,
+                        remote,
+                        init,
+                    });
+                }
+                UiAction::SyncSubmodules => {
+                    self.send(Command::SyncSubmodules { repo });
+                }
+                UiAction::DeinitSubmodule { path, force } => {
+                    self.send(Command::DeinitSubmodule { repo, path, force });
+                }
+                UiAction::SubmoduleLog(path) => {
+                    self.open_submodule_log(path);
+                }
+                UiAction::OpenWorktree(path) => {
+                    self.send(Command::OpenRepo { path });
+                }
+                UiAction::LockWorktree(path) => {
+                    self.dialogs.worktree_input.start(
+                        WorktreeInputIntent::Lock { path },
+                        "Lock worktree",
+                        "Reason (optional)",
+                        "",
+                    );
+                }
+                UiAction::UnlockWorktree(path) => {
+                    self.send(Command::UnlockWorktree { repo, path });
+                }
+                UiAction::RemoveWorktree { path, force } => {
+                    self.dialogs.confirm.ask(
+                        "Remove worktree?",
+                        format!("Remove worktree {}?", path.display()),
+                        "Remove",
+                        true,
+                        None,
+                        ConfirmIntent::RemoveWorktree { path, force },
+                    );
+                }
+                UiAction::PruneWorktrees => {
+                    self.send(Command::PruneWorktrees { repo });
+                }
+                UiAction::LoadDiff { id, path } => {
+                    let subtitle = self
+                        .state
+                        .stashes
+                        .iter()
+                        .find(|stash| stash.id == id)
+                        .map(|stash| format!("Stash {}", stash.selector))
+                        .unwrap_or_else(|| format!("Commit {}", crate::dialogs::short(&id, 8)));
+                    self.open_diff_loading(path.clone(), subtitle);
+                    self.send(Command::Diff { repo, id, path });
+                }
+                UiAction::LoadWorktreeDiff { path, old_path } => {
+                    self.open_diff_loading(path.clone(), "Working tree".to_owned());
+                    self.send(Command::WorktreeDiff {
+                        repo,
+                        path,
+                        old_path,
+                    });
+                }
+                UiAction::StagePaths(paths) => {
+                    self.send(Command::StagePaths { repo, paths });
+                }
+                UiAction::UnstagePaths(paths) => {
+                    self.send(Command::UnstagePaths { repo, paths });
+                }
+                UiAction::StashApply(selector) => {
+                    self.send(Command::StashApply { repo, selector });
+                }
+                UiAction::StashPop(selector) => {
+                    self.send(Command::StashPop { repo, selector });
+                }
+                UiAction::StashDrop(selector) => {
+                    self.send(Command::StashDrop { repo, selector });
+                }
+                UiAction::StashPush => {
+                    self.send(Command::StashPush {
+                        repo,
+                        message: self.state.stash_message.clone(),
+                        include_untracked: self.state.stash_include_untracked,
+                    });
+                }
+                UiAction::MergeBranch => {
+                    self.send(Command::MergeBranch {
+                        repo,
+                        branch: self.state.merge_branch.trim().to_owned(),
+                        no_ff: true,
+                    });
+                }
+                UiAction::Reset => {
+                    let target = self.state.reset_target.trim().to_owned();
+                    let mode = self.state.reset_mode;
+                    if mode == ResetMode::Hard {
+                        self.dialogs.confirm.ask(
+                            "Hard reset?",
+                            format!("Reset to {target} with --hard?"),
+                            "Reset --hard",
+                            true,
+                            Some("All uncommitted changes will be discarded.".to_owned()),
+                            ConfirmIntent::HardReset { target },
+                        );
+                    } else {
+                        self.send(Command::Reset { repo, target, mode });
+                    }
+                }
+                UiAction::CherryPick(id) => {
+                    self.send(Command::CherryPick {
+                        repo,
+                        id,
+                        mainline: None,
+                        record: false,
+                    });
+                }
+                UiAction::Revert(id) => {
+                    self.send(Command::Revert {
+                        repo,
+                        id,
+                        mainline: None,
+                    });
+                }
+                UiAction::ReviewWithAi(id) => {
+                    self.review_commit(repo, id);
+                }
+                UiAction::CompareWithBranch(branch) => {
+                    self.compare_with_branch(branch);
+                }
+            }
+        }
+        if let Some(context) = context {
+            context.request_repaint();
+        }
+    }
+}

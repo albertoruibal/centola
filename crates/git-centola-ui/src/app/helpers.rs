@@ -1,0 +1,190 @@
+use super::*;
+
+pub(super) fn same_path(left: &std::path::Path, right: &std::path::Path) -> bool {
+    if left == right {
+        return true;
+    }
+    match (left.canonicalize(), right.canonicalize()) {
+        (Ok(left), Ok(right)) => left == right,
+        _ => false,
+    }
+}
+
+pub(super) fn pending_action_label(command: &Command) -> Option<String> {
+    let kind = command.kind();
+    if !kind.is_user_initiated() {
+        return None;
+    }
+    Some(match command {
+        Command::CheckoutBranch { name, .. } => format!("checking out {name}"),
+        Command::FastForwardBranch { name, target, .. } => {
+            format!("fast-forwarding {name} to {target}")
+        }
+        Command::Push { remote, branch, .. } => format!("pushing {branch} to {remote}"),
+        Command::Pull { remote, branch, .. } => format!("pulling {branch} from {remote}"),
+        Command::Fetch { .. } => "fetching remote branches".to_owned(),
+        Command::Commit { .. } => "committing".to_owned(),
+        Command::MergeBranch { branch, .. } => format!("merging {branch}"),
+        Command::Rebase { upstream, .. } => format!("rebasing onto {upstream}"),
+        Command::ExecuteRebase { onto, .. } => format!("rebasing onto {onto}"),
+        Command::CherryPick { id, .. } => format!("cherry-picking {id}"),
+        Command::Revert { id, .. } => format!("reverting {id}"),
+        Command::Reset { target, .. } => format!("resetting to {target}"),
+        Command::CreateBranch { name, .. } => format!("creating branch {name}"),
+        Command::DeleteBranch { name, .. } => format!("deleting branch {name}"),
+        Command::RenameBranch { name, new_name, .. } => {
+            format!("renaming branch {name} to {new_name}")
+        }
+        Command::RenameRemoteBranch { name, new_name, .. } => {
+            format!("renaming remote branch {name} to {new_name}")
+        }
+        Command::CreateTag { name, .. } => format!("creating tag {name}"),
+        Command::DeleteTag { name, .. } => format!("deleting tag {name}"),
+        Command::StashPush { .. } => "stashing changes".to_owned(),
+        Command::StashApply { selector, .. } => format!("applying {selector}"),
+        Command::StashPop { selector, .. } => format!("popping {selector}"),
+        Command::StashDrop { selector, .. } => format!("dropping {selector}"),
+        Command::UpdateSubmodule { path, .. } => match path {
+            Some(path) => format!("updating submodule {path}"),
+            None => "updating submodules".to_owned(),
+        },
+        Command::AddSubmodule { url, .. } => format!("adding submodule {url}"),
+        Command::DeinitSubmodule { path, .. } => format!("deinitializing submodule {path}"),
+        Command::AddWorktree { path, .. } => format!("adding worktree {}", path.display()),
+        Command::RemoveWorktree { path, .. } => format!("removing worktree {}", path.display()),
+        Command::MoveWorktree { path, to, .. } => {
+            format!("moving worktree {} to {}", path.display(), to.display())
+        }
+        Command::LockWorktree { path, .. } => format!("locking worktree {}", path.display()),
+        Command::UnlockWorktree { path, .. } => format!("unlocking worktree {}", path.display()),
+        _ => kind.as_str().to_owned(),
+    })
+}
+
+#[derive(Debug)]
+pub(super) enum UiAction {
+    ContinueOperation,
+    SkipOperation,
+    AbortOperation,
+    LoadConflictSides(String),
+    ResolveConflictSide {
+        path: String,
+        side: ConflictResolution,
+    },
+    ProposeConflictFix(String),
+    CheckoutBranch {
+        name: String,
+        remote: bool,
+    },
+    DeleteBranch {
+        name: String,
+        force: bool,
+        remote: bool,
+    },
+    DeleteTag(String),
+    TestRemote(String),
+    UpdateSubmodule {
+        path: Option<String>,
+        remote: bool,
+        init: bool,
+    },
+    SyncSubmodules,
+    DeinitSubmodule {
+        path: String,
+        force: bool,
+    },
+    SubmoduleLog(String),
+    OpenWorktree(PathBuf),
+    LockWorktree(PathBuf),
+    UnlockWorktree(PathBuf),
+    RemoveWorktree {
+        path: PathBuf,
+        force: bool,
+    },
+    PruneWorktrees,
+    LoadDiff {
+        id: String,
+        path: String,
+    },
+    LoadWorktreeDiff {
+        path: String,
+        old_path: Option<String>,
+    },
+    StagePaths(Vec<String>),
+    UnstagePaths(Vec<String>),
+    StashApply(String),
+    StashPop(String),
+    StashDrop(String),
+    StashPush,
+    MergeBranch,
+    Reset,
+    CherryPick(String),
+    Revert(String),
+    ReviewWithAi(String),
+    CompareWithBranch(String),
+}
+
+#[derive(Debug, Clone)]
+pub(super) enum PendingTarget {
+    MergeRequests {
+        tab: usize,
+    },
+    MergeRequestStart {
+        tab: usize,
+        iid: u64,
+    },
+    AgentStart {
+        repo: RepoId,
+        changes: Box<ReviewChanges>,
+    },
+    AgentNewSession {
+        repo: RepoId,
+    },
+    AgentWindowCoding {
+        key: AgentKey,
+    },
+    AgentCodingSessions {
+        repo: RepoId,
+    },
+    AgentSession {
+        session_id: String,
+    },
+    AgentSessions {
+        repo: RepoId,
+    },
+    AgentRestore {
+        repo: RepoId,
+        position: usize,
+        selected_file: usize,
+        panel: ReviewPanelTab,
+        show_hidden_comments: bool,
+        active: bool,
+    },
+    CodingAgent {
+        tab: usize,
+    },
+    Push {
+        remote: String,
+        branch: String,
+        force_with_lease: bool,
+    },
+    WorkspaceRepo,
+    CompareDialog,
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct PendingRequest {
+    pub(super) target: Option<PendingTarget>,
+    pub(super) repo: Option<RepoId>,
+    pub(super) kind: CommandKind,
+    pub(super) label: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum DetailView {
+    #[default]
+    Empty,
+    Commit,
+    PendingChanges,
+    Conflicts,
+}

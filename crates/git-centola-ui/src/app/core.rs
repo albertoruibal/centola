@@ -1,0 +1,252 @@
+use super::*;
+
+impl CentolaApp {
+    pub fn new(
+        creation_context: &eframe::CreationContext<'_>,
+    ) -> Result<Self, Box<dyn Error + Send + Sync>> {
+        let paths = AppPaths::discover()?;
+        let settings = Settings::load(&paths).unwrap_or_default();
+        let diff_view = settings.ui.diff_view;
+        let ai_available = settings.public().ai.is_configured();
+        let ui_state_path = paths.state_dir().join("ui-state.json");
+        let mut workspace = Workspace::load(&ui_state_path);
+        let agent_restore_state = workspace.take_agent_restore();
+        let agent_restore = agent_restore_state.sessions.into_iter().map(Some).collect();
+        let agent_restore_active = agent_restore_state.active;
+        theme::apply(&creation_context.egui_ctx, settings.ui.theme);
+        store_layout(&creation_context.egui_ctx, diff_view);
+        let diff_viewer = DiffViewer::with_layout(diff_view);
+
+        let backend = Backend::new(paths)?;
+        let (commands, command_rx) = mpsc::channel(64);
+        let (event_tx, event_rx) = mpsc::channel(256);
+        let cancel = CancellationToken::new();
+        let runtime = Runtime::new()?;
+        runtime.spawn(run_dispatcher(
+            backend,
+            command_rx,
+            event_tx.clone(),
+            cancel.clone(),
+        ));
+
+        let mut app = Self {
+            state: AppState::default(),
+            workspace,
+            commands,
+            event_tx,
+            event_rx,
+            cancel,
+            runtime: Some(runtime),
+            watcher: None,
+            next_request: 1,
+            graph: GraphInteraction::default(),
+            diff_viewer,
+            diff_view,
+            dialogs: Dialogs::default(),
+            agent: AgentWindowState::default(),
+            toasts: Toasts::default(),
+            theme: settings.ui.theme,
+            ai_available,
+            pending_theme: None,
+            ui_state_path,
+            last_notice: None,
+            last_error: None,
+            last_activity_poll: 0.0,
+            last_review_poll: 0.0,
+            refresh_pending: false,
+            last_refresh: None,
+            reveal_detail: false,
+            detail_view: DetailView::default(),
+            history_layout: None,
+            history_layout_revision: 0,
+            pending: HashMap::new(),
+            repo_dock_suspended: false,
+            pending_persist: false,
+            agent_restore,
+            agent_restore_active,
+        };
+
+        if let Some(path) = host::initial_repository() {
+            app.state.repo_path = path.display().to_string();
+            app.send(Command::OpenRepo { path });
+        } else if let Some(path) = app.workspace.active_path() {
+            app.state.repo_path = path.display().to_string();
+            app.send(Command::OpenRepo { path });
+        }
+        app.open_workspace_repos();
+        Ok(app)
+    }
+
+    pub(in crate::app) fn open_workspace_repos(&mut self) {
+        let paths: Vec<PathBuf> = self
+            .workspace
+            .tabs()
+            .iter()
+            .filter(|tab| tab.repo.is_none())
+            .map(|tab| tab.path.clone())
+            .collect();
+        for path in paths {
+            self.send_with(
+                Command::OpenRepo { path },
+                Some(PendingTarget::WorkspaceRepo),
+            );
+        }
+    }
+
+    pub(in crate::app) fn repo_path_for(&self, repo: RepoId) -> Option<PathBuf> {
+        self.state
+            .repo
+            .as_ref()
+            .filter(|info| info.id == repo)
+            .map(|info| info.path.clone())
+            .or_else(|| {
+                self.workspace.tabs().iter().find_map(|tab| {
+                    tab.repo
+                        .as_ref()
+                        .filter(|info| info.id == repo)
+                        .map(|info| info.path.clone())
+                })
+            })
+    }
+
+    /// Reload agent sessions for a repository that just became available.
+    pub(in crate::app) fn restore_agent_sessions_for_repo(
+        &mut self,
+        repo: &git_centola_types::RepoInfo,
+    ) {
+        for position in 0..self.agent_restore.len() {
+            let matches = self.agent_restore[position]
+                .as_ref()
+                .is_some_and(|entry| same_path(&entry.repo_path, &repo.path));
+            if !matches {
+                continue;
+            }
+            let Some(entry) = self.agent_restore[position].take() else {
+                continue;
+            };
+            let active = self.agent_restore_active == Some(position);
+            self.send_with(
+                Command::LoadReviewSession {
+                    repo: repo.id,
+                    session_id: entry.session_id,
+                },
+                Some(PendingTarget::AgentRestore {
+                    repo: repo.id,
+                    position,
+                    selected_file: entry.selected_file,
+                    panel: entry.panel,
+                    show_hidden_comments: entry.show_hidden_comments,
+                    active,
+                }),
+            );
+        }
+    }
+
+    pub(in crate::app) fn send(&mut self, command: Command) {
+        self.send_with(command, None);
+    }
+
+    pub(in crate::app) fn push_branch(
+        &mut self,
+        repo: RepoId,
+        remote: String,
+        branch: String,
+        force_with_lease: bool,
+    ) {
+        self.dialogs
+            .sync
+            .start("Pushing…", format!("{branch} → {remote}"));
+        self.send_with(
+            Command::Push {
+                repo,
+                remote: remote.clone(),
+                branch: branch.clone(),
+                set_upstream: false,
+                force_with_lease,
+            },
+            Some(PendingTarget::Push {
+                remote,
+                branch,
+                force_with_lease,
+            }),
+        );
+    }
+
+    pub(in crate::app) fn send_with(&mut self, command: Command, target: Option<PendingTarget>) {
+        let request_id = RequestId(self.next_request);
+        self.next_request += 1;
+        let kind = command.kind();
+        let label = pending_action_label(&command);
+        if matches!(command, Command::Cancel { .. }) {
+            if let Err(error) = self
+                .commands
+                .try_send(CommandEnvelope::new(request_id, command))
+            {
+                self.state.error = Some(format!("backend unavailable: {error}"));
+            }
+            return;
+        }
+        if matches!(command, Command::LogPage { .. }) {
+            self.state.track_log_page(request_id);
+        }
+        self.pending.insert(
+            request_id,
+            PendingRequest {
+                target,
+                repo: self.repo_id(),
+                kind,
+                label,
+            },
+        );
+        if let Err(error) = self
+            .commands
+            .try_send(CommandEnvelope::new(request_id, command))
+        {
+            self.pending.remove(&request_id);
+            self.state.error = Some(format!("backend unavailable: {error}"));
+        }
+    }
+
+    /// Reload the local view immediately, then fetch every remote so all
+    /// remote-tracking branches (and deletions) reach the graph.
+    pub(in crate::app) fn fetch_and_refresh(&mut self) {
+        self.refresh();
+        if let Some(repo) = self.repo_id() {
+            self.send(Command::Fetch { repo });
+        }
+    }
+
+    pub(in crate::app) fn refresh(&mut self) {
+        let now = std::time::Instant::now();
+        if self
+            .last_refresh
+            .is_some_and(|last| now.duration_since(last) < REFRESH_DEBOUNCE)
+        {
+            self.refresh_pending = true;
+            return;
+        }
+        self.last_refresh = Some(now);
+        self.refresh_pending = false;
+        self.send_refresh_commands();
+    }
+
+    pub(in crate::app) fn send_refresh_commands(&mut self) {
+        let Some(repo) = self.repo_id() else {
+            return;
+        };
+        self.send(Command::Status { repo });
+        self.send(Command::LogPage {
+            repo,
+            skip: 0,
+            limit: HISTORY_PAGE_SIZE as u32,
+        });
+        self.send(Command::Refs { repo });
+        self.send(Command::Stashes { repo });
+        self.send(Command::Conflicts { repo });
+        self.send(Command::Remotes { repo });
+        self.send(Command::RemoteStatus { repo });
+        self.send(Command::Submodules { repo });
+        self.send(Command::Worktrees { repo });
+        self.send(Command::Activity);
+    }
+}

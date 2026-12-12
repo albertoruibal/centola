@@ -1,0 +1,2407 @@
+use super::*;
+use crate::widgets::diff::change_count_job;
+
+#[test]
+fn resize_bands_cover_each_edge_and_corner() {
+    let rect = egui::Rect::from_min_size(egui::pos2(10.0, 20.0), egui::vec2(800.0, 600.0));
+    let bands = resize_bands(rect, 5.0);
+
+    let direction_at = |pos| {
+        bands
+            .iter()
+            .find(|band| band.rect.contains(pos))
+            .map(|band| band.direction)
+    };
+
+    assert_eq!(
+        direction_at(egui::pos2(400.0, 22.0)),
+        Some(egui::ResizeDirection::North)
+    );
+    assert_eq!(
+        direction_at(egui::pos2(400.0, 618.0)),
+        Some(egui::ResizeDirection::South)
+    );
+    assert_eq!(
+        direction_at(egui::pos2(12.0, 300.0)),
+        Some(egui::ResizeDirection::West)
+    );
+    assert_eq!(
+        direction_at(egui::pos2(808.0, 300.0)),
+        Some(egui::ResizeDirection::East)
+    );
+    assert_eq!(
+        direction_at(egui::pos2(12.0, 22.0)),
+        Some(egui::ResizeDirection::NorthWest)
+    );
+    assert_eq!(
+        direction_at(egui::pos2(808.0, 22.0)),
+        Some(egui::ResizeDirection::NorthEast)
+    );
+    assert_eq!(
+        direction_at(egui::pos2(12.0, 618.0)),
+        Some(egui::ResizeDirection::SouthWest)
+    );
+    assert_eq!(
+        direction_at(egui::pos2(808.0, 618.0)),
+        Some(egui::ResizeDirection::SouthEast)
+    );
+    assert_eq!(direction_at(egui::pos2(400.0, 300.0)), None);
+}
+
+fn app_with_workspace(workspace: Workspace) -> (CentolaApp, mpsc::Receiver<CommandEnvelope>) {
+    let (commands, command_rx) = mpsc::channel(64);
+    let (event_tx, event_rx) = mpsc::channel(8);
+    let state_dir = tempfile::tempdir().expect("state dir");
+    let app = CentolaApp {
+        state: AppState::default(),
+        workspace,
+        commands,
+        event_tx,
+        event_rx,
+        cancel: CancellationToken::new(),
+        runtime: Some(Runtime::new().expect("runtime")),
+        watcher: None,
+        next_request: 1,
+        graph: GraphInteraction::default(),
+        diff_viewer: DiffViewer::default(),
+        diff_view: DiffView::default(),
+        dialogs: Dialogs::default(),
+        agent: AgentWindowState::default(),
+        toasts: Toasts::default(),
+        theme: Theme::default(),
+        ai_available: true,
+        pending_theme: None,
+        ui_state_path: state_dir.path().join("ui-state.json"),
+        last_notice: None,
+        last_error: None,
+        last_activity_poll: 0.0,
+        last_review_poll: 0.0,
+        refresh_pending: false,
+        last_refresh: None,
+        reveal_detail: false,
+        detail_view: DetailView::default(),
+        history_layout: None,
+        history_layout_revision: 0,
+        pending: HashMap::new(),
+        repo_dock_suspended: false,
+        pending_persist: false,
+        agent_restore: Vec::new(),
+        agent_restore_active: None,
+    };
+    (app, command_rx)
+}
+
+fn sample_changes(iid: u64) -> git_centola_types::ReviewChanges {
+    use git_centola_types as T;
+    T::ReviewChanges {
+        forge: T::ForgeKind::GitLab,
+        mr: T::ReviewRequest {
+            iid,
+            title: "Fix the thing".to_owned(),
+            author: "Ada".to_owned(),
+            source_branch: "feature".to_owned(),
+            target_branch: "main".to_owned(),
+            state: "opened".to_owned(),
+            web_url: String::new(),
+            updated_at: String::new(),
+            draft: false,
+            approved: false,
+            approvals: 0,
+            approvals_required: 0,
+        },
+        files: Vec::new(),
+        diff_refs: T::DiffRefs {
+            base_sha: "a".repeat(40),
+            head_sha: "b".repeat(40),
+            start_sha: "a".repeat(40),
+        },
+        commit: None,
+        compare: None,
+    }
+}
+
+fn sample_job(id: &str) -> git_centola_types::ReviewJob {
+    git_centola_types::ReviewJob {
+        id: id.to_owned(),
+        state: git_centola_types::ReviewJobState::Running,
+        batch_index: 0,
+        batch_total: 1,
+        batch_step: 0,
+        trace: Vec::new(),
+        prompts: Vec::new(),
+        llm_duration_ms: 0,
+        comments: Vec::new(),
+        error: None,
+        stalled_batch: None,
+    }
+}
+
+fn sample_agent_job(
+    id: &str,
+    state: git_centola_types::AgentJobState,
+) -> git_centola_types::AgentJob {
+    git_centola_types::AgentJob {
+        id: id.to_owned(),
+        mode: git_centola_types::AgentTaskMode::Feature,
+        state,
+        todos: Vec::new(),
+        commits: Vec::new(),
+        resumable: false,
+        prompt_count: 0,
+        summary: None,
+        diff_bytes: 0,
+        diff_preview: String::new(),
+        error: None,
+    }
+}
+
+#[test]
+fn activating_a_restored_tab_opens_its_repository() {
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/one"));
+    workspace.open_path(PathBuf::from("/tmp/two"));
+    workspace.set_active(0);
+    let (mut app, mut commands) = app_with_workspace(workspace);
+
+    app.activate_tab(1);
+
+    let envelope = commands.try_recv().expect("open repo command");
+    assert_eq!(
+        envelope.command,
+        Command::OpenRepo {
+            path: PathBuf::from("/tmp/two")
+        }
+    );
+}
+
+fn repo(path: &str, id: u64) -> git_centola_types::RepoInfo {
+    git_centola_types::RepoInfo {
+        id: RepoId(id),
+        path: PathBuf::from(path),
+        git_dir: PathBuf::from(path).join(".git"),
+        name: path.to_owned(),
+    }
+}
+
+fn commit(id: &str) -> git_centola_types::Commit {
+    git_centola_types::Commit {
+        id: id.to_owned(),
+        short_id: id.chars().take(7).collect(),
+        summary: format!("commit {id}"),
+        author_name: "Ada".to_owned(),
+        author_email: "ada@example.com".to_owned(),
+        authored_at: "2026-01-01T00:00:00+00:00".to_owned(),
+        parents: Vec::new(),
+        refs: Vec::new(),
+    }
+}
+
+#[test]
+fn switching_back_restores_the_tabs_history() {
+    let mut workspace = Workspace::default();
+    let one = repo("/tmp/one", 1);
+    let two = repo("/tmp/two", 2);
+    workspace.open_repo(one.clone());
+    workspace.open_repo(two);
+    workspace.set_active(0);
+    let (mut app, _commands) = app_with_workspace(workspace);
+    app.state.repo = Some(one);
+    app.state.commits = vec![commit("aaaaaaa")];
+    app.state.history_loaded = true;
+    app.state.history_exhausted = true;
+
+    app.activate_tab(1);
+    assert!(app.state.commits.is_empty());
+
+    app.activate_tab(0);
+    assert_eq!(app.state.commits, vec![commit("aaaaaaa")]);
+    assert!(app.state.history_loaded);
+    assert!(app.state.history_exhausted);
+}
+
+fn pending_status() -> git_centola_types::RepoStatus {
+    git_centola_types::RepoStatus {
+        clean: false,
+        files: vec![git_centola_types::StatusFile {
+            path: "src/a.rs".to_owned(),
+            old_path: None,
+            status: git_centola_types::StatusEntry {
+                index: ' ',
+                worktree: 'M',
+            },
+            additions: 1,
+            deletions: 0,
+            binary: false,
+        }],
+        ..git_centola_types::RepoStatus::default()
+    }
+}
+
+#[test]
+fn history_panel_marks_the_layout_cache_current() {
+    use crate::widgets::commit_graph::GraphNodeKind;
+    use egui_kittest::Harness;
+
+    let mut workspace = Workspace::default();
+    workspace.open_repo(repo("/tmp/one", 1));
+    workspace.set_active(0);
+    let (mut app, _commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/one", 1));
+    app.state.commits = vec![commit("aaaaaaa")];
+    app.state.history_loaded = true;
+    app.state.history_exhausted = true;
+    app.state.status = Some(pending_status());
+    app.state.history_revision = app.state.history_revision.wrapping_add(1);
+
+    let mut harness = Harness::builder()
+        .with_size([420.0, 300.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.history_panel(ui), app);
+    harness.run();
+
+    let app = harness.state();
+    assert_eq!(app.history_layout_revision, app.state.history_revision);
+    let layout = app.history_layout.as_ref().expect("history layout");
+    assert!(
+        layout
+            .layout
+            .rows
+            .iter()
+            .any(|row| row.kind == GraphNodeKind::PendingChanges)
+    );
+}
+
+#[test]
+fn conflicted_files_are_not_counted_as_pending_changes() {
+    use crate::widgets::commit_graph::GraphNodeKind;
+    use egui_kittest::Harness;
+
+    let mut workspace = Workspace::default();
+    workspace.open_repo(repo("/tmp/one", 1));
+    workspace.set_active(0);
+    let (mut app, _commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/one", 1));
+    app.state.commits = vec![commit("aaaaaaa")];
+    app.state.history_loaded = true;
+    app.state.history_exhausted = true;
+    app.state.conflicts = vec![git_centola_types::ConflictEntry {
+        path: "src/a.rs".to_owned(),
+        status: git_centola_types::StatusEntry {
+            index: 'U',
+            worktree: 'U',
+        },
+    }];
+    app.state.status = Some(git_centola_types::RepoStatus {
+        clean: false,
+        files: vec![
+            git_centola_types::StatusFile {
+                path: "src/a.rs".to_owned(),
+                old_path: None,
+                status: git_centola_types::StatusEntry {
+                    index: 'U',
+                    worktree: 'U',
+                },
+                additions: 0,
+                deletions: 0,
+                binary: false,
+            },
+            git_centola_types::StatusFile {
+                path: "src/b.rs".to_owned(),
+                old_path: None,
+                status: git_centola_types::StatusEntry {
+                    index: 'A',
+                    worktree: ' ',
+                },
+                additions: 1,
+                deletions: 0,
+                binary: false,
+            },
+        ],
+        ..git_centola_types::RepoStatus::default()
+    });
+    app.state.history_revision = app.state.history_revision.wrapping_add(1);
+
+    let mut harness = Harness::builder()
+        .with_size([420.0, 300.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.history_panel(ui), app);
+    harness.run();
+
+    let rows = &harness
+        .state()
+        .history_layout
+        .as_ref()
+        .expect("history layout")
+        .layout
+        .rows;
+    assert!(rows.iter().any(|row| row.kind == GraphNodeKind::Conflict));
+    assert!(
+        !rows
+            .iter()
+            .any(|row| row.kind == GraphNodeKind::PendingChanges),
+        "pending changes are part of the merge conflict being resolved"
+    );
+
+    harness.state_mut().state.status = Some(git_centola_types::RepoStatus {
+        clean: false,
+        files: vec![git_centola_types::StatusFile {
+            path: "src/b.rs".to_owned(),
+            old_path: None,
+            status: git_centola_types::StatusEntry {
+                index: 'A',
+                worktree: ' ',
+            },
+            additions: 1,
+            deletions: 0,
+            binary: false,
+        }],
+        ..git_centola_types::RepoStatus::default()
+    });
+    harness.state_mut().state.conflicts.clear();
+    harness.state_mut().state.history_revision =
+        harness.state().state.history_revision.wrapping_add(1);
+    harness.run();
+
+    let rows = &harness
+        .state()
+        .history_layout
+        .as_ref()
+        .expect("history layout")
+        .layout
+        .rows;
+    assert!(!rows.iter().any(|row| row.kind == GraphNodeKind::Conflict));
+    let pending = rows
+        .iter()
+        .find(|row| row.kind == GraphNodeKind::PendingChanges)
+        .expect("pending changes return once the conflict is resolved");
+    assert_eq!(pending.label, "1 pending change");
+}
+
+#[test]
+fn switching_tabs_restores_pending_changes_without_waiting_for_status() {
+    use crate::widgets::commit_graph::GraphNodeKind;
+    use egui_kittest::Harness;
+
+    let mut workspace = Workspace::default();
+    let one = repo("/tmp/one", 1);
+    let two = repo("/tmp/two", 2);
+    workspace.open_repo(one.clone());
+    workspace.open_repo(two);
+    workspace.set_active(0);
+    let (mut app, _commands) = app_with_workspace(workspace);
+    app.state.repo = Some(one);
+    app.state.commits = vec![commit("aaaaaaa")];
+    app.state.history_loaded = true;
+    app.state.history_exhausted = true;
+    app.state.status = Some(pending_status());
+    app.state.history_revision = app.state.history_revision.wrapping_add(1);
+
+    let mut harness = Harness::builder()
+        .with_size([420.0, 300.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.history_panel(ui), app);
+    harness.run();
+    assert!(
+        harness
+            .state()
+            .history_layout
+            .as_ref()
+            .expect("history layout")
+            .layout
+            .rows
+            .iter()
+            .any(|row| row.kind == GraphNodeKind::PendingChanges)
+    );
+
+    harness.state_mut().activate_tab(1);
+    harness.state_mut().activate_tab(0);
+    assert!(
+        harness.state().state.status.is_some(),
+        "tab status is restored immediately"
+    );
+    harness.run();
+
+    let app = harness.state();
+    let layout = app
+        .history_layout
+        .as_ref()
+        .expect("restored history layout");
+    assert!(
+        layout
+            .layout
+            .rows
+            .iter()
+            .any(|row| row.kind == GraphNodeKind::PendingChanges)
+    );
+}
+
+#[test]
+fn ignores_stale_results_from_an_inactive_repository() {
+    let mut workspace = Workspace::default();
+    let one = repo("/tmp/one", 1);
+    let two = repo("/tmp/two", 2);
+    workspace.open_repo(one.clone());
+    workspace.open_repo(two.clone());
+    workspace.set_active(1);
+    let (mut app, _commands) = app_with_workspace(workspace);
+    app.state.repo = Some(two);
+
+    let request_id = RequestId(7);
+    app.pending.insert(
+        request_id,
+        PendingRequest {
+            target: None,
+            repo: Some(one.id),
+            kind: CommandKind::LogPage,
+            label: None,
+        },
+    );
+    app.event_tx
+        .try_send(Event::CommandCompleted {
+            request_id,
+            result: git_centola_types::CommandResult::LogPage {
+                commits: vec![commit("aaaaaaa")],
+                skip: 0,
+                done: true,
+            },
+        })
+        .expect("queue stale event");
+    app.drain_events(0.0);
+
+    assert!(app.state.commits.is_empty());
+}
+
+#[test]
+fn background_repo_open_attaches_without_switching_the_active_repository() {
+    let mut workspace = Workspace::default();
+    let one = repo("/tmp/one", 1);
+    let two = repo("/tmp/two", 2);
+    workspace.open_path(one.path.clone());
+    workspace.open_path(two.path.clone());
+    workspace.set_active(0);
+    let (mut app, _commands) = app_with_workspace(workspace);
+    app.state.repo = Some(one.clone());
+
+    let request_id = RequestId(7);
+    app.pending.insert(
+        request_id,
+        PendingRequest {
+            target: Some(PendingTarget::WorkspaceRepo),
+            repo: Some(one.id),
+            kind: CommandKind::OpenRepo,
+            label: None,
+        },
+    );
+    app.event_tx
+        .try_send(Event::CommandCompleted {
+            request_id,
+            result: git_centola_types::CommandResult::RepoOpened { repo: two.clone() },
+        })
+        .expect("queue repo opened event");
+    app.drain_events(0.0);
+
+    assert_eq!(app.workspace.active_index(), Some(0));
+    assert_eq!(app.state.repo.as_ref().map(|repo| repo.id), Some(one.id));
+    assert_eq!(
+        app.workspace.tabs()[1].repo.as_ref().map(|repo| repo.id),
+        Some(two.id)
+    );
+}
+
+#[test]
+fn review_with_ai_opens_the_agent_and_starts_commit_review() {
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, mut commands) = app_with_workspace(workspace);
+    let repo = git_centola_types::RepoInfo {
+        id: RepoId(7),
+        path: PathBuf::from("/tmp/repo"),
+        git_dir: PathBuf::from("/tmp/repo/.git"),
+        name: "repo".to_owned(),
+    };
+    app.state.repo = Some(repo.clone());
+
+    app.handle_graph_action(
+        GraphAction::ReviewWithAi("abc123".to_owned()),
+        &egui::Context::default(),
+    );
+
+    assert_eq!(app.state.selected_commit.as_deref(), Some("abc123"));
+    assert!(app.agent.open);
+    assert_eq!(
+        commands.try_recv().expect("review command").command,
+        Command::StartCommitReview {
+            repo: repo.id,
+            hash: "abc123".to_owned(),
+            provider_id: None,
+            rule: None,
+        }
+    );
+}
+
+#[test]
+fn agent_toggle_opens_and_closes_the_agent_window() {
+    let (mut app, _commands) = app_with_workspace(Workspace::default());
+
+    assert!(!app.agent.open);
+    app.toggle_agent();
+    assert!(app.agent.open);
+    app.toggle_agent();
+    assert!(!app.agent.open);
+}
+
+#[test]
+fn agent_toggle_does_nothing_when_ai_is_disabled() {
+    let (mut app, _commands) = app_with_workspace(Workspace::default());
+    app.ai_available = false;
+
+    app.toggle_agent();
+
+    assert!(!app.agent.open);
+}
+
+#[test]
+fn review_with_ai_is_ignored_when_ai_is_disabled() {
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, mut commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+    app.ai_available = false;
+
+    app.handle_graph_action(
+        GraphAction::ReviewWithAi("abc123".to_owned()),
+        &egui::Context::default(),
+    );
+
+    assert!(!app.agent.open);
+    assert!(app.state.selected_commit.is_none());
+    assert!(commands.try_recv().is_err());
+}
+
+#[test]
+fn disabling_ai_closes_the_agent_and_applies_to_the_app() {
+    let (mut app, _commands) = app_with_workspace(Workspace::default());
+    app.agent.open = true;
+    app.dialogs.ai_conflict.open = true;
+    let mut settings = Settings::default();
+    settings.ai.enabled = false;
+    let request_id = RequestId(7);
+
+    app.event_tx
+        .try_send(Event::CommandCompleted {
+            request_id,
+            result: git_centola_types::CommandResult::SettingsUpdated {
+                settings: settings.public(),
+            },
+        })
+        .expect("queue settings event");
+    app.drain_events(0.0);
+
+    assert!(!app.ai_available);
+    assert!(!app.agent.open);
+    assert!(!app.dialogs.ai_conflict.open);
+}
+
+#[test]
+fn enabling_ai_without_a_configured_model_keeps_ai_actions_hidden() {
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, mut commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+    app.agent.open = true;
+    let settings = Settings::default();
+
+    app.event_tx
+        .try_send(Event::CommandCompleted {
+            request_id: RequestId(7),
+            result: git_centola_types::CommandResult::SettingsUpdated {
+                settings: settings.public(),
+            },
+        })
+        .expect("queue settings event");
+    app.drain_events(0.0);
+
+    assert!(!app.ai_available);
+    assert!(!app.agent.open);
+
+    app.handle_graph_action(
+        GraphAction::ReviewWithAi("abc123".to_owned()),
+        &egui::Context::default(),
+    );
+
+    assert!(app.state.selected_commit.is_none());
+    assert!(commands.try_recv().is_err());
+}
+
+#[test]
+fn the_conflict_graph_status_reveals_the_detail_panel() {
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, _commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+
+    app.handle_graph_action(GraphAction::OpenConflicts, &egui::Context::default());
+
+    assert_eq!(app.detail_view, DetailView::Conflicts);
+    assert!(app.reveal_detail);
+}
+
+#[test]
+fn the_pending_changes_graph_status_reveals_the_detail_panel() {
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, _commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+
+    app.handle_graph_action(GraphAction::OpenPendingChanges, &egui::Context::default());
+
+    assert_eq!(app.detail_view, DetailView::PendingChanges);
+    assert!(app.reveal_detail);
+}
+
+#[test]
+fn the_detail_panel_lists_pending_changes_and_opens_their_diff() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, mut commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+    app.state.status = Some(git_centola_types::RepoStatus {
+        clean: false,
+        files: vec![git_centola_types::StatusFile {
+            path: "src/a.rs".to_owned(),
+            old_path: None,
+            status: git_centola_types::StatusEntry {
+                index: ' ',
+                worktree: 'M',
+            },
+            additions: 3,
+            deletions: 1,
+            binary: false,
+        }],
+        ..git_centola_types::RepoStatus::default()
+    });
+
+    let mut harness = Harness::builder()
+        .with_size([420.0, 300.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.detail_panel(ui), app);
+    harness.run();
+
+    assert!(harness.query_by_label("Pending changes (1)").is_none());
+    harness
+        .state_mut()
+        .handle_graph_action(GraphAction::OpenPendingChanges, &egui::Context::default());
+    harness.run();
+
+    assert!(harness.query_by_label("Pending changes (1)").is_some());
+    assert!(harness.query_by_label("Diff").is_none());
+    harness.get_by_label("+3 -1  M  src/a.rs").click();
+    harness.run();
+
+    assert_eq!(
+        commands.try_recv().expect("worktree diff command").command,
+        Command::WorktreeDiff {
+            repo: RepoId(7),
+            path: "src/a.rs".to_owned(),
+            old_path: None,
+        }
+    );
+}
+
+#[test]
+fn the_detail_panel_shows_conflicts_instead_of_the_commit_detail() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, _commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+    let commit = git_centola_types::Commit {
+        id: "abc123".to_owned(),
+        short_id: "abc123".to_owned(),
+        summary: "Selected commit summary".to_owned(),
+        author_name: "Ada".to_owned(),
+        author_email: "ada@example.com".to_owned(),
+        authored_at: "2024-01-01".to_owned(),
+        parents: Vec::new(),
+        refs: Vec::new(),
+    };
+    app.state.selected_commit = Some(commit.id.clone());
+    app.state.commit_details = Some(git_centola_types::CommitDetails {
+        commit,
+        files: Vec::new(),
+    });
+    app.state.conflicts = vec![git_centola_types::ConflictEntry {
+        path: "src/a.rs".to_owned(),
+        status: git_centola_types::StatusEntry {
+            index: 'U',
+            worktree: 'U',
+        },
+    }];
+    app.detail_view = DetailView::Commit;
+
+    let mut harness = Harness::builder()
+        .with_size([420.0, 300.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.detail_panel(ui), app);
+    harness.run();
+
+    assert!(harness.query_by_label("Selected commit summary").is_some());
+    assert!(harness.query_by_label("Conflicts (1)").is_none());
+
+    harness
+        .state_mut()
+        .handle_graph_action(GraphAction::OpenConflicts, &egui::Context::default());
+    harness.run();
+
+    assert!(harness.query_by_label("Selected commit summary").is_none());
+    assert!(harness.query_by_label("Conflicts (1)").is_some());
+    assert!(harness.state().state.selected_commit.is_none());
+    assert!(harness.state().state.commit_details.is_none());
+}
+
+#[test]
+fn the_detail_panel_renders_commit_metadata() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, _commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+    let commit = git_centola_types::Commit {
+        id: "0123456789abcdef".to_owned(),
+        short_id: "0123456".to_owned(),
+        summary: "Selected commit summary".to_owned(),
+        author_name: "Ada Lovelace".to_owned(),
+        author_email: "ada@example.com".to_owned(),
+        authored_at: "2026-12-08T08:57:15Z".to_owned(),
+        parents: Vec::new(),
+        refs: Vec::new(),
+    };
+    app.state.selected_commit = Some(commit.id.clone());
+    app.state.commit_details = Some(git_centola_types::CommitDetails {
+        commit,
+        files: Vec::new(),
+    });
+    app.detail_view = DetailView::Commit;
+
+    let mut harness = Harness::builder()
+        .with_size([420.0, 300.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.detail_panel(ui), app);
+    harness.run();
+
+    assert!(harness.query_by_label("Selected commit summary").is_some());
+    assert!(harness.query_by_label("Ada Lovelace").is_some());
+    assert!(harness.query_by_label("<ada@example.com>").is_some());
+    assert!(harness.query_by_label("0123456").is_some());
+    assert!(harness.query_by_label("No changed files.").is_some());
+}
+
+#[test]
+fn the_detail_panel_conflict_button_opens_the_resolver() {
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, mut commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+
+    app.apply_actions(
+        vec![UiAction::LoadConflictSides("src/a.rs".to_owned())],
+        None,
+    );
+
+    assert!(app.dialogs.conflict.open);
+    assert_eq!(app.dialogs.conflict.resolver.path, "src/a.rs");
+    assert_eq!(
+        commands.try_recv().expect("conflict sides command").command,
+        Command::ConflictSides {
+            repo: RepoId(7),
+            path: "src/a.rs".to_owned(),
+        }
+    );
+}
+
+#[test]
+fn the_conflict_file_row_opens_the_resolver() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, _commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+    app.state.conflicts = vec![git_centola_types::ConflictEntry {
+        path: "src/a.rs".to_owned(),
+        status: git_centola_types::StatusEntry {
+            index: 'U',
+            worktree: 'U',
+        },
+    }];
+    app.detail_view = DetailView::Conflicts;
+
+    let mut harness = Harness::builder()
+        .with_size([420.0, 300.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.detail_panel(ui), app);
+    harness.run();
+
+    harness.get_by_label("UU  src/a.rs").click();
+    harness.run();
+
+    assert!(harness.state().dialogs.conflict.open);
+    assert_eq!(harness.state().dialogs.conflict.resolver.path, "src/a.rs");
+}
+
+#[test]
+fn the_conflict_file_row_opens_a_context_menu() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, mut commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+    app.state.conflicts = vec![git_centola_types::ConflictEntry {
+        path: "src/a.rs".to_owned(),
+        status: git_centola_types::StatusEntry {
+            index: 'U',
+            worktree: 'U',
+        },
+    }];
+    app.detail_view = DetailView::Conflicts;
+
+    let mut harness = Harness::builder()
+        .with_size([420.0, 300.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.detail_panel(ui), app);
+    harness.run();
+
+    harness.get_by_label("UU  src/a.rs").click_secondary();
+    harness.run();
+
+    assert!(harness.query_by_label("Open resolver…").is_some());
+    assert!(harness.query_by_label("Use current file").is_some());
+    assert!(harness.query_by_label("Use incoming file").is_some());
+    assert!(harness.query_by_label("Copy path").is_some());
+
+    harness.get_by_label("Use incoming file").click();
+    harness.run();
+
+    assert_eq!(
+        commands.try_recv().expect("resolve side command").command,
+        Command::ResolveConflictSide {
+            repo: RepoId(7),
+            path: "src/a.rs".to_owned(),
+            side: ConflictResolution::Theirs,
+        }
+    );
+}
+
+#[test]
+fn revealing_the_detail_panel_activates_the_commit_tab() {
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, _commands) = app_with_workspace(workspace);
+    let mut dock = default_dock();
+    app.reveal_detail = true;
+
+    app.reveal_detail_panel(&mut dock);
+
+    assert!(!app.reveal_detail);
+    let (node, _) = dock
+        .main_surface()
+        .find_tab(&PanelKind::Commit)
+        .expect("commit tab");
+    let leaf = match &dock.main_surface()[node] {
+        egui_dock::Node::Leaf(leaf) => leaf,
+        _ => panic!("commit tab lives in a leaf"),
+    };
+    assert_eq!(leaf.tabs.get(leaf.active.0), Some(&PanelKind::Commit));
+}
+
+#[test]
+fn syncing_a_remote_branch_sends_fast_forward() {
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, mut commands) = app_with_workspace(workspace);
+    let repo = git_centola_types::RepoInfo {
+        id: RepoId(7),
+        path: PathBuf::from("/tmp/repo"),
+        git_dir: PathBuf::from("/tmp/repo/.git"),
+        name: "repo".to_owned(),
+    };
+    app.state.repo = Some(repo.clone());
+
+    app.handle_graph_action(
+        GraphAction::SyncRemoteBranch {
+            remote: "origin".to_owned(),
+            branch: "feature".to_owned(),
+        },
+        &egui::Context::default(),
+    );
+
+    assert_eq!(
+        commands.try_recv().expect("fast-forward command").command,
+        Command::FastForwardBranch {
+            repo: repo.id,
+            name: "feature".to_owned(),
+            target: "origin/feature".to_owned(),
+        }
+    );
+}
+
+#[test]
+fn double_clicking_a_remote_branch_checks_out_and_updates_it() {
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, mut commands) = app_with_workspace(workspace);
+    let repo = git_centola_types::RepoInfo {
+        id: RepoId(7),
+        path: PathBuf::from("/tmp/repo"),
+        git_dir: PathBuf::from("/tmp/repo/.git"),
+        name: "repo".to_owned(),
+    };
+    app.state.repo = Some(repo.clone());
+
+    app.handle_graph_action(
+        GraphAction::CheckoutRemoteBranch {
+            remote: "origin".to_owned(),
+            branch: "feature".to_owned(),
+        },
+        &egui::Context::default(),
+    );
+
+    assert_eq!(
+        commands.try_recv().expect("checkout command").command,
+        Command::CheckoutBranch {
+            repo: repo.id,
+            name: "origin/feature".to_owned(),
+            remote: true,
+            update: true,
+        }
+    );
+}
+
+#[test]
+fn selecting_a_stash_loads_its_details_in_the_detail_panel() {
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, mut commands) = app_with_workspace(workspace);
+    let info = repo("/tmp/repo", 7);
+    app.state.repo = Some(info.clone());
+    app.state.stashes = vec![StashEntry {
+        selector: "stash@{0}".to_owned(),
+        id: "abc1234".to_owned(),
+        base: "def5678".to_owned(),
+        message: "WIP fixture".to_owned(),
+    }];
+
+    app.select_stash("stash@{0}");
+
+    assert_eq!(app.state.selected_commit.as_deref(), Some("abc1234"));
+    assert!(app.state.commit_details.is_none());
+    assert!(app.reveal_detail);
+    assert_eq!(
+        commands.try_recv().expect("stash details command").command,
+        Command::CommitDetails {
+            repo: info.id,
+            id: "abc1234".to_owned(),
+        }
+    );
+    assert_eq!(
+        app.selected_stash().map(|stash| stash.selector),
+        Some("stash@{0}".to_owned())
+    );
+}
+
+#[test]
+fn compare_with_branch_opens_the_diff_dialog_and_requests_changes() {
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, mut commands) = app_with_workspace(workspace);
+    let repo = git_centola_types::RepoInfo {
+        id: RepoId(7),
+        path: PathBuf::from("/tmp/repo"),
+        git_dir: PathBuf::from("/tmp/repo/.git"),
+        name: "repo".to_owned(),
+    };
+    app.state.repo = Some(repo.clone());
+    app.state.status = Some(git_centola_types::RepoStatus {
+        branch: Some("main".to_owned()),
+        upstream: None,
+        ahead: 0,
+        behind: 0,
+        detached: false,
+        clean: true,
+        operation: None,
+        files: Vec::new(),
+    });
+
+    app.compare_with_branch("feature".to_owned());
+
+    assert!(app.dialogs.compare.open);
+    assert_eq!(app.dialogs.compare.base, "main");
+    assert_eq!(app.dialogs.compare.head, "feature");
+    assert_eq!(
+        commands.try_recv().expect("compare command").command,
+        Command::CompareChanges {
+            repo: repo.id,
+            base: "main".to_owned(),
+            head: "feature".to_owned(),
+        }
+    );
+}
+
+#[test]
+fn merge_request_changes_start_a_review_and_add_an_agent_session() {
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, mut commands) = app_with_workspace(workspace);
+    let repo = git_centola_types::RepoInfo {
+        id: RepoId(7),
+        path: PathBuf::from("/tmp/repo"),
+        git_dir: PathBuf::from("/tmp/repo/.git"),
+        name: "repo".to_owned(),
+    };
+    app.state.repo = Some(repo.clone());
+    app.workspace.tabs_mut()[0].repo = Some(repo.clone());
+
+    let request_id = RequestId(41);
+    app.pending.insert(
+        request_id,
+        PendingRequest {
+            target: Some(PendingTarget::MergeRequestStart { tab: 0, iid: 7 }),
+            repo: Some(repo.id),
+            kind: CommandKind::GetReviewChanges,
+            label: None,
+        },
+    );
+    let changes = sample_changes(7);
+    let pending = app.pending.remove(&request_id);
+    app.route_review_event(
+        &Event::CommandCompleted {
+            request_id,
+            result: git_centola_types::CommandResult::ReviewChanges {
+                changes: changes.clone(),
+            },
+        },
+        pending,
+    );
+
+    assert_eq!(app.state.notice.as_deref(), Some("starting review of #7"));
+    assert!(
+        !app.workspace.tabs()[0]
+            .merge_requests
+            .status
+            .contains("starting review")
+    );
+
+    let envelope = commands.try_recv().expect("start review command");
+    assert_eq!(
+        envelope.command,
+        Command::StartReview {
+            repo: repo.id,
+            changes: Box::new(changes),
+            provider_id: None,
+            rule: None,
+        }
+    );
+
+    let pending = app.pending.remove(&envelope.request_id);
+    app.route_review_event(
+        &Event::CommandCompleted {
+            request_id: envelope.request_id,
+            result: git_centola_types::CommandResult::ReviewStarted {
+                job: sample_job("rev-1"),
+            },
+        },
+        pending,
+    );
+    assert!(app.agent.open);
+    assert_eq!(app.agent.sessions.len(), 1);
+    assert_eq!(app.agent.sessions[0].repo, repo.id);
+    assert_eq!(app.agent.sessions[0].job_id(), Some("rev-1"));
+}
+
+#[test]
+fn closing_a_running_agent_tab_pauses_its_review() {
+    let (mut app, mut commands) = app_with_workspace(Workspace::default());
+    let repo = RepoId(7);
+    app.agent.add_session(AgentSession::with_job(
+        repo,
+        sample_changes(7),
+        sample_job("rev-1"),
+    ));
+
+    app.close_agent_session(0);
+
+    assert_eq!(
+        commands.try_recv().expect("pause command").command,
+        Command::PauseReview {
+            repo,
+            job_id: "rev-1".to_owned(),
+        }
+    );
+    assert!(app.agent.sessions.is_empty());
+}
+
+#[test]
+fn implementation_session_start_sends_start_agent_job() {
+    let (mut app, mut commands) = app_with_workspace(Workspace::default());
+    let repo = RepoId(7);
+    app.agent.add_agent_session(repo, None);
+    let key = app.agent.sessions[0].id;
+
+    app.handle_agent_response(
+        &egui::Context::default(),
+        AgentWindowResponse {
+            coding_actions: vec![(
+                key,
+                CodingAgentAction::Start {
+                    mode: git_centola_types::AgentTaskMode::Feature,
+                    task: "build it".to_owned(),
+                },
+            )],
+            ..Default::default()
+        },
+    );
+
+    assert_eq!(
+        commands.try_recv().expect("start command").command,
+        Command::StartAgentJob {
+            repo,
+            mode: git_centola_types::AgentTaskMode::Feature,
+            task: "build it".to_owned(),
+            base_ref: None,
+            provider_id: None,
+            network_allowed: None,
+            mount_git: None,
+            test_command: None,
+        }
+    );
+}
+
+#[test]
+fn agent_results_route_to_axente_implementation_sessions() {
+    let (mut app, _commands) = app_with_workspace(Workspace::default());
+    let repo = RepoId(7);
+    app.agent.add_agent_session(repo, None);
+    let key = app.agent.sessions[0].id;
+    let job = sample_agent_job("agent-1", git_centola_types::AgentJobState::Running);
+
+    app.route_review_event(
+        &Event::CommandCompleted {
+            request_id: RequestId(1),
+            result: git_centola_types::CommandResult::AgentStarted { job: job.clone() },
+        },
+        Some(PendingRequest {
+            target: Some(PendingTarget::AgentWindowCoding { key }),
+            repo: Some(repo),
+            kind: CommandKind::StartAgentJob,
+            label: None,
+        }),
+    );
+
+    let agent = app.agent.sessions[0].agent.as_ref().expect("agent state");
+    assert_eq!(agent.selected.as_deref(), Some("agent-1"));
+    assert_eq!(agent.jobs, vec![job]);
+}
+
+#[test]
+fn closing_a_running_implementation_tab_pauses_its_job() {
+    let (mut app, mut commands) = app_with_workspace(Workspace::default());
+    let repo = RepoId(7);
+    app.agent.add_agent_session(repo, None);
+    let job = sample_agent_job("agent-1", git_centola_types::AgentJobState::Running);
+    if let Some(agent) = app.agent.sessions[0].agent.as_mut() {
+        agent.jobs = vec![job];
+        agent.selected = Some("agent-1".to_owned());
+    }
+
+    app.close_agent_session(0);
+
+    assert_eq!(
+        commands.try_recv().expect("pause command").command,
+        Command::PauseAgent {
+            repo,
+            job_id: "agent-1".to_owned(),
+        }
+    );
+    assert!(app.agent.sessions.is_empty());
+}
+
+#[test]
+fn restoring_sessions_requests_review_and_agent_lists() {
+    let (mut app, mut commands) = app_with_workspace(Workspace::default());
+    let repo = RepoId(7);
+
+    app.handle_agent_response(
+        &egui::Context::default(),
+        AgentWindowResponse {
+            refresh_sessions: true,
+            sessions_repo: Some(repo),
+            ..Default::default()
+        },
+    );
+
+    assert_eq!(
+        commands.try_recv().expect("review list command").command,
+        Command::ListReviewSessions { repo }
+    );
+    assert_eq!(
+        commands.try_recv().expect("agent list command").command,
+        Command::ListAgentSessions { repo }
+    );
+}
+
+#[test]
+fn agent_session_list_fills_the_restore_dialog() {
+    let (mut app, _commands) = app_with_workspace(Workspace::default());
+    let repo = RepoId(7);
+    app.agent.saved_repo = Some(repo);
+    let job = sample_agent_job(
+        "agent-1",
+        git_centola_types::AgentJobState::Done {
+            summary: "implemented".to_owned(),
+            commits: Vec::new(),
+        },
+    );
+
+    app.route_review_event(
+        &Event::CommandCompleted {
+            request_id: RequestId(1),
+            result: git_centola_types::CommandResult::AgentSessions {
+                sessions: vec![job.clone()],
+            },
+        },
+        Some(PendingRequest {
+            target: Some(PendingTarget::AgentCodingSessions { repo }),
+            repo: Some(repo),
+            kind: CommandKind::ListAgentSessions,
+            label: None,
+        }),
+    );
+
+    assert_eq!(app.agent.saved_agent_sessions, vec![job]);
+}
+
+#[test]
+fn restored_agent_sessions_keep_their_order_and_do_not_open_the_window() {
+    use git_centola_types as T;
+
+    let mut workspace = Workspace::default();
+    let repo = repo("/tmp/repo", 7);
+    let index = workspace.open_repo(repo.clone());
+    workspace.set_active(index);
+    let (mut app, _commands) = app_with_workspace(workspace);
+
+    let view = |id: &str| T::ReviewSessionView {
+        session: T::ReviewSession {
+            id: id.to_owned(),
+            iid: 7,
+            title: "Fix the thing".to_owned(),
+            state: T::ReviewJobState::Paused,
+            updated_at: 1,
+            provider_id: None,
+            comment_count: 0,
+            batch_index: 0,
+            batch_total: 1,
+            llm_duration_ms: 0,
+            forge: T::ForgeKind::GitLab,
+            commit: None,
+            compare: None,
+        },
+        changes: sample_changes(7),
+        job: sample_job(id),
+    };
+    let restore_target = |position: usize, active: bool| PendingRequest {
+        target: Some(PendingTarget::AgentRestore {
+            repo: repo.id,
+            position,
+            selected_file: 0,
+            panel: ReviewPanelTab::Diff,
+            show_hidden_comments: false,
+            active,
+        }),
+        repo: Some(repo.id),
+        kind: CommandKind::LoadReviewSession,
+        label: None,
+    };
+    app.agent_restore = vec![
+        Some(PersistedAgentSession {
+            repo_path: repo.path.clone(),
+            session_id: "second".to_owned(),
+            selected_file: 0,
+            panel: ReviewPanelTab::Diff,
+            show_hidden_comments: false,
+        }),
+        Some(PersistedAgentSession {
+            repo_path: repo.path.clone(),
+            session_id: "first".to_owned(),
+            selected_file: 0,
+            panel: ReviewPanelTab::Diff,
+            show_hidden_comments: false,
+        }),
+    ];
+    app.agent_restore_active = Some(1);
+
+    for (id, position, active) in [("second", 1, false), ("first", 0, true)] {
+        app.route_review_event(
+            &Event::CommandCompleted {
+                request_id: RequestId(1),
+                result: T::CommandResult::ReviewSessionLoaded { view: view(id) },
+            },
+            Some(restore_target(position, active)),
+        );
+    }
+
+    let ids: Vec<_> = app
+        .agent
+        .sessions
+        .iter()
+        .map(|session| session.job_id().expect("job id"))
+        .collect();
+    assert_eq!(ids, ["first", "second"]);
+    assert_eq!(
+        app.agent
+            .active
+            .and_then(|index| app.agent.sessions.get(index))
+            .and_then(|session| session.job_id()),
+        Some("first")
+    );
+    assert!(!app.agent.open);
+    assert_eq!(app.agent.sessions[0].repo_path, PathBuf::from("/tmp/repo"));
+}
+
+#[test]
+fn branch_row_opens_a_context_menu_on_right_click() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let (mut app, _commands) = app_with_workspace(Workspace::default());
+    app.state.refs = vec![
+        ref_info("main", "refs/heads/main", RefKind::Branch),
+        ref_info("feature", "refs/heads/feature", RefKind::Branch),
+    ];
+
+    let mut harness = Harness::builder()
+        .with_size([320.0, 240.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.branches_panel(ui), app);
+    harness.run();
+
+    harness.get_by_label("main").click_secondary();
+    harness.run();
+
+    assert!(harness.query_by_label("Copy branch name").is_some());
+    assert!(harness.query_by_label("Rebase onto this branch").is_some());
+    assert!(harness.query_by_label("Interactive rebase…").is_some());
+}
+
+#[test]
+fn branch_rows_highlight_on_hover() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let (mut app, _commands) = app_with_workspace(Workspace::default());
+    app.state.refs = vec![ref_info("main", "refs/heads/main", RefKind::Branch)];
+
+    let mut harness = Harness::builder()
+        .with_size([320.0, 240.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.branches_panel(ui), app);
+    harness.run();
+
+    let center = harness.get_by_label("main").rect().center();
+    assert!(!has_hover_highlight(&harness, center));
+    harness.hover_at(center);
+    harness.run();
+
+    assert!(
+        has_hover_highlight(&harness, center),
+        "hovered branch row did not paint its highlight"
+    );
+}
+
+#[test]
+fn branches_search_filters_rows_by_name() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let (mut app, _commands) = app_with_workspace(Workspace::default());
+    app.state.refs = vec![
+        ref_info("main", "refs/heads/main", RefKind::Branch),
+        ref_info("feature/login", "refs/heads/feature/login", RefKind::Branch),
+        ref_info(
+            "origin/main",
+            "refs/remotes/origin/main",
+            RefKind::RemoteBranch,
+        ),
+    ];
+    app.state.branch_search = "FEATURE".to_owned();
+
+    let mut harness = Harness::builder()
+        .with_size([320.0, 240.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.branches_panel(ui), app);
+    harness.run();
+
+    assert!(harness.query_by_label("feature/login").is_some());
+    assert!(harness.query_by_label("main").is_none());
+    assert!(harness.query_by_label("origin/main").is_none());
+}
+
+#[test]
+fn branches_search_reports_no_matches() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let (mut app, _commands) = app_with_workspace(Workspace::default());
+    app.state.refs = vec![ref_info("main", "refs/heads/main", RefKind::Branch)];
+    app.state.branch_search = "missing".to_owned();
+
+    let mut harness = Harness::builder()
+        .with_size([320.0, 240.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.branches_panel(ui), app);
+    harness.run();
+
+    assert!(harness.query_by_label("main").is_none());
+    assert!(
+        harness
+            .query_by_label("No branches match the search.")
+            .is_some()
+    );
+}
+
+#[test]
+fn long_branch_name_keeps_the_context_menu_header_on_one_line() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let name = "feature/a-very-long-branch-name-that-must-not-wrap-the-context-menu-header";
+    let (mut app, _commands) = app_with_workspace(Workspace::default());
+    app.state.refs = vec![ref_info(
+        name,
+        "refs/heads/feature/a-very-long-branch-name-that-must-not-wrap-the-context-menu-header",
+        RefKind::Branch,
+    )];
+
+    let mut harness = Harness::builder()
+        .with_size([800.0, 400.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.branches_panel(ui), app);
+    harness.run();
+
+    harness.get_by_label(name).click_secondary();
+    harness.run();
+
+    let header_label = format!("Branch {name}");
+    let header = harness.get_by_label(&header_label);
+    let rect = header.rect();
+    assert!(
+        rect.height() <= 24.0,
+        "header wrapped to {}px",
+        rect.height()
+    );
+    assert!(
+        rect.width() <= theme::MENU_WIDTH + 1.0,
+        "header widened the menu to {}px",
+        rect.width()
+    );
+}
+
+#[test]
+fn tag_row_opens_a_context_menu_on_right_click() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let (mut app, _commands) = app_with_workspace(Workspace::default());
+    app.state.refs = vec![
+        ref_info("v1.0", "refs/tags/v1.0", RefKind::Tag),
+        ref_info("v2.0", "refs/tags/v2.0", RefKind::Tag),
+    ];
+
+    let mut harness = Harness::builder()
+        .with_size([320.0, 240.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.tags_panel(ui), app);
+    harness.run();
+
+    harness.get_by_label("v1.0").click_secondary();
+    harness.run();
+
+    assert!(harness.query_by_label("Copy tag name").is_some());
+    assert!(harness.query_by_label("Rebase onto this tag").is_some());
+    assert!(harness.query_by_label("Interactive rebase…").is_some());
+}
+
+#[test]
+fn tag_rows_highlight_on_hover() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let (mut app, _commands) = app_with_workspace(Workspace::default());
+    app.state.refs = vec![ref_info("v1.0", "refs/tags/v1.0", RefKind::Tag)];
+
+    let mut harness = Harness::builder()
+        .with_size([320.0, 240.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.tags_panel(ui), app);
+    harness.run();
+
+    let center = harness.get_by_label("v1.0").rect().center();
+    assert!(!has_hover_highlight(&harness, center));
+    harness.hover_at(center);
+    harness.run();
+
+    assert!(
+        has_hover_highlight(&harness, center),
+        "hovered tag row did not paint its highlight"
+    );
+}
+
+#[test]
+fn tags_search_filters_rows_by_name() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let (mut app, _commands) = app_with_workspace(Workspace::default());
+    app.state.refs = vec![
+        ref_info("v1.0", "refs/tags/v1.0", RefKind::Tag),
+        ref_info("v1.2", "refs/tags/v1.2", RefKind::Tag),
+        ref_info("release-2026", "refs/tags/release-2026", RefKind::Tag),
+    ];
+    app.state.tag_search = "V1".to_owned();
+
+    let mut harness = Harness::builder()
+        .with_size([320.0, 240.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.tags_panel(ui), app);
+    harness.run();
+
+    assert!(harness.query_by_label("v1.0").is_some());
+    assert!(harness.query_by_label("v1.2").is_some());
+    assert!(harness.query_by_label("release-2026").is_none());
+}
+
+#[test]
+fn tags_search_reports_no_matches() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let (mut app, _commands) = app_with_workspace(Workspace::default());
+    app.state.refs = vec![ref_info("v1.0", "refs/tags/v1.0", RefKind::Tag)];
+    app.state.tag_search = "missing".to_owned();
+
+    let mut harness = Harness::builder()
+        .with_size([320.0, 240.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.tags_panel(ui), app);
+    harness.run();
+
+    assert!(harness.query_by_label("v1.0").is_none());
+    assert!(
+        harness
+            .query_by_label("No tags match the search.")
+            .is_some()
+    );
+}
+
+#[test]
+fn submodule_row_opens_a_context_menu_on_right_click() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let (mut app, _commands) = app_with_workspace(Workspace::default());
+    app.state.submodules = vec![git_centola_types::SubmoduleInfo {
+        path: "vendor/lib".to_owned(),
+        id: "0123456789abcdef".to_owned(),
+        state: git_centola_types::SubmoduleState::Current,
+        describe: None,
+    }];
+
+    let mut harness = Harness::builder()
+        .with_size([320.0, 240.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.submodules_panel(ui), app);
+    harness.run();
+
+    harness.get_by_label("vendor/lib").click_secondary();
+    harness.run();
+
+    assert!(harness.query_by_label("Update").is_some());
+}
+
+#[test]
+fn submodule_context_update_checks_out_the_recorded_commit() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let (mut app, mut commands) = app_with_workspace(Workspace::default());
+    app.state.repo = Some(repo("/tmp/repo", 7));
+    app.state.submodules = vec![git_centola_types::SubmoduleInfo {
+        path: "vendor/lib".to_owned(),
+        id: "0123456789abcdef".to_owned(),
+        state: git_centola_types::SubmoduleState::Modified,
+        describe: None,
+    }];
+
+    let mut harness = Harness::builder()
+        .with_size([320.0, 240.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.submodules_panel(ui), app);
+    harness.run();
+
+    harness.get_by_label("vendor/lib").click_secondary();
+    harness.run();
+    harness.get_by_label("Update").click();
+    harness.run();
+
+    assert_eq!(
+        commands.try_recv().expect("update command").command,
+        Command::UpdateSubmodule {
+            repo: RepoId(7),
+            path: Some("vendor/lib".to_owned()),
+            remote: false,
+            init: true,
+        }
+    );
+}
+
+#[test]
+fn submodule_update_all_checks_out_recorded_commits() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let (mut app, mut commands) = app_with_workspace(Workspace::default());
+    app.state.repo = Some(repo("/tmp/repo", 7));
+    app.state.submodules = vec![git_centola_types::SubmoduleInfo {
+        path: "vendor/lib".to_owned(),
+        id: "0123456789abcdef".to_owned(),
+        state: git_centola_types::SubmoduleState::Modified,
+        describe: None,
+    }];
+
+    let mut harness = Harness::builder()
+        .with_size([320.0, 240.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.submodules_panel(ui), app);
+    harness.run();
+
+    harness.get_by_label("Update all").click();
+    harness.run();
+
+    assert_eq!(
+        commands.try_recv().expect("update command").command,
+        Command::UpdateSubmodule {
+            repo: RepoId(7),
+            path: None,
+            remote: false,
+            init: true,
+        }
+    );
+}
+
+#[test]
+fn worktree_row_opens_a_context_menu_on_right_click() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let (mut app, _commands) = app_with_workspace(Workspace::default());
+    app.state.worktrees = vec![WorktreeInfo {
+        path: PathBuf::from("/tmp/wt"),
+        head: Some("0123456789abcdef".to_owned()),
+        branch: Some("feature".to_owned()),
+        bare: false,
+        detached: false,
+        locked: None,
+        prunable: None,
+    }];
+
+    let mut harness = Harness::builder()
+        .with_size([600.0, 600.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.worktrees_panel(ui), app);
+    harness.run();
+
+    harness.get_by_label("/tmp/wt").click_secondary();
+    harness.run();
+
+    assert!(harness.query_by_label("Open").is_some());
+    assert!(harness.query_by_label("Copy path").is_some());
+    assert!(harness.query_by_label("Remove").is_some());
+    assert!(harness.query_by_label("Force remove").is_some());
+}
+
+#[test]
+fn terminal_panel_uses_the_tab_repository_without_a_worktree_selector() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut workspace = Workspace::default();
+    let index = workspace.open_repo(repo("/tmp/wt-one", 1));
+    workspace.tabs_mut()[index]
+        .terminal_failed
+        .insert(PathBuf::from("/tmp/wt-one"));
+    let (mut app, _commands) = app_with_workspace(workspace);
+    app.state.worktrees = vec![WorktreeInfo {
+        path: PathBuf::from("/tmp/wt-two"),
+        head: Some("0123456789abcdef".to_owned()),
+        branch: Some("feature".to_owned()),
+        bare: false,
+        detached: false,
+        locked: None,
+        prunable: None,
+    }];
+
+    let mut harness = Harness::builder()
+        .with_size([600.0, 600.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, app: &mut CentolaApp| app.terminal_panel(ui, index),
+            app,
+        );
+    harness.run();
+
+    assert!(harness.query_by_label("Select worktree").is_none());
+    assert!(harness.query_by_label("/tmp/wt-one").is_none());
+    assert!(harness.query_by_label("/tmp/wt-two").is_none());
+    assert!(
+        harness
+            .query_by_label("Unable to start a terminal for this repository.")
+            .is_some()
+    );
+}
+
+#[test]
+fn closing_the_terminal_releases_its_tab() {
+    let mut workspace = Workspace::default();
+    let index = workspace.open_repo(repo("/tmp/wt-one", 1));
+    workspace.reveal_terminal(index);
+    let (mut app, _commands) = app_with_workspace(workspace);
+
+    assert!(app.terminal_open());
+
+    app.close_terminal_at(index);
+
+    assert!(!app.terminal_open());
+    assert!(app.workspace.tabs()[index].terminals.is_empty());
+    assert!(app.workspace.tabs()[index].active_terminal.is_none());
+}
+
+#[test]
+fn clicking_the_top_bar_closes_the_terminal() {
+    use egui_kittest::Harness;
+
+    let mut workspace = Workspace::default();
+    let index = workspace.open_repo(repo("/tmp/wt-one", 1));
+    workspace.reveal_terminal(index);
+    let (app, _commands) = app_with_workspace(workspace);
+
+    let mut harness = Harness::builder()
+        .with_size([800.0, 80.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (CentolaApp, Option<egui::Rect>)| {
+                state.1 = Some(ui.max_rect());
+                state.0.toolbar(ui);
+            },
+            (app, None),
+        );
+    harness.run();
+
+    let bar = harness.state().1.expect("toolbar rect");
+    let pos = bar.left_top() + egui::vec2(1.0, 1.0);
+    harness.hover_at(pos);
+    for pressed in [true, false] {
+        harness.event(egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::default(),
+        });
+    }
+    harness.run();
+
+    assert!(!harness.state().0.terminal_open());
+}
+
+#[test]
+fn terminal_panel_has_no_tab() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut workspace = Workspace::default();
+    let index = workspace.open_repo(repo("/tmp/wt-one", 1));
+    workspace.reveal_terminal(index);
+    workspace.tabs_mut()[index]
+        .terminal_failed
+        .insert(PathBuf::from("/tmp/wt-one"));
+    let (app, _commands) = app_with_workspace(workspace);
+
+    let mut harness = Harness::builder()
+        .with_size([800.0, 600.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.repo_content(ui), app);
+    harness.run();
+
+    assert!(harness.query_by_label("💻 Terminal").is_none());
+    assert!(
+        harness
+            .query_by_label("Unable to start a terminal for this repository.")
+            .is_some()
+    );
+    assert!(harness.state().terminal_open());
+}
+
+fn sidebar_scroll(app: &CentolaApp) -> Option<f32> {
+    app.workspace
+        .tabs()
+        .first()?
+        .dock
+        .main_surface()
+        .iter()
+        .find_map(|node| match node {
+            egui_dock::Node::Leaf(leaf) if leaf.tabs.contains(&PanelKind::Branches) => {
+                Some(leaf.scroll)
+            }
+            _ => None,
+        })
+}
+
+fn sidebar_tab_rect(app: &CentolaApp) -> Option<egui::Rect> {
+    app.workspace
+        .tabs()
+        .first()?
+        .dock
+        .main_surface()
+        .iter()
+        .find_map(|node| match node {
+            egui_dock::Node::Leaf(leaf) if leaf.tabs.contains(&PanelKind::Branches) => {
+                Some(leaf.rect)
+            }
+            _ => None,
+        })
+}
+
+#[test]
+fn sidebar_arrows_sit_outside_the_tab_area() {
+    let leaf = egui::Rect::from_min_size(egui::pos2(10.0, 20.0), egui::vec2(300.0, 200.0));
+    let (inner, left, right) = sidebar_arrow_rects(leaf, 30.0, 22.0, 23.0, 30.0);
+
+    assert!(left.right() <= inner.left(), "left arrow overlaps the tabs");
+    assert!(
+        right.left() >= inner.right(),
+        "right arrow overlaps the tabs"
+    );
+    assert!(left.min.x >= leaf.min.x && left.max.x <= leaf.max.x);
+    assert!(right.min.x >= leaf.min.x && right.max.x <= leaf.max.x);
+}
+
+#[test]
+fn repo_tabs_scroll_with_arrows_instead_of_a_scroll_bar() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut workspace = Workspace::default();
+    for index in 0..8 {
+        workspace.open_path(PathBuf::from(format!(
+            "/tmp/repository-with-a-long-name-{index}"
+        )));
+    }
+    let (app, _commands) = app_with_workspace(workspace);
+    let mut harness = Harness::builder()
+        .with_size([360.0, 400.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.repo_tab_dock(ui), app);
+    harness.run();
+
+    harness.get_by_label("Scroll repo tabs right").click();
+    harness.run();
+
+    assert!(
+        harness
+            .state()
+            .workspace
+            .repo_scroll()
+            .is_some_and(|scroll| scroll < 0.0),
+        "the repo right arrow did not scroll the repo tabs"
+    );
+}
+
+#[test]
+fn repo_tabs_can_be_dragged_to_reorder() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/one"));
+    workspace.open_path(PathBuf::from("/tmp/two"));
+    workspace.open_path(PathBuf::from("/tmp/three"));
+    let (app, _commands) = app_with_workspace(workspace);
+    let mut harness = Harness::builder()
+        .with_size([700.0, 400.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.repo_tab_dock(ui), app);
+    harness.run();
+
+    let start = harness.get_by_label_contains("one").rect().center();
+    let third = harness.get_by_label_contains("three").rect();
+    let end = egui::pos2(third.right() - 2.0, third.center().y);
+    harness.hover_at(start);
+    harness.step();
+    harness.drag_at(start);
+    harness.step();
+    harness.hover_at(start + egui::vec2(20.0, 0.0));
+    harness.step();
+    harness.hover_at(end);
+    harness.step();
+    harness.drop_at(end);
+    harness.run();
+
+    let state = harness.state();
+    let titles: Vec<&str> = state
+        .workspace
+        .repo_order()
+        .into_iter()
+        .filter_map(|key| state.workspace.title_of_key(key))
+        .collect();
+    assert_eq!(titles, ["two", "three", "one"]);
+}
+
+#[test]
+fn sidebar_tabs_scroll_with_arrows_instead_of_a_scroll_bar() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut workspace = Workspace::default();
+    workspace.open_repo(repo("/tmp/wt-one", 1));
+    let (app, _commands) = app_with_workspace(workspace);
+    let mut harness = Harness::builder()
+        .with_size([900.0, 600.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.repo_content(ui), app);
+    harness.run();
+
+    harness.get_by_label("Scroll sidebar tabs right").click();
+    harness.run();
+
+    assert!(
+        sidebar_scroll(harness.state()).is_some_and(|scroll| scroll < 0.0),
+        "the sidebar right arrow did not scroll the panel tabs"
+    );
+
+    let leaf = sidebar_tab_rect(harness.state()).expect("sidebar tab bar");
+    let gutter = crate::workspace::SIDEBAR_TAB_GUTTER as f32;
+    let left = harness.get_by_label("Scroll sidebar tabs left").rect();
+    let right = harness.get_by_label("Scroll sidebar tabs right").rect();
+    assert!(
+        left.right() <= leaf.min.x + gutter,
+        "left arrow covers a tab: {left:?}"
+    );
+    assert!(
+        right.left() >= leaf.max.x - gutter,
+        "right arrow covers a tab: {right:?}"
+    );
+}
+
+fn ref_info(name: &str, full_name: &str, kind: RefKind) -> git_centola_types::RefInfo {
+    git_centola_types::RefInfo {
+        name: name.to_owned(),
+        full_name: full_name.to_owned(),
+        target: "0123456789abcdef".to_owned(),
+        kind,
+    }
+}
+
+fn has_hover_highlight(harness: &egui_kittest::Harness<'_, CentolaApp>, pos: egui::Pos2) -> bool {
+    let fill = harness
+        .ctx
+        .style_of(harness.ctx.theme())
+        .visuals
+        .widgets
+        .hovered
+        .weak_bg_fill;
+    harness.output().shapes.iter().any(|clipped| {
+        matches!(
+            &clipped.shape,
+            egui::Shape::Rect(rect) if rect.fill == fill && rect.rect.contains(pos)
+        )
+    })
+}
+
+#[test]
+fn commit_file_numbers_use_green_and_red() {
+    let job = change_count_job(
+        "src/main.rs",
+        ChangeCounts {
+            additions: 3,
+            deletions: 1,
+            binary: false,
+        },
+        crate::widgets::diff::ChangeCountWidths {
+            additions: 1,
+            numbers: 5,
+        },
+        &egui::FontId::monospace(12.0),
+        egui::Color32::WHITE,
+        egui::Color32::GREEN,
+        egui::Color32::RED,
+    );
+    let added = egui::Color32::GREEN;
+    let deleted = egui::Color32::RED;
+    let sections: Vec<(&str, egui::Color32)> = job
+        .sections
+        .iter()
+        .map(|section| {
+            (
+                &job.text[section.byte_range.start.0..section.byte_range.end.0],
+                section.format.color,
+            )
+        })
+        .collect();
+    assert_eq!(sections[0], ("+3", added));
+    assert_eq!(sections[2], ("-1", deleted));
+}
+#[test]
+fn refresh_bursts_are_coalesced() {
+    let (mut app, mut commands) = app_with_workspace(Workspace::default());
+    app.state.repo = Some(git_centola_types::RepoInfo {
+        id: RepoId(1),
+        path: std::path::PathBuf::from("/tmp/repo"),
+        git_dir: std::path::PathBuf::from("/tmp/repo/.git"),
+        name: "repo".to_owned(),
+    });
+
+    app.refresh();
+    let mut sent = 0;
+    while commands.try_recv().is_ok() {
+        sent += 1;
+    }
+    assert_eq!(sent, 10, "initial refresh sends one batch");
+
+    app.refresh();
+    assert!(
+        commands.try_recv().is_err(),
+        "a refresh inside the debounce window must be coalesced"
+    );
+    assert!(app.refresh_pending);
+}
+
+#[test]
+fn manual_refresh_fetches_all_remote_branches() {
+    let (mut app, mut commands) = app_with_workspace(Workspace::default());
+    let repo = git_centola_types::RepoInfo {
+        id: RepoId(1),
+        path: std::path::PathBuf::from("/tmp/repo"),
+        git_dir: std::path::PathBuf::from("/tmp/repo/.git"),
+        name: "repo".to_owned(),
+    };
+    app.state.repo = Some(repo.clone());
+
+    app.fetch_and_refresh();
+
+    let mut fetched = false;
+    while let Ok(request) = commands.try_recv() {
+        if let Command::Fetch { repo: fetched_repo } = request.command
+            && fetched_repo == repo.id
+        {
+            fetched = true;
+        }
+    }
+    assert!(fetched, "manual refresh fetches every remote");
+}
+
+#[test]
+fn checkout_action_reports_in_flight_feedback() {
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, mut commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+
+    app.handle_graph_action(
+        GraphAction::Checkout("feature/login".to_owned()),
+        &egui::Context::default(),
+    );
+
+    assert_eq!(
+        app.in_flight_action().as_deref(),
+        Some("checking out feature/login")
+    );
+    assert!(matches!(
+        commands.try_recv().expect("checkout command").command,
+        Command::CheckoutBranch { name, .. } if name == "feature/login"
+    ));
+
+    let request_id = *app.pending.keys().next().expect("pending checkout");
+    app.event_tx
+        .try_send(Event::CommandCompleted {
+            request_id,
+            result: git_centola_types::CommandResult::BranchCheckedOut {
+                branch: "feature/login".to_owned(),
+                auto_stashed: false,
+                reapply_warning: None,
+            },
+        })
+        .expect("queue checkout completion");
+    app.drain_events(0.0);
+
+    assert!(app.in_flight_action().is_none());
+}
+
+#[test]
+fn non_interactive_rebase_action_sends_the_rebase_command() {
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, mut commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+
+    app.handle_graph_action(
+        GraphAction::RebaseNonInteractive("origin/main".to_owned()),
+        &egui::Context::default(),
+    );
+
+    assert_eq!(
+        app.in_flight_action().as_deref(),
+        Some("rebasing onto origin/main")
+    );
+    assert!(matches!(
+        commands.try_recv().expect("rebase command").command,
+        Command::Rebase { upstream, .. } if upstream == "origin/main"
+    ));
+}
+
+#[test]
+fn interactive_rebase_action_opens_the_plan_dialog() {
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, mut commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+
+    app.handle_graph_action(
+        GraphAction::RebaseInteractive("origin/main".to_owned()),
+        &egui::Context::default(),
+    );
+
+    assert!(app.dialogs.rebase.open);
+    assert_eq!(app.dialogs.rebase.onto, "origin/main");
+    assert!(
+        commands.try_recv().is_err(),
+        "the plan is only requested from the dialog"
+    );
+}
+
+#[test]
+fn background_commands_do_not_report_in_flight_feedback() {
+    let (mut app, _commands) = app_with_workspace(Workspace::default());
+    app.state.repo = Some(repo("/tmp/repo", 7));
+
+    app.send_refresh_commands();
+
+    assert!(app.in_flight_action().is_none());
+}
+
+#[test]
+fn background_workspace_opens_do_not_report_in_flight_feedback() {
+    let (mut app, _commands) = app_with_workspace(Workspace::default());
+
+    app.send_with(
+        Command::OpenRepo {
+            path: PathBuf::from("/tmp/repo"),
+        },
+        Some(PendingTarget::WorkspaceRepo),
+    );
+
+    assert!(app.in_flight_action().is_none());
+}
+
+fn reject_push(app: &mut CentolaApp, force_with_lease: bool) {
+    let request_id = RequestId(7);
+    app.pending.insert(
+        request_id,
+        PendingRequest {
+            target: Some(PendingTarget::Push {
+                remote: "origin".to_owned(),
+                branch: "main".to_owned(),
+                force_with_lease,
+            }),
+            repo: app.state.repo.as_ref().map(|repo| repo.id),
+            kind: CommandKind::Push,
+            label: None,
+        },
+    );
+    app.event_tx
+        .try_send(Event::CommandFailed {
+            request_id,
+            command: CommandKind::Push,
+            error: git_centola_types::ErrorPayload::new(
+                "push_rejected",
+                "the remote rejected the push because it has commits you do not have",
+                " ! [rejected]        main -> main (non-fast-forward)",
+            ),
+        })
+        .expect("queue rejected push");
+    app.drain_events(0.0);
+}
+
+#[test]
+fn the_toolbar_push_offers_a_force_push_after_rejection() {
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, mut commands) = app_with_workspace(workspace);
+    let info = repo("/tmp/repo", 7);
+    app.state.repo = Some(info.clone());
+
+    app.push_branch(info.id, "origin".to_owned(), "main".to_owned(), false);
+    let request_id = commands.try_recv().expect("push command").request_id;
+
+    app.event_tx
+        .try_send(Event::CommandFailed {
+            request_id,
+            command: CommandKind::Push,
+            error: git_centola_types::ErrorPayload::new(
+                "push_rejected",
+                "the remote rejected the push because it has commits you do not have",
+                " ! [rejected]        main -> main (non-fast-forward)",
+            ),
+        })
+        .expect("queue rejected push");
+    app.drain_events(0.0);
+
+    assert!(app.dialogs.confirm.open);
+    assert_eq!(
+        app.dialogs.confirm.intent,
+        Some(ConfirmIntent::ForcePush {
+            remote: "origin".to_owned(),
+            branch: "main".to_owned(),
+        })
+    );
+}
+
+#[test]
+fn a_rejected_push_offers_a_force_push_with_lease() {
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, _commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+
+    reject_push(&mut app, false);
+
+    assert!(app.dialogs.confirm.open);
+    assert_eq!(app.dialogs.confirm.title, "Push rejected");
+    assert_eq!(
+        app.dialogs.confirm.intent,
+        Some(ConfirmIntent::ForcePush {
+            remote: "origin".to_owned(),
+            branch: "main".to_owned(),
+        })
+    );
+    assert!(app.state.error.is_none());
+}
+
+#[test]
+fn a_rejected_force_push_does_not_offer_another_force_push() {
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, _commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+
+    reject_push(&mut app, true);
+
+    assert!(!app.dialogs.confirm.open);
+    assert!(app.state.error.is_some());
+}
+
+#[test]
+fn errors_are_queued_as_toasts_and_stay_out_of_the_status_bar() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let (mut app, _commands) = app_with_workspace(Workspace::default());
+    app.event_tx
+        .try_send(Event::CommandFailed {
+            request_id: RequestId(1),
+            command: CommandKind::Status,
+            error: git_centola_types::ErrorPayload::new(
+                "failed",
+                "fatal: repository not found",
+                "",
+            ),
+        })
+        .expect("queue failure");
+    app.drain_events(0.0);
+
+    let mut harness = Harness::builder()
+        .with_size([800.0, 200.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.status_bar(ui), app);
+    harness.run();
+
+    assert_eq!(harness.state().toasts.len(), 1);
+    assert!(
+        harness
+            .query_by_label("fatal: repository not found")
+            .is_none()
+    );
+}
+
+#[test]
+fn confirming_a_rejected_push_sends_a_force_push_with_lease() {
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, mut commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+
+    app.handle_dialog_actions(
+        &egui::Context::default(),
+        vec![DialogAction::Confirm(ConfirmIntent::ForcePush {
+            remote: "origin".to_owned(),
+            branch: "main".to_owned(),
+        })],
+    );
+
+    assert_eq!(
+        commands.try_recv().expect("force push command").command,
+        Command::Push {
+            repo: RepoId(7),
+            remote: "origin".to_owned(),
+            branch: "main".to_owned(),
+            set_upstream: false,
+            force_with_lease: true,
+        }
+    );
+}
