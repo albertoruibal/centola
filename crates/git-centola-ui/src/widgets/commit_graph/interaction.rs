@@ -47,6 +47,7 @@ pub enum GraphAction {
     SyncRemoteBranch { remote: String, branch: String },
     CherryPick(String),
     Revert(String),
+    EditCommitMessage(String),
     ResetHard(String),
     Reset(String),
     RebaseNonInteractive(String),

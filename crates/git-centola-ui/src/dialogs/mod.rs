@@ -4,6 +4,7 @@ pub mod approve;
 pub mod cherry_pick;
 pub mod code;
 pub mod commit;
+pub mod commit_message;
 pub mod compare;
 pub mod confirm;
 pub mod conflict;
@@ -34,6 +35,7 @@ pub use approve::ApproveDialog;
 pub use cherry_pick::CherryPickDialog;
 pub use code::CodeDialog;
 pub use commit::CommitDialog;
+pub use commit_message::CommitMessageDialog;
 pub use compare::CompareDialog;
 pub use confirm::{ConfirmDialog, ConfirmIntent};
 pub use conflict::ConflictDialog;
@@ -59,6 +61,10 @@ pub enum DialogAction {
     },
     GenerateCommitMessage {
         paths: Vec<String>,
+    },
+    EditCommitMessage {
+        id: String,
+        message: String,
     },
     LoadRebasePlan {
         onto: String,
@@ -457,6 +463,7 @@ fn footer_status_variant(
 #[derive(Default)]
 pub struct Dialogs {
     pub commit: CommitDialog,
+    pub commit_message: CommitMessageDialog,
     pub rebase: RebaseDialog,
     pub reset: ResetDialog,
     pub stash: StashDialog,
@@ -484,6 +491,7 @@ impl Dialogs {
     /// drop its outline behind the modal backdrop.
     pub fn any_open(&self) -> bool {
         self.commit.open
+            || self.commit_message.open
             || self.rebase.open
             || self.reset.open
             || self.stash.open
@@ -515,6 +523,8 @@ impl Dialogs {
             } else if *command == git_centola_types::CommandKind::ExportReviewLog {
                 self.review_log
                     .fail_export(format!("Could not save model log: {}", error.message));
+            } else if *command == git_centola_types::CommandKind::ReadCommitMessage {
+                self.commit_message.fail(error.message.clone());
             }
             return;
         }
@@ -526,6 +536,9 @@ impl Dialogs {
             R::ConflictSides { sides } => self.conflict.load(sides.clone()),
             R::ConflictFixProposed { fix } => self.ai_conflict.load(fix.clone()),
             R::RebasePlan { plan } => self.rebase.load_plan(plan.clone()),
+            R::CommitMessageRead { id, message } => {
+                self.commit_message.load(id.clone(), message.clone())
+            }
             R::FileContents { contents } => self.code.load(contents.clone()),
             R::FileContent { path, content } => {
                 self.code.load_working(path.clone(), content.clone())
@@ -577,6 +590,7 @@ impl Dialogs {
     pub fn show_all(&mut self, ctx: &egui::Context, ai_available: bool) -> Vec<DialogAction> {
         let mut actions = Vec::new();
         actions.extend(self.commit.show(ctx, ai_available));
+        actions.extend(self.commit_message.show(ctx));
         actions.extend(self.rebase.show(ctx));
         actions.extend(self.reset.show(ctx));
         actions.extend(self.stash.show(ctx));

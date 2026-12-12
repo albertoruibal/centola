@@ -107,6 +107,7 @@ impl Backend {
             | Command::LogPage { .. }
             | Command::OpenRepo { .. }
             | Command::ProposeConflictFix { .. }
+            | Command::ReadCommitMessage { .. }
             | Command::Refs { .. }
             | Command::RepoInfo { .. }
             | Command::ResolveConflict { .. }
@@ -141,6 +142,7 @@ impl Backend {
             | Command::CreateTag { .. }
             | Command::DeleteBranch { .. }
             | Command::DeleteTag { .. }
+            | Command::EditCommitMessage { .. }
             | Command::ExecuteRebase { .. }
             | Command::FastForwardBranch { .. }
             | Command::Fetch { .. }

@@ -16,6 +16,8 @@ use tokio_util::sync::CancellationToken;
 mod branches;
 #[path = "walking_skeleton/branches_remote.rs"]
 mod branches_remote;
+#[path = "walking_skeleton/commit_messages.rs"]
+mod commit_messages;
 #[path = "walking_skeleton/common.rs"]
 mod common;
 #[path = "walking_skeleton/conflicts_ai.rs"]

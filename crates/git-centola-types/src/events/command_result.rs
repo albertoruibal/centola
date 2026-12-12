@@ -27,6 +27,13 @@ pub enum CommandResult {
     CommitDetails {
         details: crate::models::CommitDetails,
     },
+    CommitMessageRead {
+        id: String,
+        message: String,
+    },
+    CommitMessageEdited {
+        id: String,
+    },
     Diff {
         path: String,
         patch: String,
@@ -347,6 +354,8 @@ impl CommandResult {
             Self::Log { .. } => ResultKind::Log,
             Self::LogPage { .. } => ResultKind::LogPage,
             Self::CommitDetails { .. } => ResultKind::CommitDetails,
+            Self::CommitMessageRead { .. } => ResultKind::CommitMessageRead,
+            Self::CommitMessageEdited { .. } => ResultKind::CommitMessageEdited,
             Self::Diff { .. } => ResultKind::Diff,
             Self::WorktreeDiff { .. } => ResultKind::WorktreeDiff,
             Self::FileContents { .. } => ResultKind::FileContents,

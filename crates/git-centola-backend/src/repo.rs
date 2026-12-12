@@ -53,12 +53,12 @@ pub use branches::{
 pub use conflicts::{conflict_sides, conflicts, resolve_conflict, resolve_conflict_side};
 pub use discover::discover;
 pub use history::{
-    commit_details, diff, file_contents, log, log_page, recent_subjects, selected_worktree_diffs,
-    worktree_patch,
+    commit_details, commit_message, diff, file_contents, log, log_page, recent_subjects,
+    selected_worktree_diffs, worktree_patch,
 };
 pub use operations::{
-    abort_operation, continue_operation, execute_rebase, load_rebase_plan, operation_state, rebase,
-    skip_operation,
+    abort_operation, continue_operation, edit_commit_message, execute_rebase, load_rebase_plan,
+    operation_state, rebase, skip_operation,
 };
 pub use parse::{
     parse_log, parse_numstat, parse_refs, parse_remotes, parse_stashes, parse_status,

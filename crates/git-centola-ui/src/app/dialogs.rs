@@ -98,6 +98,11 @@ impl CentolaApp {
                         });
                     }
                 }
+                DialogAction::EditCommitMessage { id, message } => {
+                    if let Some(repo) = repo {
+                        self.send(Command::EditCommitMessage { repo, id, message });
+                    }
+                }
                 DialogAction::LoadRebasePlan { onto } => {
                     if let Some(repo) = repo {
                         self.send(Command::RebasePlan { repo, onto });

@@ -10,6 +10,8 @@ impl CommandKind {
             Self::Log => ResultKind::Log,
             Self::LogPage => ResultKind::LogPage,
             Self::CommitDetails => ResultKind::CommitDetails,
+            Self::ReadCommitMessage => ResultKind::CommitMessageRead,
+            Self::EditCommitMessage => ResultKind::CommitMessageEdited,
             Self::Diff => ResultKind::Diff,
             Self::WorktreeDiff => ResultKind::WorktreeDiff,
             Self::FileContents => ResultKind::FileContents,

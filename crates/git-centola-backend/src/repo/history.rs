@@ -130,6 +130,26 @@ pub async fn commit_details(
     })
 }
 
+pub async fn commit_message(
+    path: impl AsRef<Path>,
+    id: &str,
+    cancel: &CancellationToken,
+) -> Result<String, BackendError> {
+    validate_commit_id(id)?;
+    let output = run_git_checked(
+        path.as_ref(),
+        &[
+            "show".to_owned(),
+            "-s".to_owned(),
+            "--format=%B".to_owned(),
+            id.to_owned(),
+        ],
+        cancel,
+    )
+    .await?;
+    Ok(output.stdout.trim_end().to_owned())
+}
+
 pub async fn diff(
     path: impl AsRef<Path>,
     id: &str,

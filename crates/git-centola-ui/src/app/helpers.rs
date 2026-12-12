@@ -120,6 +120,7 @@ pub(super) enum UiAction {
     Reset,
     CherryPick(String),
     Revert(String),
+    EditCommitMessage(String),
     ReviewWithAi(String),
     CompareWithBranch(String),
 }

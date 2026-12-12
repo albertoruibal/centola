@@ -198,6 +198,9 @@ impl CentolaApp {
                         mainline: None,
                     });
                 }
+                UiAction::EditCommitMessage(id) => {
+                    self.open_edit_commit_message(id);
+                }
                 UiAction::ReviewWithAi(id) => {
                     self.review_commit(repo, id);
                 }

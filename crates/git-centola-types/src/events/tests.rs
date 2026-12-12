@@ -26,6 +26,15 @@ fn sample_commands() -> Vec<Command> {
             repo: RepoId(1),
             id: "abc".to_owned(),
         },
+        Command::ReadCommitMessage {
+            repo: RepoId(1),
+            id: "abc".to_owned(),
+        },
+        Command::EditCommitMessage {
+            repo: RepoId(1),
+            id: "abc".to_owned(),
+            message: "new message".to_owned(),
+        },
         Command::Diff {
             repo: RepoId(1),
             id: "abc".to_owned(),
@@ -529,6 +538,8 @@ fn expected_result_kind(command: &Command) -> ResultKind {
         Command::Log { .. } => ResultKind::Log,
         Command::LogPage { .. } => ResultKind::LogPage,
         Command::CommitDetails { .. } => ResultKind::CommitDetails,
+        Command::ReadCommitMessage { .. } => ResultKind::CommitMessageRead,
+        Command::EditCommitMessage { .. } => ResultKind::CommitMessageEdited,
         Command::Diff { .. } => ResultKind::Diff,
         Command::WorktreeDiff { .. } => ResultKind::WorktreeDiff,
         Command::FileContents { .. } => ResultKind::FileContents,

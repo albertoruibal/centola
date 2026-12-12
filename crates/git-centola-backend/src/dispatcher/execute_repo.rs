@@ -43,6 +43,11 @@ impl Backend {
                 let details = repo::commit_details(&info.path, &id, cancel).await?;
                 Ok(CommandResult::CommitDetails { details })
             }
+            Command::ReadCommitMessage { repo, id } => {
+                let info = self.registry.get(repo)?.clone();
+                let message = repo::commit_message(&info.path, &id, cancel).await?;
+                Ok(CommandResult::CommitMessageRead { id, message })
+            }
             Command::Diff { repo, id, path } => {
                 let info = self.registry.get(repo)?.clone();
                 let patch = repo::diff(&info.path, &id, &path, cancel).await?;

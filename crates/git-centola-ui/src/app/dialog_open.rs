@@ -42,6 +42,21 @@ impl CentolaApp {
         self.dialogs.rebase.start(onto);
     }
 
+    pub(in crate::app) fn open_edit_commit_message(&mut self, id: String) {
+        let Some(repo) = self.repo_id() else {
+            return;
+        };
+        let short_id = self
+            .state
+            .commits
+            .iter()
+            .find(|commit| commit.id == id)
+            .map(|commit| commit.short_id.clone())
+            .unwrap_or_else(|| crate::dialogs::short(&id, 8));
+        self.dialogs.commit_message.start(id.clone(), short_id);
+        self.send(Command::ReadCommitMessage { repo, id });
+    }
+
     pub(in crate::app) fn rebase_onto(&mut self, upstream: String) {
         if let Some(repo) = self.repo_id() {
             self.send(Command::Rebase { repo, upstream });

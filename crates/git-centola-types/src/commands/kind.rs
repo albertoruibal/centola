@@ -10,6 +10,8 @@ pub enum CommandKind {
     Log,
     LogPage,
     CommitDetails,
+    ReadCommitMessage,
+    EditCommitMessage,
     Diff,
     WorktreeDiff,
     FileContents,
@@ -126,6 +128,8 @@ impl CommandKind {
         Self::Log,
         Self::LogPage,
         Self::CommitDetails,
+        Self::ReadCommitMessage,
+        Self::EditCommitMessage,
         Self::Diff,
         Self::WorktreeDiff,
         Self::FileContents,
@@ -242,6 +246,8 @@ impl CommandKind {
             Self::Log => "log",
             Self::LogPage => "log page",
             Self::CommitDetails => "commit details",
+            Self::ReadCommitMessage => "read commit message",
+            Self::EditCommitMessage => "edit commit message",
             Self::Diff => "diff",
             Self::WorktreeDiff => "worktree diff",
             Self::FileContents => "file contents",
@@ -394,6 +400,7 @@ impl CommandKind {
                 | Self::Reset
                 | Self::CherryPick
                 | Self::Revert
+                | Self::EditCommitMessage
                 | Self::AbortOperation
                 | Self::WriteFile
                 | Self::UpdateSettings

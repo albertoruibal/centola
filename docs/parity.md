@@ -18,6 +18,8 @@ command cannot land without an entry here.
 | `log` | Log |
 | `log page` | LogPage |
 | `commit details` | CommitDetails |
+| `read commit message` | ReadCommitMessage |
+| `edit commit message` | EditCommitMessage |
 | `diff` | Diff |
 | `worktree diff` | WorktreeDiff |
 | `file contents` | FileContents |
@@ -132,6 +134,7 @@ The dialogs below have native widgets in
 | Dialog | Rust type |
 | --- | --- |
 | Commit | `CommitDialog` |
+| Commit message | `CommitMessageDialog` |
 | Rebase | `RebaseDialog` |
 | Reset | `ResetDialog` |
 | Stash | `StashDialog` |

@@ -299,6 +299,14 @@ impl AppState {
                     self.notice = Some(format!("commit created: {id}"));
                     self.needs_refresh = true;
                 }
+                git_centola_types::CommandResult::CommitMessageEdited { id } => {
+                    self.notice = Some(format!("commit message updated: {id}"));
+                    self.selected_commit = None;
+                    self.commit_details = None;
+                    self.diff = None;
+                    self.diff_path = None;
+                    self.needs_refresh = true;
+                }
                 git_centola_types::CommandResult::PushCompleted => {
                     self.notice = Some("push completed".to_owned());
                     self.needs_refresh = true;

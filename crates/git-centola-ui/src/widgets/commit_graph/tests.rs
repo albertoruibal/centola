@@ -679,6 +679,58 @@ fn commit_context_menu_offers_both_rebase_modes() {
 }
 
 #[test]
+fn commit_context_menu_edits_a_commit_message() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let commits = vec![commit("head", &[])];
+    let layout = GraphLayout::from_commits(&commits);
+    let mut harness = Harness::builder()
+        .with_size([800.0, 300.0])
+        .allow_missing_glyphs()
+        .build_ui_state(
+            move |ui, state: &mut (GraphInteraction, Option<egui::Pos2>, Option<GraphAction>)| {
+                state.1 = Some(ui.cursor().min);
+                let response = CommitGraph::show_rows(
+                    ui,
+                    &layout,
+                    &commits,
+                    None,
+                    None,
+                    0..layout.rows.len(),
+                    &mut state.0,
+                );
+                if response.action.is_some() {
+                    state.2 = response.action;
+                }
+            },
+            (GraphInteraction::default(), None, None),
+        );
+    harness.run();
+
+    let start = harness.state().1.expect("row start");
+    let pos = start + vec2(700.0, ROW_HEIGHT / 2.0);
+    harness.hover_at(pos);
+    for pressed in [true, false] {
+        harness.event(egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: egui::Modifiers::default(),
+        });
+    }
+    harness.run();
+
+    assert!(harness.query_by_label("Edit commit message…").is_some());
+    harness.get_by_label("Edit commit message…").click();
+    harness.run();
+
+    assert_eq!(
+        harness.state().2,
+        Some(GraphAction::EditCommitMessage("head".to_owned()))
+    );
+}
+
+#[test]
 fn commit_context_menu_hides_the_ai_review_when_disabled() {
     use egui_kittest::{Harness, kittest::Queryable};
 

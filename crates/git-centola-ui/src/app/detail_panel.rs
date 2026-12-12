@@ -198,6 +198,10 @@ impl CentolaApp {
                         ui.ctx().copy_text(details.commit.summary.clone());
                         ui.close();
                     }
+                    if ui.button("Edit comment…").clicked() {
+                        actions.push(UiAction::EditCommitMessage(details.commit.id.clone()));
+                        ui.close();
+                    }
                 });
 
                 ui.horizontal(|ui| {

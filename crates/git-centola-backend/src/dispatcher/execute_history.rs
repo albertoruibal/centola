@@ -162,6 +162,11 @@ impl Backend {
                 let output = repo::execute_rebase(&info.path, &onto, &items, cancel).await?;
                 Ok(CommandResult::RebaseExecuted { output })
             }
+            Command::EditCommitMessage { repo, id, message } => {
+                let info = self.registry.get(repo)?.clone();
+                let id = repo::edit_commit_message(&info.path, &id, &message, cancel).await?;
+                Ok(CommandResult::CommitMessageEdited { id })
+            }
             Command::ContinueOperation { repo } => {
                 let info = self.registry.get(repo)?.clone();
                 let operation = repo::continue_operation(&info.path, cancel).await?;
