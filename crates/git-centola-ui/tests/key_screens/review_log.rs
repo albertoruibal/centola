@@ -129,6 +129,7 @@ fn agent_model_log_opens_in_its_own_window_without_download() {
         commits: Vec::new(),
         resumable: false,
         prompt_count: 1,
+        llm_duration_ms: 0,
         trace: vec![ReviewTraceStep {
             batch_index: 0,
             step: 1,

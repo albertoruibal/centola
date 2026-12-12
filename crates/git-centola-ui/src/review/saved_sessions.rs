@@ -423,6 +423,13 @@ fn time_label(session: &SessionSummary) -> String {
                 (!time.is_empty()).then_some(time)
             })
             .unwrap_or_else(|| "—".to_owned()),
-        SessionKind::Agent => "—".to_owned(),
+        SessionKind::Agent => session
+            .agent
+            .as_ref()
+            .and_then(|job| {
+                let time = format_duration_ms(job.llm_duration_ms);
+                (!time.is_empty()).then_some(time)
+            })
+            .unwrap_or_else(|| "—".to_owned()),
     }
 }

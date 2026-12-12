@@ -72,6 +72,7 @@ fn agent_job(id: &str) -> AgentJob {
         commits: Vec::new(),
         resumable: false,
         prompt_count: 0,
+        llm_duration_ms: 0,
         trace: Vec::new(),
         summary: None,
         diff_bytes: 0,

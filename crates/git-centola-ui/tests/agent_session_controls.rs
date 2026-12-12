@@ -375,6 +375,7 @@ fn agent_status_appears_in_the_header() {
     window.open = true;
     let mut job = agent_job("agent-1", AgentJobState::Running);
     job.prompt_count = 2;
+    job.llm_duration_ms = 65_000;
     window.add_agent_session(RepoId(1), Some(job));
     let mut harness = Harness::builder()
         .with_size([1000.0, 700.0])
@@ -387,7 +388,7 @@ fn agent_status_appears_in_the_header() {
             (window, DiffViewer::default()),
         );
     harness.run_steps(2);
-    let status = harness.get_by_label_contains("Agent Running · 2 prompts");
+    let status = harness.get_by_label_contains("Agent Running · 2 prompts · 1m05s");
     let tab = harness
         .query_all_by_role(egui::accesskit::Role::Tab)
         .next()
@@ -538,6 +539,7 @@ fn agent_job(id: &str, state: AgentJobState) -> AgentJob {
         commits: Vec::new(),
         resumable: false,
         prompt_count: 0,
+        llm_duration_ms: 0,
         trace: Vec::new(),
         summary: None,
         diff_bytes: 0,
@@ -588,10 +590,12 @@ fn new_session_menu_adds_an_implementation_session() {
     assert!((start.center().y - refresh.center().y).abs() < 0.5);
 
     let empty = harness.get_by_label("No agent jobs yet.").rect();
-    let task = harness.get_by_label("Task").rect();
+    let task_input = harness
+        .get_by_role(egui::accesskit::Role::MultilineTextInput)
+        .rect();
     assert!(
-        task.top() > empty.bottom() && task.top() > start.bottom(),
-        "task input should sit below the body and controls: task={task:?} empty={empty:?} start={start:?}"
+        task_input.top() > empty.bottom() && start.top() > task_input.bottom(),
+        "the mode, start, and refresh controls should sit below the task input: input={task_input:?} empty={empty:?} start={start:?}"
     );
 }
 
@@ -683,6 +687,37 @@ fn saved_agent_sessions_can_be_restored() {
             .iter()
             .any(|job| job.id == "agent-1")
     );
+}
+
+#[test]
+fn saved_agent_sessions_show_their_time() {
+    let mut job = agent_job(
+        "agent-1",
+        AgentJobState::Done {
+            summary: "implemented".to_owned(),
+            commits: vec!["abc".to_owned()],
+        },
+    );
+    job.llm_duration_ms = 65_000;
+    let mut window = AgentWindowState::default();
+    window.open = true;
+    window.saved_open = true;
+    window.saved_repo = Some(RepoId(1));
+    window.saved_sessions = vec![agent_summary(job)];
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (AgentWindowState, DiffViewer)| {
+                let _ = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+            },
+            (window, DiffViewer::default()),
+        );
+    harness.run_steps(2);
+
+    assert!(harness.query_by_label("◆ Agent").is_some());
+    assert!(harness.query_by_label("1m05s").is_some());
 }
 
 #[test]

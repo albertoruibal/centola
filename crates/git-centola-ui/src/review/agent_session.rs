@@ -440,7 +440,11 @@ impl AgentSession {
                 ui.add(egui::Label::new(egui::RichText::new(title).weak()).truncate());
             },
             |ui| {
-                let status = format!("Agent {state} · {} prompts", job.prompt_count);
+                let mut status = format!("Agent {state} · {} prompts", job.prompt_count);
+                if job.llm_duration_ms > 0 {
+                    status.push_str(" · ");
+                    status.push_str(&format_duration_ms(job.llm_duration_ms));
+                }
                 let response = controls::secondary_icon_button(
                     ui,
                     crate::icons::Icon::Document,

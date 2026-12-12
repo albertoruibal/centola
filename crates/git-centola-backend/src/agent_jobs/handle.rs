@@ -265,11 +265,15 @@ impl AgentHandle {
     }
 
     pub(super) fn push_prompt(&self, prompt: AgentPromptStep) {
-        self.record
+        let mut record = self
+            .record
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .prompts
-            .push(prompt);
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        record.job.llm_duration_ms = record
+            .job
+            .llm_duration_ms
+            .saturating_add(prompt.duration_ms);
+        record.prompts.push(prompt);
     }
 
     /// Seed the prompt log from a journal (or from a legacy inline list) after
@@ -281,6 +285,10 @@ impl AgentHandle {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         record.journaled = prompts.clone();
         record.journal_lines = journal_lines;
+        record.job.llm_duration_ms = prompts
+            .iter()
+            .map(|prompt| prompt.duration_ms)
+            .fold(0u64, u64::saturating_add);
         record.prompts = prompts;
     }
 

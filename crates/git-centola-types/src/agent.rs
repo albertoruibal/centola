@@ -112,6 +112,10 @@ pub struct AgentJob {
     pub resumable: bool,
     #[serde(default)]
     pub prompt_count: u32,
+    /// Accumulated model time across every prompt, matching the review job's
+    /// `llm_duration_ms` so both session kinds show a comparable Time value.
+    #[serde(default)]
+    pub llm_duration_ms: u64,
     #[serde(default)]
     pub trace: Vec<crate::review::ReviewTraceStep>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
