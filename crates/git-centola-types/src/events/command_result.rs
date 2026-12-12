@@ -1,0 +1,453 @@
+use super::*;
+
+#[non_exhaustive]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum CommandResult {
+    RepoOpened {
+        repo: RepoInfo,
+    },
+    RepoClosed {
+        repo: RepoId,
+    },
+    RepoList {
+        repos: Vec<RepoInfo>,
+    },
+    RepoInfo {
+        repo: RepoInfo,
+    },
+    Log {
+        commits: Vec<Commit>,
+    },
+    LogPage {
+        commits: Vec<Commit>,
+        skip: u32,
+        done: bool,
+    },
+    CommitDetails {
+        details: crate::models::CommitDetails,
+    },
+    Diff {
+        path: String,
+        patch: String,
+    },
+    WorktreeDiff {
+        path: String,
+        patch: String,
+    },
+    FileContents {
+        contents: crate::models::FileContents,
+    },
+    Status {
+        status: RepoStatus,
+    },
+    Refs {
+        refs: Vec<RefInfo>,
+    },
+    Stashes {
+        stashes: Vec<StashEntry>,
+    },
+    PathsStaged {
+        paths: Vec<String>,
+    },
+    PathsUnstaged {
+        paths: Vec<String>,
+    },
+    Conflicts {
+        conflicts: Vec<crate::models::ConflictEntry>,
+    },
+    ConflictSides {
+        sides: crate::models::ConflictSides,
+    },
+    ConflictResolved {
+        path: String,
+    },
+    ConflictSideResolved {
+        path: String,
+    },
+    ConflictFixProposed {
+        fix: crate::models::AiConflictFix,
+    },
+    ConflictFixApplied {
+        path: String,
+    },
+    Remotes {
+        remotes: Vec<crate::models::RemoteInfo>,
+    },
+    RemoteStatus {
+        status: crate::models::RemoteStatus,
+    },
+    RemoteTested,
+    Submodules {
+        submodules: Vec<crate::models::SubmoduleInfo>,
+    },
+    Worktrees {
+        worktrees: Vec<crate::models::WorktreeInfo>,
+    },
+    SubmoduleUpdated {
+        path: Option<String>,
+    },
+    SubmodulesSynced,
+    SubmoduleAdded {
+        path: Option<String>,
+    },
+    SubmoduleDeinitialized {
+        path: String,
+    },
+    SubmoduleLog {
+        path: String,
+        commits: Vec<Commit>,
+    },
+    WorktreeAdded {
+        path: std::path::PathBuf,
+        branch: String,
+    },
+    WorktreeRemoved {
+        path: std::path::PathBuf,
+    },
+    WorktreesPruned,
+    WorktreeLocked {
+        path: std::path::PathBuf,
+    },
+    WorktreeUnlocked {
+        path: std::path::PathBuf,
+    },
+    WorktreeMoved {
+        path: std::path::PathBuf,
+        to: std::path::PathBuf,
+    },
+    CommitCreated {
+        id: String,
+    },
+    PushCompleted,
+    PullCompleted {
+        auto_stashed: bool,
+        reapply_warning: Option<String>,
+    },
+    FetchCompleted,
+    BranchCreated {
+        name: String,
+    },
+    BranchCheckedOut {
+        branch: String,
+        auto_stashed: bool,
+        reapply_warning: Option<String>,
+    },
+    BranchFastForwarded {
+        branch: String,
+        target: String,
+        updated: bool,
+    },
+    BranchRenamed {
+        name: String,
+        new_name: String,
+    },
+    RemoteBranchRenamed {
+        remote: String,
+        name: String,
+        new_name: String,
+    },
+    TagCreated {
+        name: String,
+    },
+    TagDeleted {
+        name: String,
+    },
+    StashCreated,
+    StashApplied {
+        selector: String,
+    },
+    StashPopped {
+        selector: String,
+    },
+    StashDropped {
+        selector: String,
+    },
+    MergeCompleted {
+        branch: String,
+    },
+    RebaseStarted {
+        upstream: String,
+    },
+    RebasePlan {
+        plan: crate::models::RebasePlan,
+    },
+    RebaseExecuted {
+        output: String,
+    },
+    OperationContinued {
+        operation: OperationKind,
+    },
+    OperationSkipped {
+        operation: OperationKind,
+    },
+    BranchDeleted {
+        name: String,
+    },
+    ResetCompleted {
+        target: String,
+        mode: ResetMode,
+    },
+    CherryPickCompleted {
+        id: String,
+    },
+    RevertCompleted {
+        id: String,
+    },
+    OperationAborted {
+        operation: OperationKind,
+    },
+    FileContent {
+        path: String,
+        content: String,
+    },
+    FileSaved {
+        path: String,
+    },
+    SettingsLoaded {
+        settings: PublicSettings,
+    },
+    SettingsUpdated {
+        settings: PublicSettings,
+    },
+    ForgeResolved {
+        forge: crate::settings::ForgeInfo,
+    },
+    AiModels {
+        models: Vec<crate::settings::AiModelInfo>,
+    },
+    AiTested {
+        reply: String,
+    },
+    CommitMessage {
+        message: String,
+    },
+    Sessions {
+        sessions: Vec<crate::sessions::StoredSession>,
+    },
+    SessionLoaded {
+        session: Option<crate::sessions::StoredSession>,
+    },
+    SessionSaved {
+        id: String,
+    },
+    SessionDeleted {
+        id: String,
+        deleted: bool,
+    },
+    ForgeTested {
+        username: String,
+    },
+    ReviewRequests {
+        requests: Vec<crate::review::ReviewRequest>,
+    },
+    ReviewChanges {
+        changes: crate::review::ReviewChanges,
+    },
+    ReviewRefsEnsured {
+        fetched: bool,
+    },
+    ReviewBranchCheckedOut {
+        branch: String,
+        message: String,
+    },
+    ReviewApproved,
+    ReviewStarted {
+        job: crate::review::ReviewJob,
+    },
+    ReviewStartedWithChanges {
+        job: crate::review::ReviewJob,
+        changes: crate::review::ReviewChanges,
+    },
+    #[serde(rename = "review_status", alias = "review_status_result")]
+    ReviewStatus {
+        job: crate::review::ReviewJob,
+    },
+    #[serde(rename = "review_log", alias = "review_log_result")]
+    ReviewLog {
+        prompt: crate::review::ReviewPromptStep,
+    },
+    ReviewLogExported {
+        path: PathBuf,
+        bytes: u64,
+    },
+    ReviewPaused {
+        paused: bool,
+    },
+    ReviewResumed {
+        job: crate::review::ReviewJob,
+    },
+    ReviewCancelled {
+        cancelled: bool,
+    },
+    ReviewSessions {
+        sessions: Vec<crate::review::ReviewSession>,
+    },
+    ReviewSessionLoaded {
+        view: crate::review::ReviewSessionView,
+    },
+    ReviewSessionSaved {
+        saved: bool,
+    },
+    ReviewSessionDeleted {
+        deleted: bool,
+    },
+    ReviewPosted {
+        results: Vec<crate::review::ReviewPostResult>,
+    },
+    ReviewFileContents {
+        contents: crate::models::FileContents,
+    },
+    AgentStarted {
+        job: AgentJob,
+    },
+    AgentStatus {
+        job: AgentJob,
+    },
+    AgentLog {
+        prompt: AgentPromptStep,
+    },
+    AgentDiff {
+        patch: String,
+    },
+    AgentPaused {
+        paused: bool,
+    },
+    AgentResumed {
+        job: AgentJob,
+    },
+    AgentAnswered {
+        answered: bool,
+    },
+    AgentCancelled {
+        cancelled: bool,
+    },
+    AgentDiscarded {
+        discarded: bool,
+    },
+    AgentMerged {
+        merged: bool,
+    },
+    AgentSessions {
+        sessions: Vec<AgentJob>,
+    },
+    Activity {
+        activity: ActivitySnapshot,
+    },
+    Shutdown,
+}
+
+impl CommandResult {
+    pub fn kind(&self) -> ResultKind {
+        match self {
+            Self::RepoOpened { .. } => ResultKind::RepoOpened,
+            Self::RepoClosed { .. } => ResultKind::RepoClosed,
+            Self::RepoList { .. } => ResultKind::RepoList,
+            Self::RepoInfo { .. } => ResultKind::RepoInfo,
+            Self::Log { .. } => ResultKind::Log,
+            Self::LogPage { .. } => ResultKind::LogPage,
+            Self::CommitDetails { .. } => ResultKind::CommitDetails,
+            Self::Diff { .. } => ResultKind::Diff,
+            Self::WorktreeDiff { .. } => ResultKind::WorktreeDiff,
+            Self::FileContents { .. } => ResultKind::FileContents,
+            Self::Status { .. } => ResultKind::Status,
+            Self::Refs { .. } => ResultKind::Refs,
+            Self::Stashes { .. } => ResultKind::Stashes,
+            Self::PathsStaged { .. } => ResultKind::PathsStaged,
+            Self::PathsUnstaged { .. } => ResultKind::PathsUnstaged,
+            Self::Conflicts { .. } => ResultKind::Conflicts,
+            Self::ConflictSides { .. } => ResultKind::ConflictSides,
+            Self::ConflictResolved { .. } => ResultKind::ConflictResolved,
+            Self::ConflictSideResolved { .. } => ResultKind::ConflictSideResolved,
+            Self::ConflictFixProposed { .. } => ResultKind::ConflictFixProposed,
+            Self::ConflictFixApplied { .. } => ResultKind::ConflictFixApplied,
+            Self::Remotes { .. } => ResultKind::Remotes,
+            Self::RemoteStatus { .. } => ResultKind::RemoteStatus,
+            Self::RemoteTested => ResultKind::RemoteTested,
+            Self::Submodules { .. } => ResultKind::Submodules,
+            Self::Worktrees { .. } => ResultKind::Worktrees,
+            Self::SubmoduleUpdated { .. } => ResultKind::SubmoduleUpdated,
+            Self::SubmodulesSynced => ResultKind::SubmodulesSynced,
+            Self::SubmoduleAdded { .. } => ResultKind::SubmoduleAdded,
+            Self::SubmoduleDeinitialized { .. } => ResultKind::SubmoduleDeinitialized,
+            Self::SubmoduleLog { .. } => ResultKind::SubmoduleLog,
+            Self::WorktreeAdded { .. } => ResultKind::WorktreeAdded,
+            Self::WorktreeRemoved { .. } => ResultKind::WorktreeRemoved,
+            Self::WorktreesPruned => ResultKind::WorktreesPruned,
+            Self::WorktreeLocked { .. } => ResultKind::WorktreeLocked,
+            Self::WorktreeUnlocked { .. } => ResultKind::WorktreeUnlocked,
+            Self::WorktreeMoved { .. } => ResultKind::WorktreeMoved,
+            Self::CommitCreated { .. } => ResultKind::CommitCreated,
+            Self::PushCompleted => ResultKind::PushCompleted,
+            Self::PullCompleted { .. } => ResultKind::PullCompleted,
+            Self::FetchCompleted => ResultKind::FetchCompleted,
+            Self::BranchCreated { .. } => ResultKind::BranchCreated,
+            Self::BranchCheckedOut { .. } => ResultKind::BranchCheckedOut,
+            Self::BranchFastForwarded { .. } => ResultKind::BranchFastForwarded,
+            Self::BranchRenamed { .. } => ResultKind::BranchRenamed,
+            Self::RemoteBranchRenamed { .. } => ResultKind::RemoteBranchRenamed,
+            Self::TagCreated { .. } => ResultKind::TagCreated,
+            Self::TagDeleted { .. } => ResultKind::TagDeleted,
+            Self::StashCreated => ResultKind::StashCreated,
+            Self::StashApplied { .. } => ResultKind::StashApplied,
+            Self::StashPopped { .. } => ResultKind::StashPopped,
+            Self::StashDropped { .. } => ResultKind::StashDropped,
+            Self::MergeCompleted { .. } => ResultKind::MergeCompleted,
+            Self::RebaseStarted { .. } => ResultKind::RebaseStarted,
+            Self::RebasePlan { .. } => ResultKind::RebasePlan,
+            Self::RebaseExecuted { .. } => ResultKind::RebaseExecuted,
+            Self::OperationContinued { .. } => ResultKind::OperationContinued,
+            Self::OperationSkipped { .. } => ResultKind::OperationSkipped,
+            Self::BranchDeleted { .. } => ResultKind::BranchDeleted,
+            Self::ResetCompleted { .. } => ResultKind::ResetCompleted,
+            Self::CherryPickCompleted { .. } => ResultKind::CherryPickCompleted,
+            Self::RevertCompleted { .. } => ResultKind::RevertCompleted,
+            Self::OperationAborted { .. } => ResultKind::OperationAborted,
+            Self::FileContent { .. } => ResultKind::FileContent,
+            Self::FileSaved { .. } => ResultKind::FileSaved,
+            Self::SettingsLoaded { .. } => ResultKind::SettingsLoaded,
+            Self::SettingsUpdated { .. } => ResultKind::SettingsUpdated,
+            Self::ForgeResolved { .. } => ResultKind::ForgeResolved,
+            Self::AiModels { .. } => ResultKind::AiModels,
+            Self::AiTested { .. } => ResultKind::AiTested,
+            Self::CommitMessage { .. } => ResultKind::CommitMessage,
+            Self::Sessions { .. } => ResultKind::Sessions,
+            Self::SessionLoaded { .. } => ResultKind::SessionLoaded,
+            Self::SessionSaved { .. } => ResultKind::SessionSaved,
+            Self::SessionDeleted { .. } => ResultKind::SessionDeleted,
+            Self::ForgeTested { .. } => ResultKind::ForgeTested,
+            Self::ReviewRequests { .. } => ResultKind::ReviewRequests,
+            Self::ReviewChanges { .. } => ResultKind::ReviewChanges,
+            Self::ReviewRefsEnsured { .. } => ResultKind::ReviewRefsEnsured,
+            Self::ReviewBranchCheckedOut { .. } => ResultKind::ReviewBranchCheckedOut,
+            Self::ReviewApproved => ResultKind::ReviewApproved,
+            Self::ReviewStarted { .. } => ResultKind::ReviewStarted,
+            Self::ReviewStartedWithChanges { .. } => ResultKind::ReviewStartedWithChanges,
+            Self::ReviewStatus { .. } => ResultKind::ReviewStatus,
+            Self::ReviewLog { .. } => ResultKind::ReviewLog,
+            Self::ReviewLogExported { .. } => ResultKind::ReviewLogExported,
+            Self::ReviewPaused { .. } => ResultKind::ReviewPaused,
+            Self::ReviewResumed { .. } => ResultKind::ReviewResumed,
+            Self::ReviewCancelled { .. } => ResultKind::ReviewCancelled,
+            Self::ReviewSessions { .. } => ResultKind::ReviewSessions,
+            Self::ReviewSessionLoaded { .. } => ResultKind::ReviewSessionLoaded,
+            Self::ReviewSessionSaved { .. } => ResultKind::ReviewSessionSaved,
+            Self::ReviewSessionDeleted { .. } => ResultKind::ReviewSessionDeleted,
+            Self::ReviewPosted { .. } => ResultKind::ReviewPosted,
+            Self::ReviewFileContents { .. } => ResultKind::ReviewFileContents,
+            Self::AgentStarted { .. } => ResultKind::AgentStarted,
+            Self::AgentStatus { .. } => ResultKind::AgentStatus,
+            Self::AgentLog { .. } => ResultKind::AgentLog,
+            Self::AgentDiff { .. } => ResultKind::AgentDiff,
+            Self::AgentPaused { .. } => ResultKind::AgentPaused,
+            Self::AgentResumed { .. } => ResultKind::AgentResumed,
+            Self::AgentAnswered { .. } => ResultKind::AgentAnswered,
+            Self::AgentCancelled { .. } => ResultKind::AgentCancelled,
+            Self::AgentDiscarded { .. } => ResultKind::AgentDiscarded,
+            Self::AgentMerged { .. } => ResultKind::AgentMerged,
+            Self::AgentSessions { .. } => ResultKind::AgentSessions,
+            Self::Activity { .. } => ResultKind::Activity,
+            Self::Shutdown => ResultKind::Shutdown,
+        }
+    }
+}
