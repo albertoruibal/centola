@@ -13,16 +13,6 @@ expression: tree
                 {
                   "children": [
                     {
-                      "role": "TextRun",
-                      "value": "Give the coding agent a task. It edits a scratch worktree and runs shell commands in a container; nothing touches your checkout until you merge."
-                    }
-                  ],
-                  "role": "Label",
-                  "value": "Give the coding agent a task. It edits a scratch worktree and runs shell commands in a container; nothing touches your checkout until you merge."
-                },
-                {
-                  "children": [
-                    {
                       "children": [
                         {
                           "role": "TextRun",

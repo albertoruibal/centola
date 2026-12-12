@@ -587,9 +587,11 @@ fn new_session_menu_adds_an_implementation_session() {
         "the session tab already names the agent, so it has no heading"
     );
     let start = harness.get_by_label("Start").rect();
-    let refresh = harness.get_by_label("Refresh").rect();
-    assert_eq!(start.height(), refresh.height());
-    assert!((start.center().y - refresh.center().y).abs() < 0.5);
+    let repo = harness.get_by_label("Repo").rect();
+    let mode = harness.get_by_label("Mode").rect();
+    assert!(harness.query_by_label("Refresh").is_none());
+    assert!(start.top() < repo.bottom() && repo.top() < start.bottom());
+    assert!(start.top() < mode.bottom() && mode.top() < start.bottom());
 
     let empty = harness.get_by_label("No agent jobs yet.").rect();
     let task_input = harness
@@ -597,7 +599,7 @@ fn new_session_menu_adds_an_implementation_session() {
         .rect();
     assert!(
         task_input.top() > empty.bottom() && start.top() > task_input.bottom(),
-        "the mode, start, and refresh controls should sit below the task input: input={task_input:?} empty={empty:?} start={start:?}"
+        "the repo, mode, and start controls should sit below the task input: input={task_input:?} empty={empty:?} start={start:?}"
     );
 }
 

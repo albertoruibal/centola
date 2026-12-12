@@ -925,6 +925,7 @@ impl TabViewer for AgentDockViewer<'_> {
         *self.active = Some(index);
         if self.sessions[index].is_implementation() {
             let repos = self.repos;
+            let overlay = self.palette.overlay;
             let actions = {
                 let session = &mut self.sessions[index];
                 let mut actions = session.show_agent_header(ui);
@@ -939,6 +940,7 @@ impl TabViewer for AgentDockViewer<'_> {
                     if let Some(agent) = session.agent.as_mut() {
                         let composer_actions = egui::Panel::bottom(("agent-composer", tab.0))
                             .resizable(false)
+                            .frame(egui::Frame::side_top_panel(ui.style()).fill(overlay))
                             .show(ui, |ui| agent.show_composer(ui, true, repo, repos))
                             .inner;
                         actions.extend(composer_actions);
@@ -946,6 +948,7 @@ impl TabViewer for AgentDockViewer<'_> {
                 } else if let Some(agent) = session.agent.as_mut() {
                     let composer_actions = egui::Panel::bottom(("agent-follow-up", tab.0))
                         .resizable(false)
+                        .frame(egui::Frame::side_top_panel(ui.style()).fill(overlay))
                         .show(ui, |ui| agent.show_follow_up_composer(ui, true))
                         .inner;
                     actions.extend(composer_actions);

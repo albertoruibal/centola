@@ -78,7 +78,6 @@ pub enum CodingAgentAction {
         mode: AgentTaskMode,
         task: String,
     },
-    Load,
     Poll(String),
     LoadLog {
         job_id: String,
@@ -187,7 +186,7 @@ impl CodingAgentState {
                 .hint_text("Describe the task (fix a bug, add a feature, write tests…)"),
         );
         ui.horizontal(|ui| {
-            let label = ui.label("Repo");
+            let repo_caption = ui.label("Repo");
             egui::ComboBox::from_id_salt("coding-agent-repo")
                 .selected_text(repo_label(*repo, repos))
                 .show_ui(ui, |ui| {
@@ -196,10 +195,8 @@ impl CodingAgentState {
                     }
                 })
                 .response
-                .labelled_by(label.id);
-        });
-        ui.horizontal(|ui| {
-            let label = ui.label("Mode");
+                .labelled_by(repo_caption.id);
+            let mode_caption = ui.label("Mode");
             egui::ComboBox::from_id_salt("coding-agent-mode")
                 .selected_text(mode_label(self.mode))
                 .show_ui(ui, |ui| {
@@ -214,7 +211,7 @@ impl CodingAgentState {
                     }
                 })
                 .response
-                .labelled_by(label.id);
+                .labelled_by(mode_caption.id);
             if ui
                 .add_enabled(
                     !self.starting && !self.task.trim().is_empty(),
@@ -236,17 +233,6 @@ impl CodingAgentState {
                     task: self.task.trim().to_owned(),
                 });
             }
-            if crate::widgets::controls::toolbar_button(
-                ui,
-                crate::icons::Icon::Refresh,
-                "Refresh",
-                "Refresh",
-                true,
-            )
-            .clicked()
-            {
-                actions.push(CodingAgentAction::Load);
-            }
         });
         actions
     }
@@ -258,17 +244,6 @@ impl CodingAgentState {
         show_pause_resume: bool,
     ) -> Vec<CodingAgentAction> {
         let mut actions = Vec::new();
-        ui.add(
-            egui::Label::new(
-                egui::RichText::new(
-                    "Give the coding agent a task. It edits a scratch worktree and runs shell \
-                     commands in a container; nothing touches your checkout until you merge.",
-                )
-                .small()
-                .weak(),
-            )
-            .wrap(),
-        );
         if !ai_available {
             ui.weak("Configure an AI provider in Settings to use the coding agent.");
             return actions;

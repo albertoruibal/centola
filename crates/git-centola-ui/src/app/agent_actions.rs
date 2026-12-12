@@ -101,7 +101,6 @@ impl CentolaApp {
                     mount_git: None,
                     test_command: None,
                 },
-                CodingAgentAction::Load => Command::ListAgentSessions { repo },
                 CodingAgentAction::Poll(job_id) => Command::AgentStatus { repo, job_id },
                 CodingAgentAction::LoadLog { job_id, index } => Command::AgentLog {
                     repo,
