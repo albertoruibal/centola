@@ -2304,6 +2304,11 @@ impl CentolaApp {
                 {
                     self.start_terminal();
                 }
+                if controls::toolbar_button(ui, Icon::Stash, "Stash", "Stash changes", has_repo)
+                    .clicked()
+                {
+                    self.open_stash();
+                }
                 if let Some(status) = &self.state.status {
                     if status.behind > 0 {
                         controls::chip(ui, &format!("↓{}", status.behind), palette.warning);
@@ -2311,12 +2316,6 @@ impl CentolaApp {
                     if status.ahead > 0 {
                         controls::chip(ui, &format!("↑{}", status.ahead), palette.success);
                     }
-                }
-
-                if controls::toolbar_button(ui, Icon::Stash, "Stash", "Stash changes", has_repo)
-                    .clicked()
-                {
-                    self.open_stash();
                 }
                 if controls::toolbar_button(ui, Icon::Push, "Push", "Push", has_repo).clicked() {
                     push = true;
