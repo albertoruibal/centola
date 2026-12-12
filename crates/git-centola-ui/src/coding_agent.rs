@@ -140,6 +140,12 @@ impl CodingAgentState {
         if !ai_available || !self.jobs.is_empty() {
             return actions;
         }
+        ui.add(
+            egui::TextEdit::multiline(&mut self.task)
+                .desired_rows(3)
+                .desired_width(f32::INFINITY)
+                .hint_text("Describe the task (fix a bug, add a feature, write tests…)"),
+        );
         ui.horizontal(|ui| {
             let label = ui.label("Mode");
             egui::ComboBox::from_id_salt("coding-agent-mode")
@@ -186,13 +192,6 @@ impl CodingAgentState {
                 actions.push(CodingAgentAction::Load);
             }
         });
-        ui.label("Task");
-        ui.add(
-            egui::TextEdit::multiline(&mut self.task)
-                .desired_rows(3)
-                .desired_width(f32::INFINITY)
-                .hint_text("Describe the task (fix a bug, add a feature, write tests…)"),
-        );
         actions
     }
 
