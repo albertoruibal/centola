@@ -22,6 +22,7 @@ pub enum SettingsTab {
     General,
     Theme,
     Ai,
+    Agent,
     Review,
     Commit,
     Forge,
@@ -223,7 +224,12 @@ impl SettingsDialog {
         if !self.ai_enabled
             && matches!(
                 self.tab,
-                Some(SettingsTab::Ai | SettingsTab::Review | SettingsTab::Commit)
+                Some(
+                    SettingsTab::Ai
+                        | SettingsTab::Agent
+                        | SettingsTab::Review
+                        | SettingsTab::Commit
+                )
             )
         {
             self.tab = Some(SettingsTab::General);
@@ -361,6 +367,7 @@ impl SettingsDialog {
                     (SettingsTab::Theme, "Theme"),
                     (SettingsTab::Forge, "Git hosting"),
                     (SettingsTab::Ai, "AI providers"),
+                    (SettingsTab::Agent, "AI agent"),
                     (SettingsTab::Review, "AI review rules"),
                     (SettingsTab::Commit, "AI commit"),
                 ]
@@ -369,7 +376,10 @@ impl SettingsDialog {
                     self.ai_enabled
                         || !matches!(
                             *tab,
-                            SettingsTab::Ai | SettingsTab::Review | SettingsTab::Commit
+                            SettingsTab::Ai
+                                | SettingsTab::Agent
+                                | SettingsTab::Review
+                                | SettingsTab::Commit
                         )
                 }) {
                     let selected = self.tab == Some(tab);
@@ -399,6 +409,7 @@ impl SettingsDialog {
                             match self.tab.unwrap_or(SettingsTab::General) {
                                 SettingsTab::General => self.show_general(ui),
                                 SettingsTab::Ai => self.show_ai(ui, &mut actions),
+                                SettingsTab::Agent => self.show_agent(ui),
                                 SettingsTab::Review => self.show_review(ui),
                                 SettingsTab::Commit => self.show_commit(ui),
                                 SettingsTab::Forge => self.show_forge(ui, &mut actions),
@@ -639,14 +650,32 @@ impl SettingsDialog {
             });
         }
 
-        ui.add_space(8.0);
-        ui.separator();
-        ui.heading("Agent");
+        hint(
+            ui,
+            "An OpenAI-compatible endpoint (llama.cpp, Ollama, LM Studio, vLLM, …). The model must \
+             support native function calling (tools / tool_calls). Use Retrieve to list the \
+             endpoint's models: the API-reported context window and max tokens are filled in \
+             automatically.",
+        );
+        hint(
+            ui,
+            "Context (K) must match what your server is actually running (llama.cpp --ctx-size); \
+             bigger than the server causes failed reviews, smaller just splits the diff into more \
+             batches. Max tokens (K) caps each AI reply including any reasoning — 8 K is a \
+             sensible default; Unlimited (0) lets a looping model run until the whole context is \
+             filled, which is how reviews stall. Result \
+             chars (K) limits how much of each tool output (file reads, git log) reaches the \
+             model — 4 K is a good trade-off; Unlimited is capped at a quarter of the context.",
+        );
+    }
+
+    fn show_agent(&mut self, ui: &mut egui::Ui) {
         hint(
             ui,
             "The coding agent edits a scratch git worktree and runs shell commands in a Docker \
              container. Changes stay on a separate branch until you review and merge them.",
         );
+        ui.add_space(4.0);
         field_row(ui, "Docker image", |ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut self.agent_docker_image)
@@ -708,24 +737,6 @@ impl SettingsDialog {
             ui,
             "Parent directory for scratch worktrees. Leave empty for the system temp dir; choose a \
              persistent, shared path if /tmp is cleaned or not visible to Docker.",
-        );
-
-        hint(
-            ui,
-            "An OpenAI-compatible endpoint (llama.cpp, Ollama, LM Studio, vLLM, …). The model must \
-             support native function calling (tools / tool_calls). Use Retrieve to list the \
-             endpoint's models: the API-reported context window and max tokens are filled in \
-             automatically.",
-        );
-        hint(
-            ui,
-            "Context (K) must match what your server is actually running (llama.cpp --ctx-size); \
-             bigger than the server causes failed reviews, smaller just splits the diff into more \
-             batches. Max tokens (K) caps each AI reply including any reasoning — 8 K is a \
-             sensible default; Unlimited (0) lets a looping model run until the whole context is \
-             filled, which is how reviews stall. Result \
-             chars (K) limits how much of each tool output (file reads, git log) reaches the \
-             model — 4 K is a good trade-off; Unlimited is capped at a quarter of the context.",
         );
     }
 
