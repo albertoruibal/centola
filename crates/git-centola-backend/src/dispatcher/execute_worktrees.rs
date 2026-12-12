@@ -1,0 +1,110 @@
+use super::*;
+
+impl Backend {
+    pub(super) async fn execute_worktrees(
+        &mut self,
+        command: Command,
+        cancel: &CancellationToken,
+    ) -> Result<CommandResult, BackendError> {
+        match command {
+            Command::Remotes { repo } => {
+                let info = self.registry.get(repo)?.clone();
+                let remotes = repo::remotes(&info.path, cancel).await?;
+                Ok(CommandResult::Remotes { remotes })
+            }
+            Command::RemoteStatus { repo } => {
+                let info = self.registry.get(repo)?.clone();
+                let status = repo::remote_status(&info.path, cancel).await?;
+                Ok(CommandResult::RemoteStatus { status })
+            }
+            Command::TestRemote { repo, remote } => {
+                let info = self.registry.get(repo)?.clone();
+                repo::test_remote(&info.path, &remote, cancel).await?;
+                Ok(CommandResult::RemoteTested)
+            }
+            Command::Submodules { repo } => {
+                let info = self.registry.get(repo)?.clone();
+                let submodules = repo::submodules(&info.path, cancel).await?;
+                Ok(CommandResult::Submodules { submodules })
+            }
+            Command::Worktrees { repo } => {
+                let info = self.registry.get(repo)?.clone();
+                let worktrees = repo::worktrees(&info.path, cancel).await?;
+                Ok(CommandResult::Worktrees { worktrees })
+            }
+            Command::UpdateSubmodule {
+                repo,
+                path,
+                remote,
+                init,
+            } => {
+                let info = self.registry.get(repo)?.clone();
+                repo::update_submodule(&info.path, path.as_deref(), remote, init, cancel).await?;
+                Ok(CommandResult::SubmoduleUpdated { path })
+            }
+            Command::SyncSubmodules { repo } => {
+                let info = self.registry.get(repo)?.clone();
+                repo::sync_submodules(&info.path, cancel).await?;
+                Ok(CommandResult::SubmodulesSynced)
+            }
+            Command::AddSubmodule {
+                repo,
+                url,
+                path,
+                branch,
+            } => {
+                let info = self.registry.get(repo)?.clone();
+                repo::add_submodule(&info.path, &url, path.as_deref(), branch.as_deref(), cancel)
+                    .await?;
+                Ok(CommandResult::SubmoduleAdded { path })
+            }
+            Command::DeinitSubmodule { repo, path, force } => {
+                let info = self.registry.get(repo)?.clone();
+                repo::deinit_submodule(&info.path, &path, force, cancel).await?;
+                Ok(CommandResult::SubmoduleDeinitialized { path })
+            }
+            Command::SubmoduleLog { repo, path, limit } => {
+                let info = self.registry.get(repo)?.clone();
+                let commits =
+                    repo::submodule_log(&info.path, &path, limit as usize, cancel).await?;
+                Ok(CommandResult::SubmoduleLog { path, commits })
+            }
+            Command::AddWorktree {
+                repo,
+                path,
+                branch,
+                create_branch,
+            } => {
+                let info = self.registry.get(repo)?.clone();
+                repo::add_worktree(&info.path, &path, &branch, create_branch, cancel).await?;
+                Ok(CommandResult::WorktreeAdded { path, branch })
+            }
+            Command::RemoveWorktree { repo, path, force } => {
+                let info = self.registry.get(repo)?.clone();
+                repo::remove_worktree(&info.path, &path, force, cancel).await?;
+                Ok(CommandResult::WorktreeRemoved { path })
+            }
+            Command::PruneWorktrees { repo } => {
+                let info = self.registry.get(repo)?.clone();
+                repo::prune_worktrees(&info.path, cancel).await?;
+                Ok(CommandResult::WorktreesPruned)
+            }
+            Command::LockWorktree { repo, path, reason } => {
+                let info = self.registry.get(repo)?.clone();
+                repo::lock_worktree(&info.path, &path, reason.as_deref(), cancel).await?;
+                Ok(CommandResult::WorktreeLocked { path })
+            }
+            Command::UnlockWorktree { repo, path } => {
+                let info = self.registry.get(repo)?.clone();
+                repo::unlock_worktree(&info.path, &path, cancel).await?;
+                Ok(CommandResult::WorktreeUnlocked { path })
+            }
+            Command::MoveWorktree { repo, path, to } => {
+                let info = self.registry.get(repo)?.clone();
+                repo::move_worktree(&info.path, &path, &to, cancel).await?;
+                Ok(CommandResult::WorktreeMoved { path, to })
+            }
+            _ => unreachable!("command routed to execute_worktrees"),
+        }
+    }
+}
