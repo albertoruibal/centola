@@ -99,6 +99,28 @@ impl AgentJobState {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentTurnRole {
+    User,
+    Assistant,
+}
+
+/// One human-readable turn in an agent session's conversation. The raw model
+/// requests and outputs stay in the prompt journal; this is the transcript the
+/// session tab renders.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentTurn {
+    pub role: AgentTurnRole,
+    pub text: String,
+    /// Model step for assistant turns; the current step for user prompts.
+    #[serde(default)]
+    pub step: u32,
+    #[serde(default)]
+    pub at: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentJob {
@@ -116,6 +138,9 @@ pub struct AgentJob {
     pub resumable: bool,
     #[serde(default)]
     pub prompt_count: u32,
+    /// Number of transcript turns (user prompts plus assistant replies).
+    #[serde(default)]
+    pub history_count: u32,
     /// Accumulated model time across every prompt, matching the review job's
     /// `llm_duration_ms` so both session kinds show a comparable Time value.
     #[serde(default)]

@@ -7,6 +7,8 @@ pub(super) struct AgentRecord {
     checkpoint: Option<AgentCheckpoint>,
     prompts: Vec<AgentPromptStep>,
     messages: Vec<ChatMessage>,
+    history: Vec<AgentTurn>,
+    pending_prompts: VecDeque<String>,
     /// Prompt-journal cache, shared with review sessions.
     journaled: Vec<AgentPromptStep>,
     journal_lines: u64,
@@ -47,6 +49,8 @@ impl AgentHandle {
                 checkpoint: None,
                 prompts: Vec::new(),
                 messages: Vec::new(),
+                history: Vec::new(),
+                pending_prompts: VecDeque::new(),
                 journaled: Vec::new(),
                 journal_lines: 0,
             }),
@@ -64,6 +68,7 @@ impl AgentHandle {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut job = record.job.clone();
         job.prompt_count = record.prompts.len() as u32;
+        job.history_count = record.history.len() as u32;
         job
     }
 
@@ -90,6 +95,82 @@ impl AgentHandle {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .prompts
             .clone()
+    }
+
+    pub fn history(&self) -> Vec<AgentTurn> {
+        self.record
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .history
+            .clone()
+    }
+
+    pub fn set_history(&self, history: Vec<AgentTurn>) {
+        self.record
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .history = history;
+    }
+
+    pub fn append_user_turn(&self, text: String, step: u32) {
+        let mut record = self
+            .record
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        record.history.push(AgentTurn {
+            role: AgentTurnRole::User,
+            text,
+            step,
+            at: sessions::now_ms(),
+        });
+    }
+
+    pub fn append_assistant_turn(&self, text: String, step: u32) {
+        if text.trim().is_empty() {
+            return;
+        }
+        let mut record = self
+            .record
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        record.history.push(AgentTurn {
+            role: AgentTurnRole::Assistant,
+            text,
+            step,
+            at: sessions::now_ms(),
+        });
+    }
+
+    pub fn enqueue_prompt(&self, prompt: String) {
+        self.record
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .pending_prompts
+            .push_back(prompt);
+    }
+
+    pub fn drain_prompts(&self) -> Vec<String> {
+        let mut record = self
+            .record
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        record.pending_prompts.drain(..).collect()
+    }
+
+    pub fn has_pending_prompts(&self) -> bool {
+        !self
+            .record
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .pending_prompts
+            .is_empty()
+    }
+
+    pub fn set_pending_prompts(&self, prompts: Vec<String>) {
+        self.record
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .pending_prompts = prompts.into();
     }
 
     pub fn messages(&self) -> Vec<ChatMessage> {
@@ -322,6 +403,14 @@ impl AgentHandle {
         content.insert(
             "config".to_owned(),
             serde_json::to_value(&record.config).unwrap_or_default(),
+        );
+        content.insert(
+            "history".to_owned(),
+            serde_json::to_value(&record.history).unwrap_or_default(),
+        );
+        content.insert(
+            "pendingPrompts".to_owned(),
+            serde_json::to_value(&record.pending_prompts).unwrap_or_default(),
         );
         let session = StoredSession {
             id: self.job_id.clone(),

@@ -104,12 +104,24 @@ impl AgentManager {
                 branch: format!("centola/agent-{}", config.job_id),
                 run_id: config.job_id.clone(),
             };
+            let history = session
+                .content
+                .get("history")
+                .and_then(|value| serde_json::from_value::<Vec<AgentTurn>>(value.clone()).ok())
+                .unwrap_or_else(|| reconstruct_history(&config.task, checkpoint.as_ref()));
+            let pending_prompts = session
+                .content
+                .get("pendingPrompts")
+                .and_then(|value| serde_json::from_value::<Vec<String>>(value.clone()).ok())
+                .unwrap_or_default();
             let handle =
                 AgentHandle::new(job, config.clone(), workspace, self.sessions_dir.clone());
             if let Some(checkpoint) = checkpoint {
                 handle.set_checkpoint(Some(checkpoint));
             }
             handle.set_journal(prompts, journal_lines);
+            handle.set_history(history);
+            handle.set_pending_prompts(pending_prompts);
             if migrated {
                 handle.persist();
             }
@@ -165,6 +177,7 @@ impl AgentManager {
             commits: Vec::new(),
             resumable: false,
             prompt_count: 0,
+            history_count: 0,
             llm_duration_ms: 0,
             trace: Vec::new(),
             summary: None,
@@ -178,6 +191,7 @@ impl AgentManager {
             workspace,
             self.sessions_dir.clone(),
         ));
+        handle.append_user_turn(handle.config().task, 0);
         handle.persist();
         self.handles
             .lock()
@@ -236,8 +250,84 @@ impl AgentManager {
             None
         };
         handle.reset_for_resume();
+        handle.set_state(AgentJobState::Running);
         spawn_agent(handle.clone(), provider, api_key, sandbox, Some(checkpoint));
         Ok(handle.status())
+    }
+
+    /// Add a prompt to a live job or continue a paused/finished one. Running
+    /// and awaiting-input jobs queue the prompt for their next safe point;
+    /// paused and done jobs re-enter the loop with their checkpoint.
+    pub async fn send_prompt(
+        &self,
+        id: &str,
+        prompt: String,
+        provider: StoredProvider,
+        api_key: String,
+    ) -> Result<AgentJob, BackendError> {
+        let prompt = prompt.trim().to_owned();
+        if prompt.is_empty() {
+            return Err(BackendError::InvalidInput(
+                "the prompt cannot be empty".to_owned(),
+            ));
+        }
+        let handle = self
+            .handle(id)
+            .ok_or_else(|| BackendError::InvalidInput(format!("unknown agent job {id}")))?;
+        let state = handle.status().state;
+        match state {
+            AgentJobState::Running | AgentJobState::AwaitingInput { .. } => {
+                handle.append_user_turn(prompt.clone(), handle.status().prompt_count + 1);
+                handle.enqueue_prompt(prompt);
+                handle.persist();
+                Ok(handle.status())
+            }
+            AgentJobState::Paused { .. } | AgentJobState::Done { .. } => {
+                let checkpoint = handle.checkpoint().ok_or_else(|| {
+                    BackendError::InvalidInput(
+                        "no resumable checkpoint for this agent job".to_owned(),
+                    )
+                })?;
+                if !handle.workspace().root.is_dir() {
+                    return Err(BackendError::InvalidInput(
+                        "the agent worktree is missing; start a new run".to_owned(),
+                    ));
+                }
+                let config = handle.config();
+                let sandbox = if config.use_docker {
+                    Some(
+                        DockerSandbox::start(
+                            &config.job_id,
+                            &handle.workspace().root,
+                            &config.worktree_git_dir(),
+                            &config.docker_image,
+                            config.mount_git,
+                            config.network_allowed,
+                        )
+                        .await?,
+                    )
+                } else {
+                    None
+                };
+                handle.append_user_turn(prompt.clone(), checkpoint.step as u32 + 1);
+                handle.enqueue_prompt(prompt);
+                handle.reset_for_resume();
+                handle.set_state(AgentJobState::Running);
+                spawn_agent(handle.clone(), provider, api_key, sandbox, Some(checkpoint));
+                Ok(handle.status())
+            }
+            AgentJobState::Cancelled { .. } | AgentJobState::Failed { .. } => {
+                Err(BackendError::InvalidInput(
+                    "this agent job cannot continue; start a new run".to_owned(),
+                ))
+            }
+        }
+    }
+
+    pub fn history(&self, id: &str) -> Vec<AgentTurn> {
+        self.handle(id)
+            .map(|handle| handle.history())
+            .unwrap_or_default()
     }
 
     pub fn status(&self, id: &str) -> Option<AgentJob> {
@@ -388,6 +478,49 @@ impl AgentManager {
             .get(id)
             .cloned()
     }
+}
+
+fn reconstruct_history(task: &str, checkpoint: Option<&AgentCheckpoint>) -> Vec<AgentTurn> {
+    let mut history = Vec::new();
+    if !task.trim().is_empty() {
+        history.push(AgentTurn {
+            role: AgentTurnRole::User,
+            text: task.to_owned(),
+            step: 0,
+            at: 0,
+        });
+    }
+    let Some(checkpoint) = checkpoint else {
+        return history;
+    };
+    let mut assistant_step = 0u32;
+    for message in &checkpoint.messages {
+        match message.role.as_str() {
+            "user"
+                if message.content.trim() != task.trim()
+                    && message.content != TEXT_NUDGE
+                    && message.content != ROUND_LIMIT_NUDGE =>
+            {
+                history.push(AgentTurn {
+                    role: AgentTurnRole::User,
+                    text: message.content.clone(),
+                    step: assistant_step,
+                    at: 0,
+                });
+            }
+            "assistant" if !message.content.trim().is_empty() => {
+                assistant_step = assistant_step.saturating_add(1);
+                history.push(AgentTurn {
+                    role: AgentTurnRole::Assistant,
+                    text: message.content.clone(),
+                    step: assistant_step,
+                    at: 0,
+                });
+            }
+            _ => {}
+        }
+    }
+    history
 }
 
 fn agent_title(config: &AgentRunConfig, job: &AgentJob) -> String {

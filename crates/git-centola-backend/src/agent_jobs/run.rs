@@ -49,6 +49,12 @@ pub(super) async fn run_agent_loop(
     let mut llm_ms = checkpoint
         .as_ref()
         .map_or(0, |checkpoint| checkpoint.llm_ms);
+    let mut turn_start_step = checkpoint
+        .as_ref()
+        .map_or(0, |checkpoint| checkpoint.turn_start_step);
+    let mut turn_start_llm_ms = checkpoint
+        .as_ref()
+        .map_or(0, |checkpoint| checkpoint.turn_start_llm_ms);
     let mut questions_asked = checkpoint
         .as_ref()
         .map_or(0, |checkpoint| checkpoint.questions_asked);
@@ -68,13 +74,19 @@ pub(super) async fn run_agent_loop(
 
     handle.set_state(AgentJobState::Running);
     handle.set_todos(todos.clone());
+    if checkpoint.is_none() && handle.history().is_empty() {
+        handle.append_user_turn(config.task.clone(), step as u32);
+        handle.persist();
+    }
 
     // A resumed run re-asks the question that was pending when it paused.
     if let Some(question) = pending_question.clone() {
         handle.set_checkpoint(Some(make_checkpoint(
             step,
+            turn_start_step,
             &messages,
             llm_ms,
+            turn_start_llm_ms,
             questions_asked,
             capped_rounds,
             Some(question.clone()),
@@ -112,7 +124,38 @@ pub(super) async fn run_agent_loop(
             return paused_state(handle, workspace, "paused by user").await;
         }
 
-        let limit_ask = step as u32 >= limits.max_rounds || llm_ms >= limits.max_llm_ms;
+        let prompts = handle.drain_prompts();
+        if !prompts.is_empty() {
+            for prompt in prompts {
+                messages.push(user_message(&prompt));
+            }
+            turn_start_step = step;
+            turn_start_llm_ms = llm_ms;
+            capped_rounds = 0;
+            recent_signatures.clear();
+            seen_calls.clear();
+            empty_searches = 0;
+            typo_reads = 0;
+            nudges = 0;
+            last_round_limit_nudge = false;
+            set_checkpoint(
+                handle,
+                step,
+                turn_start_step,
+                &messages,
+                llm_ms,
+                turn_start_llm_ms,
+                questions_asked,
+                capped_rounds,
+                pending_question.clone(),
+                &todos,
+                last_commit.clone(),
+            );
+        }
+
+        let turn_step = step.saturating_sub(turn_start_step) as u32;
+        let turn_llm_ms = llm_ms.saturating_sub(turn_start_llm_ms);
+        let limit_ask = turn_step >= limits.max_rounds || turn_llm_ms >= limits.max_llm_ms;
         if limit_ask && capped_rounds >= limits.max_capped_rounds {
             return paused_state(handle, workspace, "round limit reached").await;
         }
@@ -134,8 +177,10 @@ pub(super) async fn run_agent_loop(
         }
         handle.set_checkpoint(Some(make_checkpoint(
             step,
+            turn_start_step,
             &messages,
             llm_ms,
+            turn_start_llm_ms,
             questions_asked,
             capped_rounds,
             pending_question.clone(),
@@ -166,6 +211,19 @@ pub(super) async fn run_agent_loop(
             }
             Err(error) => return failed_state(handle, &chat_error(error)),
         };
+        let mut segments = Vec::new();
+        if !result.reasoning.is_empty() {
+            segments.push(ReviewOutputSegment {
+                kind: ReviewOutputKind::Reasoning,
+                text: result.reasoning.clone(),
+            });
+        }
+        if !result.content.is_empty() {
+            segments.push(ReviewOutputSegment {
+                kind: ReviewOutputKind::Content,
+                text: result.content.clone(),
+            });
+        }
         handle.push_prompt(AgentPromptStep {
             batch_index: 0,
             step: step as u32,
@@ -177,8 +235,9 @@ pub(super) async fn run_agent_loop(
             completion_tokens: result.usage.as_ref().map(|usage| usage.completion_tokens),
             usage_estimated: false,
             nudges,
-            segments: Vec::new(),
+            segments,
         });
+        handle.append_assistant_turn(result.content.clone(), step as u32);
 
         if result.tool_calls.is_empty() {
             messages.push(assistant_message(result.content.clone(), Vec::new()));
@@ -197,8 +256,10 @@ pub(super) async fn run_agent_loop(
             set_checkpoint(
                 handle,
                 step,
+                turn_start_step,
                 &messages,
                 llm_ms,
+                turn_start_llm_ms,
                 questions_asked,
                 capped_rounds,
                 pending_question.clone(),
@@ -268,6 +329,13 @@ pub(super) async fn run_agent_loop(
                                 as u64,
                         });
                         finish_summary = Some(summary);
+                        messages.push(tool_message(call.id.clone(), "finished".to_owned()));
+                        for remaining in &calls[index + 1..] {
+                            messages.push(tool_message(
+                                remaining.id.clone(),
+                                "(not executed: the run finished.)".to_owned(),
+                            ));
+                        }
                         break;
                     }
                     Ok(AgentToolOutcome::UpdateTodos(items)) => {
@@ -284,8 +352,10 @@ pub(super) async fn run_agent_loop(
                             let question = make_question(call, request, questions_asked);
                             handle.set_checkpoint(Some(make_checkpoint(
                                 step,
+                                turn_start_step,
                                 &messages,
                                 llm_ms,
+                                turn_start_llm_ms,
                                 questions_asked,
                                 capped_rounds,
                                 Some(question.clone()),
@@ -365,7 +435,28 @@ pub(super) async fn run_agent_loop(
         set_messages(handle, &messages);
 
         if let Some(summary) = finish_summary {
-            return finish_state(handle, workspace, &summary).await;
+            set_checkpoint(
+                handle,
+                step,
+                turn_start_step,
+                &messages,
+                llm_ms,
+                turn_start_llm_ms,
+                questions_asked,
+                capped_rounds,
+                pending_question.clone(),
+                &todos,
+                last_commit.clone(),
+            );
+            if handle.has_pending_prompts() {
+                continue;
+            }
+            let state = finish_state(handle, workspace, &summary).await;
+            if handle.has_pending_prompts() {
+                handle.set_state(AgentJobState::Running);
+                continue;
+            }
+            return state;
         }
         if limit_ask {
             capped_rounds = capped_rounds.saturating_add(1);
@@ -377,8 +468,10 @@ pub(super) async fn run_agent_loop(
         set_checkpoint(
             handle,
             step,
+            turn_start_step,
             &messages,
             llm_ms,
+            turn_start_llm_ms,
             questions_asked,
             capped_rounds,
             pending_question.clone(),

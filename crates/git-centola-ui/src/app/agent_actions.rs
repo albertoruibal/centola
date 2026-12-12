@@ -109,6 +109,12 @@ impl CentolaApp {
                     index,
                 },
                 CodingAgentAction::LoadDiff(job_id) => Command::AgentDiff { repo, job_id },
+                CodingAgentAction::LoadHistory(job_id) => Command::AgentHistory { repo, job_id },
+                CodingAgentAction::SendPrompt { job_id, text } => Command::SendAgentPrompt {
+                    repo,
+                    job_id,
+                    prompt: text,
+                },
                 CodingAgentAction::OpenLog { job, prompts } => {
                     self.dialogs
                         .review_log

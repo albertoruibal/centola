@@ -1170,3 +1170,35 @@ Checked against the working tree on 2026-12-12:
 8. **CLI invocation fixed**: the package is `git-centola-cli` but its binary
    is `centola-cli`, so T0 uses `cargo run -p git-centola-cli --` (the old
    `--bin git-centola-cli` does not exist).
+
+
+## Rev 7 — follow-up prompts, transcripts and session subtabs
+
+Requested after rev 6: any running or finished implementation session should
+accept more prompts, and the tab should show the prompt/response history next
+to the diff.
+
+- Wire types: `AgentTurn` / `AgentTurnRole`; `AgentJob.history_count` keeps the
+  polled status lean while the transcript is fetched separately.
+- Commands: `SendAgentPrompt` (queue while running/awaiting input, continue
+  paused/done jobs) and `AgentHistory` (transcript on demand). Results:
+  `AgentPromptQueued`, `AgentHistory`.
+- Persistence: the session stores `history` and `pendingPrompts`, so a
+  backend restart keeps both the visible transcript and queued follow-ups.
+  Legacy sessions rebuild a transcript from their checkpoint messages.
+- Continue semantics: Running/AwaitingInput jobs queue the prompt; Paused/Done
+  jobs re-enter the loop from their checkpoint and worktree. Cancelled/Failed
+  jobs are rejected and need a new run.
+- Per-prompt budgets: `AgentCheckpoint` records the turn's starting step and
+  LLM time (`turn_start_step`, `turn_start_llm_ms`), so a follow-up gets a
+  fresh round/time budget while prompt step ids stay monotonic. Soft loop
+  guards are reset at the turn boundary.
+- Finish handling: a finish round appends its tool result before the job can
+  complete, and a prompt queued during finish keeps the loop running instead
+  of losing the prompt.
+- Model log: agent prompt steps now carry reasoning/content segments, so the
+  existing log can show model output as well as input.
+- UI: implementation sessions gain **Conversation** and **Diff** subtabs.
+  Conversation renders user prompts, assistant replies and compact tool-call
+  summaries, with the todo list beneath it. The pending question card stays
+  visible above the subtabs. A follow-up composer is pinned below both tabs.

@@ -387,6 +387,42 @@ impl Backend {
                 let patch = self.agents.diff(&job_id).await?;
                 Ok(CommandResult::AgentDiff { patch })
             }
+            Command::AgentHistory { repo, job_id } => {
+                let info = self.registry.get(repo)?.clone();
+                if self.agents.repo_of(&job_id).as_deref() != Some(info.path.as_path()) {
+                    return Err(BackendError::InvalidInput("Unknown agent job".to_owned()));
+                }
+                Ok(CommandResult::AgentHistory {
+                    job_id: job_id.clone(),
+                    turns: self.agents.history(&job_id),
+                })
+            }
+            Command::SendAgentPrompt {
+                repo,
+                job_id,
+                prompt,
+            } => {
+                let info = self.registry.get(repo)?.clone();
+                if self.agents.repo_of(&job_id).as_deref() != Some(info.path.as_path()) {
+                    return Err(BackendError::InvalidInput("Unknown agent job".to_owned()));
+                }
+                let saved = self.agents.provider_id(&job_id);
+                let provider = self
+                    .settings
+                    .resolve_provider(saved.as_deref())
+                    .cloned()
+                    .ok_or_else(|| {
+                        BackendError::InvalidInput(
+                            "The agent's provider was deleted — start a new run".to_owned(),
+                        )
+                    })?;
+                let api_key = self.settings.provider_api_key(&provider);
+                let job = self
+                    .agents
+                    .send_prompt(&job_id, prompt, provider, api_key)
+                    .await?;
+                Ok(CommandResult::AgentPromptQueued { job })
+            }
             Command::PauseAgent { repo, job_id } => {
                 let info = self.registry.get(repo)?.clone();
                 if self.agents.repo_of(&job_id).as_deref() != Some(info.path.as_path()) {

@@ -8,7 +8,7 @@ pub mod settings;
 
 pub use agent::{
     AgentAnswer, AgentJob, AgentJobState, AgentOption, AgentPromptStep, AgentQuestion,
-    AgentTaskMode, AgentTodo, AgentTodoStatus,
+    AgentTaskMode, AgentTodo, AgentTodoStatus, AgentTurn, AgentTurnRole,
 };
 pub use commands::{Command, CommandEnvelope, CommandKind, RequestId};
 pub use events::{CommandResult, ErrorPayload, Event, LogLevel, ResultKind};

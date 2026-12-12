@@ -61,36 +61,29 @@ expression: tree
                 {
                   "children": [
                     {
-                      "role": "TextRun",
-                      "value": "Diff"
+                      "label": "Conversation",
+                      "role": "Button"
+                    },
+                    {
+                      "label": "Diff",
+                      "role": "Button"
                     }
                   ],
-                  "role": "Label",
-                  "value": "Diff"
+                  "role": "GenericContainer"
                 },
                 {
                   "children": [
                     {
-                      "children": [
-                        {
-                          "children": [
-                            {
-                              "role": "TextRun",
-                              "value": "+added line\n"
-                            },
-                            {
-                              "role": "TextRun",
-                              "value": ""
-                            }
-                          ],
-                          "role": "Label",
-                          "value": "+added line\n"
-                        }
-                      ],
-                      "role": "GenericContainer"
+                      "role": "TextRun",
+                      "value": "+added line\n"
+                    },
+                    {
+                      "role": "TextRun",
+                      "value": ""
                     }
                   ],
-                  "role": "GenericContainer"
+                  "role": "Label",
+                  "value": "+added line\n"
                 }
               ],
               "role": "GenericContainer"

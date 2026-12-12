@@ -54,7 +54,9 @@ Centola uses XDG-style paths on every platform.
   overrides.
 - Sessions: `~/.config/centola/sessions/` (`0700` directory, `0600` files,
   Windows ACL equivalent; at most 12 review and 12 agent sessions per
-  repository, plus their shared prompt journals).
+  repository, plus their shared prompt journals). Agent sessions also keep a
+  prompt/response transcript and accept follow-up prompts while running or
+  after they finish.
 - Logs: `$XDG_STATE_HOME/centola/log/` (default `~/.local/state/...`).
 - UI layout: `$XDG_STATE_HOME/centola/ui-state.json`.
 

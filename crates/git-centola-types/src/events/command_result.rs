@@ -317,6 +317,13 @@ pub enum CommandResult {
     AgentDiff {
         patch: String,
     },
+    AgentHistory {
+        job_id: String,
+        turns: Vec<AgentTurn>,
+    },
+    AgentPromptQueued {
+        job: AgentJob,
+    },
     AgentPaused {
         paused: bool,
     },
@@ -455,6 +462,8 @@ impl CommandResult {
             Self::AgentStatus { .. } => ResultKind::AgentStatus,
             Self::AgentLog { .. } => ResultKind::AgentLog,
             Self::AgentDiff { .. } => ResultKind::AgentDiff,
+            Self::AgentHistory { .. } => ResultKind::AgentHistory,
+            Self::AgentPromptQueued { .. } => ResultKind::AgentPromptQueued,
             Self::AgentPaused { .. } => ResultKind::AgentPaused,
             Self::AgentResumed { .. } => ResultKind::AgentResumed,
             Self::AgentAnswered { .. } => ResultKind::AgentAnswered,

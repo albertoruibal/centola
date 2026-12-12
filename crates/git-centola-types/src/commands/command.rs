@@ -439,6 +439,15 @@ pub enum Command {
         repo: RepoId,
         job_id: String,
     },
+    AgentHistory {
+        repo: RepoId,
+        job_id: String,
+    },
+    SendAgentPrompt {
+        repo: RepoId,
+        job_id: String,
+        prompt: String,
+    },
     PauseAgent {
         repo: RepoId,
         job_id: String,
@@ -613,6 +622,8 @@ impl Command {
             Self::AgentStatus { .. } => CommandKind::AgentStatus,
             Self::AgentLog { .. } => CommandKind::AgentLog,
             Self::AgentDiff { .. } => CommandKind::AgentDiff,
+            Self::AgentHistory { .. } => CommandKind::AgentHistory,
+            Self::SendAgentPrompt { .. } => CommandKind::SendAgentPrompt,
             Self::PauseAgent { .. } => CommandKind::PauseAgent,
             Self::ResumeAgent { .. } => CommandKind::ResumeAgent,
             Self::AnswerAgentQuestion { .. } => CommandKind::AnswerAgentQuestion,

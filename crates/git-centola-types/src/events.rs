@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::agent::{AgentJob, AgentPromptStep};
+use crate::agent::{AgentJob, AgentPromptStep, AgentTurn};
 use crate::commands::{CommandKind, RequestId};
 use crate::models::{
     ActivitySnapshot, Commit, GitError, RefInfo, RepoId, RepoInfo, RepoStatus, StashEntry,

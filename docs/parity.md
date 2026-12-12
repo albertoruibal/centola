@@ -102,6 +102,8 @@ command cannot land without an entry here.
 | `agent status` | AgentStatus |
 | `agent log` | AgentLog |
 | `agent diff` | AgentDiff |
+| `agent history` | AgentHistory |
+| `send agent prompt` | SendAgentPrompt |
 | `pause agent` | PauseAgent |
 | `resume agent` | ResumeAgent |
 | `answer agent question` | AnswerAgentQuestion |

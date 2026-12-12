@@ -215,7 +215,10 @@ impl CentolaApp {
     fn sync_open_agent_log(&mut self, index: usize, result: &git_centola_types::CommandResult) {
         use git_centola_types::CommandResult as R;
         match result {
-            R::AgentStarted { job } | R::AgentStatus { job } | R::AgentResumed { job } => {
+            R::AgentStarted { job }
+            | R::AgentStatus { job }
+            | R::AgentResumed { job }
+            | R::AgentPromptQueued { job } => {
                 self.dialogs.review_log.sync_agent_job(job);
             }
             R::AgentLog { prompt } => {

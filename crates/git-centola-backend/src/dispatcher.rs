@@ -174,6 +174,7 @@ impl Backend {
             | Command::TestAi { .. }
             | Command::UpdateSettings { .. } => self.execute_settings(command, cancel).await,
             Command::AgentDiff { .. }
+            | Command::AgentHistory { .. }
             | Command::AgentLog { .. }
             | Command::AgentStatus { .. }
             | Command::AnswerAgentQuestion { .. }
@@ -204,6 +205,7 @@ impl Backend {
             | Command::ReviewLog { .. }
             | Command::ReviewStatus { .. }
             | Command::SaveReviewSessionComments { .. }
+            | Command::SendAgentPrompt { .. }
             | Command::StartAgentJob { .. }
             | Command::StartCommitReview { .. }
             | Command::StartCompareReview { .. }

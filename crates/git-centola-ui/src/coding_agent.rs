@@ -3,10 +3,17 @@ use std::time::{Duration, Instant};
 use eframe::egui;
 use git_centola_types::{
     AgentAnswer, AgentJob, AgentJobState, AgentPromptStep, AgentTaskMode, AgentTodoStatus,
-    CommandResult,
+    AgentTurn, AgentTurnRole, CommandResult,
 };
 
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum CodingAgentPanel {
+    #[default]
+    Conversation,
+    Diff,
+}
 
 #[derive(Debug)]
 pub struct CodingAgentState {
@@ -15,6 +22,9 @@ pub struct CodingAgentState {
     pub jobs: Vec<AgentJob>,
     pub selected: Option<String>,
     pub prompts: Vec<AgentPromptStep>,
+    pub history: Vec<AgentTurn>,
+    pub panel: CodingAgentPanel,
+    pub follow_up_text: String,
     pub diff: Option<String>,
     pub diff_for: Option<String>,
     pub status: String,
@@ -25,8 +35,10 @@ pub struct CodingAgentState {
     refresh_requested: bool,
     log_loading: bool,
     diff_loading: bool,
+    history_loading: bool,
     pending_log_job: Option<String>,
     pending_diff_job: Option<String>,
+    pending_history_job: Option<String>,
 }
 
 impl Default for CodingAgentState {
@@ -37,6 +49,9 @@ impl Default for CodingAgentState {
             jobs: Vec::new(),
             selected: None,
             prompts: Vec::new(),
+            history: Vec::new(),
+            panel: CodingAgentPanel::Conversation,
+            follow_up_text: String::new(),
             diff: None,
             diff_for: None,
             status: String::new(),
@@ -47,8 +62,10 @@ impl Default for CodingAgentState {
             refresh_requested: false,
             log_loading: false,
             diff_loading: false,
+            history_loading: false,
             pending_log_job: None,
             pending_diff_job: None,
+            pending_history_job: None,
         }
     }
 }
@@ -66,6 +83,11 @@ pub enum CodingAgentAction {
         index: u32,
     },
     LoadDiff(String),
+    LoadHistory(String),
+    SendPrompt {
+        job_id: String,
+        text: String,
+    },
     OpenLog {
         job: Box<AgentJob>,
         prompts: Vec<AgentPromptStep>,
@@ -200,6 +222,8 @@ impl CodingAgentState {
                 self.status = "Starting…".to_owned();
                 self.selected = None;
                 self.prompts.clear();
+                self.history.clear();
+                self.panel = CodingAgentPanel::Conversation;
                 self.diff = None;
                 self.diff_for = None;
                 actions.push(CodingAgentAction::Start {
@@ -260,9 +284,13 @@ impl CodingAgentState {
         if self.selected.as_deref() != Some(job.id.as_str()) {
             self.selected = Some(job.id.clone());
             self.prompts.clear();
+            self.history.clear();
             self.diff = None;
             self.diff_for = None;
             self.refresh_requested = true;
+            self.history_loading = true;
+            self.pending_history_job = Some(job.id.clone());
+            actions.push(CodingAgentAction::LoadHistory(job.id.clone()));
         }
 
         let live = matches!(
@@ -328,6 +356,8 @@ impl CodingAgentState {
             }
         });
 
+        // The question is actionable, so it stays visible regardless of which
+        // subtab the operator is reading.
         if let AgentJobState::AwaitingInput { question } = &job.state {
             egui::Frame::group(ui.style()).show(ui, |ui| {
                 ui.label(&question.prompt);
@@ -370,45 +400,94 @@ impl CodingAgentState {
             });
         }
 
-        if !job.todos.is_empty() {
-            ui.separator();
-            ui.label("Todo");
-            for todo in &job.todos {
-                let mark = match todo.status {
-                    AgentTodoStatus::Pending => "○",
-                    AgentTodoStatus::InProgress => "◐",
-                    AgentTodoStatus::Done => "✓",
-                };
-                ui.label(format!("{mark} {}", todo.text));
-            }
-        }
+        ui.horizontal(|ui| {
+            ui.selectable_value(
+                &mut self.panel,
+                CodingAgentPanel::Conversation,
+                "Conversation",
+            );
+            ui.selectable_value(&mut self.panel, CodingAgentPanel::Diff, "Diff");
+        });
+        ui.separator();
 
-        if matches!(
-            job.state,
-            AgentJobState::Done { .. }
-                | AgentJobState::Paused { .. }
-                | AgentJobState::Cancelled { .. }
-        ) {
-            ui.separator();
-            ui.label("Diff");
-            if self.diff_for.as_deref() != Some(job.id.as_str()) && !self.diff_loading {
-                self.diff_loading = true;
-                self.pending_diff_job = Some(job.id.clone());
-                actions.push(CodingAgentAction::LoadDiff(job.id.clone()));
+        match self.panel {
+            CodingAgentPanel::Conversation => {
+                if (job.history_count as usize) > self.history.len() && !self.history_loading {
+                    self.history_loading = true;
+                    self.pending_history_job = Some(job.id.clone());
+                    actions.push(CodingAgentAction::LoadHistory(job.id.clone()));
+                }
+                if self.history.is_empty() {
+                    if self.history_loading {
+                        ui.weak("Loading conversation…");
+                    } else {
+                        ui.weak("No prompts yet.");
+                    }
+                }
+                for turn in &self.history {
+                    ui.add_space(4.0);
+                    let (label, color) = match turn.role {
+                        AgentTurnRole::User => ("You", ui.visuals().strong_text_color()),
+                        AgentTurnRole::Assistant => ("Agent", ui.visuals().weak_text_color()),
+                    };
+                    ui.label(egui::RichText::new(label).strong().color(color));
+                    ui.add(egui::Label::new(&turn.text).wrap());
+                    if turn.role == AgentTurnRole::Assistant {
+                        for trace in job.trace.iter().filter(|trace| trace.step == turn.step) {
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(format!(
+                                        "· {} {}",
+                                        trace.tool, trace.result_summary
+                                    ))
+                                    .small()
+                                    .weak(),
+                                )
+                                .truncate(),
+                            );
+                        }
+                    }
+                }
+                if !job.todos.is_empty() {
+                    ui.separator();
+                    ui.label("Todo");
+                    for todo in &job.todos {
+                        let mark = match todo.status {
+                            AgentTodoStatus::Pending => "○",
+                            AgentTodoStatus::InProgress => "◐",
+                            AgentTodoStatus::Done => "✓",
+                        };
+                        ui.label(format!("{mark} {}", todo.text));
+                    }
+                }
             }
-            egui::ScrollArea::vertical()
-                .max_height(240.0)
-                .show(ui, |ui| match &self.diff {
-                    Some(diff) if !diff.is_empty() => {
-                        ui.add(egui::Label::new(egui::RichText::new(diff).monospace()).wrap());
+            CodingAgentPanel::Diff => {
+                if matches!(
+                    job.state,
+                    AgentJobState::Done { .. }
+                        | AgentJobState::Paused { .. }
+                        | AgentJobState::Cancelled { .. }
+                ) {
+                    if self.diff_for.as_deref() != Some(job.id.as_str()) && !self.diff_loading {
+                        self.diff_loading = true;
+                        self.pending_diff_job = Some(job.id.clone());
+                        actions.push(CodingAgentAction::LoadDiff(job.id.clone()));
                     }
-                    Some(_) => {
-                        ui.weak("No changes.");
+                    match &self.diff {
+                        Some(diff) if !diff.is_empty() => {
+                            ui.add(egui::Label::new(egui::RichText::new(diff).monospace()).wrap());
+                        }
+                        Some(_) => {
+                            ui.weak("No changes.");
+                        }
+                        None => {
+                            ui.weak("Loading diff…");
+                        }
                     }
-                    None => {
-                        ui.weak("Loading diff…");
-                    }
-                });
+                } else {
+                    ui.weak("The diff is available when the run pauses or finishes.");
+                }
+            }
         }
 
         // The log itself is shown in its own window; the session only keeps the
@@ -426,13 +505,67 @@ impl CodingAgentState {
         actions
     }
 
+    /// Composer for adding a prompt to an existing session. Pinned below the
+    /// subtabs so it is available from either the conversation or the diff.
+    pub fn show_follow_up_composer(
+        &mut self,
+        ui: &mut egui::Ui,
+        ai_available: bool,
+    ) -> Vec<CodingAgentAction> {
+        let mut actions = Vec::new();
+        if !ai_available || self.jobs.is_empty() {
+            return actions;
+        }
+        let job = self.jobs[0].clone();
+        let allowed = matches!(
+            job.state,
+            AgentJobState::Running
+                | AgentJobState::AwaitingInput { .. }
+                | AgentJobState::Paused { .. }
+                | AgentJobState::Done { .. }
+        );
+        if !allowed {
+            ui.weak("Start a new run to continue this session.");
+            return actions;
+        }
+        ui.add(
+            egui::TextEdit::multiline(&mut self.follow_up_text)
+                .desired_rows(2)
+                .desired_width(f32::INFINITY)
+                .hint_text("Add another prompt to this session…"),
+        );
+        ui.horizontal(|ui| {
+            let label = match job.state {
+                AgentJobState::Running | AgentJobState::AwaitingInput { .. } => "Queue prompt",
+                _ => "Send and continue",
+            };
+            if ui
+                .add_enabled(
+                    !self.starting && !self.follow_up_text.trim().is_empty(),
+                    egui::Button::new(label).min_size(egui::vec2(0.0, 30.0)),
+                )
+                .clicked()
+            {
+                self.starting = true;
+                self.status = "Sending prompt…".to_owned();
+                actions.push(CodingAgentAction::SendPrompt {
+                    job_id: job.id.clone(),
+                    text: self.follow_up_text.trim().to_owned(),
+                });
+                self.follow_up_text.clear();
+            }
+        });
+        actions
+    }
+
     /// Apply a backend result. Returns true when the result belonged to the
     /// coding agent.
     pub fn apply_result(&mut self, result: &CommandResult) -> bool {
         match result {
             CommandResult::AgentStarted { job }
             | CommandResult::AgentStatus { job }
-            | CommandResult::AgentResumed { job } => {
+            | CommandResult::AgentResumed { job }
+            | CommandResult::AgentPromptQueued { job } => {
                 self.upsert(job.clone());
                 self.selected = Some(job.id.clone());
                 self.starting = false;
@@ -467,6 +600,18 @@ impl CodingAgentState {
                 self.diff = Some(patch.clone());
                 true
             }
+            CommandResult::AgentHistory { job_id, turns } => {
+                self.history_loading = false;
+                if self
+                    .pending_history_job
+                    .take()
+                    .is_none_or(|pending| pending == *job_id)
+                    && self.selected.as_deref() == Some(job_id.as_str())
+                {
+                    self.history = turns.clone();
+                }
+                true
+            }
             CommandResult::AgentPaused { .. }
             | CommandResult::AgentAnswered { .. }
             | CommandResult::AgentCancelled { .. } => {
@@ -479,6 +624,7 @@ impl CodingAgentState {
                     self.jobs.retain(|job| job.id != id);
                 }
                 self.prompts.clear();
+                self.history.clear();
                 self.diff = None;
                 self.diff_for = None;
                 true
@@ -566,6 +712,7 @@ mod tests {
             commits: Vec::new(),
             resumable: false,
             prompt_count: 0,
+            history_count: 0,
             llm_duration_ms: 0,
             trace: Vec::new(),
             summary: None,

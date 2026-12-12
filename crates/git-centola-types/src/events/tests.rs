@@ -468,6 +468,15 @@ fn sample_commands() -> Vec<Command> {
             repo: RepoId(1),
             job_id: "agent".to_owned(),
         },
+        Command::AgentHistory {
+            repo: RepoId(1),
+            job_id: "agent".to_owned(),
+        },
+        Command::SendAgentPrompt {
+            repo: RepoId(1),
+            job_id: "agent".to_owned(),
+            prompt: "keep going".to_owned(),
+        },
         Command::PauseAgent {
             repo: RepoId(1),
             job_id: "agent".to_owned(),
@@ -642,6 +651,8 @@ fn expected_result_kind(command: &Command) -> ResultKind {
         Command::AgentStatus { .. } => ResultKind::AgentStatus,
         Command::AgentLog { .. } => ResultKind::AgentLog,
         Command::AgentDiff { .. } => ResultKind::AgentDiff,
+        Command::AgentHistory { .. } => ResultKind::AgentHistory,
+        Command::SendAgentPrompt { .. } => ResultKind::AgentPromptQueued,
         Command::PauseAgent { .. } => ResultKind::AgentPaused,
         Command::ResumeAgent { .. } => ResultKind::AgentResumed,
         Command::AnswerAgentQuestion { .. } => ResultKind::AgentAnswered,

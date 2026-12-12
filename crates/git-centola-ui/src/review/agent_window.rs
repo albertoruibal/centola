@@ -177,6 +177,8 @@ impl AgentWindowState {
         agent.loaded = true;
         if !same_job {
             agent.prompts.clear();
+            agent.history.clear();
+            agent.panel = crate::coding_agent::CodingAgentPanel::Conversation;
             agent.diff = None;
             agent.diff_for = None;
         }
@@ -941,6 +943,12 @@ impl TabViewer for AgentDockViewer<'_> {
                             .inner;
                         actions.extend(composer_actions);
                     }
+                } else if let Some(agent) = session.agent.as_mut() {
+                    let composer_actions = egui::Panel::bottom(("agent-follow-up", tab.0))
+                        .resizable(false)
+                        .show(ui, |ui| agent.show_follow_up_composer(ui, true))
+                        .inner;
+                    actions.extend(composer_actions);
                 }
                 egui::ScrollArea::vertical()
                     .id_salt(("agent-session-body", tab.0))

@@ -1,5 +1,7 @@
 use super::*;
 use crate::common::snapshot_tree;
+use git_centola_types::{AgentTurn, AgentTurnRole};
+use git_centola_ui::coding_agent::CodingAgentPanel;
 
 fn agent_job(id: &str, state: AgentJobState) -> AgentJob {
     AgentJob {
@@ -11,6 +13,7 @@ fn agent_job(id: &str, state: AgentJobState) -> AgentJob {
         commits: Vec::new(),
         resumable: false,
         prompt_count: 0,
+        history_count: 0,
         llm_duration_ms: 0,
         trace: Vec::new(),
         summary: None,
@@ -32,6 +35,7 @@ fn snapshots_the_coding_agent_done_panel() {
         },
     )];
     state.selected = Some("agent-1".to_owned());
+    state.panel = CodingAgentPanel::Diff;
     state.diff = Some("+added line\n".to_owned());
     state.diff_for = Some("agent-1".to_owned());
 
@@ -43,8 +47,59 @@ fn snapshots_the_coding_agent_done_panel() {
     );
     harness.run();
     snapshot_tree(&harness, "coding_agent_done");
+    assert!(harness.query_by_label("Conversation").is_some());
     assert!(harness.query_by_label("Diff").is_some());
     assert!(harness.query_by_label("Start").is_none());
+}
+
+#[test]
+fn coding_agent_subtabs_switch_between_conversation_and_diff() {
+    let mut job = agent_job(
+        "agent-3",
+        AgentJobState::Done {
+            summary: "implemented".to_owned(),
+            commits: Vec::new(),
+        },
+    );
+    job.history_count = 2;
+    let mut state = CodingAgentState::default();
+    state.jobs = vec![job];
+    state.selected = Some("agent-3".to_owned());
+    state.history = vec![
+        AgentTurn {
+            role: AgentTurnRole::User,
+            text: "fix the test".to_owned(),
+            step: 0,
+            at: 0,
+        },
+        AgentTurn {
+            role: AgentTurnRole::Assistant,
+            text: "I fixed it".to_owned(),
+            step: 1,
+            at: 0,
+        },
+    ];
+    state.diff = Some("+added line\n".to_owned());
+    state.diff_for = Some("agent-3".to_owned());
+
+    let mut harness = Harness::builder().allow_missing_glyphs().build_ui_state(
+        |ui, state: &mut CodingAgentState| {
+            let _ = state.show_in_session(ui, true);
+        },
+        state,
+    );
+    harness.run();
+    assert!(harness.query_by_label("fix the test").is_some());
+    assert!(harness.query_by_label("I fixed it").is_some());
+
+    harness.get_by_label("Diff").click();
+    harness.run();
+    assert!(harness.query_by_label("+added line\n").is_some());
+    assert!(harness.query_by_label("I fixed it").is_none());
+
+    harness.get_by_label("Conversation").click();
+    harness.run();
+    assert!(harness.query_by_label("I fixed it").is_some());
 }
 
 #[test]
@@ -101,5 +156,62 @@ fn coding_agent_question_card_and_todo_are_interactive() {
         action,
         CodingAgentAction::Answer { answer, .. }
             if answer.option.as_deref() == Some("fast")
+    )));
+}
+
+#[test]
+fn coding_agent_follow_up_composer_emits_a_prompt() {
+    let mut state = CodingAgentState::default();
+    state.jobs = vec![agent_job(
+        "agent-4",
+        AgentJobState::Done {
+            summary: "implemented".to_owned(),
+            commits: Vec::new(),
+        },
+    )];
+    state.selected = Some("agent-4".to_owned());
+    state.follow_up_text = "add another test".to_owned();
+
+    let mut harness = Harness::builder().allow_missing_glyphs().build_ui_state(
+        |ui, (state, actions): &mut (CodingAgentState, Vec<CodingAgentAction>)| {
+            actions.extend(state.show_follow_up_composer(ui, true));
+        },
+        (state, Vec::new()),
+    );
+    harness.run();
+    assert!(harness.query_by_label("Send and continue").is_some());
+    harness.get_by_label("Send and continue").click();
+    harness.run_steps(2);
+    assert!(harness.state().1.iter().any(|action| matches!(
+        action,
+        CodingAgentAction::SendPrompt { job_id, text }
+            if job_id == "agent-4" && text == "add another test"
+    )));
+}
+
+#[test]
+fn coding_agent_requests_history_for_a_restored_session() {
+    let mut job = agent_job(
+        "agent-5",
+        AgentJobState::Paused {
+            reason: "paused".to_owned(),
+            commits: Vec::new(),
+        },
+    );
+    job.history_count = 2;
+    let mut state = CodingAgentState::default();
+    state.jobs = vec![job];
+    state.selected = Some("agent-5".to_owned());
+
+    let mut harness = Harness::builder().allow_missing_glyphs().build_ui_state(
+        |ui, (state, actions): &mut (CodingAgentState, Vec<CodingAgentAction>)| {
+            actions.extend(state.show_in_session(ui, true));
+        },
+        (state, Vec::new()),
+    );
+    harness.run();
+    assert!(harness.state().1.iter().any(|action| matches!(
+        action,
+        CodingAgentAction::LoadHistory(job_id) if job_id == "agent-5"
     )));
 }

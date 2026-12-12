@@ -101,6 +101,8 @@ impl CommandKind {
             Self::AgentStatus => ResultKind::AgentStatus,
             Self::AgentLog => ResultKind::AgentLog,
             Self::AgentDiff => ResultKind::AgentDiff,
+            Self::AgentHistory => ResultKind::AgentHistory,
+            Self::SendAgentPrompt => ResultKind::AgentPromptQueued,
             Self::PauseAgent => ResultKind::AgentPaused,
             Self::ResumeAgent => ResultKind::AgentResumed,
             Self::AnswerAgentQuestion => ResultKind::AgentAnswered,

@@ -11,7 +11,8 @@ use tokio_util::sync::CancellationToken;
 
 use git_centola_types::{
     AgentAnswer, AgentJob, AgentJobState, AgentPromptStep, AgentQuestion, AgentTaskMode, AgentTodo,
-    ReviewTraceStep, StoredSession,
+    AgentTurn, AgentTurnRole, ReviewOutputKind, ReviewOutputSegment, ReviewTraceStep,
+    StoredSession,
 };
 
 use crate::agent_docker::DockerSandbox;

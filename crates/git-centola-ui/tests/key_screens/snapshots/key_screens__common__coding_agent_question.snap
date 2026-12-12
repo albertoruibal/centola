@@ -109,6 +109,29 @@ expression: tree
                 {
                   "children": [
                     {
+                      "label": "Conversation",
+                      "role": "Button"
+                    },
+                    {
+                      "label": "Diff",
+                      "role": "Button"
+                    }
+                  ],
+                  "role": "GenericContainer"
+                },
+                {
+                  "children": [
+                    {
+                      "role": "TextRun",
+                      "value": "No prompts yet."
+                    }
+                  ],
+                  "role": "Label",
+                  "value": "No prompts yet."
+                },
+                {
+                  "children": [
+                    {
                       "role": "TextRun",
                       "value": "Todo"
                     }

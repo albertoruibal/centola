@@ -39,6 +39,12 @@ fn finish_response(summary: &str) -> Value {
     tool_response(vec![("finish", json!({ "summary": summary }))])
 }
 
+fn finish_response_with_content(summary: &str, content: &str) -> Value {
+    let mut response = finish_response(summary);
+    response["choices"][0]["message"]["content"] = json!(content);
+    response
+}
+
 async fn scripted_server(responses: Vec<Value>) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let address = listener.local_addr().expect("addr");
@@ -132,6 +138,7 @@ async fn setup(
         commits: Vec::new(),
         resumable: false,
         prompt_count: 0,
+        history_count: 0,
         llm_duration_ms: 0,
         trace: Vec::new(),
         summary: None,
@@ -457,6 +464,127 @@ async fn feature_mode_plans_commits_and_finishes() {
     assert!(diff.contains("a.txt"));
     assert!(diff.contains("b.txt"));
 }
+
+#[tokio::test]
+async fn follow_up_after_done_continues_and_keeps_history() {
+    let responses = vec![finish_response_with_content("first", "first reply")];
+    let (fixture, task) = setup(
+        responses,
+        "first task",
+        AgentTaskMode::Fix,
+        AgentLimits::default(),
+    )
+    .await;
+    let state = wait_done(task).await;
+    assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
+
+    let manager = AgentManager::new(fixture._sessions.path().to_path_buf());
+    manager.restore().expect("restore");
+    let before = manager.history("job");
+    assert_eq!(before.len(), 2, "{before:?}");
+    assert_eq!(before[0].role, AgentTurnRole::User);
+    assert_eq!(before[0].text, "first task");
+    assert_eq!(before[1].role, AgentTurnRole::Assistant);
+    assert_eq!(before[1].text, "first reply");
+
+    let base_url =
+        scripted_server(vec![finish_response_with_content("second", "second reply")]).await;
+    let provider = StoredProvider {
+        base_url,
+        model: "test".to_owned(),
+        context_window: 65_536,
+        max_tokens: 1024,
+        tool_result_chars: 4096,
+        ..StoredProvider::default()
+    };
+    manager
+        .send_prompt("job", "do more".to_owned(), provider, String::new())
+        .await
+        .expect("send follow-up");
+
+    timeout(Duration::from_secs(10), async {
+        loop {
+            if let Some(job) = manager.status("job")
+                && matches!(job.state, AgentJobState::Done { .. })
+                && manager.history("job").len() >= 4
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("follow-up timed out");
+
+    let history = manager.history("job");
+    assert_eq!(history.len(), 4, "{history:?}");
+    assert_eq!(history[2].role, AgentTurnRole::User);
+    assert_eq!(history[2].text, "do more");
+    assert_eq!(history[3].role, AgentTurnRole::Assistant);
+    assert_eq!(history[3].text, "second reply");
+}
+
+#[tokio::test]
+async fn follow_up_rejected_for_cancelled_job() {
+    let responses = vec![tool_response(vec![(
+        "read_file",
+        json!({ "path": "tracked.txt" }),
+    )])];
+    let (fixture, task) = setup(
+        responses,
+        "cancel me",
+        AgentTaskMode::Fix,
+        AgentLimits::default(),
+    )
+    .await;
+    fixture.handle.cancel();
+    let state = wait_done(task).await;
+    assert!(
+        matches!(state, AgentJobState::Cancelled { .. }),
+        "{state:?}"
+    );
+
+    let manager = AgentManager::new(fixture._sessions.path().to_path_buf());
+    manager.restore().expect("restore");
+    let provider = StoredProvider {
+        base_url: "http://127.0.0.1:9/v1".to_owned(),
+        model: "test".to_owned(),
+        context_window: 65_536,
+        max_tokens: 1024,
+        tool_result_chars: 4096,
+        ..StoredProvider::default()
+    };
+    let error = manager
+        .send_prompt("job", "continue".to_owned(), provider, String::new())
+        .await
+        .expect_err("cancelled jobs cannot continue");
+    assert!(error.to_string().contains("cannot continue"), "{error}");
+}
+
+#[tokio::test]
+async fn agent_prompt_output_is_journaled_for_the_model_log() {
+    let responses = vec![finish_response_with_content("done", "visible reply")];
+    let (fixture, task) = setup(
+        responses,
+        "show output",
+        AgentTaskMode::Fix,
+        AgentLimits::default(),
+    )
+    .await;
+    let state = wait_done(task).await;
+    assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
+    let prompt = fixture.handle.log(0).expect("prompt");
+    assert!(
+        prompt
+            .segments
+            .iter()
+            .any(|segment| matches!(segment.kind, ReviewOutputKind::Content)
+                && segment.text == "visible reply"),
+        "{:?}",
+        prompt.segments
+    );
+}
+
 #[tokio::test]
 async fn resume_after_restart_finishes() {
     let responses = vec![tool_response(vec![(
@@ -582,6 +710,7 @@ async fn live_agent_smoke() {
         commits: Vec::new(),
         resumable: false,
         prompt_count: 0,
+        history_count: 0,
         llm_duration_ms: 0,
         trace: Vec::new(),
         summary: None,
