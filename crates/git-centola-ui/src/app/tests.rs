@@ -1347,6 +1347,48 @@ fn agent_status_updates_an_open_model_log_with_function_calls() {
 }
 
 #[test]
+fn polling_running_jobs_refreshes_agent_tool_traces_outside_the_active_tab() {
+    let (mut app, mut commands) = app_with_workspace(Workspace::default());
+    let repo = RepoId(7);
+    let key = app.agent.add_agent_session(
+        repo,
+        Some(sample_agent_job(
+            "agent-1",
+            git_centola_types::AgentJobState::Running,
+        )),
+    );
+
+    app.poll_running_jobs();
+
+    let mut polled = false;
+    while let Ok(envelope) = commands.try_recv() {
+        let Command::AgentStatus {
+            repo: polled_repo,
+            job_id,
+        } = envelope.command
+        else {
+            continue;
+        };
+        if polled_repo != repo || job_id != "agent-1" {
+            continue;
+        }
+        polled = true;
+        let target = app
+            .pending
+            .get(&envelope.request_id)
+            .and_then(|pending| pending.target.as_ref());
+        assert!(matches!(
+            target,
+            Some(PendingTarget::AgentWindowCoding { key: target_key }) if *target_key == key
+        ));
+    }
+    assert!(
+        polled,
+        "a running agent job must be polled while its log is open"
+    );
+}
+
+#[test]
 fn agent_session_list_splits_into_one_tab_per_job() {
     let (mut app, _commands) = app_with_workspace(Workspace::default());
     let repo = RepoId(7);

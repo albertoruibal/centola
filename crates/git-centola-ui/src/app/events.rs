@@ -472,6 +472,14 @@ impl CentolaApp {
             return;
         }
         self.last_review_poll = now;
+        self.poll_running_jobs();
+    }
+
+    /// Refresh every live review and coding-agent job, not only the tabs that
+    /// happen to be drawn. An open model log for an agent job must keep
+    /// receiving `AgentStatus` so its tool-call trace fills in even when the
+    /// Axente window is closed or another tab is active.
+    pub(in crate::app) fn poll_running_jobs(&mut self) {
         let polls: Vec<(RepoId, String)> = self
             .agent
             .sessions
@@ -489,6 +497,21 @@ impl CentolaApp {
                     job_id: job_id.clone(),
                 },
                 Some(PendingTarget::AgentSession { session_id: job_id }),
+            );
+        }
+        let agent_polls: Vec<(RepoId, AgentKey, String)> = self
+            .agent
+            .sessions
+            .iter()
+            .filter_map(|session| {
+                let job_id = session.agent.as_ref()?.running_job_id()?;
+                Some((session.repo, session.id, job_id.to_owned()))
+            })
+            .collect();
+        for (repo, key, job_id) in agent_polls {
+            self.send_with(
+                Command::AgentStatus { repo, job_id },
+                Some(PendingTarget::AgentWindowCoding { key }),
             );
         }
     }
