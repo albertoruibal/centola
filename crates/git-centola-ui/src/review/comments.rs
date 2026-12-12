@@ -90,7 +90,10 @@ pub(super) fn show_comments(
                 if editable {
                     ui.horizontal_wrapped(|ui| {
                         if ui
-                            .button("Fix with AI")
+                            .add(
+                                egui::Button::new((crate::icons::agent_icon(16.0), "Fix with AI"))
+                                    .gap(6.0),
+                            )
                             .on_hover_text("Start a coding agent session to fix this comment")
                             .clicked()
                         {
