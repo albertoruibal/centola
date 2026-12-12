@@ -642,6 +642,31 @@ fn implementation_session_start_emits_a_coding_agent_action() {
 }
 
 #[test]
+fn draft_composer_lets_you_choose_the_repository() {
+    let mut window = AgentWindowState::default();
+    window.open_repos = vec![repo_info(1, "one"), repo_info(2, "two")];
+    window.add_agent_session(RepoId(1), None);
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (AgentWindowState, DiffViewer)| {
+                let _ = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+            },
+            (window, DiffViewer::default()),
+        );
+    harness.run_steps(2);
+
+    assert_eq!(harness.state().0.sessions[0].repo, RepoId(1));
+    harness.get_by_label("Repo").click();
+    harness.run_steps(2);
+    harness.get_by_label("two").click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().0.sessions[0].repo, RepoId(2));
+}
+
+#[test]
 fn saved_agent_sessions_can_be_restored() {
     let mut window = AgentWindowState::default();
     window.open = true;

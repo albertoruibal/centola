@@ -135,6 +135,8 @@ impl CodingAgentState {
         &mut self,
         ui: &mut egui::Ui,
         ai_available: bool,
+        repo: &mut git_centola_types::RepoId,
+        repos: &[(git_centola_types::RepoId, String)],
     ) -> Vec<CodingAgentAction> {
         let mut actions = Vec::new();
         if !ai_available || !self.jobs.is_empty() {
@@ -146,6 +148,18 @@ impl CodingAgentState {
                 .desired_width(f32::INFINITY)
                 .hint_text("Describe the task (fix a bug, add a feature, write tests…)"),
         );
+        ui.horizontal(|ui| {
+            let label = ui.label("Repo");
+            egui::ComboBox::from_id_salt("coding-agent-repo")
+                .selected_text(repo_label(*repo, repos))
+                .show_ui(ui, |ui| {
+                    for (id, name) in repos {
+                        ui.selectable_value(repo, *id, name);
+                    }
+                })
+                .response
+                .labelled_by(label.id);
+        });
         ui.horizontal(|ui| {
             let label = ui.label("Mode");
             egui::ComboBox::from_id_salt("coding-agent-mode")
@@ -482,6 +496,17 @@ impl CodingAgentState {
             self.jobs.push(job);
         }
     }
+}
+
+fn repo_label(
+    repo: git_centola_types::RepoId,
+    repos: &[(git_centola_types::RepoId, String)],
+) -> String {
+    repos
+        .iter()
+        .find(|(id, _)| *id == repo)
+        .map(|(_, name)| name.clone())
+        .unwrap_or_else(|| format!("Repository {}", repo.0))
 }
 
 fn mode_label(mode: AgentTaskMode) -> &'static str {

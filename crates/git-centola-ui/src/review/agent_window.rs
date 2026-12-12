@@ -329,6 +329,7 @@ impl AgentWindowState {
         let order_before: Vec<AgentKey> = dock.main_surface().tabs().copied().collect();
         let active_before = self.active;
         let palette = *theme::active_palette(ui);
+        let repos = self.open_repo_entries();
         let (open_saved, new_session, actions, coding_actions) = {
             let mut viewer = AgentDockViewer {
                 sessions: &mut self.sessions,
@@ -337,6 +338,7 @@ impl AgentWindowState {
                 actions: Vec::new(),
                 coding_actions: Vec::new(),
                 palette,
+                repos: &repos,
                 open_saved: false,
                 new_session: false,
             };
@@ -895,6 +897,7 @@ pub(super) struct AgentDockViewer<'a> {
     actions: Vec<(usize, ReviewAction)>,
     coding_actions: Vec<(AgentKey, CodingAgentAction)>,
     palette: theme::Palette,
+    repos: &'a [(RepoId, String)],
     open_saved: bool,
     new_session: bool,
 }
@@ -919,6 +922,7 @@ impl TabViewer for AgentDockViewer<'_> {
         };
         *self.active = Some(index);
         if self.sessions[index].is_implementation() {
+            let repos = self.repos;
             let actions = {
                 let session = &mut self.sessions[index];
                 let mut actions = session.show_agent_header(ui);
@@ -929,13 +933,14 @@ impl TabViewer for AgentDockViewer<'_> {
                     .as_ref()
                     .is_some_and(|agent| agent.jobs.is_empty())
                 {
-                    egui::Panel::bottom(("agent-composer", tab.0))
-                        .resizable(false)
-                        .show(ui, |ui| {
-                            if let Some(agent) = session.agent.as_mut() {
-                                actions.extend(agent.show_composer(ui, true));
-                            }
-                        });
+                    let repo = &mut session.repo;
+                    if let Some(agent) = session.agent.as_mut() {
+                        let composer_actions = egui::Panel::bottom(("agent-composer", tab.0))
+                            .resizable(false)
+                            .show(ui, |ui| agent.show_composer(ui, true, repo, repos))
+                            .inner;
+                        actions.extend(composer_actions);
+                    }
                 }
                 egui::ScrollArea::vertical()
                     .id_salt(("agent-session-body", tab.0))
