@@ -1,0 +1,40 @@
+use super::*;
+
+pub fn button(ui: &mut egui::Ui, icon: Icon, tooltip: &str, enabled: bool) -> Response {
+    button_sized(ui, icon, tooltip, enabled, vec2(30.0, 28.0))
+}
+
+pub fn small_button(ui: &mut egui::Ui, icon: Icon, tooltip: &str, enabled: bool) -> Response {
+    button_sized(ui, icon, tooltip, enabled, vec2(16.0, 16.0))
+}
+
+pub fn compact_button(ui: &mut egui::Ui, icon: Icon, tooltip: &str, enabled: bool) -> Response {
+    button_sized(ui, icon, tooltip, enabled, vec2(24.0, 24.0))
+}
+
+pub(super) fn button_sized(
+    ui: &mut egui::Ui,
+    icon: Icon,
+    tooltip: &str,
+    enabled: bool,
+    size: Vec2,
+) -> Response {
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, response) = ui.allocate_exact_size(size, sense);
+    let visuals = ui.style().interact(&response);
+    if enabled && (response.hovered() || response.has_focus()) {
+        ui.painter()
+            .rect_filled(rect.shrink(2.0), 4.0, visuals.bg_fill);
+    }
+    let color = if enabled {
+        visuals.fg_stroke.color
+    } else {
+        ui.visuals().weak_text_color()
+    };
+    paint(ui.painter(), rect, icon, color);
+    response.on_hover_text(tooltip)
+}

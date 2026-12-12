@@ -1,0 +1,131 @@
+use super::*;
+
+/// Paint the Centola mark: a Galician spider crab (*centola*) whose eyes are
+/// commit nodes, tying the mascot to the git theme.
+pub fn paint_logo(painter: &egui::Painter, rect: Rect) {
+    paint_logo_colored(painter, rect, Color32::from_rgb(229, 72, 77));
+}
+
+pub(super) fn paint_logo_colored(painter: &egui::Painter, rect: Rect, accent: Color32) {
+    let scale = rect.width().min(rect.height()) / 64.0;
+    let point = |x: f32, y: f32| {
+        pos2(
+            rect.left() + rect.width() * x / 64.0,
+            rect.top() + rect.height() * y / 64.0,
+        )
+    };
+    let light = Color32::from_rgb(255, 236, 236);
+    let dark = Color32::from_rgb(24, 27, 34);
+    let leg_stroke = Stroke::new((2.6 * scale).max(1.0), accent);
+    let claw_stroke = Stroke::new((2.8 * scale).max(1.0), accent);
+
+    let polyline = |points: &[(f32, f32)]| {
+        egui::Shape::line(
+            points
+                .iter()
+                .map(|(x, y)| point(*x, *y))
+                .collect::<Vec<_>>(),
+            leg_stroke,
+        )
+    };
+    for leg in [
+        [(20.0, 32.0), (13.0, 25.0), (7.0, 22.0)],
+        [(19.0, 36.0), (11.0, 31.0), (4.0, 29.0)],
+        [(19.0, 40.0), (11.0, 44.0), (5.0, 47.0)],
+        [(21.0, 44.0), (14.0, 51.0), (10.0, 56.0)],
+        [(44.0, 32.0), (51.0, 25.0), (57.0, 22.0)],
+        [(45.0, 36.0), (53.0, 31.0), (60.0, 29.0)],
+        [(45.0, 40.0), (53.0, 44.0), (59.0, 47.0)],
+        [(43.0, 44.0), (50.0, 51.0), (54.0, 56.0)],
+    ] {
+        painter.add(polyline(&leg));
+    }
+
+    painter.add(egui::Shape::line(
+        vec![
+            point(21.0, 31.0),
+            point(15.0, 25.0),
+            point(11.0, 20.0),
+            point(6.0, 18.0),
+        ],
+        claw_stroke,
+    ));
+    painter.add(egui::Shape::line(
+        vec![point(11.0, 20.0), point(9.0, 14.0)],
+        claw_stroke,
+    ));
+    painter.add(egui::Shape::line(
+        vec![
+            point(43.0, 31.0),
+            point(49.0, 25.0),
+            point(53.0, 20.0),
+            point(58.0, 18.0),
+        ],
+        claw_stroke,
+    ));
+    painter.add(egui::Shape::line(
+        vec![point(53.0, 20.0), point(55.0, 14.0)],
+        claw_stroke,
+    ));
+
+    painter.add(egui::Shape::ellipse_filled(
+        point(32.0, 37.0),
+        vec2(15.0 * scale, 10.5 * scale),
+        accent,
+    ));
+    painter.add(egui::Shape::ellipse_filled(
+        point(29.0, 33.0),
+        vec2(7.5 * scale, 3.4 * scale),
+        Color32::from_rgba_unmultiplied(255, 255, 255, 48),
+    ));
+
+    painter.add(egui::Shape::line(
+        vec![point(27.0, 31.0), point(25.0, 25.0)],
+        Stroke::new((2.0 * scale).max(1.0), accent),
+    ));
+    painter.add(egui::Shape::line(
+        vec![point(37.0, 31.0), point(39.0, 25.0)],
+        Stroke::new((2.0 * scale).max(1.0), accent),
+    ));
+    for eye in [(25.0, 24.0), (39.0, 24.0)] {
+        painter.circle_filled(point(eye.0, eye.1), 3.0 * scale, light);
+        painter.circle_filled(point(eye.0, eye.1), 1.3 * scale, dark);
+    }
+}
+
+/// Paint the agent mark: the centola mascot wearing round glasses.
+pub fn paint_agent_logo(painter: &egui::Painter, rect: Rect) {
+    paint_logo_colored(painter, rect, Color32::from_rgb(74, 144, 255));
+    let scale = rect.width().min(rect.height()) / 64.0;
+    let point = |x: f32, y: f32| {
+        pos2(
+            rect.left() + rect.width() * x / 64.0,
+            rect.top() + rect.height() * y / 64.0,
+        )
+    };
+    let frame = Stroke::new((2.0 * scale).max(1.0), Color32::from_rgb(12, 13, 17));
+    for (x, y) in [(24.0, 24.0), (40.0, 24.0)] {
+        let center = point(x, y);
+        let radius = 8.0 * scale;
+        painter.circle_stroke(center, radius, frame);
+    }
+    painter.add(egui::Shape::line(
+        vec![point(31.0, 24.0), point(33.0, 24.0)],
+        frame,
+    ));
+    painter.add(egui::Shape::line(
+        vec![point(16.0, 23.5), point(10.0, 21.0)],
+        frame,
+    ));
+    painter.add(egui::Shape::line(
+        vec![point(48.0, 23.5), point(54.0, 21.0)],
+        frame,
+    ));
+}
+
+/// Inline Axente Centola mark for buttons and menu items.
+pub fn agent_icon(size: f32) -> egui::Atom<'static> {
+    egui::Atom::paint(egui::vec2(size, size), |ui, args| {
+        paint_agent_logo(ui.painter(), args.rect.shrink(1.0));
+    })
+}
