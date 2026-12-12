@@ -1947,11 +1947,16 @@ impl TabViewer for AgentDockViewer<'_> {
     }
 
     fn add_popup(&mut self, ui: &mut egui::Ui, _path: egui_dock::NodePath) {
-        match session_menu(ui) {
-            Some(SessionMenuAction::NewSession) => self.new_session = true,
-            Some(SessionMenuAction::RestorePrevious) => self.open_saved = true,
-            None => {}
-        }
+        crate::theme::menu_style(ui.style_mut());
+        ui.set_min_width(theme::MENU_WIDTH);
+        ui.with_layout(egui::Layout::top_down_justified(egui::Align::Min), |ui| {
+            ui.set_min_width(theme::MENU_WIDTH);
+            match session_menu(ui) {
+                Some(SessionMenuAction::NewSession) => self.new_session = true,
+                Some(SessionMenuAction::RestorePrevious) => self.open_saved = true,
+                None => {}
+            }
+        });
     }
 
     fn allowed_in_windows(&self, _tab: &mut Self::Tab) -> bool {

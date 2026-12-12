@@ -449,9 +449,13 @@ fn dock_new_session_menu_adds_an_implementation_session() {
 
     harness.get_by_label("Session menu").click();
     harness.run_steps(2);
+    let item = harness.get_by_label("New session").rect();
+    assert!(
+        item.width() > 150.0,
+        "menu item should fill the menu width: {item:?}"
+    );
     harness.get_by_label("New session").click();
     harness.run_steps(2);
-
     let window = &harness.state().0;
     assert_eq!(window.sessions.len(), 2);
     assert!(window.sessions[1].is_implementation());
@@ -492,6 +496,11 @@ fn new_session_menu_adds_an_implementation_session() {
 
     harness.get_by_label("Session menu").click();
     harness.run_steps(2);
+    let item = harness.get_by_label("New session").rect();
+    assert!(
+        item.width() > 150.0,
+        "menu item should fill the menu width: {item:?}"
+    );
     harness.get_by_label("New session").click();
     harness.run_steps(2);
 
