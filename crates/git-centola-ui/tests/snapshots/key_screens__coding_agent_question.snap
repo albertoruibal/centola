@@ -1,0 +1,225 @@
+---
+source: crates/git-centola-ui/tests/key_screens.rs
+expression: tree
+---
+{
+  "children": [
+    {
+      "children": [
+        {
+          "children": [
+            {
+              "children": [
+                {
+                  "children": [
+                    {
+                      "role": "TextRun",
+                      "value": "Agent"
+                    }
+                  ],
+                  "role": "Label",
+                  "value": "Agent"
+                },
+                {
+                  "children": [
+                    {
+                      "role": "TextRun",
+                      "value": "Give the coding agent a task. It edits a scratch worktree and runs shell commands in a container; nothing touches your checkout until you merge."
+                    }
+                  ],
+                  "role": "Label",
+                  "value": "Give the coding agent a task. It edits a scratch worktree and runs shell commands in a container; nothing touches your checkout until you merge."
+                },
+                {
+                  "children": [
+                    {
+                      "children": [
+                        {
+                          "role": "TextRun",
+                          "value": "Mode"
+                        }
+                      ],
+                      "role": "Label",
+                      "value": "Mode"
+                    },
+                    {
+                      "label": "Mode",
+                      "role": "ComboBox",
+                      "value": "Fix"
+                    },
+                    {
+                      "label": "Start",
+                      "role": "Button"
+                    },
+                    {
+                      "label": "Refresh",
+                      "role": "Button"
+                    }
+                  ],
+                  "role": "GenericContainer"
+                },
+                {
+                  "children": [
+                    {
+                      "role": "TextRun",
+                      "value": ""
+                    }
+                  ],
+                  "role": "MultilineTextInput",
+                  "value": ""
+                },
+                {
+                  "children": [
+                    {
+                      "label": "agent-2 · needs answer",
+                      "role": "Button"
+                    }
+                  ],
+                  "role": "GenericContainer"
+                },
+                {
+                  "children": [
+                    {
+                      "children": [
+                        {
+                          "role": "TextRun",
+                          "value": "agent-2 · needs answer"
+                        }
+                      ],
+                      "role": "Label",
+                      "value": "agent-2 · needs answer"
+                    },
+                    {
+                      "children": [
+                        {
+                          "role": "TextRun",
+                          "value": "waiting for your answer"
+                        }
+                      ],
+                      "role": "Label",
+                      "value": "waiting for your answer"
+                    }
+                  ],
+                  "role": "GenericContainer"
+                },
+                {
+                  "children": [
+                    {
+                      "label": "Cancel",
+                      "role": "Button"
+                    }
+                  ],
+                  "role": "GenericContainer"
+                },
+                {
+                  "children": [
+                    {
+                      "children": [
+                        {
+                          "role": "TextRun",
+                          "value": "which option?"
+                        }
+                      ],
+                      "role": "Label",
+                      "value": "which option?"
+                    },
+                    {
+                      "label": "safe",
+                      "role": "Button"
+                    },
+                    {
+                      "children": [
+                        {
+                          "role": "TextRun",
+                          "value": "recommended"
+                        }
+                      ],
+                      "role": "Label",
+                      "value": "recommended"
+                    },
+                    {
+                      "label": "fast",
+                      "role": "Button"
+                    },
+                    {
+                      "children": [
+                        {
+                          "children": [
+                            {
+                              "role": "TextRun",
+                              "value": ""
+                            }
+                          ],
+                          "role": "TextInput",
+                          "value": ""
+                        },
+                        {
+                          "label": "Submit",
+                          "role": "Button"
+                        }
+                      ],
+                      "role": "GenericContainer"
+                    }
+                  ],
+                  "role": "GenericContainer"
+                },
+                {
+                  "children": [
+                    {
+                      "role": "TextRun",
+                      "value": "Todo"
+                    }
+                  ],
+                  "role": "Label",
+                  "value": "Todo"
+                },
+                {
+                  "children": [
+                    {
+                      "role": "TextRun",
+                      "value": "✓ write code"
+                    }
+                  ],
+                  "role": "Label",
+                  "value": "✓ write code"
+                },
+                {
+                  "children": [
+                    {
+                      "role": "TextRun",
+                      "value": "◐ run tests"
+                    }
+                  ],
+                  "role": "Label",
+                  "value": "◐ run tests"
+                },
+                {
+                  "children": [
+                    {
+                      "role": "TextRun",
+                      "value": "Model log (0 prompts)"
+                    }
+                  ],
+                  "role": "Label",
+                  "value": "Model log (0 prompts)"
+                },
+                {
+                  "children": [
+                    {
+                      "role": "GenericContainer"
+                    }
+                  ],
+                  "role": "GenericContainer"
+                }
+              ],
+              "role": "GenericContainer"
+            }
+          ],
+          "role": "GenericContainer"
+        }
+      ],
+      "role": "GenericContainer"
+    }
+  ],
+  "role": "Window"
+}

@@ -14,6 +14,7 @@ use git_centola_types::{
 };
 
 use crate::activity::ActivityTracker;
+use crate::agent_jobs::{AgentLimits, AgentRunConfig};
 use crate::config::Settings;
 use crate::error::BackendError;
 use crate::paths::AppPaths;
@@ -27,6 +28,8 @@ pub struct Backend {
     registry: RepositoryRegistry,
     activity: ActivityTracker,
     reviews: crate::review_jobs::ReviewManager,
+    agents: crate::agent_jobs::AgentManager,
+    next_agent_id: u64,
 }
 
 impl Backend {
@@ -35,12 +38,16 @@ impl Backend {
         let settings = Settings::load(&paths)?;
         crate::sessions::mark_interrupted(&paths.sessions_dir());
         let sessions_dir = paths.sessions_dir();
+        let agents = crate::agent_jobs::AgentManager::new(sessions_dir.clone());
+        let _ = agents.restore();
         Ok(Self {
             paths,
             settings,
             registry: RepositoryRegistry::default(),
             activity: ActivityTracker::default(),
             reviews: crate::review_jobs::ReviewManager::new(sessions_dir),
+            agents,
+            next_agent_id: 0,
         })
     }
 
@@ -858,6 +865,63 @@ impl Backend {
                     .await?;
                 Ok(CommandResult::ReviewStartedWithChanges { job, changes })
             }
+            Command::StartAgentJob {
+                repo,
+                mode,
+                task,
+                base_ref,
+                provider_id,
+                network_allowed,
+                mount_git,
+                test_command,
+            } => {
+                let info = self.registry.get(repo)?.clone();
+                let provider = self
+                    .settings
+                    .resolve_provider(provider_id.as_deref())
+                    .cloned()
+                    .ok_or_else(|| {
+                        BackendError::InvalidInput(
+                            "No AI provider configured — add one in Settings".to_owned(),
+                        )
+                    })?;
+                let api_key = self.settings.provider_api_key(&provider);
+                self.next_agent_id = self.next_agent_id.wrapping_add(1);
+                let config = AgentRunConfig {
+                    job_id: format!("agent-{}-{}", crate::sessions::now_ms(), self.next_agent_id),
+                    repo: info.path.clone(),
+                    base_ref: base_ref.unwrap_or_else(|| "HEAD".to_owned()),
+                    mode,
+                    task,
+                    worktree_root: self.settings.agent.worktree_root.clone(),
+                    docker_image: self.settings.agent.docker_image.clone(),
+                    network_allowed: network_allowed.unwrap_or(self.settings.agent.docker_network),
+                    mount_git: mount_git.unwrap_or(self.settings.agent.mount_git_in_container),
+                    use_docker: true,
+                    exec_timeout_ms: self.settings.agent.exec_timeout_ms,
+                    tool_result_chars: provider.tool_result_chars as usize,
+                    test_command: test_command.or_else(|| self.settings.agent.test_command.clone()),
+                    question_timeout_ms: self.settings.agent.question_timeout_ms,
+                    provider_id: Some(provider.id.clone()),
+                    limits: AgentLimits::default(),
+                };
+                let job = match self
+                    .agents
+                    .start(config.clone(), provider.clone(), api_key.clone())
+                    .await
+                {
+                    Ok(job) => job,
+                    Err(error) => {
+                        let mut fallback = config;
+                        fallback.use_docker = false;
+                        self.agents
+                            .start(fallback, provider, api_key)
+                            .await
+                            .map_err(|_| error)?
+                    }
+                };
+                Ok(CommandResult::AgentStarted { job })
+            }
             Command::ReviewStatus { repo, job_id } => {
                 let info = self.registry.get(repo)?.clone();
                 if self.reviews.repo_of(&job_id).as_deref() != Some(info.path.as_path()) {
@@ -971,6 +1035,136 @@ impl Backend {
                 }
                 Ok(CommandResult::ReviewCancelled {
                     cancelled: self.reviews.cancel(&job_id),
+                })
+            }
+            Command::AgentStatus { repo, job_id } => {
+                let info = self.registry.get(repo)?.clone();
+                if self.agents.repo_of(&job_id).as_deref() != Some(info.path.as_path()) {
+                    return Err(BackendError::InvalidInput("Unknown agent job".to_owned()));
+                }
+                let job = self
+                    .agents
+                    .status(&job_id)
+                    .ok_or_else(|| BackendError::InvalidInput("Unknown agent job".to_owned()))?;
+                Ok(CommandResult::AgentStatus { job })
+            }
+            Command::AgentLog {
+                repo,
+                job_id,
+                index,
+            } => {
+                let info = self.registry.get(repo)?.clone();
+                if self.agents.repo_of(&job_id).as_deref() != Some(info.path.as_path()) {
+                    return Err(BackendError::InvalidInput("Unknown agent job".to_owned()));
+                }
+                let prompt = self
+                    .agents
+                    .log(&job_id, index as usize)
+                    .ok_or_else(|| BackendError::InvalidInput("Unknown agent log".to_owned()))?;
+                Ok(CommandResult::AgentLog { prompt })
+            }
+            Command::AgentDiff { repo, job_id } => {
+                let info = self.registry.get(repo)?.clone();
+                if self.agents.repo_of(&job_id).as_deref() != Some(info.path.as_path()) {
+                    return Err(BackendError::InvalidInput("Unknown agent job".to_owned()));
+                }
+                let patch = self.agents.diff(&job_id).await?;
+                Ok(CommandResult::AgentDiff { patch })
+            }
+            Command::PauseAgent { repo, job_id } => {
+                let info = self.registry.get(repo)?.clone();
+                if self.agents.repo_of(&job_id).as_deref() != Some(info.path.as_path()) {
+                    return Err(BackendError::InvalidInput("Unknown agent job".to_owned()));
+                }
+                Ok(CommandResult::AgentPaused {
+                    paused: self.agents.pause(&job_id),
+                })
+            }
+            Command::ResumeAgent { repo, job_id } => {
+                let info = self.registry.get(repo)?.clone();
+                if self.agents.repo_of(&job_id).as_deref() != Some(info.path.as_path()) {
+                    return Err(BackendError::InvalidInput("Unknown agent job".to_owned()));
+                }
+                let saved = self.agents.provider_id(&job_id);
+                let provider = self
+                    .settings
+                    .resolve_provider(saved.as_deref())
+                    .cloned()
+                    .ok_or_else(|| {
+                        BackendError::InvalidInput(
+                            "The agent's provider was deleted — start a new run".to_owned(),
+                        )
+                    })?;
+                let api_key = self.settings.provider_api_key(&provider);
+                let job = self.agents.resume(&job_id, provider, api_key).await?;
+                Ok(CommandResult::AgentResumed { job })
+            }
+            Command::AnswerAgentQuestion {
+                repo,
+                job_id,
+                question_id,
+                answer,
+            } => {
+                let info = self.registry.get(repo)?.clone();
+                if self.agents.repo_of(&job_id).as_deref() != Some(info.path.as_path()) {
+                    return Err(BackendError::InvalidInput("Unknown agent job".to_owned()));
+                }
+                match self.agents.pending_question(&job_id) {
+                    Some(question) if question.id == question_id => {}
+                    Some(_) => {
+                        return Err(BackendError::Conflict(
+                            "That agent question is stale".to_owned(),
+                        ));
+                    }
+                    None => {
+                        return Err(BackendError::Conflict(
+                            "The agent is not waiting for an answer".to_owned(),
+                        ));
+                    }
+                }
+                Ok(CommandResult::AgentAnswered {
+                    answered: self.agents.answer(&job_id, answer),
+                })
+            }
+            Command::CancelAgent { repo, job_id } => {
+                let info = self.registry.get(repo)?.clone();
+                if self.agents.repo_of(&job_id).as_deref() != Some(info.path.as_path()) {
+                    return Err(BackendError::InvalidInput("Unknown agent job".to_owned()));
+                }
+                Ok(CommandResult::AgentCancelled {
+                    cancelled: self.agents.cancel(&job_id),
+                })
+            }
+            Command::DiscardAgent { repo, job_id } => {
+                let info = self.registry.get(repo)?.clone();
+                if self.agents.repo_of(&job_id).as_deref() != Some(info.path.as_path()) {
+                    return Err(BackendError::InvalidInput("Unknown agent job".to_owned()));
+                }
+                self.agents.discard(&job_id).await?;
+                Ok(CommandResult::AgentDiscarded { discarded: true })
+            }
+            Command::MergeAgentResult { repo, job_id } => {
+                let info = self.registry.get(repo)?.clone();
+                if self.agents.repo_of(&job_id).as_deref() != Some(info.path.as_path()) {
+                    return Err(BackendError::InvalidInput("Unknown agent job".to_owned()));
+                }
+                let branch = self
+                    .agents
+                    .branch(&job_id)
+                    .ok_or_else(|| BackendError::InvalidInput("Unknown agent job".to_owned()))?;
+                crate::exec::run_git_checked(
+                    &info.path,
+                    &["merge".to_owned(), "--ff-only".to_owned(), branch],
+                    cancel,
+                )
+                .await?;
+                self.agents.discard(&job_id).await?;
+                Ok(CommandResult::AgentMerged { merged: true })
+            }
+            Command::ListAgentSessions { repo } => {
+                let info = self.registry.get(repo)?.clone();
+                Ok(CommandResult::AgentSessions {
+                    sessions: self.agents.list_for_repo(&info.path),
                 })
             }
             Command::ListReviewSessions { repo } => {

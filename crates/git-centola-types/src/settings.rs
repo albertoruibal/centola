@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use serde::{Deserialize, Deserializer, Serialize};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -61,6 +63,65 @@ impl Default for CommitRule {
             max_diff_chars: 12_000,
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AgentSettings {
+    pub docker_image: String,
+    pub docker_network: bool,
+    pub mount_git_in_container: bool,
+    pub exec_timeout_ms: u64,
+    pub question_timeout_ms: u64,
+    /// Hint for `Feature`/`Tests` modes; not an allowlist.
+    pub test_command: Option<String>,
+    /// Parent directory for scratch worktrees; `None` = system temp dir.
+    pub worktree_root: Option<PathBuf>,
+}
+
+impl Default for AgentSettings {
+    fn default() -> Self {
+        Self {
+            docker_image: "rust:1-slim".to_owned(),
+            docker_network: false,
+            mount_git_in_container: false,
+            exec_timeout_ms: 120_000,
+            question_timeout_ms: 0,
+            test_command: None,
+            worktree_root: None,
+        }
+    }
+}
+
+/// The agent settings contain no secrets, so the public view is the settings
+/// themselves.
+pub type PublicAgentSettings = AgentSettings;
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AgentSettingsPatch {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub docker_image: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub docker_network: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mount_git_in_container: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub exec_timeout_ms: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub question_timeout_ms: Option<u64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "double_option"
+    )]
+    pub test_command: Option<Option<String>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "double_option"
+    )]
+    pub worktree_root: Option<Option<PathBuf>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -223,6 +284,7 @@ pub struct PublicSettings {
     pub ai: PublicAiSettings,
     pub review: ReviewRule,
     pub commit: CommitRule,
+    pub agent: PublicAgentSettings,
     pub gitlab: PublicGitLab,
     pub github: PublicGitHub,
     pub forge: ForgePreference,
@@ -270,6 +332,8 @@ pub struct SettingsPatch {
     pub review: Option<ReviewRulePatch>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub commit: Option<CommitRulePatch>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent: Option<AgentSettingsPatch>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gitlab: Option<GitLabPatch>,
     #[serde(skip_serializing_if = "Option::is_none")]

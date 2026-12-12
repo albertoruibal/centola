@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use git_centola_types::{SessionState, StoredSession};
+use serde_json::Value;
 
 use crate::error::BackendError;
 
@@ -32,6 +33,18 @@ const RESERVED_KEYS: [&str; 4] = ["id", "repoPath", "createdAt", "updatedAt"];
 
 fn is_review_session(session: &StoredSession) -> bool {
     session.content.contains_key("job") && session.content.contains_key("changes")
+}
+
+fn is_agent_session(session: &StoredSession) -> bool {
+    session.content.get("kind").and_then(Value::as_str) == Some("agent")
+}
+
+fn agent_resumable(session: &StoredSession) -> bool {
+    session.content.get("state").and_then(Value::as_str) == Some("paused")
+        && session
+            .content
+            .get("checkpoint")
+            .is_some_and(|checkpoint| !checkpoint.is_null())
 }
 
 pub fn write(dir: &Path, session: &StoredSession) -> Result<(), BackendError> {
@@ -99,15 +112,23 @@ pub fn list(dir: &Path, repo_path: &Path) -> Vec<StoredSession> {
 
 pub fn prune(dir: &Path, repo_path: &Path) {
     let mut reviews = 0usize;
+    let mut agents = 0usize;
     let mut others = 0usize;
     for session in list(dir, repo_path) {
         let bucket = if is_review_session(&session) {
             &mut reviews
+        } else if is_agent_session(&session) {
+            &mut agents
         } else {
             &mut others
         };
         *bucket += 1;
         if *bucket > MAX_SESSIONS_PER_REPO {
+            // A paused agent checkpoint is the resume surface: never drop it
+            // just because the bucket is full.
+            if is_agent_session(&session) && agent_resumable(&session) {
+                continue;
+            }
             delete(dir, &session.id);
         }
     }
@@ -129,6 +150,16 @@ pub fn mark_interrupted(dir: &Path) {
         let Some(mut session) = read(dir, id) else {
             continue;
         };
+        if is_agent_session(&session) {
+            let state = session.content.get("state").and_then(Value::as_str);
+            if matches!(state, Some("running" | "awaiting_input")) {
+                session
+                    .content
+                    .insert("state".to_owned(), Value::String("paused".to_owned()));
+                let _ = write(dir, &session);
+            }
+            continue;
+        }
         if session.job_state() != Some(SessionState::Running) {
             continue;
         }

@@ -8,6 +8,7 @@ use egui_dock::{DockState, NodeIndex};
 use git_centola_types::{Commit, OperationKind, RepoInfo, RepoStatus, StashEntry};
 use serde::{Deserialize, Serialize};
 
+use crate::coding_agent::CodingAgentState;
 use crate::icons::Icon;
 use crate::review::{MergeRequestsState, PersistedAgentWindow};
 use crate::theme;
@@ -35,11 +36,12 @@ pub enum PanelKind {
     Stashes,
     Operations,
     Terminal,
+    Agent,
     MergeRequests,
 }
 
 impl PanelKind {
-    pub const ALL: [PanelKind; 12] = [
+    pub const ALL: [PanelKind; 13] = [
         PanelKind::History,
         PanelKind::Commit,
         PanelKind::Status,
@@ -52,17 +54,19 @@ impl PanelKind {
         PanelKind::Stashes,
         PanelKind::Operations,
         PanelKind::Terminal,
+        PanelKind::Agent,
     ];
 
     const MAIN_PANELS: [PanelKind; 1] = [PanelKind::History];
 
-    pub const SIDEBAR_PANELS: [PanelKind; 7] = [
+    pub const SIDEBAR_PANELS: [PanelKind; 8] = [
         PanelKind::Commit,
         PanelKind::Branches,
         PanelKind::Tags,
         PanelKind::Remotes,
         PanelKind::Submodules,
         PanelKind::Worktrees,
+        PanelKind::Agent,
         PanelKind::MergeRequests,
     ];
 
@@ -79,6 +83,7 @@ impl PanelKind {
             PanelKind::Stashes => "Stashes",
             PanelKind::Operations => "Operations",
             PanelKind::Terminal => "Terminal",
+            PanelKind::Agent => "Agent",
             PanelKind::MergeRequests => "Merge requests",
         }
     }
@@ -96,6 +101,7 @@ impl PanelKind {
             PanelKind::Stashes => Icon::Stash,
             PanelKind::Operations => Icon::Refresh,
             PanelKind::Terminal => Icon::Terminal,
+            PanelKind::Agent => Icon::Review,
             PanelKind::MergeRequests => Icon::Review,
         }
     }
@@ -137,6 +143,7 @@ pub struct RepoTab {
     pub selection: TabSelection,
     pub dock: DockState<PanelKind>,
     pub merge_requests: MergeRequestsState,
+    pub coding_agent: CodingAgentState,
     pub terminals: HashMap<PathBuf, TerminalSession>,
     pub terminal_failed: HashSet<PathBuf>,
     pub active_terminal: Option<PathBuf>,
@@ -175,6 +182,7 @@ impl RepoTab {
             selection,
             dock,
             merge_requests: MergeRequestsState::default(),
+            coding_agent: CodingAgentState::default(),
             terminals: HashMap::new(),
             terminal_failed: HashSet::new(),
             active_terminal: None,

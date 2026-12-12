@@ -1,0 +1,464 @@
+use std::path::{Path, PathBuf};
+
+use tokio_util::sync::CancellationToken;
+
+use crate::error::BackendError;
+use crate::exec::{run_git, run_git_checked};
+
+const BRANCH_PREFIX: &str = "centola/agent-";
+const WORKTREE_PREFIX: &str = "centola-agent-";
+const DEFAULT_COMMIT_MESSAGE: &str = "centola agent: snapshot";
+
+/// A scratch git worktree the agent edits. The worktree lives outside the
+/// user's checkout on its own branch, so nothing touches the user's index or
+/// working tree until the human merges the result.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentWorkspace {
+    pub root: PathBuf,
+    pub repo: PathBuf,
+    pub base_ref: String,
+    pub branch: String,
+    pub run_id: String,
+}
+
+impl AgentWorkspace {
+    /// Create the scratch worktree. `configured_root` is the parent directory
+    /// from settings (defaults to `std::env::temp_dir()`).
+    ///
+    /// Recovers from a crashed previous run by pruning stale worktree
+    /// metadata, removing a leftover directory, and deleting an existing
+    /// `centola/agent-<run>` branch before adding it again.
+    pub async fn provision(
+        repo: &Path,
+        base_ref: &str,
+        run_id: &str,
+        configured_root: Option<&Path>,
+    ) -> Result<Self, BackendError> {
+        validate_run_id(run_id)?;
+        validate_base_ref(base_ref)?;
+
+        let cancel = CancellationToken::new();
+        let root = worktree_root_for(run_id, configured_root);
+        let branch = format!("{BRANCH_PREFIX}{run_id}");
+        let root_arg = path_arg(&root)?;
+
+        // Resolve the base ref to a commit now and store the SHA: `HEAD`
+        // (or a branch) would otherwise move with the scratch commits and
+        // make `base..HEAD` empty.
+        let base_commit = run_git_checked(
+            repo,
+            &[
+                "rev-parse".to_owned(),
+                "--verify".to_owned(),
+                format!("{base_ref}^{{commit}}"),
+            ],
+            &cancel,
+        )
+        .await?
+        .stdout
+        .trim()
+        .to_owned();
+
+        let _ = run_git(repo, &["worktree".to_owned(), "prune".to_owned()], &cancel).await;
+
+        if root.exists() {
+            let _ = run_git(repo, &worktree_remove_args(&root_arg), &cancel).await;
+            if root.exists() {
+                std::fs::remove_dir_all(&root)?;
+            }
+        }
+
+        let _ = run_git(
+            repo,
+            &["branch".to_owned(), "-D".to_owned(), branch.clone()],
+            &cancel,
+        )
+        .await;
+
+        if let Some(parent) = root.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+
+        run_git_checked(
+            repo,
+            &[
+                "worktree".to_owned(),
+                "add".to_owned(),
+                "-b".to_owned(),
+                branch.clone(),
+                root_arg,
+                base_commit.clone(),
+            ],
+            &cancel,
+        )
+        .await?;
+
+        Ok(Self {
+            root,
+            repo: repo.to_path_buf(),
+            base_ref: base_commit,
+            branch,
+            run_id: run_id.to_owned(),
+        })
+    }
+
+    /// Stage everything and commit. Returns `None` when the worktree is clean.
+    pub async fn commit_all(&self, message: &str) -> Result<Option<String>, BackendError> {
+        let cancel = CancellationToken::new();
+        run_git_checked(&self.root, &["add".to_owned(), "-A".to_owned()], &cancel).await?;
+
+        let status = run_git_checked(
+            &self.root,
+            &["status".to_owned(), "--porcelain".to_owned()],
+            &cancel,
+        )
+        .await?;
+        if status.stdout.trim().is_empty() {
+            return Ok(None);
+        }
+
+        let message = if message.trim().is_empty() {
+            DEFAULT_COMMIT_MESSAGE
+        } else {
+            message
+        };
+        run_git_checked(
+            &self.root,
+            &[
+                "-c".to_owned(),
+                "user.name=Centola Agent".to_owned(),
+                "-c".to_owned(),
+                "user.email=agent@local".to_owned(),
+                "commit".to_owned(),
+                "-m".to_owned(),
+                message.to_owned(),
+            ],
+            &cancel,
+        )
+        .await?;
+
+        let sha = run_git_checked(
+            &self.root,
+            &["rev-parse".to_owned(), "HEAD".to_owned()],
+            &cancel,
+        )
+        .await?
+        .stdout
+        .trim()
+        .to_owned();
+        Ok(Some(sha))
+    }
+
+    /// Commit dirty work (so the artifact is never empty by accident) and
+    /// return `(new_commit, full_diff)`.
+    pub async fn snapshot(&self, message: &str) -> Result<(Option<String>, String), BackendError> {
+        let commit = self.commit_all(message).await?;
+        let diff = self.diff().await?;
+        Ok((commit, diff))
+    }
+
+    /// Full patch from the base ref to the current HEAD.
+    pub async fn diff(&self) -> Result<String, BackendError> {
+        let cancel = CancellationToken::new();
+        let output = run_git_checked(
+            &self.root,
+            &[
+                "diff".to_owned(),
+                "--no-ext-diff".to_owned(),
+                format!("{}..HEAD", self.base_ref),
+            ],
+            &cancel,
+        )
+        .await?;
+        Ok(output.stdout)
+    }
+
+    /// Commit hashes made on the scratch branch since the base ref, oldest
+    /// first.
+    pub async fn commits(&self) -> Result<Vec<String>, BackendError> {
+        let cancel = CancellationToken::new();
+        let output = run_git_checked(
+            &self.root,
+            &[
+                "rev-list".to_owned(),
+                "--reverse".to_owned(),
+                format!("{}..HEAD", self.base_ref),
+            ],
+            &cancel,
+        )
+        .await?;
+        Ok(output
+            .stdout
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .map(ToOwned::to_owned)
+            .collect())
+    }
+
+    /// Remove the worktree and its branch. Best-effort: git failures are
+    /// ignored, but a directory that cannot be removed is reported.
+    pub async fn discard(self) -> Result<(), BackendError> {
+        let cancel = CancellationToken::new();
+        if let Ok(root_arg) = path_arg(&self.root) {
+            let _ = run_git(&self.repo, &worktree_remove_args(&root_arg), &cancel).await;
+        }
+        if self.root.exists() {
+            std::fs::remove_dir_all(&self.root)?;
+        }
+        let _ = run_git(
+            &self.repo,
+            &["branch".to_owned(), "-D".to_owned(), self.branch.clone()],
+            &cancel,
+        )
+        .await;
+        Ok(())
+    }
+}
+
+fn worktree_remove_args(root_arg: &str) -> Vec<String> {
+    vec![
+        "worktree".to_owned(),
+        "remove".to_owned(),
+        "--force".to_owned(),
+        root_arg.to_owned(),
+    ]
+}
+
+/// The full worktree path for `run_id` under the configured root (or the
+/// system temp directory).
+pub fn worktree_root_for(run_id: &str, configured_root: Option<&Path>) -> PathBuf {
+    configured_root
+        .map(Path::to_path_buf)
+        .unwrap_or_else(std::env::temp_dir)
+        .join(format!("{WORKTREE_PREFIX}{run_id}"))
+}
+
+pub(crate) fn validate_run_id(run_id: &str) -> Result<(), BackendError> {
+    if run_id.is_empty()
+        || !run_id
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-')
+    {
+        return Err(BackendError::InvalidInput(format!(
+            "{run_id:?} is not a valid agent run id (use [A-Za-z0-9_-]+)"
+        )));
+    }
+    Ok(())
+}
+
+fn validate_base_ref(base_ref: &str) -> Result<(), BackendError> {
+    if base_ref.trim().is_empty() || base_ref.starts_with('-') {
+        return Err(BackendError::InvalidInput(format!(
+            "{base_ref:?} is not a valid base ref"
+        )));
+    }
+    Ok(())
+}
+
+fn path_arg(path: &Path) -> Result<String, BackendError> {
+    path.to_str().map(ToOwned::to_owned).ok_or_else(|| {
+        BackendError::InvalidInput(format!("path is not valid UTF-8: {}", path.display()))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+
+    async fn git(cwd: &Path, args: &[&str]) {
+        let cancel = CancellationToken::new();
+        let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
+        run_git_checked(cwd, &args, &cancel)
+            .await
+            .expect("git command");
+    }
+
+    async fn fixture() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().expect("tempdir");
+        git(dir.path(), &["init", "-q"]).await;
+        git(dir.path(), &["config", "user.email", "test@example.com"]).await;
+        git(dir.path(), &["config", "user.name", "Test"]).await;
+        fs::write(dir.path().join("file.txt"), "one\n").expect("write fixture");
+        git(dir.path(), &["add", "-A"]).await;
+        git(dir.path(), &["commit", "-qm", "init"]).await;
+        dir
+    }
+
+    #[tokio::test]
+    async fn provision_creates_and_discards_worktree_and_branch() {
+        let repo = fixture().await;
+        let parent = tempfile::tempdir().expect("worktree parent");
+        let workspace = AgentWorkspace::provision(repo.path(), "HEAD", "run1", Some(parent.path()))
+            .await
+            .expect("provision");
+
+        assert!(workspace.root.is_dir());
+        assert!(workspace.root.join(".git").is_file());
+        assert!(workspace.root.join("file.txt").is_file());
+
+        let cancel = CancellationToken::new();
+        let branches = run_git_checked(
+            repo.path(),
+            &[
+                "branch".to_owned(),
+                "--list".to_owned(),
+                workspace.branch.clone(),
+            ],
+            &cancel,
+        )
+        .await
+        .expect("branch list")
+        .stdout;
+        assert!(branches.contains("centola/agent-run1"));
+
+        let root = workspace.root.clone();
+        let branch = workspace.branch.clone();
+        workspace.discard().await.expect("discard");
+        assert!(!root.exists());
+
+        let list = run_git_checked(
+            repo.path(),
+            &[
+                "worktree".to_owned(),
+                "list".to_owned(),
+                "--porcelain".to_owned(),
+            ],
+            &cancel,
+        )
+        .await
+        .expect("worktree list")
+        .stdout;
+        assert!(!list.contains("centola-agent-run1"));
+
+        let branches = run_git_checked(
+            repo.path(),
+            &["branch".to_owned(), "--list".to_owned(), branch],
+            &cancel,
+        )
+        .await
+        .expect("branch list")
+        .stdout;
+        assert!(branches.trim().is_empty());
+    }
+
+    #[tokio::test]
+    async fn commit_all_and_diff_report_changes() {
+        let repo = fixture().await;
+        let parent = tempfile::tempdir().expect("worktree parent");
+        let workspace = AgentWorkspace::provision(repo.path(), "HEAD", "run2", Some(parent.path()))
+            .await
+            .expect("provision");
+
+        assert_eq!(workspace.commit_all("clean").await.expect("clean"), None);
+
+        fs::write(workspace.root.join("file.txt"), "two\n").expect("edit");
+        let sha = workspace
+            .commit_all("edit file")
+            .await
+            .expect("commit")
+            .expect("a commit");
+        assert_eq!(sha.len(), 40);
+
+        let diff = workspace.diff().await.expect("diff");
+        assert!(diff.contains("file.txt"));
+        assert!(diff.contains("+two"));
+
+        workspace.discard().await.expect("discard");
+    }
+
+    #[tokio::test]
+    async fn commits_are_oldest_first_and_diff_contains_both() {
+        let repo = fixture().await;
+        let parent = tempfile::tempdir().expect("worktree parent");
+        let workspace = AgentWorkspace::provision(repo.path(), "HEAD", "run3", Some(parent.path()))
+            .await
+            .expect("provision");
+
+        fs::write(workspace.root.join("a.txt"), "a\n").expect("write a");
+        workspace.commit_all("add a").await.expect("commit a");
+        fs::write(workspace.root.join("b.txt"), "b\n").expect("write b");
+        workspace.commit_all("add b").await.expect("commit b");
+
+        let commits = workspace.commits().await.expect("commits");
+        assert_eq!(commits.len(), 2);
+        assert_ne!(commits[0], commits[1]);
+
+        let diff = workspace.diff().await.expect("diff");
+        assert!(diff.contains("a.txt"));
+        assert!(diff.contains("b.txt"));
+
+        workspace.discard().await.expect("discard");
+    }
+
+    #[tokio::test]
+    async fn snapshot_commits_dirty_work() {
+        let repo = fixture().await;
+        let parent = tempfile::tempdir().expect("worktree parent");
+        let workspace = AgentWorkspace::provision(repo.path(), "HEAD", "run4", Some(parent.path()))
+            .await
+            .expect("provision");
+
+        fs::write(workspace.root.join("file.txt"), "dirty\n").expect("edit");
+        let (commit, diff) = workspace.snapshot("snapshot").await.expect("snapshot");
+        assert!(commit.is_some());
+        assert!(diff.contains("+dirty"));
+
+        workspace.discard().await.expect("discard");
+    }
+
+    #[tokio::test]
+    async fn provision_recovers_a_stale_branch() {
+        let repo = fixture().await;
+        let parent = tempfile::tempdir().expect("worktree parent");
+        let first = AgentWorkspace::provision(repo.path(), "HEAD", "stale", Some(parent.path()))
+            .await
+            .expect("first provision");
+        let root = first.root.clone();
+        let branch = first.branch.clone();
+        drop(first);
+
+        let second = AgentWorkspace::provision(repo.path(), "HEAD", "stale", Some(parent.path()))
+            .await
+            .expect("second provision");
+        assert_eq!(second.root, root);
+        assert_eq!(second.branch, branch);
+        assert!(second.root.is_dir());
+
+        second.discard().await.expect("discard");
+    }
+
+    #[tokio::test]
+    async fn rejects_bad_run_ids_without_side_effects() {
+        let repo = fixture().await;
+        let parent = tempfile::tempdir().expect("worktree parent");
+
+        for run_id in ["../x", "with space", "dot.dot", ""] {
+            let error =
+                AgentWorkspace::provision(repo.path(), "HEAD", run_id, Some(parent.path())).await;
+            assert!(error.is_err(), "{run_id:?} must be rejected");
+        }
+
+        let cancel = CancellationToken::new();
+        let list = run_git_checked(
+            repo.path(),
+            &[
+                "worktree".to_owned(),
+                "list".to_owned(),
+                "--porcelain".to_owned(),
+            ],
+            &cancel,
+        )
+        .await
+        .expect("worktree list")
+        .stdout;
+        assert_eq!(
+            list.lines()
+                .filter(|line| line.contains("centola-agent"))
+                .count(),
+            0
+        );
+    }
+}

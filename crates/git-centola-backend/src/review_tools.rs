@@ -146,7 +146,7 @@ pub fn tool_definitions() -> Vec<ToolDefinition> {
     ]
 }
 
-fn safe_repo_path(rel: &str) -> Result<String, BackendError> {
+pub(crate) fn safe_repo_path(rel: &str) -> Result<String, BackendError> {
     let cleaned = rel.trim_start_matches('/');
     if cleaned.is_empty() {
         return Err(BackendError::InvalidInput("missing path".to_owned()));
@@ -189,7 +189,12 @@ fn as_bool(value: &Value, key: &str) -> bool {
 /// close file paths from the same reference, so the model can retry with a
 /// real path instead of re-guessing (the 2026-12-10 rev1a2604162a21 incident:
 /// 16 mistyped `read_file` calls with the correct paths already in context).
-fn missing_path_result(files: &[String], reference: &str, rel: &str, stderr: &str) -> String {
+pub(crate) fn missing_path_result(
+    files: &[String],
+    reference: &str,
+    rel: &str,
+    stderr: &str,
+) -> String {
     let mut message = format!("error: {rel} does not exist in {reference}");
     if let Some(line) = stderr.lines().find(|line| !line.trim().is_empty()) {
         message = line.trim().to_owned();
@@ -512,6 +517,24 @@ pub fn truncate(text: &str, max: usize) -> String {
     }
     let head: String = text.chars().take(max).collect();
     format!("{head}\n… [truncated {} chars]", count - max)
+}
+
+/// Keep the first 60% and the last 40% of `text` (plus a marker) when it does
+/// not fit in `max` characters. Unlike [`truncate`], this preserves the tail,
+/// which is where build/test failures usually appear. `max == 0` is unlimited.
+pub fn truncate_head_tail(text: &str, max: usize) -> String {
+    if max == 0 {
+        return text.to_owned();
+    }
+    let count = text.chars().count();
+    if count <= max {
+        return text.to_owned();
+    }
+    let head_len = max * 6 / 10;
+    let tail_len = max - head_len;
+    let head: String = text.chars().take(head_len).collect();
+    let tail: String = text.chars().skip(count - tail_len).collect();
+    format!("{head}\n… [truncated {} chars] …\n{tail}", count - max)
 }
 
 /// Match a path against a shell-style glob supporting `*`, `**`, and `?`.

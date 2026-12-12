@@ -96,6 +96,17 @@ command cannot land without an entry here.
 | `start review` | StartReview |
 | `start commit review` | StartCommitReview |
 | `start compare review` | StartCompareReview |
+| `start agent job` | StartAgentJob |
+| `agent status` | AgentStatus |
+| `agent log` | AgentLog |
+| `agent diff` | AgentDiff |
+| `pause agent` | PauseAgent |
+| `resume agent` | ResumeAgent |
+| `answer agent question` | AnswerAgentQuestion |
+| `cancel agent` | CancelAgent |
+| `discard agent` | DiscardAgent |
+| `merge agent result` | MergeAgentResult |
+| `list agent sessions` | ListAgentSessions |
 | `review status` | ReviewStatus |
 | `review log` | ReviewLog |
 | `export review log` | ExportReviewLog |

@@ -4,10 +4,12 @@ use egui_kittest::{
 };
 use git_centola_backend::Theme;
 use git_centola_types::{
+    AgentJob, AgentJobState, AgentOption, AgentQuestion, AgentTaskMode, AgentTodo, AgentTodoStatus,
     CompareMode, ConflictSides, DiffRefs, ForgeKind, ReviewChanges, ReviewCompareInfo, ReviewFile,
     ReviewJob, ReviewJobState, ReviewOutputKind, ReviewOutputSegment, ReviewPromptStep,
     ReviewRequest, ReviewSession, ReviewTraceStep, StatusEntry, StatusFile,
 };
+use git_centola_ui::coding_agent::{CodingAgentAction, CodingAgentState};
 use git_centola_ui::dialogs::review_step::{ReviewStepContent, ReviewStepDialog};
 use git_centola_ui::dialogs::{
     AboutDialog, CommitDialog, CompareDialog, ConfirmDialog, ConfirmIntent, ConflictDialog,
@@ -2080,4 +2082,104 @@ fn settings_comment_prefix_field_updates_the_saved_patch() {
             .and_then(|review| review.comment_prefix.as_deref()),
         Some("[AI] ")
     );
+}
+
+fn agent_job(id: &str, state: AgentJobState) -> AgentJob {
+    AgentJob {
+        id: id.to_owned(),
+        mode: AgentTaskMode::Fix,
+        state,
+        todos: Vec::new(),
+        commits: Vec::new(),
+        resumable: false,
+        prompt_count: 0,
+        summary: None,
+        diff_bytes: 0,
+        diff_preview: String::new(),
+        error: None,
+    }
+}
+
+#[test]
+fn snapshots_the_coding_agent_done_panel() {
+    let mut state = CodingAgentState::default();
+    state.task = "fix the test".to_owned();
+    state.jobs = vec![agent_job(
+        "agent-1",
+        AgentJobState::Done {
+            summary: "implemented".to_owned(),
+            commits: vec!["abc".to_owned()],
+        },
+    )];
+    state.selected = Some("agent-1".to_owned());
+    state.diff = Some("+added line\n".to_owned());
+    state.diff_for = Some("agent-1".to_owned());
+
+    let mut harness = Harness::builder().allow_missing_glyphs().build_ui_state(
+        |ui, state: &mut CodingAgentState| {
+            let _ = state.show(ui, true);
+        },
+        state,
+    );
+    harness.run();
+    snapshot_tree(&harness, "coding_agent_done");
+    assert!(harness.query_by_label("Agent").is_some());
+    assert!(harness.query_by_label("Diff").is_some());
+}
+
+#[test]
+fn coding_agent_question_card_and_todo_are_interactive() {
+    let mut job = agent_job(
+        "agent-2",
+        AgentJobState::AwaitingInput {
+            question: AgentQuestion {
+                id: "q1".to_owned(),
+                tool_call_id: "call".to_owned(),
+                prompt: "which option?".to_owned(),
+                options: vec![
+                    AgentOption {
+                        label: "safe".to_owned(),
+                        description: Some("recommended".to_owned()),
+                    },
+                    AgentOption {
+                        label: "fast".to_owned(),
+                        description: None,
+                    },
+                ],
+                allow_free_text: true,
+            },
+        },
+    );
+    job.todos = vec![
+        AgentTodo {
+            text: "write code".to_owned(),
+            status: AgentTodoStatus::Done,
+        },
+        AgentTodo {
+            text: "run tests".to_owned(),
+            status: AgentTodoStatus::InProgress,
+        },
+    ];
+    let mut state = CodingAgentState::default();
+    state.jobs = vec![job];
+    state.selected = Some("agent-2".to_owned());
+
+    let mut harness = Harness::builder().allow_missing_glyphs().build_ui_state(
+        |ui, (state, actions): &mut (CodingAgentState, Vec<CodingAgentAction>)| {
+            actions.extend(state.show(ui, true));
+        },
+        (state, Vec::new()),
+    );
+    harness.run();
+    snapshot_tree(&harness, "coding_agent_question");
+    assert!(harness.query_by_label("which option?").is_some());
+    assert!(harness.query_by_label("Todo").is_some());
+    harness.get_by_label("fast").click();
+    harness.run();
+    let actions = &harness.state().1;
+    assert!(actions.iter().any(|action| matches!(
+        action,
+        CodingAgentAction::Answer { answer, .. }
+            if answer.option.as_deref() == Some("fast")
+    )));
 }

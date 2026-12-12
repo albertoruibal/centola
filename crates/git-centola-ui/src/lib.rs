@@ -1,4 +1,5 @@
 mod app;
+pub mod coding_agent;
 mod dates;
 pub mod dialogs;
 pub mod host;

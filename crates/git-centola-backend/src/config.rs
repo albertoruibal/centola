@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 pub use git_centola_types::Theme;
 
 use git_centola_types::{
-    CommitRule, DiffView, ForgePreference, PublicAiSettings, PublicGitHub, PublicGitLab,
-    PublicProvider, PublicSettings, PublicUiSettings, ReviewRule, SettingsPatch,
+    AgentSettings, CommitRule, DiffView, ForgePreference, PublicAiSettings, PublicGitHub,
+    PublicGitLab, PublicProvider, PublicSettings, PublicUiSettings, ReviewRule, SettingsPatch,
 };
 
 use crate::paths::AppPaths;
@@ -20,6 +20,7 @@ pub struct Settings {
     pub ai: AiSettings,
     pub review: ReviewRule,
     pub commit: CommitRule,
+    pub agent: AgentSettings,
     pub gitlab: GitLabSettings,
     pub github: GitHubSettings,
     pub forge: ForgePreference,
@@ -324,6 +325,29 @@ impl Settings {
                 self.review.batch_by_file = batch_by_file;
             }
         }
+        if let Some(agent) = patch.agent {
+            if let Some(docker_image) = agent.docker_image {
+                self.agent.docker_image = docker_image;
+            }
+            if let Some(docker_network) = agent.docker_network {
+                self.agent.docker_network = docker_network;
+            }
+            if let Some(mount_git) = agent.mount_git_in_container {
+                self.agent.mount_git_in_container = mount_git;
+            }
+            if let Some(exec_timeout_ms) = agent.exec_timeout_ms {
+                self.agent.exec_timeout_ms = exec_timeout_ms;
+            }
+            if let Some(question_timeout_ms) = agent.question_timeout_ms {
+                self.agent.question_timeout_ms = question_timeout_ms;
+            }
+            if let Some(test_command) = agent.test_command {
+                self.agent.test_command = test_command;
+            }
+            if let Some(worktree_root) = agent.worktree_root {
+                self.agent.worktree_root = worktree_root;
+            }
+        }
         if let Some(commit) = patch.commit {
             if let Some(instructions) = commit.instructions {
                 self.commit.instructions = instructions;
@@ -404,6 +428,7 @@ impl Settings {
             },
             review: self.review.clone(),
             commit: self.commit.clone(),
+            agent: self.agent.clone(),
             gitlab: PublicGitLab {
                 base_url: self.gitlab.base_url.clone(),
                 has_token: !self.gitlab.token.is_empty() || gitlab_token.is_some(),

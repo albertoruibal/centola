@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use crate::agent::{AgentAnswer, AgentTaskMode};
 use crate::models::{ConflictFixKind, ConflictResolution, RebaseTodoItem, RepoId, ResetMode};
 use crate::review::{DiffRefs, ReviewChanges, ReviewComment};
 use crate::sessions::StoredSession;
@@ -401,6 +402,16 @@ pub enum Command {
         provider_id: Option<String>,
         rule: Option<ReviewRule>,
     },
+    StartAgentJob {
+        repo: RepoId,
+        mode: AgentTaskMode,
+        task: String,
+        base_ref: Option<String>,
+        provider_id: Option<String>,
+        network_allowed: Option<bool>,
+        mount_git: Option<bool>,
+        test_command: Option<String>,
+    },
     ReviewStatus {
         repo: RepoId,
         job_id: String,
@@ -431,6 +442,48 @@ pub enum Command {
     CancelReview {
         repo: RepoId,
         job_id: String,
+    },
+    AgentStatus {
+        repo: RepoId,
+        job_id: String,
+    },
+    AgentLog {
+        repo: RepoId,
+        job_id: String,
+        index: u32,
+    },
+    AgentDiff {
+        repo: RepoId,
+        job_id: String,
+    },
+    PauseAgent {
+        repo: RepoId,
+        job_id: String,
+    },
+    ResumeAgent {
+        repo: RepoId,
+        job_id: String,
+    },
+    AnswerAgentQuestion {
+        repo: RepoId,
+        job_id: String,
+        question_id: String,
+        answer: AgentAnswer,
+    },
+    CancelAgent {
+        repo: RepoId,
+        job_id: String,
+    },
+    DiscardAgent {
+        repo: RepoId,
+        job_id: String,
+    },
+    MergeAgentResult {
+        repo: RepoId,
+        job_id: String,
+    },
+    ListAgentSessions {
+        repo: RepoId,
     },
     ListReviewSessions {
         repo: RepoId,
@@ -557,6 +610,7 @@ pub enum CommandKind {
     StartReview,
     StartCommitReview,
     StartCompareReview,
+    StartAgentJob,
     ReviewStatus,
     ReviewLog,
     ExportReviewLog,
@@ -564,6 +618,16 @@ pub enum CommandKind {
     ResumeReview,
     ResumeReviewAtStep,
     CancelReview,
+    AgentStatus,
+    AgentLog,
+    AgentDiff,
+    PauseAgent,
+    ResumeAgent,
+    AnswerAgentQuestion,
+    CancelAgent,
+    DiscardAgent,
+    MergeAgentResult,
+    ListAgentSessions,
     ListReviewSessions,
     LoadReviewSession,
     SaveReviewSessionComments,
@@ -662,6 +726,7 @@ impl CommandKind {
         Self::StartReview,
         Self::StartCommitReview,
         Self::StartCompareReview,
+        Self::StartAgentJob,
         Self::ReviewStatus,
         Self::ReviewLog,
         Self::ExportReviewLog,
@@ -669,6 +734,16 @@ impl CommandKind {
         Self::ResumeReview,
         Self::ResumeReviewAtStep,
         Self::CancelReview,
+        Self::AgentStatus,
+        Self::AgentLog,
+        Self::AgentDiff,
+        Self::PauseAgent,
+        Self::ResumeAgent,
+        Self::AnswerAgentQuestion,
+        Self::CancelAgent,
+        Self::DiscardAgent,
+        Self::MergeAgentResult,
+        Self::ListAgentSessions,
         Self::ListReviewSessions,
         Self::LoadReviewSession,
         Self::SaveReviewSessionComments,
@@ -767,6 +842,7 @@ impl CommandKind {
             Self::StartReview => "start review",
             Self::StartCommitReview => "start commit review",
             Self::StartCompareReview => "start compare review",
+            Self::StartAgentJob => "start agent job",
             Self::ReviewStatus => "review status",
             Self::ReviewLog => "review log",
             Self::ExportReviewLog => "export review log",
@@ -774,6 +850,16 @@ impl CommandKind {
             Self::ResumeReview => "resume review",
             Self::ResumeReviewAtStep => "resume review at step",
             Self::CancelReview => "cancel review",
+            Self::AgentStatus => "agent status",
+            Self::AgentLog => "agent log",
+            Self::AgentDiff => "agent diff",
+            Self::PauseAgent => "pause agent",
+            Self::ResumeAgent => "resume agent",
+            Self::AnswerAgentQuestion => "answer agent question",
+            Self::CancelAgent => "cancel agent",
+            Self::DiscardAgent => "discard agent",
+            Self::MergeAgentResult => "merge agent result",
+            Self::ListAgentSessions => "list agent sessions",
             Self::ListReviewSessions => "list review sessions",
             Self::LoadReviewSession => "load review session",
             Self::SaveReviewSessionComments => "save review session comments",
@@ -840,10 +926,17 @@ impl CommandKind {
                 | Self::StartReview
                 | Self::StartCommitReview
                 | Self::StartCompareReview
+                | Self::StartAgentJob
                 | Self::PauseReview
                 | Self::ResumeReview
                 | Self::ResumeReviewAtStep
                 | Self::CancelReview
+                | Self::PauseAgent
+                | Self::ResumeAgent
+                | Self::AnswerAgentQuestion
+                | Self::CancelAgent
+                | Self::DiscardAgent
+                | Self::MergeAgentResult
                 | Self::ExportReviewLog
                 | Self::SaveReviewSessionComments
                 | Self::DeleteReviewSession
@@ -943,6 +1036,7 @@ impl Command {
             Self::StartReview { .. } => CommandKind::StartReview,
             Self::StartCommitReview { .. } => CommandKind::StartCommitReview,
             Self::StartCompareReview { .. } => CommandKind::StartCompareReview,
+            Self::StartAgentJob { .. } => CommandKind::StartAgentJob,
             Self::ReviewStatus { .. } => CommandKind::ReviewStatus,
             Self::ReviewLog { .. } => CommandKind::ReviewLog,
             Self::ExportReviewLog { .. } => CommandKind::ExportReviewLog,
@@ -950,6 +1044,16 @@ impl Command {
             Self::ResumeReview { .. } => CommandKind::ResumeReview,
             Self::ResumeReviewAtStep { .. } => CommandKind::ResumeReviewAtStep,
             Self::CancelReview { .. } => CommandKind::CancelReview,
+            Self::AgentStatus { .. } => CommandKind::AgentStatus,
+            Self::AgentLog { .. } => CommandKind::AgentLog,
+            Self::AgentDiff { .. } => CommandKind::AgentDiff,
+            Self::PauseAgent { .. } => CommandKind::PauseAgent,
+            Self::ResumeAgent { .. } => CommandKind::ResumeAgent,
+            Self::AnswerAgentQuestion { .. } => CommandKind::AnswerAgentQuestion,
+            Self::CancelAgent { .. } => CommandKind::CancelAgent,
+            Self::DiscardAgent { .. } => CommandKind::DiscardAgent,
+            Self::MergeAgentResult { .. } => CommandKind::MergeAgentResult,
+            Self::ListAgentSessions { .. } => CommandKind::ListAgentSessions,
             Self::ListReviewSessions { .. } => CommandKind::ListReviewSessions,
             Self::LoadReviewSession { .. } => CommandKind::LoadReviewSession,
             Self::SaveReviewSessionComments { .. } => CommandKind::SaveReviewSessionComments,

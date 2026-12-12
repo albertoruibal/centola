@@ -1,8 +1,13 @@
 pub mod activity;
+pub mod agent_docker;
+pub mod agent_jobs;
+pub mod agent_tools;
+pub mod agent_workspace;
 pub mod ai;
 pub mod config;
 pub mod conflict_fix;
 pub mod dispatcher;
+pub mod engine;
 pub mod error;
 pub mod exec;
 pub mod forge;

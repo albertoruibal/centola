@@ -43,6 +43,15 @@ expression: settings
       "include_history": true,
       "max_diff_chars": 12000
     },
+    "agent": {
+      "docker_image": "rust:1-slim",
+      "docker_network": false,
+      "mount_git_in_container": false,
+      "exec_timeout_ms": 120000,
+      "question_timeout_ms": 0,
+      "test_command": null,
+      "worktree_root": null
+    },
     "gitlab": {
       "base_url": "https://gitlab.com",
       "has_token": true

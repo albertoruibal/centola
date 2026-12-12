@@ -14,6 +14,7 @@ use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
+use crate::coding_agent::CodingAgentAction;
 use crate::dates;
 use crate::dialogs::{
     ConfirmIntent, DialogAction, Dialogs, NameMode, PromptIntent, WorktreeInputIntent,
@@ -344,6 +345,9 @@ enum PendingTarget {
         panel: ReviewPanelTab,
         show_hidden_comments: bool,
         active: bool,
+    },
+    CodingAgent {
+        tab: usize,
     },
     Push {
         remote: String,
@@ -845,6 +849,12 @@ impl CentolaApp {
                     self.agent.sessions[index].status = message.to_owned();
                 }
             }
+            PendingTarget::CodingAgent { tab } => {
+                if let Some(tab) = self.workspace.tabs_mut().get_mut(tab) {
+                    tab.coding_agent.status = message.to_owned();
+                    tab.coding_agent.starting = false;
+                }
+            }
             _ => {}
         }
     }
@@ -858,6 +868,13 @@ impl CentolaApp {
         };
         use git_centola_types::CommandResult as R;
         let target = pending.and_then(|pending| pending.target);
+
+        if let Some(PendingTarget::CodingAgent { tab }) = target.as_ref()
+            && let Some(tab) = self.workspace.tabs_mut().get_mut(*tab)
+            && tab.coding_agent.apply_result(result)
+        {
+            return;
+        }
 
         if let R::ReviewStatus { job } | R::ReviewResumed { job } = result {
             if let Some(index) = self.agent.session_index(&job.id) {
@@ -2144,6 +2161,20 @@ impl CentolaApp {
                                 set_upstream: false,
                                 force_with_lease: true,
                             });
+                        }
+                        ConfirmIntent::MergeAgent { tab, job_id } => {
+                            if let Some(repo) = self
+                                .workspace
+                                .tabs()
+                                .get(tab)
+                                .and_then(|tab| tab.repo.as_ref())
+                                .map(|repo| repo.id)
+                            {
+                                self.send_with(
+                                    Command::MergeAgentResult { repo, job_id },
+                                    Some(PendingTarget::CodingAgent { tab }),
+                                );
+                            }
                         }
                         ConfirmIntent::Generic => {}
                     }
@@ -3968,6 +3999,91 @@ impl CentolaApp {
         }
     }
 
+    fn agent_panel(&mut self, ui: &mut egui::Ui, tab_index: usize) {
+        let repo = self
+            .workspace
+            .tabs()
+            .get(tab_index)
+            .and_then(|tab| tab.repo.as_ref())
+            .map(|repo| repo.id);
+        let mut state = std::mem::take(&mut self.workspace.tabs_mut()[tab_index].coding_agent);
+        let actions = state.show(ui, self.ai_available);
+        let needs_load = repo.is_some() && self.ai_available && !state.loaded;
+        if needs_load {
+            state.loaded = true;
+        }
+        self.workspace.tabs_mut()[tab_index].coding_agent = state;
+        let Some(repo) = repo else {
+            if let Some(tab) = self.workspace.tabs_mut().get_mut(tab_index) {
+                tab.coding_agent.status = "Open the repository first".to_owned();
+            }
+            return;
+        };
+        if needs_load {
+            self.send_with(
+                Command::ListAgentSessions { repo },
+                Some(PendingTarget::CodingAgent { tab: tab_index }),
+            );
+        }
+        for action in actions {
+            let command = match action {
+                CodingAgentAction::Start { mode, task } => Command::StartAgentJob {
+                    repo,
+                    mode,
+                    task,
+                    base_ref: None,
+                    provider_id: None,
+                    network_allowed: None,
+                    mount_git: None,
+                    test_command: None,
+                },
+                CodingAgentAction::Load => Command::ListAgentSessions { repo },
+                CodingAgentAction::Poll(job_id) => Command::AgentStatus { repo, job_id },
+                CodingAgentAction::LoadLog { job_id, index } => Command::AgentLog {
+                    repo,
+                    job_id,
+                    index,
+                },
+                CodingAgentAction::LoadDiff(job_id) => Command::AgentDiff { repo, job_id },
+                CodingAgentAction::Pause(job_id) => Command::PauseAgent { repo, job_id },
+                CodingAgentAction::Resume(job_id) => Command::ResumeAgent { repo, job_id },
+                CodingAgentAction::Cancel(job_id) => Command::CancelAgent { repo, job_id },
+                CodingAgentAction::Discard(job_id) => Command::DiscardAgent { repo, job_id },
+                CodingAgentAction::Merge(job_id) => {
+                    self.dialogs.confirm.ask(
+                        "Merge agent result",
+                        format!(
+                            "Fast-forward the current branch to the agent branch for {job_id}?"
+                        ),
+                        "Merge",
+                        false,
+                        Some(
+                            "The agent worktree and scratch branch are removed after a successful \
+                             ff-only merge."
+                                .to_owned(),
+                        ),
+                        ConfirmIntent::MergeAgent {
+                            tab: tab_index,
+                            job_id,
+                        },
+                    );
+                    continue;
+                }
+                CodingAgentAction::Answer {
+                    job_id,
+                    question_id,
+                    answer,
+                } => Command::AnswerAgentQuestion {
+                    repo,
+                    job_id,
+                    question_id,
+                    answer,
+                },
+            };
+            self.send_with(command, Some(PendingTarget::CodingAgent { tab: tab_index }));
+        }
+    }
+
     fn handle_agent_response(&mut self, ctx: &egui::Context, response: AgentWindowResponse) {
         let active_repo = self.repo_id();
         let sessions_repo = response.sessions_repo.or(active_repo);
@@ -4625,6 +4741,7 @@ impl TabViewer for RepoDockViewer<'_> {
             PanelKind::Stashes => self.app.stashes_panel(ui),
             PanelKind::Operations => self.app.operations_panel(ui),
             PanelKind::Terminal => self.app.terminal_panel(ui, self.tab_index),
+            PanelKind::Agent => self.app.agent_panel(ui, self.tab_index),
             PanelKind::MergeRequests => self.app.merge_requests_panel(ui, self.tab_index),
         }
     }

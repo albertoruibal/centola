@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use crate::agent::{AgentJob, AgentPromptStep};
 use crate::commands::{CommandKind, RequestId};
 use crate::models::{
     ActivitySnapshot, Commit, GitError, RefInfo, RepoId, RepoInfo, RepoStatus, StashEntry,
@@ -107,6 +108,17 @@ pub enum ResultKind {
     ReviewSessionDeleted,
     ReviewPosted,
     ReviewFileContents,
+    AgentStarted,
+    AgentStatus,
+    AgentLog,
+    AgentDiff,
+    AgentPaused,
+    AgentResumed,
+    AgentAnswered,
+    AgentCancelled,
+    AgentDiscarded,
+    AgentMerged,
+    AgentSessions,
     Cancel,
     Activity,
     Shutdown,
@@ -209,6 +221,17 @@ impl ResultKind {
         Self::ReviewSessionDeleted,
         Self::ReviewPosted,
         Self::ReviewFileContents,
+        Self::AgentStarted,
+        Self::AgentStatus,
+        Self::AgentLog,
+        Self::AgentDiff,
+        Self::AgentPaused,
+        Self::AgentResumed,
+        Self::AgentAnswered,
+        Self::AgentCancelled,
+        Self::AgentDiscarded,
+        Self::AgentMerged,
+        Self::AgentSessions,
         Self::Cancel,
         Self::Activity,
         Self::Shutdown,
@@ -513,6 +536,39 @@ pub enum CommandResult {
     ReviewFileContents {
         contents: crate::models::FileContents,
     },
+    AgentStarted {
+        job: AgentJob,
+    },
+    AgentStatus {
+        job: AgentJob,
+    },
+    AgentLog {
+        prompt: AgentPromptStep,
+    },
+    AgentDiff {
+        patch: String,
+    },
+    AgentPaused {
+        paused: bool,
+    },
+    AgentResumed {
+        job: AgentJob,
+    },
+    AgentAnswered {
+        answered: bool,
+    },
+    AgentCancelled {
+        cancelled: bool,
+    },
+    AgentDiscarded {
+        discarded: bool,
+    },
+    AgentMerged {
+        merged: bool,
+    },
+    AgentSessions {
+        sessions: Vec<AgentJob>,
+    },
     Activity {
         activity: ActivitySnapshot,
     },
@@ -617,6 +673,17 @@ impl CommandResult {
             Self::ReviewSessionDeleted { .. } => ResultKind::ReviewSessionDeleted,
             Self::ReviewPosted { .. } => ResultKind::ReviewPosted,
             Self::ReviewFileContents { .. } => ResultKind::ReviewFileContents,
+            Self::AgentStarted { .. } => ResultKind::AgentStarted,
+            Self::AgentStatus { .. } => ResultKind::AgentStatus,
+            Self::AgentLog { .. } => ResultKind::AgentLog,
+            Self::AgentDiff { .. } => ResultKind::AgentDiff,
+            Self::AgentPaused { .. } => ResultKind::AgentPaused,
+            Self::AgentResumed { .. } => ResultKind::AgentResumed,
+            Self::AgentAnswered { .. } => ResultKind::AgentAnswered,
+            Self::AgentCancelled { .. } => ResultKind::AgentCancelled,
+            Self::AgentDiscarded { .. } => ResultKind::AgentDiscarded,
+            Self::AgentMerged { .. } => ResultKind::AgentMerged,
+            Self::AgentSessions { .. } => ResultKind::AgentSessions,
             Self::Activity { .. } => ResultKind::Activity,
             Self::Shutdown => ResultKind::Shutdown,
         }
@@ -711,6 +778,7 @@ impl CommandKind {
             Self::StartReview => ResultKind::ReviewStarted,
             Self::StartCommitReview => ResultKind::ReviewStartedWithChanges,
             Self::StartCompareReview => ResultKind::ReviewStartedWithChanges,
+            Self::StartAgentJob => ResultKind::AgentStarted,
             Self::ReviewStatus => ResultKind::ReviewStatus,
             Self::ReviewLog => ResultKind::ReviewLog,
             Self::ExportReviewLog => ResultKind::ReviewLogExported,
@@ -718,6 +786,16 @@ impl CommandKind {
             Self::ResumeReview => ResultKind::ReviewResumed,
             Self::ResumeReviewAtStep => ResultKind::ReviewResumed,
             Self::CancelReview => ResultKind::ReviewCancelled,
+            Self::AgentStatus => ResultKind::AgentStatus,
+            Self::AgentLog => ResultKind::AgentLog,
+            Self::AgentDiff => ResultKind::AgentDiff,
+            Self::PauseAgent => ResultKind::AgentPaused,
+            Self::ResumeAgent => ResultKind::AgentResumed,
+            Self::AnswerAgentQuestion => ResultKind::AgentAnswered,
+            Self::CancelAgent => ResultKind::AgentCancelled,
+            Self::DiscardAgent => ResultKind::AgentDiscarded,
+            Self::MergeAgentResult => ResultKind::AgentMerged,
+            Self::ListAgentSessions => ResultKind::AgentSessions,
             Self::ListReviewSessions => ResultKind::ReviewSessions,
             Self::LoadReviewSession => ResultKind::ReviewSessionLoaded,
             Self::SaveReviewSessionComments => ResultKind::ReviewSessionSaved,
@@ -1239,6 +1317,59 @@ mod tests {
                 path: "README.md".to_owned(),
                 old_path: None,
             },
+            Command::StartAgentJob {
+                repo: RepoId(1),
+                mode: crate::agent::AgentTaskMode::Fix,
+                task: "fix it".to_owned(),
+                base_ref: None,
+                provider_id: None,
+                network_allowed: None,
+                mount_git: None,
+                test_command: None,
+            },
+            Command::AgentStatus {
+                repo: RepoId(1),
+                job_id: "agent".to_owned(),
+            },
+            Command::AgentLog {
+                repo: RepoId(1),
+                job_id: "agent".to_owned(),
+                index: 0,
+            },
+            Command::AgentDiff {
+                repo: RepoId(1),
+                job_id: "agent".to_owned(),
+            },
+            Command::PauseAgent {
+                repo: RepoId(1),
+                job_id: "agent".to_owned(),
+            },
+            Command::ResumeAgent {
+                repo: RepoId(1),
+                job_id: "agent".to_owned(),
+            },
+            Command::AnswerAgentQuestion {
+                repo: RepoId(1),
+                job_id: "agent".to_owned(),
+                question_id: "q1".to_owned(),
+                answer: crate::agent::AgentAnswer {
+                    option: Some("a".to_owned()),
+                    free_text: None,
+                },
+            },
+            Command::CancelAgent {
+                repo: RepoId(1),
+                job_id: "agent".to_owned(),
+            },
+            Command::DiscardAgent {
+                repo: RepoId(1),
+                job_id: "agent".to_owned(),
+            },
+            Command::MergeAgentResult {
+                repo: RepoId(1),
+                job_id: "agent".to_owned(),
+            },
+            Command::ListAgentSessions { repo: RepoId(1) },
             Command::Activity,
             Command::Cancel {
                 request_id: RequestId(1),
@@ -1375,6 +1506,17 @@ mod tests {
             Command::DeleteReviewSession { .. } => ResultKind::ReviewSessionDeleted,
             Command::PostReviewComments { .. } => ResultKind::ReviewPosted,
             Command::ReviewFileContents { .. } => ResultKind::ReviewFileContents,
+            Command::StartAgentJob { .. } => ResultKind::AgentStarted,
+            Command::AgentStatus { .. } => ResultKind::AgentStatus,
+            Command::AgentLog { .. } => ResultKind::AgentLog,
+            Command::AgentDiff { .. } => ResultKind::AgentDiff,
+            Command::PauseAgent { .. } => ResultKind::AgentPaused,
+            Command::ResumeAgent { .. } => ResultKind::AgentResumed,
+            Command::AnswerAgentQuestion { .. } => ResultKind::AgentAnswered,
+            Command::CancelAgent { .. } => ResultKind::AgentCancelled,
+            Command::DiscardAgent { .. } => ResultKind::AgentDiscarded,
+            Command::MergeAgentResult { .. } => ResultKind::AgentMerged,
+            Command::ListAgentSessions { .. } => ResultKind::AgentSessions,
             Command::Cancel { .. } => ResultKind::Cancel,
             Command::Activity => ResultKind::Activity,
             Command::Shutdown => ResultKind::Shutdown,

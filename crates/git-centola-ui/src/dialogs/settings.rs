@@ -1,9 +1,11 @@
+use std::path::PathBuf;
+
 use eframe::egui;
 use git_centola_backend::Theme;
 use git_centola_types::{
-    AiModelInfo, AiSettingsPatch, CommitRule, CommitRulePatch, DiffView, ForgeInfo, ForgeKind,
-    ForgePreference, GitHubPatch, GitLabPatch, ProviderPatch, PublicProvider, PublicSettings,
-    ReviewRule, ReviewRulePatch, ReviewSeverity, SettingsPatch, UiSettingsPatch,
+    AgentSettingsPatch, AiModelInfo, AiSettingsPatch, CommitRule, CommitRulePatch, DiffView,
+    ForgeInfo, ForgeKind, ForgePreference, GitHubPatch, GitLabPatch, ProviderPatch, PublicProvider,
+    PublicSettings, ReviewRule, ReviewRulePatch, ReviewSeverity, SettingsPatch, UiSettingsPatch,
 };
 
 use super::{DialogAction, header};
@@ -142,6 +144,13 @@ pub struct SettingsDialog {
     pub commit_instructions: String,
     pub include_history: bool,
     pub max_diff_chars: u32,
+    pub agent_docker_image: String,
+    pub agent_docker_network: bool,
+    pub agent_mount_git: bool,
+    pub agent_exec_timeout_ms: u64,
+    pub agent_question_timeout_ms: u64,
+    pub agent_test_command: String,
+    pub agent_worktree_root: String,
     pub gitlab_base_url: String,
     pub gitlab_token: String,
     pub gitlab_has_token: bool,
@@ -192,6 +201,18 @@ impl SettingsDialog {
         self.commit_instructions = commit.instructions;
         self.include_history = commit.include_history;
         self.max_diff_chars = commit.max_diff_chars;
+        self.agent_docker_image = settings.agent.docker_image;
+        self.agent_docker_network = settings.agent.docker_network;
+        self.agent_mount_git = settings.agent.mount_git_in_container;
+        self.agent_exec_timeout_ms = settings.agent.exec_timeout_ms;
+        self.agent_question_timeout_ms = settings.agent.question_timeout_ms;
+        self.agent_test_command = settings.agent.test_command.clone().unwrap_or_default();
+        self.agent_worktree_root = settings
+            .agent
+            .worktree_root
+            .as_ref()
+            .map(|path| path.display().to_string())
+            .unwrap_or_default();
         self.gitlab_base_url = settings.gitlab.base_url;
         self.gitlab_has_token = settings.gitlab.has_token;
         self.gitlab_token.clear();
@@ -294,6 +315,21 @@ impl SettingsDialog {
                 instructions: Some(self.commit_instructions.clone()),
                 include_history: Some(self.include_history),
                 max_diff_chars: Some(self.max_diff_chars),
+            }),
+            agent: Some(AgentSettingsPatch {
+                docker_image: Some(self.agent_docker_image.clone()),
+                docker_network: Some(self.agent_docker_network),
+                mount_git_in_container: Some(self.agent_mount_git),
+                exec_timeout_ms: Some(self.agent_exec_timeout_ms),
+                question_timeout_ms: Some(self.agent_question_timeout_ms),
+                test_command: Some(
+                    (!self.agent_test_command.trim().is_empty())
+                        .then(|| self.agent_test_command.trim().to_owned()),
+                ),
+                worktree_root: Some(
+                    (!self.agent_worktree_root.trim().is_empty())
+                        .then(|| PathBuf::from(self.agent_worktree_root.trim())),
+                ),
             }),
             gitlab: Some(GitLabPatch {
                 base_url: Some(self.gitlab_base_url.clone()),
@@ -602,6 +638,77 @@ impl SettingsDialog {
                 provider_id: Some(provider_id),
             });
         }
+
+        ui.add_space(8.0);
+        ui.separator();
+        ui.heading("Agent");
+        hint(
+            ui,
+            "The coding agent edits a scratch git worktree and runs shell commands in a Docker \
+             container. Changes stay on a separate branch until you review and merge them.",
+        );
+        field_row(ui, "Docker image", |ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut self.agent_docker_image)
+                    .hint_text("rust:1-slim")
+                    .desired_width(FIELD_WIDTH),
+            );
+        });
+        hint(
+            ui,
+            "Image for the agent's shell. It must provide bash and timeout (e.g. rust:1-slim). The \
+             first run may pull it.",
+        );
+        toggle_row(
+            ui,
+            "Allow network in the agent container",
+            &mut self.agent_docker_network,
+        );
+        hint(
+            ui,
+            "Off by default. Enable when the task needs to fetch dependencies; the model can then \
+             reach the network.",
+        );
+        toggle_row(ui, "Mount .git read-only", &mut self.agent_mount_git);
+        hint(
+            ui,
+            "Lets bash run read-only git commands. This exposes .git/config (which may contain \
+             tokens) to the container. Off by default.",
+        );
+        field_row(ui, "Shell timeout (seconds)", |ui| {
+            ui.add(egui::DragValue::new(&mut self.agent_exec_timeout_ms).range(1..=3600));
+        });
+        field_row(ui, "Question timeout (seconds)", |ui| {
+            ui.add(egui::DragValue::new(&mut self.agent_question_timeout_ms).range(0..=86_400));
+        });
+        hint(
+            ui,
+            "How long the agent waits for an answer. 0 waits indefinitely.",
+        );
+        field_row(ui, "Test command", |ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut self.agent_test_command)
+                    .hint_text("cargo test")
+                    .desired_width(FIELD_WIDTH),
+            );
+        });
+        hint(
+            ui,
+            "Optional hint for Feature/Tests modes, e.g. cargo test. The agent still runs it \
+             through bash, so the network policy applies.",
+        );
+        field_row(ui, "Worktree root", |ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut self.agent_worktree_root)
+                    .hint_text("System temp dir")
+                    .desired_width(FIELD_WIDTH),
+            );
+        });
+        hint(
+            ui,
+            "Parent directory for scratch worktrees. Leave empty for the system temp dir; choose a \
+             persistent, shared path if /tmp is cleaned or not visible to Docker.",
+        );
 
         hint(
             ui,

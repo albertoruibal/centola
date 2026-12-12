@@ -1,0 +1,167 @@
+use serde::{Deserialize, Serialize};
+
+/// UI-facing agent types live here (like `types/review.rs`) so the UI and the
+/// dispatcher can use them; the backend-only checkpoint stays in
+/// `agent_jobs.rs` because it contains `ChatMessage`.
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentTaskMode {
+    #[default]
+    Fix,
+    Feature,
+    Tests,
+    Refactor,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentTodoStatus {
+    Pending,
+    InProgress,
+    Done,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentTodo {
+    pub text: String,
+    pub status: AgentTodoStatus,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentOption {
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentQuestion {
+    pub id: String,
+    pub tool_call_id: String,
+    pub prompt: String,
+    pub options: Vec<AgentOption>,
+    #[serde(default = "default_true")]
+    pub allow_free_text: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentAnswer {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub option: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub free_text: Option<String>,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AgentJobState {
+    Running,
+    AwaitingInput {
+        question: AgentQuestion,
+    },
+    Done {
+        summary: String,
+        commits: Vec<String>,
+    },
+    Paused {
+        reason: String,
+        commits: Vec<String>,
+    },
+    Cancelled {
+        commits: Vec<String>,
+    },
+    Failed {
+        error: String,
+    },
+}
+
+impl AgentJobState {
+    /// Wire/session state name (`running`, `paused`, ...). `AwaitingInput`
+    /// maps to its own wire state; `Failed` maps to the existing `error`.
+    pub fn as_wire(&self) -> &'static str {
+        match self {
+            Self::Running => "running",
+            Self::AwaitingInput { .. } => "awaiting_input",
+            Self::Done { .. } => "done",
+            Self::Paused { .. } => "paused",
+            Self::Cancelled { .. } => "cancelled",
+            Self::Failed { .. } => "error",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentJob {
+    pub id: String,
+    pub mode: AgentTaskMode,
+    pub state: AgentJobState,
+    #[serde(default)]
+    pub todos: Vec<AgentTodo>,
+    #[serde(default)]
+    pub commits: Vec<String>,
+    pub resumable: bool,
+    #[serde(default)]
+    pub prompt_count: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    pub diff_bytes: u64,
+    pub diff_preview: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// Mirrors `ReviewPromptStep` so the existing prompt journal and model-log
+/// widget can be reused for agent sessions.
+pub type AgentPromptStep = crate::review::ReviewPromptStep;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wire_states_cover_every_variant() {
+        assert_eq!(AgentJobState::Running.as_wire(), "running");
+        assert_eq!(
+            AgentJobState::AwaitingInput {
+                question: AgentQuestion {
+                    id: "q".to_owned(),
+                    tool_call_id: "call".to_owned(),
+                    prompt: "?".to_owned(),
+                    options: Vec::new(),
+                    allow_free_text: true,
+                }
+            }
+            .as_wire(),
+            "awaiting_input"
+        );
+        assert_eq!(
+            AgentJobState::Failed {
+                error: "boom".to_owned()
+            }
+            .as_wire(),
+            "error"
+        );
+    }
+
+    #[test]
+    fn question_defaults_allow_free_text() {
+        let question: AgentQuestion = serde_json::from_value(serde_json::json!({
+            "id": "q",
+            "toolCallId": "call",
+            "prompt": "pick",
+            "options": [{ "label": "a" }]
+        }))
+        .expect("deserialize");
+        assert!(question.allow_free_text);
+    }
+}

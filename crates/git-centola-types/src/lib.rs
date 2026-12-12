@@ -1,3 +1,4 @@
+pub mod agent;
 pub mod commands;
 pub mod events;
 pub mod models;
@@ -5,6 +6,10 @@ pub mod review;
 pub mod sessions;
 pub mod settings;
 
+pub use agent::{
+    AgentAnswer, AgentJob, AgentJobState, AgentOption, AgentPromptStep, AgentQuestion,
+    AgentTaskMode, AgentTodo, AgentTodoStatus,
+};
 pub use commands::{Command, CommandEnvelope, CommandKind, RequestId};
 pub use events::{CommandResult, ErrorPayload, Event, LogLevel, ResultKind};
 pub use models::{
@@ -22,8 +27,9 @@ pub use review::{
 };
 pub use sessions::{SessionState, StoredSession};
 pub use settings::{
-    AiModelInfo, AiSettingsPatch, CommitRule, CommitRulePatch, DiffView, ForgeInfo, ForgeKind,
-    ForgePreference, GitHubPatch, GitLabPatch, ProviderPatch, PublicAiSettings, PublicGitHub,
-    PublicGitLab, PublicProvider, PublicSettings, PublicUiSettings, ReviewRule, ReviewRulePatch,
-    ReviewSeverity, SettingsPatch, Theme, UiSettingsPatch,
+    AgentSettings, AgentSettingsPatch, AiModelInfo, AiSettingsPatch, CommitRule, CommitRulePatch,
+    DiffView, ForgeInfo, ForgeKind, ForgePreference, GitHubPatch, GitLabPatch, ProviderPatch,
+    PublicAgentSettings, PublicAiSettings, PublicGitHub, PublicGitLab, PublicProvider,
+    PublicSettings, PublicUiSettings, ReviewRule, ReviewRulePatch, ReviewSeverity, SettingsPatch,
+    Theme, UiSettingsPatch,
 };

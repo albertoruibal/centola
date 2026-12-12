@@ -8,6 +8,7 @@ use serde_json::{Map, Value};
 pub enum SessionState {
     Running,
     Paused,
+    AwaitingInput,
     Done,
     Error,
     Cancelled,
@@ -18,6 +19,7 @@ impl SessionState {
         match self {
             Self::Running => "running",
             Self::Paused => "paused",
+            Self::AwaitingInput => "awaiting_input",
             Self::Done => "done",
             Self::Error => "error",
             Self::Cancelled => "cancelled",
@@ -28,6 +30,7 @@ impl SessionState {
         match value {
             "running" => Some(Self::Running),
             "paused" => Some(Self::Paused),
+            "awaiting_input" => Some(Self::AwaitingInput),
             "done" => Some(Self::Done),
             "error" => Some(Self::Error),
             "cancelled" => Some(Self::Cancelled),

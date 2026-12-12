@@ -28,6 +28,10 @@ pub enum ConfirmIntent {
         remote: String,
         branch: String,
     },
+    MergeAgent {
+        tab: usize,
+        job_id: String,
+    },
     Generic,
 }
 

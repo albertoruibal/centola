@@ -11,6 +11,20 @@ const AI_REQUEST_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 #[cfg(test)]
 const AI_REQUEST_TIMEOUT: Duration = Duration::from_secs(2);
 
+#[cfg(test)]
+fn ai_request_timeout() -> Duration {
+    std::env::var("CENTOLA_AI_REQUEST_TIMEOUT_MS")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .map(Duration::from_millis)
+        .unwrap_or(AI_REQUEST_TIMEOUT)
+}
+
+#[cfg(not(test))]
+fn ai_request_timeout() -> Duration {
+    AI_REQUEST_TIMEOUT
+}
+
 fn build(timeout: Duration, follow_redirects: bool) -> Result<reqwest::Client, BackendError> {
     let redirect = if follow_redirects {
         reqwest::redirect::Policy::limited(10)
@@ -42,7 +56,7 @@ pub(crate) fn ai_client() -> Result<reqwest::Client, BackendError> {
     if let Some(client) = CLIENT.get() {
         return Ok(client.clone());
     }
-    let client = build(AI_REQUEST_TIMEOUT, true)?;
+    let client = build(ai_request_timeout(), true)?;
     Ok(CLIENT.get_or_init(|| client).clone())
 }
 
