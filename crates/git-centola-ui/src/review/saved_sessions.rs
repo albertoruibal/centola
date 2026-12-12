@@ -6,7 +6,8 @@ pub(super) struct SavedSessionColumns {
     title: f32,
     state: f32,
     detail: f32,
-    stat: f32,
+    comments: f32,
+    steps: f32,
     time: f32,
     updated: f32,
     actions: f32,
@@ -14,8 +15,8 @@ pub(super) struct SavedSessionColumns {
 
 impl SavedSessionColumns {
     fn for_width(width: f32) -> Self {
-        let spacing = TABLE_SPACING * 8.0;
-        let fixed = [74.0, 110.0, 64.0, 92.0, 76.0, 80.0, 132.0, 132.0];
+        let spacing = TABLE_SPACING * 9.0;
+        let fixed = [74.0, 110.0, 64.0, 92.0, 80.0, 64.0, 80.0, 132.0, 132.0];
         let fixed_width: f32 = fixed.iter().sum();
         let title_min = 80.0;
         let available = width.max(0.0);
@@ -27,10 +28,11 @@ impl SavedSessionColumns {
             title,
             state: fixed[2] * scale,
             detail: fixed[3] * scale,
-            stat: fixed[4] * scale,
-            time: fixed[5] * scale,
-            updated: fixed[6] * scale,
-            actions: fixed[7] * scale,
+            comments: fixed[4] * scale,
+            steps: fixed[5] * scale,
+            time: fixed[6] * scale,
+            updated: fixed[7] * scale,
+            actions: fixed[8] * scale,
         }
     }
 }
@@ -166,7 +168,8 @@ pub(super) fn saved_sessions_header(ui: &mut egui::Ui, columns: &SavedSessionCol
             ("Title", columns.title),
             ("State", columns.state),
             ("Review / Agent", columns.detail),
-            ("Comments / Steps", columns.stat),
+            ("Comments", columns.comments),
+            ("Steps", columns.steps),
             ("Time", columns.time),
             ("Updated", columns.updated),
         ] {
@@ -291,9 +294,15 @@ pub(super) fn show_saved_sessions_dialog(
                                 );
                                 table_cell(
                                     row,
-                                    columns.stat,
+                                    columns.comments,
                                     row_height,
-                                    egui::RichText::new(stat_label(session)),
+                                    egui::RichText::new(comment_label(session)),
+                                );
+                                table_cell(
+                                    row,
+                                    columns.steps,
+                                    row_height,
+                                    egui::RichText::new(step_label(session)),
                                 );
                                 table_cell(
                                     row,
@@ -400,12 +409,25 @@ fn detail_label(session: &SessionSummary) -> String {
     }
 }
 
-fn stat_label(session: &SessionSummary) -> String {
+/// Review runs report comments; agent runs never do, so their Comments cell
+/// stays empty instead of borrowing the review count or showing a step count
+/// under a comment heading.
+fn comment_label(session: &SessionSummary) -> String {
     match session.kind {
         SessionKind::Review => session
             .review
             .as_ref()
             .map_or_else(|| "—".to_owned(), |review| review.comment_count.to_string()),
+        SessionKind::Agent => "—".to_owned(),
+    }
+}
+
+/// Agent runs report model steps; a review has batches/steps too, but the
+/// saved list reserves this cell for the coding-agent harness so the two
+/// session kinds never share a misleading count.
+fn step_label(session: &SessionSummary) -> String {
+    match session.kind {
+        SessionKind::Review => "—".to_owned(),
         SessionKind::Agent => session
             .agent
             .as_ref()
@@ -431,5 +453,70 @@ fn time_label(session: &SessionSummary) -> String {
                 (!time.is_empty()).then_some(time)
             })
             .unwrap_or_else(|| "—".to_owned()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn agent_session(prompt_count: u32) -> SessionSummary {
+        serde_json::from_value(serde_json::json!({
+            "id": "agent-1",
+            "kind": "agent",
+            "title": "Fix the flaky test",
+            "state": "done",
+            "updatedAt": 1,
+            "agent": {
+                "id": "agent-1",
+                "mode": "fix",
+                "state": { "done": { "summary": "fixed", "commits": [] } },
+                "resumable": false,
+                "promptCount": prompt_count,
+                "diffBytes": 0,
+                "diffPreview": ""
+            }
+        }))
+        .expect("agent summary")
+    }
+
+    fn review_session(comment_count: u32) -> SessionSummary {
+        serde_json::from_value(serde_json::json!({
+            "id": "rev-1",
+            "kind": "review",
+            "title": "A review",
+            "state": "done",
+            "updatedAt": 1,
+            "review": {
+                "id": "rev-1",
+                "iid": 7,
+                "title": "A review",
+                "state": "done",
+                "updatedAt": 1,
+                "providerId": null,
+                "commentCount": comment_count,
+                "batchIndex": 1,
+                "batchTotal": 1,
+                "llmDurationMs": 0,
+                "forge": "gitlab",
+                "commit": null,
+                "compare": null
+            }
+        }))
+        .expect("review summary")
+    }
+
+    #[test]
+    fn agent_rows_show_steps_but_no_comments() {
+        let session = agent_session(4);
+        assert_eq!(comment_label(&session), "—");
+        assert_eq!(step_label(&session), "4");
+    }
+
+    #[test]
+    fn review_rows_show_comments_but_no_steps() {
+        let session = review_session(3);
+        assert_eq!(comment_label(&session), "3");
+        assert_eq!(step_label(&session), "—");
     }
 }
