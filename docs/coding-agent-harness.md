@@ -778,17 +778,19 @@ through `bash`.
   "needs answer" badge; on Paused show "Resume" driven by the status
   `resumable` flag (checkpoint + worktree exist) plus reason; on
   Paused/Failed show "discard worktree".
-- UI (git-centola-ui, egui): minimal agent panel ON the repo view: task
-  mode selector (Fix/Feature/Tests/Refactor) + task multiline input →
-  start; live log (reuse the review model log widget, generalized to a
-  shared prompt-step shape or fed by `AgentPromptStep`); a **Stop (Pause) /
+- UI (git-centola-ui, egui): agent tasks live in the Axente Centola window,
+  one tab per job; the repo sidebar "Agent" panel was removed. A draft tab
+  shows the task mode selector (Fix/Feature/Tests/Refactor) + task
+  multiline input → start; live log (reuse the review model log widget,
+  generalized to a shared prompt-step shape or fed by `AgentPromptStep`); a
+  **Stop (Pause) /
   Resume** control (Resume greyed out without a checkpoint; a
   restart-reloaded paused job offers Resume); the **todo list** from
   `todo_write` rendered
   as a checklist; **when AwaitingInput, render a question card with one
   button per option (label + description) plus an optional free-text field
   and Submit**; answering sends `AnswerAgentQuestion` and the card is
-  replaced by the tool result in the log. The card must survive panel
+  replaced by the tool result in the log. The card must survive tab
   switches/reloads (driven by persisted `pendingQuestion`), and options are
   keyboard reachable. On Done/Paused/Cancelled: fetch `AgentDiff` once and render it
   with the existing diff renderer (status carries only the preview/size),

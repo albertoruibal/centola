@@ -131,6 +131,7 @@ async fn setup(
         commits: Vec::new(),
         resumable: false,
         prompt_count: 0,
+        trace: Vec::new(),
         summary: None,
         diff_bytes: 0,
         diff_preview: String::new(),
@@ -204,6 +205,14 @@ async fn writes_edit_and_finishes() {
     assert!(status.diff_preview.contains("src/a.rs"));
     assert!(status.diff_preview.chars().count() <= DIFF_PREVIEW_CHARS + 32);
     assert_eq!(fixture.handle.prompts().len(), 4);
+    assert_eq!(status.trace.len(), 4);
+    assert!(
+        status
+            .trace
+            .iter()
+            .any(|trace| { trace.tool == "write_file" && trace.args["path"] == "src/a.rs" })
+    );
+    assert!(status.trace.iter().any(|trace| trace.tool == "finish"));
 }
 
 #[tokio::test]
@@ -515,6 +524,7 @@ async fn live_agent_smoke() {
         commits: Vec::new(),
         resumable: false,
         prompt_count: 0,
+        trace: Vec::new(),
         summary: None,
         diff_bytes: 0,
         diff_preview: String::new(),

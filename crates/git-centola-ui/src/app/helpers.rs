@@ -144,6 +144,9 @@ pub(super) enum PendingTarget {
     AgentWindowCoding {
         key: AgentKey,
     },
+    AgentCodingList {
+        repo: RepoId,
+    },
     AgentCodingSessions {
         repo: RepoId,
     },
@@ -160,9 +163,6 @@ pub(super) enum PendingTarget {
         panel: ReviewPanelTab,
         show_hidden_comments: bool,
         active: bool,
-    },
-    CodingAgent {
-        tab: usize,
     },
     Push {
         remote: String,

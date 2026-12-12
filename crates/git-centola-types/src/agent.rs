@@ -112,6 +112,8 @@ pub struct AgentJob {
     pub resumable: bool,
     #[serde(default)]
     pub prompt_count: u32,
+    #[serde(default)]
+    pub trace: Vec<crate::review::ReviewTraceStep>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summary: Option<String>,
     pub diff_bytes: u64,

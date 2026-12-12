@@ -8,7 +8,6 @@ use egui_dock::{DockState, NodeIndex};
 use git_centola_types::{Commit, OperationKind, RepoInfo, RepoStatus, StashEntry};
 use serde::{Deserialize, Serialize};
 
-use crate::coding_agent::CodingAgentState;
 use crate::icons::Icon;
 use crate::review::{MergeRequestsState, PersistedAgentWindow};
 use crate::theme;
@@ -36,6 +35,8 @@ pub enum PanelKind {
     Stashes,
     Operations,
     Terminal,
+    /// Legacy panel kept so older `ui-state.json` files still deserialize.
+    /// Agent tasks live in the Axente Centola window now.
     Agent,
     MergeRequests,
 }
@@ -59,14 +60,13 @@ impl PanelKind {
 
     const MAIN_PANELS: [PanelKind; 1] = [PanelKind::History];
 
-    pub const SIDEBAR_PANELS: [PanelKind; 8] = [
+    pub const SIDEBAR_PANELS: [PanelKind; 7] = [
         PanelKind::Commit,
         PanelKind::Branches,
         PanelKind::Tags,
         PanelKind::Remotes,
         PanelKind::Submodules,
         PanelKind::Worktrees,
-        PanelKind::Agent,
         PanelKind::MergeRequests,
     ];
 
@@ -143,7 +143,6 @@ pub struct RepoTab {
     pub selection: TabSelection,
     pub dock: DockState<PanelKind>,
     pub merge_requests: MergeRequestsState,
-    pub coding_agent: CodingAgentState,
     pub terminals: HashMap<PathBuf, TerminalSession>,
     pub terminal_failed: HashSet<PathBuf>,
     pub active_terminal: Option<PathBuf>,
@@ -182,7 +181,6 @@ impl RepoTab {
             selection,
             dock,
             merge_requests: MergeRequestsState::default(),
-            coding_agent: CodingAgentState::default(),
             terminals: HashMap::new(),
             terminal_failed: HashSet::new(),
             active_terminal: None,

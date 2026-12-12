@@ -148,6 +148,7 @@ fn sample_agent_job(
         commits: Vec::new(),
         resumable: false,
         prompt_count: 0,
+        trace: Vec::new(),
         summary: None,
         diff_bytes: 0,
         diff_preview: String::new(),
@@ -1292,6 +1293,109 @@ fn agent_results_route_to_axente_implementation_sessions() {
     let agent = app.agent.sessions[0].agent.as_ref().expect("agent state");
     assert_eq!(agent.selected.as_deref(), Some("agent-1"));
     assert_eq!(agent.jobs, vec![job]);
+}
+
+#[test]
+fn agent_session_list_splits_into_one_tab_per_job() {
+    let (mut app, _commands) = app_with_workspace(Workspace::default());
+    let repo = RepoId(7);
+    let draft = app.agent.add_agent_session(repo, None);
+    let jobs = vec![
+        sample_agent_job("agent-1", git_centola_types::AgentJobState::Running),
+        sample_agent_job(
+            "agent-2",
+            git_centola_types::AgentJobState::Done {
+                summary: "done".to_owned(),
+                commits: Vec::new(),
+            },
+        ),
+    ];
+
+    app.route_review_event(
+        &Event::CommandCompleted {
+            request_id: RequestId(1),
+            result: git_centola_types::CommandResult::AgentSessions {
+                sessions: jobs.clone(),
+            },
+        },
+        Some(PendingRequest {
+            target: Some(PendingTarget::AgentWindowCoding { key: draft }),
+            repo: Some(repo),
+            kind: CommandKind::ListAgentSessions,
+            label: None,
+        }),
+    );
+
+    assert_eq!(app.agent.sessions.len(), 2);
+    assert_eq!(app.agent.session_order().len(), 2);
+    assert_eq!(app.agent.index_of_key(draft), Some(0));
+    for (session, job) in app.agent.sessions.iter().zip(&jobs) {
+        let agent = session.agent.as_ref().expect("agent state");
+        assert_eq!(agent.jobs, vec![job.clone()]);
+    }
+}
+
+#[test]
+fn auto_loaded_agent_jobs_become_tabs() {
+    let (mut app, _commands) = app_with_workspace(Workspace::default());
+    let repo = RepoId(7);
+    let jobs = vec![
+        sample_agent_job("agent-1", git_centola_types::AgentJobState::Running),
+        sample_agent_job(
+            "agent-2",
+            git_centola_types::AgentJobState::Paused {
+                reason: "stopped".to_owned(),
+                commits: Vec::new(),
+            },
+        ),
+    ];
+
+    app.route_review_event(
+        &Event::CommandCompleted {
+            request_id: RequestId(1),
+            result: git_centola_types::CommandResult::AgentSessions { sessions: jobs },
+        },
+        Some(PendingRequest {
+            target: Some(PendingTarget::AgentCodingList { repo }),
+            repo: Some(repo),
+            kind: CommandKind::ListAgentSessions,
+            label: None,
+        }),
+    );
+
+    assert_eq!(app.agent.sessions.len(), 2);
+    assert_eq!(app.agent.session_order().len(), 2);
+}
+
+#[test]
+fn discarding_an_agent_job_closes_its_tab() {
+    let (mut app, _commands) = app_with_workspace(Workspace::default());
+    let repo = RepoId(7);
+    let key = app.agent.add_agent_session(
+        repo,
+        Some(sample_agent_job(
+            "agent-1",
+            git_centola_types::AgentJobState::Paused {
+                reason: "stopped".to_owned(),
+                commits: Vec::new(),
+            },
+        )),
+    );
+
+    app.route_review_event(
+        &Event::CommandCompleted {
+            request_id: RequestId(1),
+            result: git_centola_types::CommandResult::AgentDiscarded { discarded: true },
+        },
+        Some(PendingRequest {
+            target: Some(PendingTarget::AgentWindowCoding { key }),
+            repo: Some(repo),
+            kind: CommandKind::DiscardAgent,
+            label: None,
+        }),
+    );
+
+    assert!(app.agent.sessions.is_empty());
 }
 
 #[test]

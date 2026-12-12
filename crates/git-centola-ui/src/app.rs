@@ -55,7 +55,7 @@ use refs::*;
 use tab_viewers::*;
 use tables::*;
 use window::*;
-mod agent_panel;
+mod agent_actions;
 mod core;
 mod detail_panel;
 mod dialog_open;

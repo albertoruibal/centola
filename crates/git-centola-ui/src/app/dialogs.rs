@@ -370,20 +370,6 @@ impl CentolaApp {
                                 force_with_lease: true,
                             });
                         }
-                        ConfirmIntent::MergeAgent { tab, job_id } => {
-                            if let Some(repo) = self
-                                .workspace
-                                .tabs()
-                                .get(tab)
-                                .and_then(|tab| tab.repo.as_ref())
-                                .map(|repo| repo.id)
-                            {
-                                self.send_with(
-                                    Command::MergeAgentResult { repo, job_id },
-                                    Some(PendingTarget::CodingAgent { tab }),
-                                );
-                            }
-                        }
                         ConfirmIntent::MergeAgentSession { key, job_id } => {
                             if let Some(index) = self.agent.index_of_key(key) {
                                 let repo = self.agent.sessions[index].repo;

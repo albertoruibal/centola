@@ -11,7 +11,7 @@ use tokio_util::sync::CancellationToken;
 
 use git_centola_types::{
     AgentAnswer, AgentJob, AgentJobState, AgentPromptStep, AgentQuestion, AgentTaskMode, AgentTodo,
-    StoredSession,
+    ReviewTraceStep, StoredSession,
 };
 
 use crate::agent_docker::DockerSandbox;
@@ -24,7 +24,7 @@ use crate::engine::loop_utils::{
     repeats_cycle, round_signature, signature_occurrences, to_wire,
 };
 use crate::error::BackendError;
-use crate::review_tools::{ChatMessage, estimate_tokens, truncate_head_tail};
+use crate::review_tools::{ChatMessage, estimate_tokens, summarize_result, truncate_head_tail};
 use crate::sessions;
 
 const CHECKPOINT_VERSION: u32 = 1;

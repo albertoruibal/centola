@@ -7,7 +7,6 @@ use git_centola_types::{
 };
 
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
-const PREVIEW_CHARS: usize = 4000;
 
 #[derive(Debug)]
 pub struct CodingAgentState {
@@ -68,7 +67,7 @@ pub enum CodingAgentAction {
     },
     LoadDiff(String),
     OpenLog {
-        job: AgentJob,
+        job: Box<AgentJob>,
         prompts: Vec<AgentPromptStep>,
     },
     Pause(String),
@@ -119,13 +118,8 @@ impl CodingAgentState {
         }
     }
 
-    pub fn show(&mut self, ui: &mut egui::Ui, ai_available: bool) -> Vec<CodingAgentAction> {
-        ui.heading("Agent");
-        self.show_with(ui, ai_available, true)
-    }
-
-    /// Render the panel inside an Axente session tab, where pause/resume live in
-    /// the session footer instead of the job action row.
+    /// Render an Axente session tab. Each tab owns a single agent job, or is a
+    /// draft waiting for a task; pause/resume live in the session footer.
     pub fn show_in_session(
         &mut self,
         ui: &mut egui::Ui,
@@ -157,92 +151,77 @@ impl CodingAgentState {
             return actions;
         }
 
-        ui.horizontal(|ui| {
-            let label = ui.label("Mode");
-            egui::ComboBox::from_id_salt("coding-agent-mode")
-                .selected_text(mode_label(self.mode))
-                .show_ui(ui, |ui| {
-                    for mode in [
-                        AgentTaskMode::Fix,
-                        AgentTaskMode::Feature,
-                        AgentTaskMode::Tests,
-                        AgentTaskMode::Refactor,
-                    ] {
-                        ui.selectable_value(&mut self.mode, mode, mode_label(mode));
-                    }
-                })
-                .response
-                .labelled_by(label.id);
-            if ui
-                .add_enabled(
-                    !self.starting && !self.task.trim().is_empty(),
-                    egui::Button::new("Start").min_size(egui::vec2(0.0, 30.0)),
+        if self.jobs.is_empty() {
+            ui.horizontal(|ui| {
+                let label = ui.label("Mode");
+                egui::ComboBox::from_id_salt("coding-agent-mode")
+                    .selected_text(mode_label(self.mode))
+                    .show_ui(ui, |ui| {
+                        for mode in [
+                            AgentTaskMode::Fix,
+                            AgentTaskMode::Feature,
+                            AgentTaskMode::Tests,
+                            AgentTaskMode::Refactor,
+                        ] {
+                            ui.selectable_value(&mut self.mode, mode, mode_label(mode));
+                        }
+                    })
+                    .response
+                    .labelled_by(label.id);
+                if ui
+                    .add_enabled(
+                        !self.starting && !self.task.trim().is_empty(),
+                        egui::Button::new("Start").min_size(egui::vec2(0.0, 30.0)),
+                    )
+                    .clicked()
+                {
+                    self.starting = true;
+                    self.status = "Starting…".to_owned();
+                    self.selected = None;
+                    self.prompts.clear();
+                    self.diff = None;
+                    self.diff_for = None;
+                    actions.push(CodingAgentAction::Start {
+                        mode: self.mode,
+                        task: self.task.trim().to_owned(),
+                    });
+                }
+                if crate::widgets::controls::toolbar_button(
+                    ui,
+                    crate::icons::Icon::Refresh,
+                    "Refresh",
+                    "Refresh",
+                    true,
                 )
                 .clicked()
-            {
-                self.starting = true;
-                self.status = "Starting…".to_owned();
-                self.selected = None;
-                self.prompts.clear();
-                self.diff = None;
-                self.diff_for = None;
-                actions.push(CodingAgentAction::Start {
-                    mode: self.mode,
-                    task: self.task.trim().to_owned(),
-                });
+                {
+                    actions.push(CodingAgentAction::Load);
+                }
+            });
+            ui.add(
+                egui::TextEdit::multiline(&mut self.task)
+                    .desired_rows(3)
+                    .desired_width(f32::INFINITY)
+                    .hint_text("Describe the task (fix a bug, add a feature, write tests…)"),
+            );
+            if !self.status.is_empty() {
+                ui.weak(&self.status);
             }
-            if crate::widgets::controls::toolbar_button(
-                ui,
-                crate::icons::Icon::Refresh,
-                "Refresh",
-                "Refresh",
-                true,
-            )
-            .clicked()
-            {
-                actions.push(CodingAgentAction::Load);
-            }
-        });
-        ui.add(
-            egui::TextEdit::multiline(&mut self.task)
-                .desired_rows(3)
-                .desired_width(f32::INFINITY)
-                .hint_text("Describe the task (fix a bug, add a feature, write tests…)"),
-        );
-        if !self.status.is_empty() {
-            ui.weak(&self.status);
-        }
-        ui.separator();
-
-        if self.jobs.is_empty() {
+            ui.separator();
             ui.weak("No agent jobs yet.");
             return actions;
         }
 
-        ui.horizontal_wrapped(|ui| {
-            for job in &self.jobs {
-                let selected = self.selected.as_deref() == Some(job.id.as_str());
-                if ui
-                    .selectable_label(
-                        selected,
-                        format!("{} · {}", short_id(&job.id), state_label(&job.state)),
-                    )
-                    .clicked()
-                {
-                    self.selected = Some(job.id.clone());
-                    self.prompts.clear();
-                    self.diff = None;
-                    self.diff_for = None;
-                    self.refresh_requested = true;
-                }
-            }
-        });
-        ui.separator();
-
-        let Some(job) = self.selected_job().cloned() else {
-            ui.weak("Select an agent job.");
-            return actions;
-        };
+        // One tab owns one job. Pin the selection to it so the footer and the
+        // prompt/diff loaders always target the same job.
+        let job = self.jobs[0].clone();
+        if self.selected.as_deref() != Some(job.id.as_str()) {
+            self.selected = Some(job.id.clone());
+            self.prompts.clear();
+            self.diff = None;
+            self.diff_for = None;
+            self.refresh_requested = true;
+        }
 
         let live = matches!(
             job.state,
@@ -390,17 +369,8 @@ impl CodingAgentState {
                 });
         }
 
-        ui.separator();
-        if ui
-            .button(format!("Model log ({} prompts)", job.prompt_count))
-            .on_hover_text("Open model log")
-            .clicked()
-        {
-            actions.push(CodingAgentAction::OpenLog {
-                job: job.clone(),
-                prompts: self.prompts.clone(),
-            });
-        }
+        // The log itself is shown in its own window; the session only keeps the
+        // prompts loaded so opening it from the footer is instant.
         if (job.prompt_count as usize) > self.prompts.len() && !self.log_loading {
             let index = self.prompts.len() as u32;
             self.log_loading = true;
@@ -410,26 +380,6 @@ impl CodingAgentState {
                 index,
             });
         }
-        egui::ScrollArea::vertical()
-            .max_height(260.0)
-            .show(ui, |ui| {
-                for prompt in &self.prompts {
-                    egui::CollapsingHeader::new(format!(
-                        "Step {} · {} ms",
-                        prompt.step, prompt.duration_ms
-                    ))
-                    .show(ui, |ui| {
-                        ui.weak(format!(
-                            "{} chars · input {} tok · output {} tok",
-                            prompt.chars,
-                            prompt.prompt_tokens.unwrap_or(0),
-                            prompt.completion_tokens.unwrap_or(0)
-                        ));
-                        let text: String = prompt.text.chars().take(PREVIEW_CHARS).collect();
-                        ui.add(egui::Label::new(egui::RichText::new(text).monospace()).wrap());
-                    });
-                }
-            });
 
         actions
     }

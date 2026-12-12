@@ -267,6 +267,15 @@ impl AgentHandle {
             .push(prompt);
     }
 
+    pub(super) fn push_trace(&self, trace: ReviewTraceStep) {
+        self.record
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .job
+            .trace
+            .push(trace);
+    }
+
     pub(super) fn persist(&self) {
         let record = self
             .record

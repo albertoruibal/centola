@@ -118,3 +118,61 @@ fn review_log_offers_output_when_a_step_has_output() {
         "steps with output must keep the Output button"
     );
 }
+
+#[test]
+fn agent_model_log_opens_in_its_own_window_without_download() {
+    let job = AgentJob {
+        id: "agent-1".to_owned(),
+        mode: AgentTaskMode::Fix,
+        state: AgentJobState::Running,
+        todos: Vec::new(),
+        commits: Vec::new(),
+        resumable: false,
+        prompt_count: 1,
+        trace: vec![ReviewTraceStep {
+            batch_index: 0,
+            step: 1,
+            tool: "read_file".to_owned(),
+            args: json!({ "path": "src/lib.rs" }),
+            result_summary: "fn main() {}".to_owned(),
+            result: "fn main() {}".to_owned(),
+            duration_ms: 3,
+        }],
+        summary: None,
+        diff_bytes: 0,
+        diff_preview: String::new(),
+        error: None,
+    };
+    let mut dialog = ReviewLogDialog::default();
+    dialog.start_agent_for_repo(
+        git_centola_types::RepoId(1),
+        &job,
+        vec![review_prompt("output".to_owned())],
+    );
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 800.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, dialog: &mut ReviewLogDialog| {
+                dialog.show(ui.ctx());
+            },
+            dialog,
+        );
+    harness.run();
+
+    assert!(harness.query_by_label("Model log").is_some());
+    assert!(harness.query_by_label_contains("read_file").is_some());
+    assert!(harness.query_all_by_label("Input").next().is_some());
+    assert!(
+        harness.query_by_label("Download").is_none(),
+        "agent logs are not backed by the review export command"
+    );
+    assert!(
+        harness
+            .ctx
+            .memory(|memory| memory.area_rect(egui::Id::unique("model-log-window")))
+            .is_some(),
+        "the agent model log must be its own window"
+    );
+}

@@ -10,6 +10,7 @@ fn agent_job(id: &str, state: AgentJobState) -> AgentJob {
         commits: Vec::new(),
         resumable: false,
         prompt_count: 0,
+        trace: Vec::new(),
         summary: None,
         diff_bytes: 0,
         diff_preview: String::new(),
@@ -34,14 +35,14 @@ fn snapshots_the_coding_agent_done_panel() {
 
     let mut harness = Harness::builder().allow_missing_glyphs().build_ui_state(
         |ui, state: &mut CodingAgentState| {
-            let _ = state.show(ui, true);
+            let _ = state.show_in_session(ui, true);
         },
         state,
     );
     harness.run();
     snapshot_tree(&harness, "coding_agent_done");
-    assert!(harness.query_by_label("Agent").is_some());
     assert!(harness.query_by_label("Diff").is_some());
+    assert!(harness.query_by_label("Start").is_none());
 }
 
 #[test]
@@ -83,7 +84,7 @@ fn coding_agent_question_card_and_todo_are_interactive() {
 
     let mut harness = Harness::builder().allow_missing_glyphs().build_ui_state(
         |ui, (state, actions): &mut (CodingAgentState, Vec<CodingAgentAction>)| {
-            actions.extend(state.show(ui, true));
+            actions.extend(state.show_in_session(ui, true));
         },
         (state, Vec::new()),
     );

@@ -99,6 +99,14 @@ impl ReviewLogDialog {
         if !self.open {
             return Vec::new();
         }
+        if self.agent {
+            self.show_agent_window(ctx)
+        } else {
+            self.show_modal(ctx)
+        }
+    }
+
+    fn show_modal(&mut self, ctx: &egui::Context) -> Vec<DialogAction> {
         let mut actions = Vec::new();
         let mut close = false;
         let content = ctx.content_rect();
@@ -106,40 +114,10 @@ impl ReviewLogDialog {
         let body_height = (content.height() - 220.0).clamp(200.0, 760.0);
         let mut viewer = std::mem::take(&mut self.viewer);
         let job = self.job.as_ref();
-        let agent = self.agent;
         let status = self.status.as_str();
         let response = super::show_modal(ctx, egui::Id::unique("review-log-dialog"), |ui| {
             ui.set_width(width);
-            let subtitle = job
-                .map(|job| {
-                    let (input_tokens, output_tokens) =
-                        job.prompts.iter().fold((0u64, 0u64), |(input, output), prompt| {
-                            (
-                                input + u64::from(prompt.prompt_tokens.unwrap_or(0)),
-                                output + u64::from(prompt.completion_tokens.unwrap_or(0)),
-                            )
-                        });
-                    let mut subtitle = format!(
-                        "{} prompts · {} tool calls · batch {} / {} · input {input_tokens} tok · output {output_tokens} tok",
-                        job.prompts.len(),
-                        job.trace.len(),
-                        job.batch_index.max(1),
-                        job.batch_total.max(1)
-                    );
-                    if let Some(rate) = tokens_per_second(output_tokens, job.llm_duration_ms) {
-                        subtitle.push_str(&format!(" · {rate:.1} tok/s"));
-                    }
-                    let total_duration_ms = total_duration_ms(job);
-                    if total_duration_ms > 0 {
-                        subtitle.push_str(&format!(
-                            " · total {}",
-                            format_duration_ms(total_duration_ms)
-                        ));
-                    }
-                    subtitle
-                })
-                .unwrap_or_default();
-            close = header_body(ui, "Model log", &subtitle);
+            close = header_body(ui, "Model log", &log_subtitle(job));
             let Some(job) = job else {
                 ui.weak("No review job selected.");
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -149,30 +127,18 @@ impl ReviewLogDialog {
                 });
                 return;
             };
-            ui.allocate_ui_with_layout(
-                egui::vec2(ui.available_width(), body_height),
-                egui::Layout::top_down(egui::Align::Min),
-                |ui| {
-                    egui::ScrollArea::vertical()
-                        .id_salt("review-log-timeline")
-                        .auto_shrink([false, false])
-                        .show(ui, |ui| {
-                            show_log(ui, job, &mut viewer, &mut actions, agent);
-                        });
-                },
-            );
+            show_model_log_body(ui, job, &mut viewer, &mut actions, body_height, false);
             ui.add_space(8.0);
             super::footer_bar(ui, status, |ui| {
                 if ui.button("Close").clicked() {
                     close = true;
                 }
-                if !agent
-                    && ui
-                        .button("Download")
-                        .on_hover_text(
-                            "Save the full model log as JSON so another model can diagnose it",
-                        )
-                        .clicked()
+                if ui
+                    .button("Download")
+                    .on_hover_text(
+                        "Save the full model log as JSON so another model can diagnose it",
+                    )
+                    .clicked()
                 {
                     actions.push(DialogAction::ExportReviewLog {
                         job_id: job.id.clone(),
@@ -189,6 +155,107 @@ impl ReviewLogDialog {
         self.viewer.show(ctx);
         actions
     }
+
+    /// Agent logs open as their own window so they can stay open beside the
+    /// Axente session instead of covering it like a modal dialog.
+    fn show_agent_window(&mut self, ctx: &egui::Context) -> Vec<DialogAction> {
+        let mut actions = Vec::new();
+        let mut close = false;
+        let content = ctx.content_rect();
+        let default_size = egui::vec2(
+            (content.width() - 120.0).clamp(480.0, 900.0),
+            (content.height() - 120.0).clamp(280.0, 760.0),
+        );
+        let mut viewer = std::mem::take(&mut self.viewer);
+        let job = self.job.as_ref();
+        let status = self.status.as_str();
+        let window = egui::Window::new("model-log")
+            .id(egui::Id::unique("model-log-window"))
+            .title_bar(false)
+            .collapsible(false)
+            .resizable(true)
+            .order(egui::Order::Foreground)
+            .default_size(default_size)
+            .default_pos(content.center() - default_size * 0.5)
+            .min_size(egui::vec2(480.0, 260.0))
+            .show(ctx, |ui| {
+                close = header_body(ui, "Model log", &log_subtitle(job));
+                let Some(job) = job else {
+                    ui.weak("No agent job selected.");
+                    return;
+                };
+                let body_height = (ui.available_height() - 56.0).max(120.0);
+                show_model_log_body(ui, job, &mut viewer, &mut actions, body_height, true);
+                ui.add_space(8.0);
+                super::footer_bar(ui, status, |ui| {
+                    if ui.button("Close").clicked() {
+                        close = true;
+                    }
+                });
+            });
+        self.viewer = viewer;
+        if close || window.is_none() {
+            self.open = false;
+            self.viewer.close();
+        }
+        self.viewer.show(ctx);
+        actions
+    }
+}
+
+fn log_subtitle(job: Option<&ReviewJob>) -> String {
+    job.map(|job| {
+        let (input_tokens, output_tokens) =
+            job.prompts
+                .iter()
+                .fold((0u64, 0u64), |(input, output), prompt| {
+                    (
+                        input + u64::from(prompt.prompt_tokens.unwrap_or(0)),
+                        output + u64::from(prompt.completion_tokens.unwrap_or(0)),
+                    )
+                });
+        let mut subtitle = format!(
+            "{} prompts · {} tool calls · batch {} / {} · input {input_tokens} tok · output {output_tokens} tok",
+            job.prompts.len(),
+            job.trace.len(),
+            job.batch_index.max(1),
+            job.batch_total.max(1)
+        );
+        if let Some(rate) = tokens_per_second(output_tokens, job.llm_duration_ms) {
+            subtitle.push_str(&format!(" · {rate:.1} tok/s"));
+        }
+        let total_duration_ms = total_duration_ms(job);
+        if total_duration_ms > 0 {
+            subtitle.push_str(&format!(
+                " · total {}",
+                format_duration_ms(total_duration_ms)
+            ));
+        }
+        subtitle
+    })
+    .unwrap_or_default()
+}
+
+fn show_model_log_body(
+    ui: &mut egui::Ui,
+    job: &ReviewJob,
+    viewer: &mut ReviewStepDialog,
+    actions: &mut Vec<DialogAction>,
+    body_height: f32,
+    agent: bool,
+) {
+    ui.allocate_ui_with_layout(
+        egui::vec2(ui.available_width(), body_height),
+        egui::Layout::top_down(egui::Align::Min),
+        |ui| {
+            egui::ScrollArea::vertical()
+                .id_salt("model-log-timeline")
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    show_log(ui, job, viewer, actions, agent);
+                });
+        },
+    );
 }
 
 fn show_log(
@@ -474,6 +541,10 @@ fn agent_log_job(job: &AgentJob, mut prompts: Vec<ReviewPromptStep>) -> ReviewJo
     for prompt in &mut prompts {
         prompt.batch_index = prompt.batch_index.saturating_add(1);
     }
+    let mut trace = job.trace.clone();
+    for trace in &mut trace {
+        trace.batch_index = trace.batch_index.saturating_add(1);
+    }
     let state = match &job.state {
         AgentJobState::Running | AgentJobState::AwaitingInput { .. } => ReviewJobState::Running,
         AgentJobState::Done { .. } => ReviewJobState::Done,
@@ -491,7 +562,7 @@ fn agent_log_job(job: &AgentJob, mut prompts: Vec<ReviewPromptStep>) -> ReviewJo
         batch_index: 1,
         batch_total: 1,
         batch_step: 0,
-        trace: Vec::new(),
+        trace,
         prompts,
         llm_duration_ms,
         comments: Vec::new(),
@@ -703,6 +774,7 @@ mod tests {
             commits: Vec::new(),
             resumable: false,
             prompt_count: 2,
+            trace: Vec::new(),
             summary: Some("done".to_owned()),
             diff_bytes: 0,
             diff_preview: String::new(),

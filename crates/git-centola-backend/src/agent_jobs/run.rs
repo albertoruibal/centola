@@ -217,6 +217,7 @@ pub(super) async fn run_agent_loop(
         let calls = result.tool_calls.clone();
         for (index, call) in calls.iter().enumerate() {
             let duplicate = !seen_calls.insert(call_key(call));
+            let tool_started = Instant::now();
             let text = if limit_ask && call.name != "finish" {
                 "(round limit: only finish is executable — call finish with a summary of the work.)"
                     .to_owned()
@@ -253,6 +254,19 @@ pub(super) async fn run_agent_loop(
                         text
                     }
                     Ok(AgentToolOutcome::Finish { summary }) => {
+                        handle.push_trace(ReviewTraceStep {
+                            batch_index: 0,
+                            step: step as u32,
+                            tool: call.name.clone(),
+                            args: call.args.clone(),
+                            result_summary: summarize_result(&summary),
+                            result: summary.clone(),
+                            duration_ms: tool_started
+                                .elapsed()
+                                .as_millis()
+                                .min(u128::from(u64::MAX))
+                                as u64,
+                        });
                         finish_summary = Some(summary);
                         break;
                     }
@@ -290,6 +304,19 @@ pub(super) async fn run_agent_loop(
                             match ask_question(handle, &question, config.question_timeout_ms).await
                             {
                                 ParkOutcome::Answered(text) => {
+                                    handle.push_trace(ReviewTraceStep {
+                                        batch_index: 0,
+                                        step: step as u32,
+                                        tool: call.name.clone(),
+                                        args: call.args.clone(),
+                                        result_summary: summarize_result(&text),
+                                        result: text.clone(),
+                                        duration_ms: tool_started
+                                            .elapsed()
+                                            .as_millis()
+                                            .min(u128::from(u64::MAX))
+                                            as u64,
+                                    });
                                     messages.push(tool_message(call.id.clone(), text));
                                     pending_question = None;
                                     handle.set_state(AgentJobState::Running);
@@ -323,6 +350,15 @@ pub(super) async fn run_agent_loop(
             } else {
                 text
             };
+            handle.push_trace(ReviewTraceStep {
+                batch_index: 0,
+                step: step as u32,
+                tool: call.name.clone(),
+                args: call.args.clone(),
+                result_summary: summarize_result(&text),
+                result: text.clone(),
+                duration_ms: tool_started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64,
+            });
             messages.push(tool_message(call.id.clone(), text));
         }
 

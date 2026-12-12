@@ -471,6 +471,7 @@ fn agent_job(id: &str, state: AgentJobState) -> AgentJob {
         commits: Vec::new(),
         resumable: false,
         prompt_count: 0,
+        trace: Vec::new(),
         summary: None,
         diff_bytes: 0,
         diff_preview: String::new(),
@@ -1018,7 +1019,7 @@ fn implementation_session_model_log_opens_with_loaded_prompts() {
         );
     harness.run_steps(2);
 
-    harness.get_by_label("Model log (1 prompts)").click();
+    harness.get_by_label_contains("Agent Running").click();
     harness.run_steps(2);
 
     assert!(harness.state().2.iter().any(|(_, action)| matches!(
@@ -1107,4 +1108,50 @@ fn implementation_session_footer_pauses_and_resumes_its_job() {
             }
         }));
     }
+}
+
+#[test]
+fn every_job_gets_its_own_tab_without_a_job_selector() {
+    let mut window = AgentWindowState::default();
+    window.open = true;
+    let jobs = vec![
+        agent_job("agent-1", AgentJobState::Running),
+        agent_job(
+            "agent-2",
+            AgentJobState::Done {
+                summary: "implemented".to_owned(),
+                commits: Vec::new(),
+            },
+        ),
+    ];
+    window.sync_agent_jobs(RepoId(1), &jobs, None);
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (AgentWindowState, DiffViewer)| {
+                let _ = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+            },
+            (window, DiffViewer::default()),
+        );
+    harness.run_steps(2);
+
+    let window = &harness.state().0;
+    assert_eq!(window.sessions.len(), 2);
+    assert_eq!(window.session_order().len(), 2);
+    assert_eq!(
+        window.sessions[0]
+            .agent
+            .as_ref()
+            .expect("agent")
+            .jobs
+            .first()
+            .map(|job| job.id.as_str()),
+        Some("agent-1")
+    );
+    assert!(
+        harness.query_by_label("Start").is_none(),
+        "a job tab must not render the task form or a job selector"
+    );
 }

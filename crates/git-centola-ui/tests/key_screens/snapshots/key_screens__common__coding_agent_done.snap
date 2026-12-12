@@ -14,68 +14,11 @@ expression: tree
                   "children": [
                     {
                       "role": "TextRun",
-                      "value": "Agent"
-                    }
-                  ],
-                  "role": "Label",
-                  "value": "Agent"
-                },
-                {
-                  "children": [
-                    {
-                      "role": "TextRun",
                       "value": "Give the coding agent a task. It edits a scratch worktree and runs shell commands in a container; nothing touches your checkout until you merge."
                     }
                   ],
                   "role": "Label",
                   "value": "Give the coding agent a task. It edits a scratch worktree and runs shell commands in a container; nothing touches your checkout until you merge."
-                },
-                {
-                  "children": [
-                    {
-                      "children": [
-                        {
-                          "role": "TextRun",
-                          "value": "Mode"
-                        }
-                      ],
-                      "role": "Label",
-                      "value": "Mode"
-                    },
-                    {
-                      "label": "Mode",
-                      "role": "ComboBox",
-                      "value": "Fix"
-                    },
-                    {
-                      "label": "Start",
-                      "role": "Button"
-                    },
-                    {
-                      "label": "Refresh",
-                      "role": "Unknown"
-                    }
-                  ],
-                  "role": "GenericContainer"
-                },
-                {
-                  "children": [
-                    {
-                      "role": "TextRun",
-                      "value": "fix the test"
-                    }
-                  ],
-                  "role": "MultilineTextInput",
-                  "value": "fix the test"
-                },
-                {
-                  "children": [
-                    {
-                      "label": "agent-1 · done",
-                      "role": "Button"
-                    }
-                  ],
-                  "role": "GenericContainer"
                 },
                 {
                   "children": [
@@ -144,18 +87,6 @@ expression: tree
                           "value": "+added line\n"
                         }
                       ],
-                      "role": "GenericContainer"
-                    }
-                  ],
-                  "role": "GenericContainer"
-                },
-                {
-                  "label": "Model log (0 prompts)",
-                  "role": "Button"
-                },
-                {
-                  "children": [
-                    {
                       "role": "GenericContainer"
                     }
                   ],

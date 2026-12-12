@@ -18,6 +18,9 @@ pub struct AgentWindowState {
     pub repos: Vec<RepoInfo>,
     pub notice: String,
     pub maximize: DialogMaximize,
+    /// Repositories whose backend agent jobs were already requested this run,
+    /// so opening the window does not recreate tabs on every frame.
+    requested_agent_repos: std::collections::HashSet<RepoId>,
 }
 
 impl Default for AgentWindowState {
@@ -40,6 +43,7 @@ impl Default for AgentWindowState {
             repos: Vec::new(),
             notice: String::new(),
             maximize: DialogMaximize::default(),
+            requested_agent_repos: std::collections::HashSet::new(),
         }
     }
 }
@@ -53,6 +57,9 @@ pub struct AgentWindowResponse {
     pub close_sessions: Vec<AgentKey>,
     pub session_actions: Vec<(usize, ReviewAction)>,
     pub coding_actions: Vec<(AgentKey, CodingAgentAction)>,
+    /// Request the backend agent jobs for this repo so each can be shown as
+    /// its own tab.
+    pub load_agent_jobs: Option<RepoId>,
     pub changed: bool,
 }
 
@@ -71,14 +78,24 @@ impl AgentWindowState {
         self.dock.main_surface().tabs().copied().collect()
     }
 
-    pub fn add_session(&mut self, mut session: AgentSession) {
+    pub fn add_session(&mut self, session: AgentSession) {
+        self.push_session(session);
+        self.active = Some(self.sessions.len() - 1);
+        self.sync_dock_active();
+        self.open = true;
+    }
+
+    /// Push a session and its dock tab without changing the active tab or
+    /// opening the window.
+    fn push_session(&mut self, mut session: AgentSession) -> AgentKey {
         let key = self.alloc_key();
         session.id = key;
         self.sessions.push(session);
         self.dock.main_surface_mut().push_to_first_leaf(key);
-        self.active = Some(self.sessions.len() - 1);
-        self.sync_dock_active();
-        self.open = true;
+        if self.active.is_none() {
+            self.active = Some(self.sessions.len() - 1);
+        }
+        key
     }
 
     /// Add a new implementation session, or focus an existing tab that already
@@ -86,12 +103,7 @@ impl AgentWindowState {
     pub fn add_agent_session(&mut self, repo: RepoId, job: Option<AgentJob>) -> AgentKey {
         self.notice.clear();
         if let Some(job) = job.as_ref()
-            && let Some(index) = self.sessions.iter().position(|session| {
-                session
-                    .agent
-                    .as_ref()
-                    .is_some_and(|agent| agent.jobs.iter().any(|open| open.id == job.id))
-            })
+            && let Some(index) = self.agent_job_session_index(repo, &job.id)
         {
             self.set_active_index(index);
             self.open = true;
@@ -106,6 +118,82 @@ impl AgentWindowState {
             .last()
             .map(|session| session.id)
             .unwrap_or_default()
+    }
+
+    fn agent_job_session_index(&self, repo: RepoId, job_id: &str) -> Option<usize> {
+        self.sessions.iter().position(|session| {
+            session.repo == repo
+                && session
+                    .agent
+                    .as_ref()
+                    .is_some_and(|agent| agent.jobs.iter().any(|job| job.id == job_id))
+        })
+    }
+
+    /// Give every backend agent job its own tab. Existing tabs are refreshed in
+    /// place, and an empty sponsor tab (the one that triggered the load) is
+    /// reused for the first job instead of leaving a stray draft behind.
+    pub fn sync_agent_jobs(
+        &mut self,
+        repo: RepoId,
+        jobs: &[AgentJob],
+        sponsor: Option<AgentKey>,
+    ) -> bool {
+        let mut changed = false;
+        let mut sponsor = sponsor.filter(|key| {
+            self.index_of_key(*key).is_some_and(|index| {
+                self.sessions[index].repo == repo
+                    && self.sessions[index]
+                        .agent
+                        .as_ref()
+                        .is_some_and(|agent| agent.jobs.is_empty())
+            })
+        });
+        for job in jobs {
+            if let Some(index) = self.agent_job_session_index(repo, &job.id) {
+                changed |= Self::set_single_job(&mut self.sessions[index], job);
+                continue;
+            }
+            if let Some(key) = sponsor.take()
+                && let Some(index) = self.index_of_key(key)
+            {
+                changed |= Self::set_single_job(&mut self.sessions[index], job);
+                continue;
+            }
+            let session = AgentSession::new_agent_with_job(repo, job.clone());
+            self.push_session(session);
+            changed = true;
+        }
+        if changed {
+            self.sync_dock_active();
+        }
+        changed
+    }
+
+    fn set_single_job(session: &mut AgentSession, job: &AgentJob) -> bool {
+        let Some(agent) = session.agent.as_mut() else {
+            return false;
+        };
+        let same_job = agent.jobs.len() == 1 && agent.jobs[0].id == job.id;
+        let changed = !same_job || agent.jobs[0] != *job;
+        agent.jobs = vec![job.clone()];
+        agent.selected = Some(job.id.clone());
+        agent.loaded = true;
+        if !same_job {
+            agent.prompts.clear();
+            agent.diff = None;
+            agent.diff_for = None;
+        }
+        changed
+    }
+
+    /// Remove a session selected by its stable key.
+    pub fn remove_session_by_key(&mut self, key: AgentKey) -> bool {
+        let Some(index) = self.index_of_key(key) else {
+            return false;
+        };
+        self.remove_session(index);
+        true
     }
 
     /// Insert a restored session without opening the agent window.
@@ -307,6 +395,11 @@ impl AgentWindowState {
         let mut response = AgentWindowResponse::default();
         if !self.open {
             return response;
+        }
+        if let Some(repo) = active_repo
+            && self.requested_agent_repos.insert(repo)
+        {
+            response.load_agent_jobs = Some(repo);
         }
         let open_repo_entries = self.open_repo_entries();
         if let Some(repo) = active_repo
@@ -834,13 +927,13 @@ impl TabViewer for AgentDockViewer<'_> {
         if self.sessions[index].is_implementation() {
             let actions = {
                 let session = &mut self.sessions[index];
-                let mut actions = Vec::new();
+                let mut actions = session.show_agent_header(ui);
                 egui::ScrollArea::vertical()
                     .id_salt(("agent-session-body", tab.0))
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         if let Some(agent) = session.agent.as_mut() {
-                            actions = agent.show_in_session(ui, true);
+                            actions.extend(agent.show_in_session(ui, true));
                         }
                     });
                 actions

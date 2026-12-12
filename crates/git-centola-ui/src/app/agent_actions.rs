@@ -1,107 +1,6 @@
 use super::*;
 
 impl CentolaApp {
-    pub(in crate::app) fn agent_panel(&mut self, ui: &mut egui::Ui, tab_index: usize) {
-        let repo = self
-            .workspace
-            .tabs()
-            .get(tab_index)
-            .and_then(|tab| tab.repo.as_ref())
-            .map(|repo| repo.id);
-        let mut state = std::mem::take(&mut self.workspace.tabs_mut()[tab_index].coding_agent);
-        let ai_available = self.ai_available;
-        let actions = {
-            let mut actions = Vec::new();
-            egui::ScrollArea::vertical()
-                .id_salt(("repo-agent-panel", tab_index))
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    actions = state.show(ui, ai_available);
-                });
-            actions
-        };
-        let needs_load = repo.is_some() && self.ai_available && !state.loaded;
-        if needs_load {
-            state.loaded = true;
-        }
-        self.workspace.tabs_mut()[tab_index].coding_agent = state;
-        let Some(repo) = repo else {
-            if let Some(tab) = self.workspace.tabs_mut().get_mut(tab_index) {
-                tab.coding_agent.status = "Open the repository first".to_owned();
-            }
-            return;
-        };
-        if needs_load {
-            self.send_with(
-                Command::ListAgentSessions { repo },
-                Some(PendingTarget::CodingAgent { tab: tab_index }),
-            );
-        }
-        for action in actions {
-            let command = match action {
-                CodingAgentAction::Start { mode, task } => Command::StartAgentJob {
-                    repo,
-                    mode,
-                    task,
-                    base_ref: None,
-                    provider_id: None,
-                    network_allowed: None,
-                    mount_git: None,
-                    test_command: None,
-                },
-                CodingAgentAction::Load => Command::ListAgentSessions { repo },
-                CodingAgentAction::Poll(job_id) => Command::AgentStatus { repo, job_id },
-                CodingAgentAction::LoadLog { job_id, index } => Command::AgentLog {
-                    repo,
-                    job_id,
-                    index,
-                },
-                CodingAgentAction::LoadDiff(job_id) => Command::AgentDiff { repo, job_id },
-                CodingAgentAction::OpenLog { job, prompts } => {
-                    self.dialogs
-                        .review_log
-                        .start_agent_for_repo(repo, &job, prompts);
-                    continue;
-                }
-                CodingAgentAction::Pause(job_id) => Command::PauseAgent { repo, job_id },
-                CodingAgentAction::Resume(job_id) => Command::ResumeAgent { repo, job_id },
-                CodingAgentAction::Cancel(job_id) => Command::CancelAgent { repo, job_id },
-                CodingAgentAction::Discard(job_id) => Command::DiscardAgent { repo, job_id },
-                CodingAgentAction::Merge(job_id) => {
-                    self.dialogs.confirm.ask(
-                        "Merge agent result",
-                        format!(
-                            "Fast-forward the current branch to the agent branch for {job_id}?"
-                        ),
-                        "Merge",
-                        false,
-                        Some(
-                            "The agent worktree and scratch branch are removed after a successful \
-                             ff-only merge."
-                                .to_owned(),
-                        ),
-                        ConfirmIntent::MergeAgent {
-                            tab: tab_index,
-                            job_id,
-                        },
-                    );
-                    continue;
-                }
-                CodingAgentAction::Answer {
-                    job_id,
-                    question_id,
-                    answer,
-                } => Command::AnswerAgentQuestion {
-                    repo,
-                    job_id,
-                    question_id,
-                    answer,
-                },
-            };
-            self.send_with(command, Some(PendingTarget::CodingAgent { tab: tab_index }));
-        }
-    }
-
     pub(in crate::app) fn handle_agent_response(
         &mut self,
         ctx: &egui::Context,
@@ -109,6 +8,12 @@ impl CentolaApp {
     ) {
         let active_repo = self.repo_id();
         let sessions_repo = response.sessions_repo.or(active_repo);
+        if let Some(repo) = response.load_agent_jobs {
+            self.send_with(
+                Command::ListAgentSessions { repo },
+                Some(PendingTarget::AgentCodingList { repo }),
+            );
+        }
         if response.refresh_sessions
             && let Some(repo) = sessions_repo
         {

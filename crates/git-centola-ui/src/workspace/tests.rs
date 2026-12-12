@@ -70,6 +70,17 @@ fn merge_requests_is_the_last_sidebar_tab_by_default() {
 }
 
 #[test]
+fn the_repo_agent_panel_was_removed() {
+    assert!(!PanelKind::SIDEBAR_PANELS.contains(&PanelKind::Agent));
+    assert!(
+        default_dock()
+            .main_surface()
+            .find_tab(&PanelKind::Agent)
+            .is_none()
+    );
+}
+
+#[test]
 fn restoring_a_layout_drops_removed_side_panels() {
     let panels = PanelKind::ALL
         .into_iter()

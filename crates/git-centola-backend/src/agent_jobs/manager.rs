@@ -144,6 +144,7 @@ impl AgentManager {
             commits: Vec::new(),
             resumable: false,
             prompt_count: 0,
+            trace: Vec::new(),
             summary: None,
             diff_bytes: 0,
             diff_preview: String::new(),

@@ -63,6 +63,23 @@ fn job(id: &str) -> ReviewJob {
     }
 }
 
+fn agent_job(id: &str) -> AgentJob {
+    AgentJob {
+        id: id.to_owned(),
+        mode: git_centola_types::AgentTaskMode::Feature,
+        state: git_centola_types::AgentJobState::Running,
+        todos: Vec::new(),
+        commits: Vec::new(),
+        resumable: false,
+        prompt_count: 0,
+        trace: Vec::new(),
+        summary: None,
+        diff_bytes: 0,
+        diff_preview: String::new(),
+        error: None,
+    }
+}
+
 fn session(id: &str, iid: u64, state: ReviewJobState, updated_at: u64) -> ReviewSession {
     ReviewSession {
         id: id.to_owned(),
@@ -255,6 +272,42 @@ fn agent_window_tracks_sessions_by_job_id() {
     window.remove_session(0);
     assert!(window.sessions.is_empty());
     assert_eq!(window.active, None);
+}
+
+#[test]
+fn syncing_agent_jobs_creates_one_tab_per_job() {
+    let mut window = AgentWindowState::default();
+    let jobs = vec![
+        agent_job("agent-1"),
+        agent_job("agent-2"),
+        agent_job("agent-3"),
+    ];
+    assert!(window.sync_agent_jobs(RepoId(1), &jobs, None));
+    assert_eq!(window.sessions.len(), 3);
+    assert_eq!(window.session_order().len(), 3);
+    for (session, job) in window.sessions.iter().zip(&jobs) {
+        assert!(session.is_implementation());
+        let agent = session.agent.as_ref().expect("agent state");
+        assert_eq!(agent.jobs, vec![job.clone()]);
+        assert_eq!(agent.selected.as_deref(), Some(job.id.as_str()));
+    }
+}
+
+#[test]
+fn syncing_agent_jobs_is_idempotent_and_reuses_the_draft_sponsor() {
+    let mut window = AgentWindowState::default();
+    let draft = window.add_agent_session(RepoId(1), None);
+    let jobs = vec![agent_job("agent-1"), agent_job("agent-2")];
+    assert!(window.sync_agent_jobs(RepoId(1), &jobs, Some(draft)));
+    assert_eq!(window.sessions.len(), 2);
+    assert_eq!(window.index_of_key(draft), Some(0));
+    assert_eq!(
+        window.sessions[0].agent.as_ref().expect("agent").jobs[0].id,
+        "agent-1"
+    );
+
+    assert!(!window.sync_agent_jobs(RepoId(1), &jobs, Some(draft)));
+    assert_eq!(window.sessions.len(), 2);
 }
 
 #[test]

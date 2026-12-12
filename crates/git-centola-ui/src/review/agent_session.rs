@@ -406,9 +406,63 @@ impl AgentSession {
         actions
     }
 
-    /// Render the pause/resume action for an implementation session's footer.
+    /// Render the implementation session's top status row. Like a review
+    /// session, the status button doubles as the model-log opener.
+    pub(super) fn show_agent_header(&self, ui: &mut egui::Ui) -> Vec<CodingAgentAction> {
+        use crate::widgets::controls;
+        use git_centola_types::AgentJobState;
+
+        let mut actions = Vec::new();
+        let Some(agent) = &self.agent else {
+            return actions;
+        };
+        let Some(job) = agent.selected_job().or_else(|| agent.jobs.last()) else {
+            return actions;
+        };
+        ui.add_space(8.0);
+        let task = agent.task.trim();
+        let title = if task.is_empty() {
+            job.summary.as_deref().unwrap_or("Agent session")
+        } else {
+            task
+        };
+        let state = match &job.state {
+            AgentJobState::Running => "Running",
+            AgentJobState::AwaitingInput { .. } => "Needs answer",
+            AgentJobState::Done { .. } => "Done",
+            AgentJobState::Paused { .. } => "Paused",
+            AgentJobState::Cancelled { .. } => "Cancelled",
+            AgentJobState::Failed { .. } => "Failed",
+        };
+        egui::Sides::new().shrink_left().truncate().show(
+            ui,
+            |ui| {
+                ui.add(egui::Label::new(egui::RichText::new(title).weak()).truncate());
+            },
+            |ui| {
+                let status = format!("Agent {state} · {} prompts", job.prompt_count);
+                let response = controls::secondary_icon_button(
+                    ui,
+                    crate::icons::Icon::Document,
+                    &status,
+                    "Open model log",
+                    true,
+                );
+                if response.clicked() {
+                    actions.push(CodingAgentAction::OpenLog {
+                        job: Box::new(job.clone()),
+                        prompts: agent.prompts.clone(),
+                    });
+                }
+            },
+        );
+        actions
+    }
+
+    /// Render the model log and pause/resume actions for an implementation
+    /// session's footer.
     ///
-    /// Must be called from a right-to-left layout so the button lines up with
+    /// Must be called from a right-to-left layout so the buttons line up with
     /// the dialog's bottom-right edge.
     pub(super) fn show_footer_agent_actions(&self, ui: &mut egui::Ui) -> Vec<CodingAgentAction> {
         use crate::widgets::controls;
@@ -418,50 +472,43 @@ impl AgentSession {
         let Some(agent) = &self.agent else {
             return actions;
         };
-        let job = agent
+
+        let actionable = |job: &&AgentJob| {
+            matches!(
+                job.state,
+                AgentJobState::Running
+                    | AgentJobState::AwaitingInput { .. }
+                    | AgentJobState::Paused { .. }
+            )
+        };
+        if let Some(job) = agent
             .selected_job()
-            .filter(|job| {
-                matches!(
-                    job.state,
-                    AgentJobState::Running
-                        | AgentJobState::AwaitingInput { .. }
-                        | AgentJobState::Paused { .. }
-                )
-            })
-            .or_else(|| {
-                agent.jobs.iter().find(|job| {
-                    matches!(
-                        job.state,
-                        AgentJobState::Running
-                            | AgentJobState::AwaitingInput { .. }
-                            | AgentJobState::Paused { .. }
-                    )
-                })
-            });
-        let Some(job) = job else {
-            return actions;
-        };
-        let toggle = match job.state {
-            AgentJobState::Running | AgentJobState::AwaitingInput { .. } => Some((
-                crate::icons::Icon::Pause,
-                "Pause",
-                "Pause agent",
-                CodingAgentAction::Pause(job.id.clone()),
-            )),
-            AgentJobState::Paused { .. } => Some((
-                crate::icons::Icon::Play,
-                "Resume",
-                "Resume agent",
-                CodingAgentAction::Resume(job.id.clone()),
-            )),
-            _ => None,
-        };
-        if let Some((icon, label, tooltip, action)) = toggle {
-            let response = controls::secondary_icon_button(ui, icon, label, tooltip, true);
-            if response.clicked() {
-                actions.push(action);
+            .filter(actionable)
+            .or_else(|| agent.jobs.iter().find(actionable))
+        {
+            let toggle = match job.state {
+                AgentJobState::Running | AgentJobState::AwaitingInput { .. } => Some((
+                    crate::icons::Icon::Pause,
+                    "Pause",
+                    "Pause agent",
+                    CodingAgentAction::Pause(job.id.clone()),
+                )),
+                AgentJobState::Paused { .. } => Some((
+                    crate::icons::Icon::Play,
+                    "Resume",
+                    "Resume agent",
+                    CodingAgentAction::Resume(job.id.clone()),
+                )),
+                _ => None,
+            };
+            if let Some((icon, label, tooltip, action)) = toggle {
+                let response = controls::secondary_icon_button(ui, icon, label, tooltip, true);
+                if response.clicked() {
+                    actions.push(action);
+                }
             }
         }
+
         actions
     }
 

@@ -206,12 +206,6 @@ impl CentolaApp {
                     self.agent.sessions[index].status = message.to_owned();
                 }
             }
-            PendingTarget::CodingAgent { tab } => {
-                if let Some(tab) = self.workspace.tabs_mut().get_mut(tab) {
-                    tab.coding_agent.status = message.to_owned();
-                    tab.coding_agent.starting = false;
-                }
-            }
             _ => {}
         }
     }
@@ -230,19 +224,46 @@ impl CentolaApp {
         use git_centola_types::CommandResult as R;
         let target = pending.and_then(|pending| pending.target);
 
-        if let Some(PendingTarget::CodingAgent { tab }) = target.as_ref()
-            && let Some(tab) = self.workspace.tabs_mut().get_mut(*tab)
-            && tab.coding_agent.apply_result(result)
-        {
-            return;
+        if let R::AgentSessions { sessions } = result {
+            match target.as_ref() {
+                Some(PendingTarget::AgentCodingList { repo }) => {
+                    if self.agent.sync_agent_jobs(*repo, sessions, None) {
+                        self.persist_workspace();
+                    }
+                    return;
+                }
+                Some(PendingTarget::AgentWindowCoding { key }) => {
+                    if let Some(index) = self.agent.index_of_key(*key) {
+                        let repo = self.agent.sessions[index].repo;
+                        let changed = self.agent.sync_agent_jobs(repo, sessions, Some(*key));
+                        if let Some(agent) = self.agent.sessions[index].agent.as_mut() {
+                            agent.loaded = true;
+                        }
+                        if changed {
+                            self.persist_workspace();
+                        }
+                    }
+                    return;
+                }
+                _ => {}
+            }
         }
 
         if let Some(PendingTarget::AgentWindowCoding { key }) = target.as_ref()
             && let Some(index) = self.agent.index_of_key(*key)
-            && let Some(agent) = self.agent.sessions[index].agent.as_mut()
-            && agent.apply_result(result)
         {
-            return;
+            let close = matches!(result, R::AgentDiscarded { .. } | R::AgentMerged { .. });
+            let applied = self.agent.sessions[index]
+                .agent
+                .as_mut()
+                .is_some_and(|agent| agent.apply_result(result));
+            if applied {
+                if close {
+                    self.agent.remove_session(index);
+                    self.persist_workspace();
+                }
+                return;
+            }
         }
 
         if let R::ReviewStatus { job } | R::ReviewResumed { job } = result {
