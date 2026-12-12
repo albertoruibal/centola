@@ -1,11 +1,12 @@
 use egui_kittest::{Harness, kittest::Queryable};
 use git_centola_types::{
-    DiffRefs, ForgeKind, RepoId, ReviewChanges, ReviewComment, ReviewCommentStage,
-    ReviewCommentStatus, ReviewFile, ReviewJob, ReviewJobState, ReviewRequest, ReviewSession,
-    ReviewSeverity,
+    AgentJob, AgentJobState, AgentTaskMode, DiffRefs, ForgeKind, RepoId, ReviewChanges,
+    ReviewComment, ReviewCommentStage, ReviewCommentStatus, ReviewFile, ReviewJob, ReviewJobState,
+    ReviewRequest, ReviewSession, ReviewSeverity,
 };
+use git_centola_ui::coding_agent::CodingAgentAction;
 use git_centola_ui::review::{
-    AgentSession, AgentWindowResponse, AgentWindowState, ReviewAction, ReviewPanelTab,
+    AgentKey, AgentSession, AgentWindowResponse, AgentWindowState, ReviewAction, ReviewPanelTab,
 };
 use git_centola_ui::widgets::diff::DiffViewer;
 
@@ -387,7 +388,9 @@ fn plus_icon_opens_the_saved_sessions_dialog() {
     harness.run_steps(2);
     assert!(!harness.state().0.saved_open);
 
-    harness.get_by_label("Saved sessions").click();
+    harness.get_by_label("Session menu").click();
+    harness.run_steps(2);
+    harness.get_by_label("Restore previous session").click();
     harness.run_steps(2);
     assert!(harness.state().0.saved_open);
     assert!(harness.query_by_label("session-1").is_some());
@@ -416,10 +419,180 @@ fn the_dock_add_button_opens_the_saved_sessions_dialog() {
     harness.run_steps(2);
     assert!(!harness.state().0.saved_open);
 
-    harness.get_by_label("Saved sessions").click();
+    harness.get_by_label("Session menu").click();
+    harness.run_steps(2);
+    harness.get_by_label("Restore previous session").click();
     harness.run_steps(2);
     assert!(harness.state().0.saved_open);
     assert!(harness.query_by_label("session-1").is_some());
+}
+
+#[test]
+fn dock_new_session_menu_adds_an_implementation_session() {
+    let mut window = AgentWindowState::default();
+    window.add_session(AgentSession::with_job(
+        RepoId(1),
+        changes(),
+        job(ReviewJobState::Done),
+    ));
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (AgentWindowState, DiffViewer)| {
+                let _ = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+            },
+            (window, DiffViewer::default()),
+        );
+    harness.run_steps(2);
+
+    harness.get_by_label("Session menu").click();
+    harness.run_steps(2);
+    harness.get_by_label("New session").click();
+    harness.run_steps(2);
+
+    let window = &harness.state().0;
+    assert_eq!(window.sessions.len(), 2);
+    assert!(window.sessions[1].is_implementation());
+    assert_eq!(window.active, Some(1));
+}
+
+fn agent_job(id: &str, state: AgentJobState) -> AgentJob {
+    AgentJob {
+        id: id.to_owned(),
+        mode: AgentTaskMode::Feature,
+        state,
+        todos: Vec::new(),
+        commits: Vec::new(),
+        resumable: false,
+        prompt_count: 0,
+        summary: None,
+        diff_bytes: 0,
+        diff_preview: String::new(),
+        error: None,
+    }
+}
+
+#[test]
+fn new_session_menu_adds_an_implementation_session() {
+    let mut window = AgentWindowState::default();
+    window.open = true;
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (AgentWindowState, DiffViewer)| {
+                let _ = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+            },
+            (window, DiffViewer::default()),
+        );
+    harness.run_steps(2);
+
+    harness.get_by_label("Session menu").click();
+    harness.run_steps(2);
+    harness.get_by_label("New session").click();
+    harness.run_steps(2);
+
+    let window = &harness.state().0;
+    assert_eq!(window.sessions.len(), 1);
+    assert!(window.sessions[0].is_implementation());
+    assert_eq!(window.sessions[0].tab_label(), "New session");
+    assert!(harness.query_by_label("No agent jobs yet.").is_some());
+    assert!(harness.query_by_label("Start").is_some());
+}
+
+#[test]
+fn implementation_session_start_emits_a_coding_agent_action() {
+    let mut window = AgentWindowState::default();
+    window.open = true;
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui,
+             state: &mut (
+                AgentWindowState,
+                DiffViewer,
+                Vec<(AgentKey, CodingAgentAction)>,
+            )| {
+                let response = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+                state.2.extend(response.coding_actions);
+            },
+            (window, DiffViewer::default(), Vec::new()),
+        );
+    harness.run_steps(2);
+
+    harness.get_by_label("Session menu").click();
+    harness.run_steps(2);
+    harness.get_by_label("New session").click();
+    harness.run_steps(2);
+
+    harness.state_mut().0.sessions[0]
+        .agent
+        .as_mut()
+        .expect("implementation session")
+        .task = "implement the thing".to_owned();
+    harness.run_steps(2);
+    harness.get_by_label("Start").click();
+    harness.run_steps(2);
+
+    assert!(harness.state().2.iter().any(|(_, action)| matches!(
+        action,
+        CodingAgentAction::Start { task, .. } if task == "implement the thing"
+    )));
+}
+
+#[test]
+fn saved_agent_sessions_can_be_restored() {
+    let mut window = AgentWindowState::default();
+    window.open = true;
+    window.saved_open = true;
+    window.saved_repo = Some(RepoId(1));
+    window.saved_sessions = vec![saved_session("review-1")];
+    window.saved_agent_sessions = vec![agent_job(
+        "agent-1",
+        AgentJobState::Done {
+            summary: "implemented".to_owned(),
+            commits: vec!["abc".to_owned()],
+        },
+    )];
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (AgentWindowState, DiffViewer)| {
+                let _ = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+            },
+            (window, DiffViewer::default()),
+        );
+    harness.run_steps(2);
+
+    harness.get_by_label("Agent sessions").click();
+    harness.run_steps(2);
+    assert!(harness.query_by_label("agent-1").is_some());
+    harness.get_by_label("Open").click();
+    harness.run_steps(2);
+
+    let window = &harness.state().0;
+    assert!(!window.saved_open);
+    let session = window
+        .sessions
+        .iter()
+        .find(|session| session.is_implementation())
+        .expect("restored implementation session");
+    assert!(
+        session
+            .agent
+            .as_ref()
+            .expect("agent state")
+            .jobs
+            .iter()
+            .any(|job| job.id == "agent-1")
+    );
 }
 
 #[test]

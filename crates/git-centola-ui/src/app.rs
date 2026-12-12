@@ -22,8 +22,8 @@ use crate::dialogs::{
 use crate::host;
 use crate::icons::{self, Icon};
 use crate::review::{
-    AgentSession, AgentWindowResponse, AgentWindowState, MergeRequestAction, PersistedAgentSession,
-    ReviewAction, ReviewPanelTab, TABLE_SPACING, table_cell, table_row,
+    AgentKey, AgentSession, AgentWindowResponse, AgentWindowState, MergeRequestAction,
+    PersistedAgentSession, ReviewAction, ReviewPanelTab, TABLE_SPACING, table_cell, table_row,
 };
 use crate::search::{branch_matches, filter_commits, tag_matches};
 use crate::state::{AppState, HISTORY_PAGE_SIZE};
@@ -330,6 +330,12 @@ enum PendingTarget {
         changes: Box<ReviewChanges>,
     },
     AgentNewSession {
+        repo: RepoId,
+    },
+    AgentWindowCoding {
+        key: AgentKey,
+    },
+    AgentCodingSessions {
         repo: RepoId,
     },
     AgentSession {
@@ -844,6 +850,17 @@ impl CentolaApp {
             PendingTarget::AgentStart { .. } | PendingTarget::AgentNewSession { .. } => {
                 self.agent.open = true;
             }
+            PendingTarget::AgentWindowCoding { key } => {
+                if let Some(index) = self.agent.index_of_key(key)
+                    && let Some(agent) = self.agent.sessions[index].agent.as_mut()
+                {
+                    agent.status = message.to_owned();
+                    agent.starting = false;
+                }
+            }
+            PendingTarget::AgentCodingSessions { .. } => {
+                self.agent.saved_status = message.to_owned();
+            }
             PendingTarget::AgentSession { session_id } => {
                 if let Some(index) = self.agent.session_index(&session_id) {
                     self.agent.sessions[index].status = message.to_owned();
@@ -872,6 +889,14 @@ impl CentolaApp {
         if let Some(PendingTarget::CodingAgent { tab }) = target.as_ref()
             && let Some(tab) = self.workspace.tabs_mut().get_mut(*tab)
             && tab.coding_agent.apply_result(result)
+        {
+            return;
+        }
+
+        if let Some(PendingTarget::AgentWindowCoding { key }) = target.as_ref()
+            && let Some(index) = self.agent.index_of_key(*key)
+            && let Some(agent) = self.agent.sessions[index].agent.as_mut()
+            && agent.apply_result(result)
         {
             return;
         }
@@ -960,6 +985,17 @@ impl CentolaApp {
                     self.agent.saved_repo = Some(*repo);
                     self.agent.saved_sessions = sessions.clone();
                     self.agent.saved_status = format!("{} saved session(s)", sessions.len());
+                }
+            }
+            R::AgentSessions { sessions } => {
+                if let Some(PendingTarget::AgentCodingSessions { repo }) = target.as_ref()
+                    && self
+                        .agent
+                        .saved_repo
+                        .is_none_or(|selected| selected == *repo)
+                {
+                    self.agent.saved_repo = Some(*repo);
+                    self.agent.saved_agent_sessions = sessions.clone();
                 }
             }
             R::ReviewChanges { changes } => {
@@ -2173,6 +2209,15 @@ impl CentolaApp {
                                 self.send_with(
                                     Command::MergeAgentResult { repo, job_id },
                                     Some(PendingTarget::CodingAgent { tab }),
+                                );
+                            }
+                        }
+                        ConfirmIntent::MergeAgentSession { key, job_id } => {
+                            if let Some(index) = self.agent.index_of_key(key) {
+                                let repo = self.agent.sessions[index].repo;
+                                self.send_with(
+                                    Command::MergeAgentResult { repo, job_id },
+                                    Some(PendingTarget::AgentWindowCoding { key }),
                                 );
                             }
                         }
@@ -4093,6 +4138,10 @@ impl CentolaApp {
                 Command::ListReviewSessions { repo },
                 Some(PendingTarget::AgentSessions { repo }),
             );
+            self.send_with(
+                Command::ListAgentSessions { repo },
+                Some(PendingTarget::AgentCodingSessions { repo }),
+            );
         }
         if let Some(session_id) = response.load_session
             && let Some(repo) = sessions_repo
@@ -4113,6 +4162,64 @@ impl CentolaApp {
         let changed = response.changed;
         for (index, action) in response.session_actions {
             self.handle_agent_action(ctx, index, action);
+        }
+        for (key, action) in response.coding_actions {
+            let Some(index) = self.agent.index_of_key(key) else {
+                continue;
+            };
+            let repo = self.agent.sessions[index].repo;
+            let command = match action {
+                CodingAgentAction::Start { mode, task } => Command::StartAgentJob {
+                    repo,
+                    mode,
+                    task,
+                    base_ref: None,
+                    provider_id: None,
+                    network_allowed: None,
+                    mount_git: None,
+                    test_command: None,
+                },
+                CodingAgentAction::Load => Command::ListAgentSessions { repo },
+                CodingAgentAction::Poll(job_id) => Command::AgentStatus { repo, job_id },
+                CodingAgentAction::LoadLog { job_id, index } => Command::AgentLog {
+                    repo,
+                    job_id,
+                    index,
+                },
+                CodingAgentAction::LoadDiff(job_id) => Command::AgentDiff { repo, job_id },
+                CodingAgentAction::Pause(job_id) => Command::PauseAgent { repo, job_id },
+                CodingAgentAction::Resume(job_id) => Command::ResumeAgent { repo, job_id },
+                CodingAgentAction::Cancel(job_id) => Command::CancelAgent { repo, job_id },
+                CodingAgentAction::Discard(job_id) => Command::DiscardAgent { repo, job_id },
+                CodingAgentAction::Merge(job_id) => {
+                    self.dialogs.confirm.ask(
+                        "Merge agent result",
+                        format!(
+                            "Fast-forward the current branch to the agent branch for {job_id}?"
+                        ),
+                        "Merge",
+                        false,
+                        Some(
+                            "The agent worktree and scratch branch are removed after a successful \
+                             ff-only merge."
+                                .to_owned(),
+                        ),
+                        ConfirmIntent::MergeAgentSession { key, job_id },
+                    );
+                    continue;
+                }
+                CodingAgentAction::Answer {
+                    job_id,
+                    question_id,
+                    answer,
+                } => Command::AnswerAgentQuestion {
+                    repo,
+                    job_id,
+                    question_id,
+                    answer,
+                },
+            };
+            self.send_with(command, Some(PendingTarget::AgentWindowCoding { key }));
         }
         for key in response.close_sessions {
             if let Some(index) = self.agent.index_of_key(key) {
@@ -4214,13 +4321,28 @@ impl CentolaApp {
             return;
         };
         let repo = session.repo;
-        if let Some(job_id) = session.running_job_id().map(str::to_owned) {
+        let key = session.id;
+        let review_job = session.running_job_id().map(str::to_owned);
+        let coding_job = session
+            .agent
+            .as_ref()
+            .and_then(|agent| agent.running_job_id().map(str::to_owned));
+        if let Some(job_id) = review_job {
             self.send_with(
                 Command::PauseReview {
                     repo,
                     job_id: job_id.clone(),
                 },
                 Some(PendingTarget::AgentSession { session_id: job_id }),
+            );
+        }
+        if let Some(job_id) = coding_job {
+            self.send_with(
+                Command::PauseAgent {
+                    repo,
+                    job_id: job_id.clone(),
+                },
+                Some(PendingTarget::AgentWindowCoding { key }),
             );
         }
         self.agent.remove_session(index);
@@ -5329,6 +5451,25 @@ mod tests {
         }
     }
 
+    fn sample_agent_job(
+        id: &str,
+        state: git_centola_types::AgentJobState,
+    ) -> git_centola_types::AgentJob {
+        git_centola_types::AgentJob {
+            id: id.to_owned(),
+            mode: git_centola_types::AgentTaskMode::Feature,
+            state,
+            todos: Vec::new(),
+            commits: Vec::new(),
+            resumable: false,
+            prompt_count: 0,
+            summary: None,
+            diff_bytes: 0,
+            diff_preview: String::new(),
+            error: None,
+        }
+    }
+
     #[test]
     fn activating_a_restored_tab_opens_its_repository() {
         let mut workspace = Workspace::default();
@@ -6342,6 +6483,146 @@ mod tests {
             }
         );
         assert!(app.agent.sessions.is_empty());
+    }
+
+    #[test]
+    fn implementation_session_start_sends_start_agent_job() {
+        let (mut app, mut commands) = app_with_workspace(Workspace::default());
+        let repo = RepoId(7);
+        app.agent.add_agent_session(repo, None);
+        let key = app.agent.sessions[0].id;
+
+        app.handle_agent_response(
+            &egui::Context::default(),
+            AgentWindowResponse {
+                coding_actions: vec![(
+                    key,
+                    CodingAgentAction::Start {
+                        mode: git_centola_types::AgentTaskMode::Feature,
+                        task: "build it".to_owned(),
+                    },
+                )],
+                ..Default::default()
+            },
+        );
+
+        assert_eq!(
+            commands.try_recv().expect("start command").command,
+            Command::StartAgentJob {
+                repo,
+                mode: git_centola_types::AgentTaskMode::Feature,
+                task: "build it".to_owned(),
+                base_ref: None,
+                provider_id: None,
+                network_allowed: None,
+                mount_git: None,
+                test_command: None,
+            }
+        );
+    }
+
+    #[test]
+    fn agent_results_route_to_axente_implementation_sessions() {
+        let (mut app, _commands) = app_with_workspace(Workspace::default());
+        let repo = RepoId(7);
+        app.agent.add_agent_session(repo, None);
+        let key = app.agent.sessions[0].id;
+        let job = sample_agent_job("agent-1", git_centola_types::AgentJobState::Running);
+
+        app.route_review_event(
+            &Event::CommandCompleted {
+                request_id: RequestId(1),
+                result: git_centola_types::CommandResult::AgentStarted { job: job.clone() },
+            },
+            Some(PendingRequest {
+                target: Some(PendingTarget::AgentWindowCoding { key }),
+                repo: Some(repo),
+                kind: CommandKind::StartAgentJob,
+                label: None,
+            }),
+        );
+
+        let agent = app.agent.sessions[0].agent.as_ref().expect("agent state");
+        assert_eq!(agent.selected.as_deref(), Some("agent-1"));
+        assert_eq!(agent.jobs, vec![job]);
+    }
+
+    #[test]
+    fn closing_a_running_implementation_tab_pauses_its_job() {
+        let (mut app, mut commands) = app_with_workspace(Workspace::default());
+        let repo = RepoId(7);
+        app.agent.add_agent_session(repo, None);
+        let job = sample_agent_job("agent-1", git_centola_types::AgentJobState::Running);
+        if let Some(agent) = app.agent.sessions[0].agent.as_mut() {
+            agent.jobs = vec![job];
+            agent.selected = Some("agent-1".to_owned());
+        }
+
+        app.close_agent_session(0);
+
+        assert_eq!(
+            commands.try_recv().expect("pause command").command,
+            Command::PauseAgent {
+                repo,
+                job_id: "agent-1".to_owned(),
+            }
+        );
+        assert!(app.agent.sessions.is_empty());
+    }
+
+    #[test]
+    fn restoring_sessions_requests_review_and_agent_lists() {
+        let (mut app, mut commands) = app_with_workspace(Workspace::default());
+        let repo = RepoId(7);
+
+        app.handle_agent_response(
+            &egui::Context::default(),
+            AgentWindowResponse {
+                refresh_sessions: true,
+                sessions_repo: Some(repo),
+                ..Default::default()
+            },
+        );
+
+        assert_eq!(
+            commands.try_recv().expect("review list command").command,
+            Command::ListReviewSessions { repo }
+        );
+        assert_eq!(
+            commands.try_recv().expect("agent list command").command,
+            Command::ListAgentSessions { repo }
+        );
+    }
+
+    #[test]
+    fn agent_session_list_fills_the_restore_dialog() {
+        let (mut app, _commands) = app_with_workspace(Workspace::default());
+        let repo = RepoId(7);
+        app.agent.saved_repo = Some(repo);
+        let job = sample_agent_job(
+            "agent-1",
+            git_centola_types::AgentJobState::Done {
+                summary: "implemented".to_owned(),
+                commits: Vec::new(),
+            },
+        );
+
+        app.route_review_event(
+            &Event::CommandCompleted {
+                request_id: RequestId(1),
+                result: git_centola_types::CommandResult::AgentSessions {
+                    sessions: vec![job.clone()],
+                },
+            },
+            Some(PendingRequest {
+                target: Some(PendingTarget::AgentCodingSessions { repo }),
+                repo: Some(repo),
+                kind: CommandKind::ListAgentSessions,
+                label: None,
+            }),
+        );
+
+        assert_eq!(app.agent.saved_agent_sessions, vec![job]);
     }
 
     #[test]

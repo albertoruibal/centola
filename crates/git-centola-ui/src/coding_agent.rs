@@ -80,6 +80,41 @@ pub enum CodingAgentAction {
 }
 
 impl CodingAgentState {
+    /// Whether a job is currently running or waiting for an answer.
+    pub fn is_busy(&self) -> bool {
+        self.starting || self.running_job_id().is_some()
+    }
+
+    /// The id of the first live job, for pause-on-close handling.
+    pub fn running_job_id(&self) -> Option<&str> {
+        self.jobs
+            .iter()
+            .find(|job| {
+                matches!(
+                    job.state,
+                    AgentJobState::Running | AgentJobState::AwaitingInput { .. }
+                )
+            })
+            .map(|job| job.id.as_str())
+    }
+
+    /// Short caption for an agent session tab.
+    pub fn tab_label(&self) -> String {
+        if let Some(job) = self
+            .selected
+            .as_deref()
+            .and_then(|selected| self.jobs.iter().find(|job| job.id == selected))
+        {
+            return format!("{} · {}", short_id(&job.id), state_label(&job.state));
+        }
+        let task = self.task.trim().lines().next().unwrap_or("").trim();
+        if task.is_empty() {
+            "New session".to_owned()
+        } else {
+            task.chars().take(40).collect()
+        }
+    }
+
     pub fn show(&mut self, ui: &mut egui::Ui, ai_available: bool) -> Vec<CodingAgentAction> {
         let mut actions = Vec::new();
         ui.heading("Agent");

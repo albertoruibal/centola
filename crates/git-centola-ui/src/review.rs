@@ -3,12 +3,13 @@ use std::path::PathBuf;
 use eframe::egui;
 use egui_dock::{AllowedSplits, DockArea, DockState, TabViewer};
 use git_centola_types::{
-    CommandResult, DiffRefs, ForgeKind, RepoId, RepoInfo, ReviewChanges, ReviewComment,
-    ReviewCommentStatus, ReviewFile, ReviewJob, ReviewJobState, ReviewRequest, ReviewSession,
-    ReviewSessionView, ReviewSeverity,
+    AgentJob, AgentTaskMode, CommandResult, DiffRefs, ForgeKind, RepoId, RepoInfo, ReviewChanges,
+    ReviewComment, ReviewCommentStatus, ReviewFile, ReviewJob, ReviewJobState, ReviewRequest,
+    ReviewSession, ReviewSessionView, ReviewSeverity,
 };
 use serde::{Deserialize, Serialize};
 
+use crate::coding_agent::{CodingAgentAction, CodingAgentState};
 use crate::dialogs::DialogMaximize;
 use crate::theme;
 use crate::widgets::diff::{
@@ -22,6 +23,65 @@ pub enum ReviewPanelTab {
     #[default]
     Diff,
     Comments,
+}
+
+/// Which saved-session list the restore dialog is showing.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SavedSessionTab {
+    #[default]
+    Review,
+    Agent,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SessionMenuAction {
+    NewSession,
+    RestorePrevious,
+}
+
+/// Shared contents of the Axente add-button menu.
+fn session_menu(ui: &mut egui::Ui) -> Option<SessionMenuAction> {
+    let mut action = None;
+    if ui.button("New session").clicked() {
+        action = Some(SessionMenuAction::NewSession);
+    }
+    if ui.button("Restore previous session").clicked() {
+        action = Some(SessionMenuAction::RestorePrevious);
+    }
+    if action.is_some() {
+        ui.close();
+    }
+    action
+}
+
+/// Inert changes for sessions that do not render a review (implementation
+/// sessions). The fields are never shown, but keep `AgentSession` uniform.
+fn placeholder_changes() -> ReviewChanges {
+    ReviewChanges {
+        forge: ForgeKind::GitLab,
+        mr: ReviewRequest {
+            iid: 0,
+            title: "New session".to_owned(),
+            author: String::new(),
+            source_branch: String::new(),
+            target_branch: String::new(),
+            state: String::new(),
+            web_url: String::new(),
+            updated_at: String::new(),
+            draft: false,
+            approved: false,
+            approvals: 0,
+            approvals_required: 0,
+        },
+        files: Vec::new(),
+        diff_refs: DiffRefs {
+            base_sha: String::new(),
+            head_sha: String::new(),
+            start_sha: String::new(),
+        },
+        commit: None,
+        compare: None,
+    }
 }
 
 /// Stable identity for an agent session tab, independent of display position.
@@ -514,6 +574,8 @@ pub struct AgentSession {
     pub repo_path: PathBuf,
     pub changes: ReviewChanges,
     pub job: Option<ReviewJob>,
+    /// Present for implementation sessions driven by the coding-agent harness.
+    pub agent: Option<CodingAgentState>,
     pub selected_file: usize,
     pub panel: ReviewPanelTab,
     pub show_hidden_comments: bool,
@@ -529,6 +591,7 @@ impl AgentSession {
             repo_path: PathBuf::new(),
             changes,
             job: Some(job),
+            agent: None,
             selected_file: 0,
             panel: ReviewPanelTab::Diff,
             show_hidden_comments: false,
@@ -544,11 +607,54 @@ impl AgentSession {
             repo_path: PathBuf::new(),
             changes: view.changes,
             job: Some(view.job),
+            agent: None,
             selected_file: 0,
             panel: ReviewPanelTab::Diff,
             show_hidden_comments: false,
             pending_save: false,
             status: format!("loaded session {}", view.session.id),
+        }
+    }
+
+    /// A new implementation session: a coding-agent task form waiting for input.
+    pub fn new_agent(repo: RepoId) -> Self {
+        let mut agent = CodingAgentState::default();
+        agent.mode = AgentTaskMode::Feature;
+        Self {
+            id: AgentKey::default(),
+            repo,
+            repo_path: PathBuf::new(),
+            changes: placeholder_changes(),
+            job: None,
+            agent: Some(agent),
+            selected_file: 0,
+            panel: ReviewPanelTab::Diff,
+            show_hidden_comments: false,
+            pending_save: false,
+            status: String::new(),
+        }
+    }
+
+    /// An implementation session restored from a persisted agent job.
+    pub fn new_agent_with_job(repo: RepoId, job: AgentJob) -> Self {
+        let mut agent = CodingAgentState::default();
+        agent.mode = job.mode;
+        agent.selected = Some(job.id.clone());
+        agent.jobs = vec![job.clone()];
+        agent.loaded = true;
+        agent.status = format!("restored agent session {}", job.id);
+        Self {
+            id: AgentKey::default(),
+            repo,
+            repo_path: PathBuf::new(),
+            changes: placeholder_changes(),
+            job: None,
+            agent: Some(agent),
+            selected_file: 0,
+            panel: ReviewPanelTab::Diff,
+            show_hidden_comments: false,
+            pending_save: false,
+            status: String::new(),
         }
     }
 
@@ -561,6 +667,16 @@ impl AgentSession {
             .as_ref()
             .filter(|job| job.state == ReviewJobState::Running)
             .map(|job| job.id.as_str())
+    }
+
+    /// Whether this session has work in progress (review or implementation).
+    pub fn is_busy(&self) -> bool {
+        self.running_job_id().is_some()
+            || self.agent.as_ref().is_some_and(CodingAgentState::is_busy)
+    }
+
+    pub fn is_implementation(&self) -> bool {
+        self.agent.is_some()
     }
 
     pub fn is_merge_request(&self) -> bool {
@@ -576,6 +692,9 @@ impl AgentSession {
     }
 
     pub fn tab_label(&self) -> String {
+        if let Some(agent) = &self.agent {
+            return agent.tab_label();
+        }
         if let Some(compare) = &self.changes.compare {
             format!("{} → {}", compare.base_ref, compare.head_ref)
         } else if let Some(commit) = &self.changes.commit {
@@ -706,6 +825,9 @@ impl AgentSession {
         use crate::widgets::controls;
 
         let mut actions = Vec::new();
+        if self.is_implementation() {
+            return actions;
+        }
         let is_merge_request = self.is_merge_request();
         let has_merge_request = is_merge_request && self.changes.mr.iid > 0;
 
@@ -808,8 +930,11 @@ impl AgentSession {
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, diff: &mut DiffViewer) -> Vec<ReviewAction> {
-        ui.add_space(8.0);
         let mut actions = Vec::new();
+        if self.is_implementation() {
+            return actions;
+        }
+        ui.add_space(8.0);
         let is_merge_request = self.is_merge_request();
 
         let status = self.review_status();
@@ -971,6 +1096,8 @@ pub struct AgentWindowState {
     pub dock: DockState<AgentKey>,
     next_key: u64,
     pub saved_sessions: Vec<ReviewSession>,
+    pub saved_agent_sessions: Vec<AgentJob>,
+    pub saved_tab: SavedSessionTab,
     pub saved_open: bool,
     pub saved_generation: u64,
     pub pending_delete: Option<String>,
@@ -978,6 +1105,7 @@ pub struct AgentWindowState {
     pub saved_repo: Option<RepoId>,
     pub open_repos: Vec<RepoInfo>,
     pub repos: Vec<RepoInfo>,
+    pub notice: String,
     pub maximize: DialogMaximize,
 }
 
@@ -990,6 +1118,8 @@ impl Default for AgentWindowState {
             dock: DockState::new(Vec::new()),
             next_key: 0,
             saved_sessions: Vec::new(),
+            saved_agent_sessions: Vec::new(),
+            saved_tab: SavedSessionTab::default(),
             saved_open: false,
             saved_generation: 0,
             pending_delete: None,
@@ -997,6 +1127,7 @@ impl Default for AgentWindowState {
             saved_repo: None,
             open_repos: Vec::new(),
             repos: Vec::new(),
+            notice: String::new(),
             maximize: DialogMaximize::default(),
         }
     }
@@ -1010,6 +1141,7 @@ pub struct AgentWindowResponse {
     pub delete_session: Option<String>,
     pub close_sessions: Vec<AgentKey>,
     pub session_actions: Vec<(usize, ReviewAction)>,
+    pub coding_actions: Vec<(AgentKey, CodingAgentAction)>,
     pub changed: bool,
 }
 
@@ -1036,6 +1168,33 @@ impl AgentWindowState {
         self.active = Some(self.sessions.len() - 1);
         self.sync_dock_active();
         self.open = true;
+    }
+
+    /// Add a new implementation session, or focus an existing tab that already
+    /// owns the restored agent job.
+    pub fn add_agent_session(&mut self, repo: RepoId, job: Option<AgentJob>) -> AgentKey {
+        self.notice.clear();
+        if let Some(job) = job.as_ref()
+            && let Some(index) = self.sessions.iter().position(|session| {
+                session
+                    .agent
+                    .as_ref()
+                    .is_some_and(|agent| agent.jobs.iter().any(|open| open.id == job.id))
+            })
+        {
+            self.set_active_index(index);
+            self.open = true;
+            return self.sessions[index].id;
+        }
+        let session = match job {
+            Some(job) => AgentSession::new_agent_with_job(repo, job),
+            None => AgentSession::new_agent(repo),
+        };
+        self.add_session(session);
+        self.sessions
+            .last()
+            .map(|session| session.id)
+            .unwrap_or_default()
     }
 
     /// Insert a restored session without opening the agent window.
@@ -1161,7 +1320,7 @@ impl AgentWindowState {
         ui: &mut egui::Ui,
         diff: &mut DiffViewer,
         response: &mut AgentWindowResponse,
-    ) -> bool {
+    ) -> Option<SessionMenuAction> {
         let reserve = agent_wants_arrows(
             ui,
             &self.dock,
@@ -1171,32 +1330,39 @@ impl AgentWindowState {
         )
         .unwrap_or(false);
         let mut dock = std::mem::replace(&mut self.dock, DockState::new(Vec::new()));
-        dock.translations.accessibility.add_button = "Saved sessions".to_owned();
+        dock.translations.accessibility.add_button = "Session menu".to_owned();
         let order_before: Vec<AgentKey> = dock.main_surface().tabs().copied().collect();
         let active_before = self.active;
         let palette = *theme::active_palette(ui);
-        let (open_saved, actions) = {
+        let (open_saved, new_session, actions, coding_actions) = {
             let mut viewer = AgentDockViewer {
                 sessions: &mut self.sessions,
                 active: &mut self.active,
                 diff,
                 actions: Vec::new(),
+                coding_actions: Vec::new(),
                 palette,
                 open_saved: false,
+                new_session: false,
             };
             DockArea::new(&mut dock)
                 .id(egui::Id::unique("agent-session-dock"))
                 .style(agent_dock_style(ui, reserve))
                 .allowed_splits(AllowedSplits::None)
                 .show_add_buttons(true)
-                .show_add_popup(false)
+                .show_add_popup(true)
                 .show_close_buttons(true)
                 .show_leaf_close_all_buttons(false)
                 .show_leaf_collapse_buttons(false)
                 .hidable_tab_bars(false)
                 .tab_context_menus(false)
                 .show_inside(ui, &mut viewer);
-            (viewer.open_saved, std::mem::take(&mut viewer.actions))
+            (
+                viewer.open_saved,
+                viewer.new_session,
+                std::mem::take(&mut viewer.actions),
+                std::mem::take(&mut viewer.coding_actions),
+            )
         };
         self.dock = dock;
         agent_tab_arrows(ui, &mut self.dock, &self.sessions, reserve);
@@ -1211,7 +1377,14 @@ impl AgentWindowState {
             response.changed = true;
         }
         response.session_actions.extend(actions);
-        open_saved
+        response.coding_actions.extend(coding_actions);
+        if new_session {
+            Some(SessionMenuAction::NewSession)
+        } else if open_saved {
+            Some(SessionMenuAction::RestorePrevious)
+        } else {
+            None
+        }
     }
 
     pub fn show(
@@ -1234,6 +1407,7 @@ impl AgentWindowState {
         {
             self.saved_repo = Some(repo);
             self.saved_sessions.clear();
+            self.saved_agent_sessions.clear();
             self.pending_delete = None;
             response.refresh_sessions = true;
             response.sessions_repo = Some(repo);
@@ -1336,7 +1510,7 @@ impl AgentWindowState {
                     self.active
                         .and_then(|index| self.sessions.get(index))
                         .map(|session| session.status.clone())
-                        .unwrap_or_default()
+                        .unwrap_or_else(|| self.notice.clone())
                 };
                 let active = if self.saved_open { None } else { self.active };
                 egui::Panel::bottom("centola-agent-status")
@@ -1376,36 +1550,56 @@ impl AgentWindowState {
                             },
                         );
                     });
-                let open_saved = if self.sessions.is_empty() {
+                let menu_action = if self.sessions.is_empty() {
                     ui.weak(
-                        "No review sessions yet. Use Review with AI from a merge request, commit, or branch compare.",
+                        "No sessions yet. Start a new implementation session or open a review from a merge request, commit, or branch compare.",
                     );
-                    let clicked = crate::icons::compact_button(
+                    let response = crate::icons::compact_button(
                         ui,
                         crate::icons::Icon::Plus,
-                        "Saved sessions",
+                        "Session menu",
                         true,
-                    )
-                    .clicked();
+                    );
+                    let mut action = None;
+                    egui::Popup::menu(&response)
+                        .style(crate::theme::menu_style)
+                        .show(|ui| {
+                            ui.set_min_width(theme::MENU_WIDTH);
+                            action = session_menu(ui);
+                        });
                     ui.set_min_height(ui.available_height());
-                    clicked
+                    action
                 } else {
                     self.show_session_dock(ui, diff, &mut response)
                 };
-                if open_saved {
-                    self.saved_open = true;
-                    self.saved_generation = self.saved_generation.wrapping_add(1);
-                    if let Some(repo) = active_repo {
-                        if self.saved_repo != Some(repo) {
-                            self.saved_repo = Some(repo);
-                            self.saved_sessions.clear();
-                            self.pending_delete = None;
+                match menu_action {
+                    Some(SessionMenuAction::NewSession) => {
+                        let repo = active_repo
+                            .or(self.saved_repo)
+                            .or_else(|| self.open_repos.first().map(|repo| repo.id));
+                        if let Some(repo) = repo {
+                            self.add_agent_session(repo, None);
+                        } else {
+                            self.notice = "Open a repository first.".to_owned();
                         }
-                        response.sessions_repo = Some(repo);
-                    } else if let Some(repo) = self.saved_repo {
-                        response.sessions_repo = Some(repo);
                     }
-                    response.refresh_sessions = true;
+                    Some(SessionMenuAction::RestorePrevious) => {
+                        self.saved_open = true;
+                        self.saved_generation = self.saved_generation.wrapping_add(1);
+                        if let Some(repo) = active_repo {
+                            if self.saved_repo != Some(repo) {
+                                self.saved_repo = Some(repo);
+                                self.saved_sessions.clear();
+                                self.saved_agent_sessions.clear();
+                                self.pending_delete = None;
+                            }
+                            response.sessions_repo = Some(repo);
+                        } else if let Some(repo) = self.saved_repo {
+                            response.sessions_repo = Some(repo);
+                        }
+                        response.refresh_sessions = true;
+                    }
+                    None => {}
                 }
             });
         if let Some(window) = &window {
@@ -1436,7 +1630,7 @@ const AGENT_TAB_CLOSE_SLOT: f32 = 24.0;
 /// running. The same string is used for measuring and rendering, so the tab
 /// width stays stable.
 fn agent_tab_label(session: &AgentSession) -> String {
-    if session.running_job_id().is_some() {
+    if session.is_busy() {
         format!("{AGENT_TAB_SPINNER_SLOT}{}", session.tab_label())
     } else {
         session.tab_label()
@@ -1692,8 +1886,10 @@ struct AgentDockViewer<'a> {
     active: &'a mut Option<usize>,
     diff: &'a mut DiffViewer,
     actions: Vec<(usize, ReviewAction)>,
+    coding_actions: Vec<(AgentKey, CodingAgentAction)>,
     palette: theme::Palette,
     open_saved: bool,
+    new_session: bool,
 }
 
 impl TabViewer for AgentDockViewer<'_> {
@@ -1715,6 +1911,22 @@ impl TabViewer for AgentDockViewer<'_> {
             return;
         };
         *self.active = Some(index);
+        if self.sessions[index].is_implementation() {
+            let actions = self.sessions[index]
+                .agent
+                .as_mut()
+                .map(|agent| agent.show(ui, true))
+                .unwrap_or_default();
+            let status = self.sessions[index]
+                .agent
+                .as_ref()
+                .map(|agent| agent.status.clone())
+                .unwrap_or_default();
+            self.sessions[index].status = status;
+            self.coding_actions
+                .extend(actions.into_iter().map(|action| (*tab, action)));
+            return;
+        }
         let actions = self.sessions[index].show(ui, self.diff);
         self.actions
             .extend(actions.into_iter().map(|action| (index, action)));
@@ -1724,7 +1936,7 @@ impl TabViewer for AgentDockViewer<'_> {
         let Some(session) = self.sessions.iter().find(|session| session.id == *tab) else {
             return;
         };
-        if session.running_job_id().is_none() {
+        if !session.is_busy() {
             return;
         }
         paint_agent_tab_spinner(response, &agent_tab_label(session), self.palette);
@@ -1734,8 +1946,12 @@ impl TabViewer for AgentDockViewer<'_> {
         true
     }
 
-    fn on_add(&mut self, _path: egui_dock::NodePath) {
-        self.open_saved = true;
+    fn add_popup(&mut self, ui: &mut egui::Ui, _path: egui_dock::NodePath) {
+        match session_menu(ui) {
+            Some(SessionMenuAction::NewSession) => self.new_session = true,
+            Some(SessionMenuAction::RestorePrevious) => self.open_saved = true,
+            None => {}
+        }
     }
 
     fn allowed_in_windows(&self, _tab: &mut Self::Tab) -> bool {
@@ -1989,18 +2205,21 @@ fn show_saved_sessions_dialog(
 ) {
     let mut close = false;
     let mut open_requested = None;
+    let mut open_agent_requested = None;
     let mut delete_requested = None;
     let mut repo_popup = None;
     let content = ctx.content_rect();
     let width = (content.width() - 96.0).clamp(760.0, 1100.0);
-    let table_height = (content.height() - 230.0).clamp(140.0, 460.0);
+    let table_height = (content.height() - 260.0).clamp(140.0, 460.0);
     let modal = crate::dialogs::show_modal(ctx, egui::Id::unique("agent-saved-sessions"), |ui| {
         ui.set_width(width);
-        close = crate::dialogs::header(
-            ui,
-            "Saved sessions",
-            &format!("{} saved session(s)", state.saved_sessions.len()),
-        );
+        let subtitle = match state.saved_tab {
+            SavedSessionTab::Review => format!("{} saved session(s)", state.saved_sessions.len()),
+            SavedSessionTab::Agent => {
+                format!("{} agent session(s)", state.saved_agent_sessions.len())
+            }
+        };
+        close = crate::dialogs::header(ui, "Saved sessions", &subtitle);
         ui.horizontal(|ui| {
             ui.label("Repository");
             let repos = state.open_repo_entries();
@@ -2025,6 +2244,7 @@ fn show_saved_sessions_dialog(
                         if ui.selectable_label(selected, name).clicked() && !selected {
                             state.saved_repo = Some(*repo);
                             state.saved_sessions.clear();
+                            state.saved_agent_sessions.clear();
                             state.pending_delete = None;
                             response.refresh_sessions = true;
                             response.sessions_repo = Some(*repo);
@@ -2044,86 +2264,155 @@ fn show_saved_sessions_dialog(
                 ui.weak(egui::RichText::new(&state.saved_status).size(theme::STATUS_FONT_SIZE));
             }
         });
+        ui.horizontal(|ui| {
+            ui.selectable_value(
+                &mut state.saved_tab,
+                SavedSessionTab::Review,
+                "Review sessions",
+            );
+            ui.selectable_value(
+                &mut state.saved_tab,
+                SavedSessionTab::Agent,
+                "Agent sessions",
+            );
+        });
+        ui.add_space(4.0);
         let body_top = ui.cursor().top();
-        if state.saved_sessions.is_empty() {
-            ui.weak("No saved sessions.");
-        } else {
-            egui::ScrollArea::both()
-                .id_salt("agent-saved-sessions-scroll")
-                .max_height(table_height)
-                .auto_shrink([false, true])
-                .show(ui, |ui| {
-                    let columns = SavedSessionColumns::for_width(ui.available_width());
-                    let row_height = ui.spacing().interact_size.y.max(28.0);
-                    saved_sessions_header(ui, &columns, row_height);
-                    for (index, session) in state.saved_sessions.iter().enumerate() {
-                        let _ = table_row(
-                            ui,
-                            row_height,
-                            index % 2 == 1,
-                            false,
-                            egui::Sense::hover(),
-                            |row| {
-                                table_cell(
-                                    row,
-                                    columns.session,
+        match state.saved_tab {
+            SavedSessionTab::Review => {
+                if state.saved_sessions.is_empty() {
+                    ui.weak("No saved sessions.");
+                } else {
+                    egui::ScrollArea::both()
+                        .id_salt("agent-saved-sessions-scroll")
+                        .max_height(table_height)
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            let columns = SavedSessionColumns::for_width(ui.available_width());
+                            let row_height = ui.spacing().interact_size.y.max(28.0);
+                            saved_sessions_header(ui, &columns, row_height);
+                            for (index, session) in state.saved_sessions.iter().enumerate() {
+                                let _ = table_row(
+                                    ui,
                                     row_height,
-                                    egui::RichText::new(session.id.as_str()).monospace(),
-                                )
-                                .on_hover_text(&session.id);
-                                let mr = if session.iid == 0 {
-                                    String::new()
-                                } else {
-                                    format!("#{}", session.iid)
-                                };
-                                table_cell(row, columns.mr, row_height, egui::RichText::new(mr));
-                                table_cell(
-                                    row,
-                                    columns.title,
-                                    row_height,
-                                    egui::RichText::new(session.title.as_str()),
-                                )
-                                .on_hover_text(&session.title);
-                                table_cell(
-                                    row,
-                                    columns.state,
-                                    row_height,
-                                    egui::RichText::new(format!("{:?}", session.state)),
+                                    index % 2 == 1,
+                                    false,
+                                    egui::Sense::hover(),
+                                    |row| {
+                                        table_cell(
+                                            row,
+                                            columns.session,
+                                            row_height,
+                                            egui::RichText::new(session.id.as_str()).monospace(),
+                                        )
+                                        .on_hover_text(&session.id);
+                                        let mr = if session.iid == 0 {
+                                            String::new()
+                                        } else {
+                                            format!("#{}", session.iid)
+                                        };
+                                        table_cell(
+                                            row,
+                                            columns.mr,
+                                            row_height,
+                                            egui::RichText::new(mr),
+                                        );
+                                        table_cell(
+                                            row,
+                                            columns.title,
+                                            row_height,
+                                            egui::RichText::new(session.title.as_str()),
+                                        )
+                                        .on_hover_text(&session.title);
+                                        table_cell(
+                                            row,
+                                            columns.state,
+                                            row_height,
+                                            egui::RichText::new(format!("{:?}", session.state)),
+                                        );
+                                        table_cell(
+                                            row,
+                                            columns.comments,
+                                            row_height,
+                                            egui::RichText::new(session.comment_count.to_string()),
+                                        );
+                                        let time = match format_duration_ms(session.llm_duration_ms)
+                                        {
+                                            time if time.is_empty() => "—".to_owned(),
+                                            time => time,
+                                        };
+                                        table_cell(
+                                            row,
+                                            columns.time,
+                                            row_height,
+                                            egui::RichText::new(time),
+                                        );
+                                        table_cell(
+                                            row,
+                                            columns.updated,
+                                            row_height,
+                                            egui::RichText::new(format_timestamp(
+                                                session.updated_at,
+                                            )),
+                                        );
+                                        table_actions(row, columns.actions, row_height, |ui| {
+                                            if ui.button("Open").clicked() {
+                                                open_requested = Some(session.id.clone());
+                                            }
+                                            if ui.button("Delete").clicked() {
+                                                delete_requested = Some(session.id.clone());
+                                            }
+                                        });
+                                    },
                                 );
-                                table_cell(
-                                    row,
-                                    columns.comments,
-                                    row_height,
-                                    egui::RichText::new(session.comment_count.to_string()),
-                                );
-                                let time = match format_duration_ms(session.llm_duration_ms) {
-                                    time if time.is_empty() => "—".to_owned(),
-                                    time => time,
-                                };
-                                table_cell(
-                                    row,
-                                    columns.time,
-                                    row_height,
-                                    egui::RichText::new(time),
-                                );
-                                table_cell(
-                                    row,
-                                    columns.updated,
-                                    row_height,
-                                    egui::RichText::new(format_timestamp(session.updated_at)),
-                                );
-                                table_actions(row, columns.actions, row_height, |ui| {
-                                    if ui.button("Open").clicked() {
-                                        open_requested = Some(session.id.clone());
-                                    }
-                                    if ui.button("Delete").clicked() {
-                                        delete_requested = Some(session.id.clone());
+                            }
+                        });
+                }
+            }
+            SavedSessionTab::Agent => {
+                if state.saved_agent_sessions.is_empty() {
+                    ui.weak("No saved agent sessions.");
+                } else {
+                    egui::ScrollArea::both()
+                        .id_salt("agent-saved-agent-sessions-scroll")
+                        .max_height(table_height)
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            egui::Grid::new("agent-saved-agent-sessions-grid")
+                                .striped(true)
+                                .num_columns(6)
+                                .show(ui, |ui| {
+                                    ui.strong("Session");
+                                    ui.strong("Mode");
+                                    ui.strong("State");
+                                    ui.strong("Steps");
+                                    ui.strong("Summary");
+                                    ui.strong("");
+                                    ui.end_row();
+                                    for job in &state.saved_agent_sessions {
+                                        ui.add(
+                                            egui::Label::new(
+                                                egui::RichText::new(&job.id).monospace(),
+                                            )
+                                            .truncate(),
+                                        )
+                                        .on_hover_text(&job.id);
+                                        ui.label(format!("{:?}", job.mode));
+                                        ui.label(job.state.as_wire());
+                                        ui.label(job.prompt_count.to_string());
+                                        ui.add(
+                                            egui::Label::new(job.summary.as_deref().unwrap_or("—"))
+                                                .truncate(),
+                                        );
+                                        if ui.button("Open").clicked() {
+                                            open_agent_requested = Some(job.id.clone());
+                                        }
+                                        ui.end_row();
                                     }
                                 });
-                            },
-                        );
-                    }
-                });
+                        });
+                }
+            }
         }
         let body_height = ui.cursor().top() - body_top;
         if body_height < table_height {
@@ -2146,6 +2435,21 @@ fn show_saved_sessions_dialog(
         response.sessions_repo = state.saved_repo;
         response.load_session = Some(id);
         state.saved_open = false;
+        if let Some(popup) = repo_popup {
+            egui::Popup::close_id(ctx, popup);
+        }
+    }
+    if let Some(id) = open_agent_requested
+        && let Some(repo) = state.saved_repo
+        && let Some(job) = state
+            .saved_agent_sessions
+            .iter()
+            .find(|job| job.id == id)
+            .cloned()
+    {
+        state.add_agent_session(repo, Some(job));
+        state.saved_open = false;
+        response.changed = true;
         if let Some(popup) = repo_popup {
             egui::Popup::close_id(ctx, popup);
         }

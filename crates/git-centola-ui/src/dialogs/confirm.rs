@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use eframe::egui;
 
 use super::{DialogAction, footer, footer_danger, header};
+use crate::review::AgentKey;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConfirmIntent {
@@ -30,6 +31,10 @@ pub enum ConfirmIntent {
     },
     MergeAgent {
         tab: usize,
+        job_id: String,
+    },
+    MergeAgentSession {
+        key: AgentKey,
         job_id: String,
     },
     Generic,
