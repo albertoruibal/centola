@@ -1,0 +1,360 @@
+use super::*;
+use crate::common::*;
+
+#[tokio::test]
+async fn reads_file_contents_and_worktree_diffs() {
+    let fixture = Fixture::new();
+    fixture.write("a.txt", "old\n");
+    git(&fixture.root, &["add", "a.txt"]);
+    git(&fixture.root, &["commit", "-m", "Base"]);
+    let base = String::from_utf8(git(&fixture.root, &["rev-parse", "HEAD"]).stdout)
+        .expect("utf8")
+        .trim()
+        .to_owned();
+    fixture.write("a.txt", "new\n");
+    fixture.write("b.txt", "untracked\n");
+
+    let home = tempfile::tempdir().expect("home");
+    let mut backend = backend(home.path());
+    let cancel = CancellationToken::new();
+    let repo = repo_id(
+        backend
+            .execute(
+                Command::OpenRepo {
+                    path: fixture.root.clone(),
+                },
+                &cancel,
+            )
+            .await
+            .expect("open"),
+    );
+
+    let CommandResult::WorktreeDiff { path, patch } = backend
+        .execute(
+            Command::WorktreeDiff {
+                repo,
+                path: "a.txt".to_owned(),
+                old_path: None,
+            },
+            &cancel,
+        )
+        .await
+        .expect("worktree diff")
+    else {
+        panic!("expected worktree diff");
+    };
+    assert_eq!(path, "a.txt");
+    assert!(patch.contains("+new"));
+
+    let CommandResult::WorktreeDiff { patch, .. } = backend
+        .execute(
+            Command::WorktreeDiff {
+                repo,
+                path: "b.txt".to_owned(),
+                old_path: None,
+            },
+            &cancel,
+        )
+        .await
+        .expect("untracked worktree diff")
+    else {
+        panic!("expected worktree diff");
+    };
+    assert!(patch.contains("+untracked"));
+
+    let CommandResult::FileContents { contents } = backend
+        .execute(
+            Command::FileContents {
+                repo,
+                hash: None,
+                path: "a.txt".to_owned(),
+                old_path: None,
+            },
+            &cancel,
+        )
+        .await
+        .expect("working file contents")
+    else {
+        panic!("expected file contents");
+    };
+    assert_eq!(contents.original.as_deref(), Some("old\n"));
+    assert_eq!(contents.modified.as_deref(), Some("new\n"));
+    assert!(!contents.binary);
+
+    let CommandResult::FileContents { contents } = backend
+        .execute(
+            Command::FileContents {
+                repo,
+                hash: Some(base),
+                path: "a.txt".to_owned(),
+                old_path: None,
+            },
+            &cancel,
+        )
+        .await
+        .expect("commit file contents")
+    else {
+        panic!("expected file contents");
+    };
+    assert_eq!(contents.original, None);
+    assert_eq!(contents.modified.as_deref(), Some("old\n"));
+
+    let CommandResult::FileContents { contents } = backend
+        .execute(
+            Command::FileContents {
+                repo,
+                hash: None,
+                path: "b.txt".to_owned(),
+                old_path: None,
+            },
+            &cancel,
+        )
+        .await
+        .expect("untracked file contents")
+    else {
+        panic!("expected file contents");
+    };
+    assert_eq!(contents.original, None);
+    assert_eq!(contents.modified.as_deref(), Some("untracked\n"));
+}
+
+#[tokio::test]
+async fn reports_remote_status_and_tests_remotes() {
+    let remote = tempfile::tempdir().expect("remote");
+    git(remote.path(), &["init", "--bare", "--initial-branch=main"]);
+
+    let fixture = Fixture::new();
+    fixture.write("README.md", "hello\n");
+    git(&fixture.root, &["add", "README.md"]);
+    git(&fixture.root, &["commit", "-m", "Base"]);
+    git(
+        &fixture.root,
+        &[
+            "remote",
+            "add",
+            "origin",
+            &remote.path().display().to_string(),
+        ],
+    );
+    git(&fixture.root, &["push", "-u", "origin", "main"]);
+
+    let home = tempfile::tempdir().expect("home");
+    let mut backend = backend(home.path());
+    let cancel = CancellationToken::new();
+    let repo = repo_id(
+        backend
+            .execute(
+                Command::OpenRepo {
+                    path: fixture.root.clone(),
+                },
+                &cancel,
+            )
+            .await
+            .expect("open"),
+    );
+
+    let CommandResult::RemoteStatus { status } = backend
+        .execute(Command::RemoteStatus { repo }, &cancel)
+        .await
+        .expect("remote status")
+    else {
+        panic!("expected remote status");
+    };
+    assert_eq!(status.current_branch.as_deref(), Some("main"));
+    assert_eq!(status.upstream.as_deref(), Some("origin/main"));
+    assert_eq!(status.ahead, 0);
+    assert_eq!(status.behind, 0);
+    assert_eq!(status.remotes.len(), 1);
+    assert_eq!(status.remotes[0].name, "origin");
+
+    fixture.write("local.txt", "local\n");
+    git(&fixture.root, &["add", "local.txt"]);
+    git(&fixture.root, &["commit", "-m", "Local"]);
+
+    let CommandResult::RemoteStatus { status } = backend
+        .execute(Command::RemoteStatus { repo }, &cancel)
+        .await
+        .expect("remote status")
+    else {
+        panic!("expected remote status");
+    };
+    assert_eq!(status.ahead, 1);
+    assert_eq!(status.behind, 0);
+
+    backend
+        .execute(
+            Command::TestRemote {
+                repo,
+                remote: "origin".to_owned(),
+            },
+            &cancel,
+        )
+        .await
+        .expect("test remote");
+    backend
+        .execute(
+            Command::TestRemote {
+                repo,
+                remote: "missing".to_owned(),
+            },
+            &cancel,
+        )
+        .await
+        .expect_err("unknown remote");
+}
+
+#[tokio::test]
+async fn checks_out_and_deletes_remote_branches() {
+    let remote = tempfile::tempdir().expect("remote");
+    git(remote.path(), &["init", "--bare", "--initial-branch=main"]);
+
+    let fixture = Fixture::new();
+    fixture.write("README.md", "hello\n");
+    git(&fixture.root, &["add", "README.md"]);
+    git(&fixture.root, &["commit", "-m", "Base"]);
+    git(&fixture.root, &["branch", "feature"]);
+    git(
+        &fixture.root,
+        &[
+            "remote",
+            "add",
+            "origin",
+            &remote.path().display().to_string(),
+        ],
+    );
+    git(&fixture.root, &["push", "origin", "main", "feature"]);
+    git(&fixture.root, &["branch", "-D", "feature"]);
+
+    let home = tempfile::tempdir().expect("home");
+    let mut backend = backend(home.path());
+    let cancel = CancellationToken::new();
+    let repo = repo_id(
+        backend
+            .execute(
+                Command::OpenRepo {
+                    path: fixture.root.clone(),
+                },
+                &cancel,
+            )
+            .await
+            .expect("open"),
+    );
+
+    let CommandResult::BranchCheckedOut {
+        branch,
+        auto_stashed,
+        reapply_warning,
+    } = backend
+        .execute(
+            Command::CheckoutBranch {
+                repo,
+                name: "origin/feature".to_owned(),
+                remote: true,
+                update: false,
+            },
+            &cancel,
+        )
+        .await
+        .expect("checkout remote branch")
+    else {
+        panic!("expected checkout result");
+    };
+    assert_eq!(branch, "origin/feature");
+    assert!(!auto_stashed);
+    assert!(reapply_warning.is_none());
+
+    let CommandResult::Status { status } = backend
+        .execute(Command::Status { repo }, &cancel)
+        .await
+        .expect("status")
+    else {
+        panic!("expected status");
+    };
+    assert_eq!(status.branch.as_deref(), Some("feature"));
+    assert_eq!(status.upstream.as_deref(), Some("origin/feature"));
+
+    backend
+        .execute(
+            Command::DeleteBranch {
+                repo,
+                name: "origin/feature".to_owned(),
+                force: false,
+                remote: true,
+            },
+            &cancel,
+        )
+        .await
+        .expect("delete remote branch");
+
+    let listed = String::from_utf8(
+        git(
+            remote.path(),
+            &["for-each-ref", "--format=%(refname:short)"],
+        )
+        .stdout,
+    )
+    .expect("utf8");
+    assert!(!listed.lines().any(|line| line == "feature"));
+}
+
+#[tokio::test]
+async fn cherry_picks_with_record_and_validates_mainline() {
+    let fixture = Fixture::new();
+    fixture.write("README.md", "base\n");
+    git(&fixture.root, &["add", "README.md"]);
+    git(&fixture.root, &["commit", "-m", "Base"]);
+    git(&fixture.root, &["branch", "feature"]);
+    git(&fixture.root, &["checkout", "feature"]);
+    fixture.write("feature.txt", "feature\n");
+    git(&fixture.root, &["add", "feature.txt"]);
+    git(&fixture.root, &["commit", "-m", "Feature"]);
+    let feature_id = String::from_utf8(git(&fixture.root, &["rev-parse", "HEAD"]).stdout)
+        .expect("utf8")
+        .trim()
+        .to_owned();
+    git(&fixture.root, &["checkout", "main"]);
+
+    let home = tempfile::tempdir().expect("home");
+    let mut backend = backend(home.path());
+    let cancel = CancellationToken::new();
+    let repo = repo_id(
+        backend
+            .execute(
+                Command::OpenRepo {
+                    path: fixture.root.clone(),
+                },
+                &cancel,
+            )
+            .await
+            .expect("open"),
+    );
+
+    backend
+        .execute(
+            Command::CherryPick {
+                repo,
+                id: feature_id.clone(),
+                mainline: None,
+                record: true,
+            },
+            &cancel,
+        )
+        .await
+        .expect("cherry-pick record");
+    let body =
+        String::from_utf8(git(&fixture.root, &["log", "-1", "--format=%B"]).stdout).expect("utf8");
+    assert!(body.contains("(cherry picked from commit"));
+
+    let invalid = backend
+        .execute(
+            Command::CherryPick {
+                repo,
+                id: feature_id,
+                mainline: Some(0),
+                record: false,
+            },
+            &cancel,
+        )
+        .await;
+    assert!(invalid.is_err());
+}
