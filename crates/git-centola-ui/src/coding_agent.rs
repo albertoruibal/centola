@@ -168,7 +168,15 @@ impl CodingAgentState {
                     task: self.task.trim().to_owned(),
                 });
             }
-            if ui.small_button("Refresh").clicked() {
+            if crate::widgets::controls::toolbar_button(
+                ui,
+                crate::icons::Icon::Refresh,
+                "Refresh",
+                "Refresh",
+                true,
+            )
+            .clicked()
+            {
                 actions.push(CodingAgentAction::Load);
             }
         });
