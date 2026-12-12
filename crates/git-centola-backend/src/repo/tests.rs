@@ -1,0 +1,218 @@
+use super::branches::push_rejected;
+use super::history::truncate_patch;
+use super::*;
+
+#[test]
+fn parses_log_records() {
+    let commits = parse_log(
+        "abc\x1fabc\x1fAda\x1fada@example.com\x1f2026-01-01T00:00:00+00:00\x1fparent\x1fHEAD -> main, tag: v1\x1fFirst\x1e\
+             def\x1fdef\x1fBen\x1fben@example.com\x1f2026-01-02T00:00:00+00:00\x1f\x1f\x1fSecond\n",
+    );
+
+    assert_eq!(commits.len(), 2);
+    assert_eq!(commits[0].short_id, "abc");
+    assert_eq!(commits[0].parents, vec!["parent"]);
+    assert_eq!(commits[0].refs, vec!["HEAD -> main", "tag: v1"]);
+    assert_eq!(commits[1].summary, "Second");
+}
+
+#[test]
+fn parses_status_and_branch_counters() {
+    let status =
+        parse_status("## main...origin/main [ahead 2, behind 1]\0 M src/main.rs\0?? notes.txt\0");
+
+    assert_eq!(status.branch.as_deref(), Some("main"));
+    assert_eq!(status.upstream.as_deref(), Some("origin/main"));
+    assert_eq!(status.ahead, 2);
+    assert_eq!(status.behind, 1);
+    assert!(!status.clean);
+    assert_eq!(status.files.len(), 2);
+    assert_eq!(status.files[0].path, "src/main.rs");
+    assert_eq!(status.files[1].status.index, '?');
+}
+
+#[test]
+fn parses_renames_without_phantom_entries() {
+    let status = parse_status("## main\0R  RENAMED.md\0README.md\0A  weird\nname.txt\0");
+
+    assert_eq!(status.files.len(), 2);
+    assert_eq!(status.files[0].path, "RENAMED.md");
+    assert_eq!(status.files[0].old_path.as_deref(), Some("README.md"));
+    assert_eq!(status.files[1].path, "weird\nname.txt");
+    assert_eq!(status.files[1].old_path, None);
+}
+
+#[tokio::test]
+async fn rejects_option_like_push_and_pull_arguments() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let cancel = CancellationToken::new();
+    let push_error = push(
+        directory.path(),
+        "--upload-pack=evil",
+        "main",
+        false,
+        false,
+        &cancel,
+    )
+    .await
+    .expect_err("push must reject option-like remote");
+    assert!(matches!(push_error, BackendError::InvalidInput(_)));
+    let pull_error = pull(directory.path(), "origin", "--upload-pack=evil", &cancel)
+        .await
+        .expect_err("pull must reject option-like branch");
+    assert!(matches!(pull_error, BackendError::InvalidInput(_)));
+}
+
+#[test]
+fn classifies_non_fast_forward_push_rejections() {
+    assert!(push_rejected(
+        " ! [rejected]        main -> main (non-fast-forward)"
+    ));
+    assert!(push_rejected(
+        " ! [rejected]        main -> main (fetch first)"
+    ));
+    assert!(push_rejected(
+        " ! [rejected]        main -> main (stale info)"
+    ));
+    assert!(push_rejected(
+        "error: failed to push some refs\nhint: Updates were rejected because the remote contains work"
+    ));
+    assert!(!push_rejected(
+        " ! [remote rejected] main -> main (pre-receive hook declined)"
+    ));
+    assert!(!push_rejected("remote: Permission to repo denied"));
+}
+
+#[cfg(unix)]
+#[test]
+fn resolve_repo_path_rejects_symlinked_parent() {
+    let root = tempfile::tempdir().expect("root");
+    let outside = tempfile::tempdir().expect("outside");
+    std::os::unix::fs::symlink(outside.path(), root.path().join("link")).expect("symlink");
+    let error = resolve_repo_path(root.path(), "link/evil.txt", false)
+        .expect_err("symlinked parent must be rejected");
+    assert!(error.to_string().contains("outside"), "{error}");
+}
+
+#[test]
+fn truncates_patches_on_char_boundaries() {
+    let patch = "あ".repeat(10);
+    let truncated = truncate_patch(&patch, 4);
+    assert!(truncated.ends_with("… [truncated]"));
+    assert!(truncated.starts_with('あ'));
+    assert!(!truncated.contains('\u{fffd}'));
+}
+
+#[test]
+fn parses_unborn_and_detached_branches() {
+    let unborn = parse_status("## No commits yet on main\0");
+    assert_eq!(unborn.branch.as_deref(), Some("main"));
+
+    let detached = parse_status("## HEAD (no branch)\0");
+    assert!(detached.detached);
+    assert!(detached.branch.is_none());
+}
+
+#[test]
+fn parses_numstat_entries() {
+    let files = parse_numstat("3\t1\tsrc/main.rs\0-\t-\timage.png\0");
+    assert_eq!(files.len(), 2);
+    assert_eq!(files[0].path, "src/main.rs");
+    assert_eq!(files[0].additions, 3);
+    assert_eq!(files[0].deletions, 1);
+    assert!(files[1].binary);
+
+    let renamed =
+        parse_numstat("0\t0\t\0old/src/日本.rs\0new/src/日本.rs\x001\t2\tnew/src/日本.rs\0");
+    assert_eq!(renamed.len(), 2);
+    assert_eq!(renamed[0].path, "new/src/日本.rs");
+    assert_eq!(renamed[1].path, "new/src/日本.rs");
+}
+
+#[test]
+fn parses_refs_and_stashes() {
+    let refs = parse_refs(
+        "refs/heads/main\tabc\tmain\t*\nrefs/remotes/origin/main\tabc\torigin/main\t\nrefs/tags/v1\tdef\tv1\t\n",
+    );
+    assert_eq!(refs.len(), 3);
+    assert_eq!(refs[0].kind, RefKind::Branch);
+    assert_eq!(refs[1].kind, RefKind::RemoteBranch);
+    assert_eq!(refs[2].kind, RefKind::Tag);
+
+    let stashes = parse_stashes("stash@{0}\tabc\tbase\tWIP on main\n");
+    assert_eq!(stashes.len(), 1);
+    assert_eq!(stashes[0].selector, "stash@{0}");
+    assert_eq!(stashes[0].base, "base");
+    assert_eq!(stashes[0].message, "WIP on main");
+}
+
+#[test]
+fn parses_remotes_with_fetch_and_push_urls() {
+    let remotes = parse_remotes(
+        "origin\thttps://example.com/repo.git (fetch)\n\
+             origin\thttps://example.com/repo.git (push)\n\
+             upstream\thttps://example.com/upstream.git (fetch)\n",
+    );
+    assert_eq!(remotes.len(), 2);
+    assert_eq!(remotes[0].name, "origin");
+    assert_eq!(remotes[0].fetch_url, "https://example.com/repo.git");
+    assert_eq!(remotes[0].push_url, "https://example.com/repo.git");
+    assert_eq!(remotes[1].push_url, "https://example.com/upstream.git");
+}
+
+#[test]
+fn parses_submodule_status_markers() {
+    let submodules = parse_submodules(
+        " abc123 vendor/lib (v1.0.0)\n\
+             +def456 vendor/modified\n\
+             -789abc vendor/missing\n\
+             U012def vendor/conflict (heads/main)\n",
+    );
+    assert_eq!(submodules.len(), 4);
+    assert_eq!(submodules[0].path, "vendor/lib");
+    assert_eq!(submodules[0].state, SubmoduleState::Current);
+    assert_eq!(submodules[0].describe.as_deref(), Some("v1.0.0"));
+    assert_eq!(submodules[1].state, SubmoduleState::Modified);
+    assert_eq!(submodules[2].state, SubmoduleState::Uninitialized);
+    assert_eq!(submodules[3].state, SubmoduleState::Conflict);
+}
+
+#[test]
+fn parses_worktree_porcelain() {
+    let worktrees = parse_worktrees(
+        "worktree /repo\n\
+             HEAD abc123\n\
+             branch refs/heads/main\n\
+             \n\
+             worktree /repo-feature\n\
+             HEAD def456\n\
+             detached\n\
+             locked in use\n",
+    );
+    assert_eq!(worktrees.len(), 2);
+    assert_eq!(worktrees[0].path, PathBuf::from("/repo"));
+    assert_eq!(worktrees[0].branch.as_deref(), Some("main"));
+    assert_eq!(worktrees[0].head.as_deref(), Some("abc123"));
+    assert!(worktrees[1].detached);
+    assert_eq!(worktrees[1].locked.as_deref(), Some("in use"));
+}
+
+#[test]
+fn detects_unmerged_status_pairs() {
+    for pair in [('U', 'U'), ('A', 'A'), ('D', 'D'), ('A', 'U'), ('U', 'D')] {
+        assert!(
+            StatusEntry {
+                index: pair.0,
+                worktree: pair.1,
+            }
+            .is_unmerged()
+        );
+    }
+    assert!(
+        !StatusEntry {
+            index: ' ',
+            worktree: 'M',
+        }
+        .is_unmerged()
+    );
+}

@@ -1,0 +1,71 @@
+use super::*;
+
+pub async fn discover(
+    path: impl AsRef<Path>,
+    cancel: &CancellationToken,
+) -> Result<DiscoveredRepo, BackendError> {
+    let path = fs::canonicalize(path.as_ref())?;
+    if !path.is_dir() {
+        return Err(BackendError::NotARepository(path));
+    }
+
+    let work_tree = run_git_checked(
+        &path,
+        &["rev-parse".to_owned(), "--is-inside-work-tree".to_owned()],
+        cancel,
+    )
+    .await?;
+    if work_tree.stdout.trim() != "true" {
+        return Err(BackendError::NotARepository(path));
+    }
+
+    let root = run_git_checked(
+        &path,
+        &["rev-parse".to_owned(), "--show-toplevel".to_owned()],
+        cancel,
+    )
+    .await?;
+    let root = PathBuf::from(root.stdout.trim());
+    let root = fs::canonicalize(root)?;
+
+    let common_dir = run_git_checked(
+        &path,
+        &["rev-parse".to_owned(), "--git-common-dir".to_owned()],
+        cancel,
+    )
+    .await?;
+    let git_dir = PathBuf::from(common_dir.stdout.trim());
+    let git_dir = if git_dir.is_absolute() {
+        git_dir
+    } else {
+        root.join(git_dir)
+    };
+    let git_dir = fs::canonicalize(git_dir)?;
+    cleanup_rebase_temp(&git_dir);
+
+    let name = root
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| root.display().to_string());
+
+    Ok(DiscoveredRepo {
+        root,
+        git_dir,
+        name,
+    })
+}
+
+fn cleanup_rebase_temp(git_dir: &Path) {
+    if git_dir.join("rebase-merge").exists() || git_dir.join("rebase-apply").exists() {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(git_dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        if name.to_string_lossy().starts_with("centola-rebase-") {
+            let _ = fs::remove_dir_all(entry.path());
+        }
+    }
+}
