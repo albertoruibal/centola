@@ -53,8 +53,8 @@ Centola uses XDG-style paths on every platform.
   `CENTOLA_GITLAB_TOKEN`, and `CENTOLA_GITHUB_TOKEN` environment
   overrides.
 - Sessions: `~/.config/centola/sessions/` (`0700` directory, `0600` files,
-  Windows ACL equivalent; at most 12 chat and 12 review sessions per
-  repository).
+  Windows ACL equivalent; at most 12 review and 12 agent sessions per
+  repository, plus their shared prompt journals).
 - Logs: `$XDG_STATE_HOME/centola/log/` (default `~/.local/state/...`).
 - UI layout: `$XDG_STATE_HOME/centola/ui-state.json`.
 

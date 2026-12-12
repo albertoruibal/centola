@@ -109,6 +109,8 @@ pub enum CommandKind {
     MergeAgentResult,
     ListAgentSessions,
     ListReviewSessions,
+    ListSavedSessions,
+    DeleteSavedSession,
     LoadReviewSession,
     SaveReviewSessionComments,
     DeleteReviewSession,
@@ -227,6 +229,8 @@ impl CommandKind {
         Self::MergeAgentResult,
         Self::ListAgentSessions,
         Self::ListReviewSessions,
+        Self::ListSavedSessions,
+        Self::DeleteSavedSession,
         Self::LoadReviewSession,
         Self::SaveReviewSessionComments,
         Self::DeleteReviewSession,
@@ -345,6 +349,8 @@ impl CommandKind {
             Self::MergeAgentResult => "merge agent result",
             Self::ListAgentSessions => "list agent sessions",
             Self::ListReviewSessions => "list review sessions",
+            Self::ListSavedSessions => "list saved sessions",
+            Self::DeleteSavedSession => "delete saved session",
             Self::LoadReviewSession => "load review session",
             Self::SaveReviewSessionComments => "save review session comments",
             Self::DeleteReviewSession => "delete review session",
@@ -425,6 +431,7 @@ impl CommandKind {
                 | Self::ExportReviewLog
                 | Self::SaveReviewSessionComments
                 | Self::DeleteReviewSession
+                | Self::DeleteSavedSession
                 | Self::PostReviewComments
                 | Self::GenerateCommitMessage
                 | Self::TestRemote

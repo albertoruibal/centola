@@ -1296,6 +1296,56 @@ fn agent_results_route_to_axente_implementation_sessions() {
 }
 
 #[test]
+fn agent_status_updates_an_open_model_log_with_function_calls() {
+    let (mut app, _commands) = app_with_workspace(Workspace::default());
+    let repo = RepoId(7);
+    let key = app.agent.add_agent_session(
+        repo,
+        Some(sample_agent_job(
+            "agent-1",
+            git_centola_types::AgentJobState::Running,
+        )),
+    );
+    let started = app.agent.sessions[0]
+        .agent
+        .as_ref()
+        .expect("agent state")
+        .jobs[0]
+        .clone();
+    app.dialogs
+        .review_log
+        .start_agent_for_repo(repo, &started, Vec::new());
+
+    let mut job = sample_agent_job("agent-1", git_centola_types::AgentJobState::Running);
+    job.trace.push(git_centola_types::ReviewTraceStep {
+        batch_index: 0,
+        step: 1,
+        tool: "read_file".to_owned(),
+        args: serde_json::json!({ "path": "src/lib.rs" }),
+        result_summary: "fn main() {}".to_owned(),
+        result: "fn main() {}".to_owned(),
+        duration_ms: 1,
+    });
+
+    app.route_review_event(
+        &Event::CommandCompleted {
+            request_id: RequestId(1),
+            result: git_centola_types::CommandResult::AgentStatus { job },
+        },
+        Some(PendingRequest {
+            target: Some(PendingTarget::AgentWindowCoding { key }),
+            repo: Some(repo),
+            kind: CommandKind::AgentStatus,
+            label: None,
+        }),
+    );
+
+    let logged = app.dialogs.review_log.job.as_ref().expect("open log");
+    assert_eq!(logged.trace.len(), 1);
+    assert_eq!(logged.trace[0].tool, "read_file");
+}
+
+#[test]
 fn agent_session_list_splits_into_one_tab_per_job() {
     let (mut app, _commands) = app_with_workspace(Workspace::default());
     let repo = RepoId(7);
@@ -1422,7 +1472,7 @@ fn closing_a_running_implementation_tab_pauses_its_job() {
 }
 
 #[test]
-fn restoring_sessions_requests_review_and_agent_lists() {
+fn restoring_sessions_requests_the_unified_saved_list() {
     let (mut app, mut commands) = app_with_workspace(Workspace::default());
     let repo = RepoId(7);
 
@@ -1436,12 +1486,8 @@ fn restoring_sessions_requests_review_and_agent_lists() {
     );
 
     assert_eq!(
-        commands.try_recv().expect("review list command").command,
-        Command::ListReviewSessions { repo }
-    );
-    assert_eq!(
-        commands.try_recv().expect("agent list command").command,
-        Command::ListAgentSessions { repo }
+        commands.try_recv().expect("saved list command").command,
+        Command::ListSavedSessions { repo }
     );
 }
 
@@ -1458,22 +1504,31 @@ fn agent_session_list_fills_the_restore_dialog() {
         },
     );
 
+    let summary = git_centola_types::SessionSummary {
+        id: job.id.clone(),
+        kind: git_centola_types::SessionKind::Agent,
+        title: job.summary.clone().unwrap_or_else(|| job.id.clone()),
+        state: git_centola_types::SessionState::Done,
+        updated_at: 1,
+        review: None,
+        agent: Some(job.clone()),
+    };
     app.route_review_event(
         &Event::CommandCompleted {
             request_id: RequestId(1),
-            result: git_centola_types::CommandResult::AgentSessions {
-                sessions: vec![job.clone()],
+            result: git_centola_types::CommandResult::SavedSessions {
+                sessions: vec![summary.clone()],
             },
         },
         Some(PendingRequest {
-            target: Some(PendingTarget::AgentCodingSessions { repo }),
+            target: Some(PendingTarget::SavedSessions { repo }),
             repo: Some(repo),
-            kind: CommandKind::ListAgentSessions,
+            kind: CommandKind::ListSavedSessions,
             label: None,
         }),
     );
 
-    assert_eq!(app.agent.saved_agent_sessions, vec![job]);
+    assert_eq!(app.agent.saved_sessions, vec![summary]);
 }
 
 #[test]

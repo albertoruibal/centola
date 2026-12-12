@@ -25,7 +25,7 @@ pub use review::{
     ReviewOutputSegment, ReviewPostResult, ReviewPromptStep, ReviewRequest, ReviewSession,
     ReviewSessionView, ReviewTraceStep,
 };
-pub use sessions::{SessionState, StoredSession};
+pub use sessions::{SessionKind, SessionState, SessionSummary, StoredSession};
 pub use settings::{
     AgentSettings, AgentSettingsPatch, AiModelInfo, AiSettingsPatch, CommitRule, CommitRulePatch,
     DiffView, ForgeInfo, ForgeKind, ForgePreference, GitHubPatch, GitLabPatch, ProviderPatch,

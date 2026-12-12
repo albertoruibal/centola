@@ -379,6 +379,12 @@ impl CentolaApp {
                                 );
                             }
                         }
+                        ConfirmIntent::DeleteSavedSession { repo, id } => {
+                            self.send_with(
+                                Command::DeleteSavedSession { repo, id },
+                                Some(PendingTarget::SavedSessions { repo }),
+                            );
+                        }
                         ConfirmIntent::Generic => {}
                     }
                 }

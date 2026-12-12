@@ -117,6 +117,8 @@ command cannot land without an entry here.
 | `resume review at step` | ResumeReviewAtStep |
 | `cancel review` | CancelReview |
 | `list review sessions` | ListReviewSessions |
+| `list saved sessions` | ListSavedSessions |
+| `delete saved session` | DeleteSavedSession |
 | `load review session` | LoadReviewSession |
 | `save review session comments` | SaveReviewSessionComments |
 | `delete review session` | DeleteReviewSession |

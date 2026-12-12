@@ -109,6 +109,8 @@ impl CommandKind {
             Self::MergeAgentResult => ResultKind::AgentMerged,
             Self::ListAgentSessions => ResultKind::AgentSessions,
             Self::ListReviewSessions => ResultKind::ReviewSessions,
+            Self::ListSavedSessions => ResultKind::SavedSessions,
+            Self::DeleteSavedSession => ResultKind::SavedSessionDeleted,
             Self::LoadReviewSession => ResultKind::ReviewSessionLoaded,
             Self::SaveReviewSessionComments => ResultKind::ReviewSessionSaved,
             Self::DeleteReviewSession => ResultKind::ReviewSessionDeleted,

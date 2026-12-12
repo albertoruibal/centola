@@ -1,3 +1,5 @@
+use std::fs;
+
 use super::*;
 
 pub struct ReviewManager {
@@ -390,6 +392,22 @@ impl ReviewManager {
         sessions
     }
 
+    /// Build unified saved-session rows for the review harness.
+    pub fn summaries_for_repo(&self, repo_path: &Path) -> Vec<git_centola_types::SessionSummary> {
+        self.list_sessions(repo_path)
+            .into_iter()
+            .map(|session| git_centola_types::SessionSummary {
+                id: session.id.clone(),
+                kind: git_centola_types::SessionKind::Review,
+                title: session.title.clone(),
+                state: review_session_state(session.state),
+                updated_at: session.updated_at,
+                review: Some(session),
+                agent: None,
+            })
+            .collect()
+    }
+
     pub fn load_session(&self, repo_path: &Path, id: &str) -> Option<ReviewSessionView> {
         let handle = self.handle_for(id)?;
         let session = handle.snapshot();
@@ -446,7 +464,6 @@ impl ReviewManager {
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .remove(id);
-                remove_prompt_journal(&self.sessions_dir, id);
             }
             return deleted;
         }
@@ -458,7 +475,6 @@ impl ReviewManager {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .remove(id);
-            remove_prompt_journal(&self.sessions_dir, id);
         }
         deleted
     }
@@ -536,6 +552,16 @@ impl ReviewManager {
         Err(BackendError::InvalidInput(format!(
             "The {target} is not available locally — {action}"
         )))
+    }
+}
+
+fn review_session_state(state: ReviewJobState) -> git_centola_types::SessionState {
+    match state {
+        ReviewJobState::Running => git_centola_types::SessionState::Running,
+        ReviewJobState::Paused => git_centola_types::SessionState::Paused,
+        ReviewJobState::Done => git_centola_types::SessionState::Done,
+        ReviewJobState::Error => git_centola_types::SessionState::Error,
+        ReviewJobState::Cancelled => git_centola_types::SessionState::Cancelled,
     }
 }
 

@@ -2,7 +2,8 @@ use egui_kittest::{Harness, kittest::Queryable};
 use git_centola_types::{
     AgentJob, AgentJobState, AgentTaskMode, DiffRefs, ForgeKind, RepoId, ReviewChanges,
     ReviewComment, ReviewCommentStage, ReviewCommentStatus, ReviewFile, ReviewJob, ReviewJobState,
-    ReviewPromptStep, ReviewRequest, ReviewSession, ReviewSeverity,
+    ReviewPromptStep, ReviewRequest, ReviewSession, ReviewSeverity, SessionKind, SessionState,
+    SessionSummary,
 };
 use git_centola_ui::coding_agent::CodingAgentAction;
 use git_centola_ui::review::{
@@ -240,21 +241,41 @@ fn running_session_tab_shows_a_spinner() {
     );
 }
 
-fn saved_session(id: &str) -> ReviewSession {
-    ReviewSession {
+fn saved_session(id: &str) -> SessionSummary {
+    SessionSummary {
         id: id.to_owned(),
-        iid: 7,
+        kind: SessionKind::Review,
         title: "Fix the thing".to_owned(),
-        state: ReviewJobState::Done,
+        state: SessionState::Done,
         updated_at: 1_700_000_000,
-        provider_id: None,
-        comment_count: 3,
-        batch_index: 1,
-        batch_total: 1,
-        llm_duration_ms: 65_000,
-        forge: ForgeKind::GitLab,
-        commit: None,
-        compare: None,
+        review: Some(ReviewSession {
+            id: id.to_owned(),
+            iid: 7,
+            title: "Fix the thing".to_owned(),
+            state: ReviewJobState::Done,
+            updated_at: 1_700_000_000,
+            provider_id: None,
+            comment_count: 3,
+            batch_index: 1,
+            batch_total: 1,
+            llm_duration_ms: 65_000,
+            forge: ForgeKind::GitLab,
+            commit: None,
+            compare: None,
+        }),
+        agent: None,
+    }
+}
+
+fn agent_summary(job: AgentJob) -> SessionSummary {
+    SessionSummary {
+        id: job.id.clone(),
+        kind: SessionKind::Agent,
+        title: job.summary.clone().unwrap_or_else(|| job.id.clone()),
+        state: SessionState::Running,
+        updated_at: 1_700_000_000,
+        review: None,
+        agent: Some(job),
     }
 }
 
@@ -273,11 +294,11 @@ fn saved_sessions_harness(
         .build_ui_state(
             |ui, state: &mut (AgentWindowState, DiffViewer, AgentWindowResponse)| {
                 let response = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
-                if response.load_session.is_some() {
-                    state.2.load_session = response.load_session;
+                if response.open_saved_session.is_some() {
+                    state.2.open_saved_session = response.open_saved_session;
                 }
-                if response.delete_session.is_some() {
-                    state.2.delete_session = response.delete_session;
+                if response.delete_saved_session.is_some() {
+                    state.2.delete_saved_session = response.delete_saved_session;
                 }
                 state.2.refresh_sessions |= response.refresh_sessions;
                 state.2.session_actions.extend(response.session_actions);
@@ -349,11 +370,44 @@ fn review_status_appears_in_the_header() {
 }
 
 #[test]
+fn agent_status_appears_in_the_header() {
+    let mut window = AgentWindowState::default();
+    window.open = true;
+    let mut job = agent_job("agent-1", AgentJobState::Running);
+    job.prompt_count = 2;
+    window.add_agent_session(RepoId(1), Some(job));
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (AgentWindowState, DiffViewer)| {
+                let _ = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+            },
+            (window, DiffViewer::default()),
+        );
+    harness.run_steps(2);
+    let status = harness.get_by_label_contains("Agent Running · 2 prompts");
+    let tab = harness
+        .query_all_by_role(egui::accesskit::Role::Tab)
+        .next()
+        .expect("session tab")
+        .rect();
+    assert!(
+        status.rect().top() >= tab.bottom(),
+        "status should sit in the header: status={:?} tab={tab:?}",
+        status.rect()
+    );
+}
+
+#[test]
 fn saved_sessions_dialog_lists_sessions_in_a_table() {
     let mut harness = saved_sessions_harness(true);
     harness.run_steps(2);
     assert!(harness.query_by_label("Fix the thing").is_some());
     assert!(harness.query_by_label("1 saved session(s)").is_some());
+    assert!(harness.query_by_label("Type").is_some());
+    assert!(harness.query_by_label("● Review").is_some());
     assert!(harness.query_by_label("Time").is_some());
     assert!(harness.query_by_label("1m05s").is_some());
 }
@@ -365,7 +419,15 @@ fn saved_sessions_dialog_opens_and_deletes_rows() {
 
     harness.get_by_label("Open").click();
     harness.run_steps(2);
-    assert_eq!(harness.state().2.load_session.as_deref(), Some("session-1"));
+    assert_eq!(
+        harness
+            .state()
+            .2
+            .open_saved_session
+            .as_ref()
+            .map(|session| session.id.as_str()),
+        Some("session-1")
+    );
     assert!(!harness.state().0.saved_open);
 
     harness.state_mut().0.saved_open = true;
@@ -373,7 +435,12 @@ fn saved_sessions_dialog_opens_and_deletes_rows() {
     harness.get_by_label("Delete").click();
     harness.run_steps(2);
     assert_eq!(
-        harness.state().2.delete_session.as_deref(),
+        harness
+            .state()
+            .2
+            .delete_saved_session
+            .as_ref()
+            .map(|session| session.id.as_str()),
         Some("session-1")
     );
     assert_eq!(
@@ -519,6 +586,13 @@ fn new_session_menu_adds_an_implementation_session() {
     let refresh = harness.get_by_label("Refresh").rect();
     assert_eq!(start.height(), refresh.height());
     assert!((start.center().y - refresh.center().y).abs() < 0.5);
+
+    let empty = harness.get_by_label("No agent jobs yet.").rect();
+    let task = harness.get_by_label("Task").rect();
+    assert!(
+        task.top() > empty.bottom() && task.top() > start.bottom(),
+        "task input should sit below the body and controls: task={task:?} empty={empty:?} start={start:?}"
+    );
 }
 
 #[test]
@@ -569,14 +643,13 @@ fn saved_agent_sessions_can_be_restored() {
     window.open = true;
     window.saved_open = true;
     window.saved_repo = Some(RepoId(1));
-    window.saved_sessions = vec![saved_session("review-1")];
-    window.saved_agent_sessions = vec![agent_job(
+    window.saved_sessions = vec![agent_summary(agent_job(
         "agent-1",
         AgentJobState::Done {
             summary: "implemented".to_owned(),
             commits: vec!["abc".to_owned()],
         },
-    )];
+    ))];
     let mut harness = Harness::builder()
         .with_size([1000.0, 700.0])
         .allow_missing_glyphs()
@@ -589,9 +662,8 @@ fn saved_agent_sessions_can_be_restored() {
         );
     harness.run_steps(2);
 
-    harness.get_by_label("Agent sessions").click();
-    harness.run_steps(2);
-    assert!(harness.query_by_label("agent-1").is_some());
+    assert!(harness.query_all_by_label("agent-1").count() >= 1);
+    assert!(harness.query_by_label("◆ Agent").is_some());
     harness.get_by_label("Open").click();
     harness.run_steps(2);
 
@@ -616,11 +688,13 @@ fn saved_agent_sessions_can_be_restored() {
 #[test]
 fn saved_sessions_dialog_fits_small_windows_and_exposes_close_button() {
     let sessions = (0..20)
-        .map(|index| ReviewSession {
-            id: format!("review-session-{index}-{}", "x".repeat(80)),
-            title: "A long merge request title that must not stretch the dialog past the window"
-                .to_owned(),
-            ..saved_session("session")
+        .map(|index| {
+            let mut session = saved_session("session");
+            session.id = format!("review-session-{index}-{}", "x".repeat(80));
+            session.title =
+                "A long merge request title that must not stretch the dialog past the window"
+                    .to_owned();
+            session
         })
         .collect();
     let mut window = AgentWindowState::default();
@@ -687,10 +761,9 @@ fn saved_sessions_table_fills_the_dialog_and_clips_long_titles() {
     window.open = true;
     window.saved_open = true;
     window.saved_repo = Some(RepoId(1));
-    window.saved_sessions = vec![ReviewSession {
-        title: title.to_owned(),
-        ..saved_session("session-1")
-    }];
+    let mut session = saved_session("session-1");
+    session.title = title.to_owned();
+    window.saved_sessions = vec![session];
     let mut harness = Harness::builder()
         .with_size([1000.0, 700.0])
         .allow_missing_glyphs()
@@ -1025,6 +1098,50 @@ fn implementation_session_model_log_opens_with_loaded_prompts() {
     assert!(harness.state().2.iter().any(|(_, action)| matches!(
         action,
         CodingAgentAction::OpenLog { prompts, .. } if prompts.len() == 1
+    )));
+}
+
+#[test]
+fn implementation_session_model_log_carries_function_calls() {
+    let mut window = AgentWindowState::default();
+    window.open = true;
+    let mut job = agent_job("agent-1", AgentJobState::Running);
+    job.trace.push(git_centola_types::ReviewTraceStep {
+        batch_index: 0,
+        step: 1,
+        tool: "read_file".to_owned(),
+        args: serde_json::json!({ "path": "src/lib.rs" }),
+        result_summary: "fn main() {}".to_owned(),
+        result: "fn main() {}".to_owned(),
+        duration_ms: 3,
+    });
+    window.add_agent_session(RepoId(1), Some(job));
+
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui,
+             state: &mut (
+                AgentWindowState,
+                DiffViewer,
+                Vec<(AgentKey, CodingAgentAction)>,
+            )| {
+                let response = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+                state.2.extend(response.coding_actions);
+            },
+            (window, DiffViewer::default(), Vec::new()),
+        );
+    harness.run_steps(2);
+
+    harness.get_by_label_contains("Agent Running").click();
+    harness.run_steps(2);
+
+    assert!(harness.state().2.iter().any(|(_, action)| matches!(
+        action,
+        CodingAgentAction::OpenLog { job, .. }
+            if job.trace.iter().any(|trace| trace.tool == "read_file")
     )));
 }
 

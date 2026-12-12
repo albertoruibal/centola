@@ -489,6 +489,38 @@ impl Backend {
                     sessions: self.reviews.list_sessions(&info.path),
                 })
             }
+            Command::ListSavedSessions { repo } => {
+                let info = self.registry.get(repo)?.clone();
+                let mut sessions = self.reviews.summaries_for_repo(&info.path);
+                sessions.extend(self.agents.summaries_for_repo(&info.path));
+                sessions.sort_by(|left, right| {
+                    right
+                        .updated_at
+                        .cmp(&left.updated_at)
+                        .then_with(|| left.id.cmp(&right.id))
+                });
+                Ok(CommandResult::SavedSessions { sessions })
+            }
+            Command::DeleteSavedSession { repo, id } => {
+                let info = self.registry.get(repo)?.clone();
+                let sessions_dir = self.paths.sessions_dir();
+                let stored = crate::sessions::read(&sessions_dir, &id)
+                    .filter(|session| session.repo_path == info.path);
+                let deleted = match stored.as_ref().and_then(|session| session.kind()) {
+                    Some(git_centola_types::SessionKind::Review) => {
+                        self.reviews.delete(&info.path, &id)
+                    }
+                    Some(git_centola_types::SessionKind::Agent) => {
+                        if self.agents.repo_of(&id).as_deref() == Some(info.path.as_path()) {
+                            matches!(self.agents.discard(&id).await, Ok(()))
+                        } else {
+                            crate::sessions::delete(&sessions_dir, &id)
+                        }
+                    }
+                    None => false,
+                };
+                Ok(CommandResult::SavedSessionDeleted { id, deleted })
+            }
             Command::LoadReviewSession { repo, session_id } => {
                 let info = self.registry.get(repo)?.clone();
                 let view = self

@@ -3,6 +3,35 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use crate::agent::AgentJob;
+use crate::review::ReviewSession;
+
+/// Which harness produced a persisted session. Review and agent sessions share
+/// the same store and model-log journal, but stay distinguishable in the UI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SessionKind {
+    Review,
+    Agent,
+}
+
+impl SessionKind {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Review => "review",
+            Self::Agent => "agent",
+        }
+    }
+
+    pub fn from_wire(value: &str) -> Option<Self> {
+        match value {
+            "review" => Some(Self::Review),
+            "agent" => Some(Self::Agent),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SessionState {
@@ -39,8 +68,8 @@ impl SessionState {
     }
 }
 
-/// A persisted review session envelope. Review-specific fields are kept in
-/// `content` until the review models land, so unknown payloads round-trip.
+/// A persisted session envelope. Harness-specific fields are kept in `content`
+/// so unknown payloads round-trip.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StoredSession {
@@ -52,7 +81,33 @@ pub struct StoredSession {
     pub content: Map<String, Value>,
 }
 
+/// One row in the unified saved-sessions list. Both variants share the common
+/// list fields; the embedded payload gives the UI its type-specific cells.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionSummary {
+    pub id: String,
+    pub kind: SessionKind,
+    pub title: String,
+    pub state: SessionState,
+    pub updated_at: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<ReviewSession>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<AgentJob>,
+}
+
 impl StoredSession {
+    /// The harness that produced this session. Older review sessions predate
+    /// the explicit `kind` discriminator; they are recognized by their payload.
+    pub fn kind(&self) -> Option<SessionKind> {
+        if let Some(kind) = self.content.get("kind").and_then(Value::as_str) {
+            return SessionKind::from_wire(kind);
+        }
+        (self.content.contains_key("job") && self.content.contains_key("changes"))
+            .then_some(SessionKind::Review)
+    }
+
     pub fn job_state(&self) -> Option<SessionState> {
         self.content
             .get("job")?

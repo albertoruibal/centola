@@ -185,7 +185,9 @@ This is not a side tool; every piece lands in Centola's existing structures:
   bucket and replay through the same tooling.
 - `git-centola-ui`: agent is a panel in the repo view beside MR/commit
   review, reusing the review model-log widget, diff renderer, provider
-  settings dialog and its auto-fill from `/v1/models`.
+  settings dialog and its auto-fill from `/v1/models`. Review and agent
+  sessions share one saved-sessions list and open path; each row carries a
+  `SessionKind` and renders type-specific detail cells.
 - Entry points inside existing flows: repo view panel (primary) and an
   "Attempt fix" action on review comments (secondary; see T6b) — the
   agent is reachable FROM the review agent, not a separate app.

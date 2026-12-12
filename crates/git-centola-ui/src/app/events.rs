@@ -198,12 +198,34 @@ impl CentolaApp {
                     agent.starting = false;
                 }
             }
-            PendingTarget::AgentCodingSessions { .. } => {
+            PendingTarget::SavedSessions { .. } => {
                 self.agent.saved_status = message.to_owned();
             }
             PendingTarget::AgentSession { session_id } => {
                 if let Some(index) = self.agent.session_index(&session_id) {
                     self.agent.sessions[index].status = message.to_owned();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Keep an open agent model log current: status results refresh its state
+    /// and function-call trace, and streamed prompts fill in its model rows.
+    fn sync_open_agent_log(&mut self, index: usize, result: &git_centola_types::CommandResult) {
+        use git_centola_types::CommandResult as R;
+        match result {
+            R::AgentStarted { job } | R::AgentStatus { job } | R::AgentResumed { job } => {
+                self.dialogs.review_log.sync_agent_job(job);
+            }
+            R::AgentLog { prompt } => {
+                let job_id = self.agent.sessions[index]
+                    .agent
+                    .as_ref()
+                    .and_then(|agent| agent.selected_job())
+                    .map(|job| job.id.clone());
+                if let Some(job_id) = job_id {
+                    self.dialogs.review_log.sync_agent_prompt(&job_id, prompt);
                 }
             }
             _ => {}
@@ -258,6 +280,7 @@ impl CentolaApp {
                 .as_mut()
                 .is_some_and(|agent| agent.apply_result(result));
             if applied {
+                self.sync_open_agent_log(index, result);
                 if close {
                     self.agent.remove_session(index);
                     self.persist_workspace();
@@ -335,13 +358,16 @@ impl CentolaApp {
                 }
                 _ => {}
             },
-            R::ReviewSessions { sessions } => {
+            R::ReviewSessions { .. } => {
                 if let Some(PendingTarget::MergeRequests { tab }) = target.as_ref()
                     && let Some(tab) = self.workspace.tabs_mut().get_mut(*tab)
                 {
                     tab.merge_requests.handle_result(result);
                 }
-                if let Some(PendingTarget::AgentSessions { repo }) = target.as_ref()
+            }
+            R::AgentSessions { .. } => {}
+            R::SavedSessions { sessions } => {
+                if let Some(PendingTarget::SavedSessions { repo }) = target.as_ref()
                     && self
                         .agent
                         .saved_repo
@@ -352,15 +378,21 @@ impl CentolaApp {
                     self.agent.saved_status = format!("{} saved session(s)", sessions.len());
                 }
             }
-            R::AgentSessions { sessions } => {
-                if let Some(PendingTarget::AgentCodingSessions { repo }) = target.as_ref()
+            R::SavedSessionDeleted { id, deleted } => {
+                if let Some(PendingTarget::SavedSessions { repo }) = target.as_ref()
                     && self
                         .agent
                         .saved_repo
                         .is_none_or(|selected| selected == *repo)
                 {
-                    self.agent.saved_repo = Some(*repo);
-                    self.agent.saved_agent_sessions = sessions.clone();
+                    let pending = self.agent.pending_delete.take();
+                    if *deleted {
+                        let id = pending.as_deref().unwrap_or(id.as_str());
+                        self.agent.saved_sessions.retain(|session| session.id != id);
+                        self.agent.saved_status = "deleted saved session".to_owned();
+                    } else {
+                        self.agent.saved_status = "could not delete saved session".to_owned();
+                    }
                 }
             }
             R::ReviewChanges { changes } => {
@@ -396,24 +428,7 @@ impl CentolaApp {
                 }
                 let _ = requests;
             }
-            R::ReviewSessionDeleted { deleted } => {
-                if let Some(PendingTarget::AgentSessions { repo }) = target.as_ref()
-                    && self
-                        .agent
-                        .saved_repo
-                        .is_none_or(|selected| selected == *repo)
-                {
-                    let pending = self.agent.pending_delete.take();
-                    if *deleted {
-                        if let Some(id) = pending {
-                            self.agent.saved_sessions.retain(|session| session.id != id);
-                        }
-                        self.agent.saved_status = "deleted review session".to_owned();
-                    } else {
-                        self.agent.saved_status = "could not delete review session".to_owned();
-                    }
-                }
-            }
+            R::ReviewSessionDeleted { .. } => {}
             R::ReviewPaused { .. }
             | R::ReviewCancelled { .. }
             | R::ReviewSessionSaved { .. }

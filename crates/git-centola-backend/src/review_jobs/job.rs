@@ -125,53 +125,32 @@ impl JobHandle {
             let prompts = record.job.prompts.clone();
             (stored, prompts, summary)
         };
-        let ops = {
-            let mut journaled = self
-                .journaled
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let mut ops = Vec::new();
-            if *journaled != prompts {
-                for (index, prompt) in prompts.iter().enumerate() {
-                    if journaled.get(index) != Some(prompt) {
-                        ops.push(PromptOp::Set {
-                            index,
-                            prompt: prompt.clone(),
-                        });
-                    }
-                }
-                if prompts.len() < journaled.len() {
-                    ops.push(PromptOp::Truncate { len: prompts.len() });
-                }
-                *journaled = prompts.clone();
-            }
-            ops
-        };
         let id = summary.1.id.clone();
         let sessions_dir = self.sessions_dir.clone();
         let summaries = Arc::clone(&self.summaries);
-        let prompt_count = prompts.len() as u64;
-        let line_count = self.journal_lines.load(Ordering::Relaxed) + ops.len() as u64;
-        let rewrite = line_count > (prompt_count.max(1) * 8).max(512);
         let write_all = move || {
             if let Some(stored) = &stored {
                 let _ = write(&sessions_dir, stored);
             }
-            if rewrite {
-                let _ = rewrite_prompt_journal(&sessions_dir, &id, &prompts);
-            } else if !ops.is_empty() {
-                let _ = append_prompt_ops(&sessions_dir, &id, &ops);
-            }
+            let mut journaled = self
+                .journaled
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut journal_lines = self.journal_lines.load(Ordering::Relaxed);
+            sync_prompt_journal(
+                &sessions_dir,
+                &id,
+                &prompts,
+                &mut journaled,
+                &mut journal_lines,
+            );
+            self.journal_lines.store(journal_lines, Ordering::Relaxed);
             summaries
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .insert(id, summary);
         };
         run_blocking(write_all);
-        self.journal_lines.store(
-            if rewrite { prompt_count } else { line_count },
-            Ordering::Relaxed,
-        );
     }
 
     pub(super) fn token(&self) -> CancellationToken {

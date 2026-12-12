@@ -338,6 +338,13 @@ pub enum CommandResult {
     AgentSessions {
         sessions: Vec<AgentJob>,
     },
+    SavedSessions {
+        sessions: Vec<crate::sessions::SessionSummary>,
+    },
+    SavedSessionDeleted {
+        id: String,
+        deleted: bool,
+    },
     Activity {
         activity: ActivitySnapshot,
     },
@@ -455,6 +462,8 @@ impl CommandResult {
             Self::AgentDiscarded { .. } => ResultKind::AgentDiscarded,
             Self::AgentMerged { .. } => ResultKind::AgentMerged,
             Self::AgentSessions { .. } => ResultKind::AgentSessions,
+            Self::SavedSessions { .. } => ResultKind::SavedSessions,
+            Self::SavedSessionDeleted { .. } => ResultKind::SavedSessionDeleted,
             Self::Activity { .. } => ResultKind::Activity,
             Self::Shutdown => ResultKind::Shutdown,
         }

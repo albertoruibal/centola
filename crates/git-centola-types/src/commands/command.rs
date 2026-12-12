@@ -471,6 +471,13 @@ pub enum Command {
     ListReviewSessions {
         repo: RepoId,
     },
+    ListSavedSessions {
+        repo: RepoId,
+    },
+    DeleteSavedSession {
+        repo: RepoId,
+        id: String,
+    },
     LoadReviewSession {
         repo: RepoId,
         session_id: String,
@@ -614,6 +621,8 @@ impl Command {
             Self::MergeAgentResult { .. } => CommandKind::MergeAgentResult,
             Self::ListAgentSessions { .. } => CommandKind::ListAgentSessions,
             Self::ListReviewSessions { .. } => CommandKind::ListReviewSessions,
+            Self::ListSavedSessions { .. } => CommandKind::ListSavedSessions,
+            Self::DeleteSavedSession { .. } => CommandKind::DeleteSavedSession,
             Self::LoadReviewSession { .. } => CommandKind::LoadReviewSession,
             Self::SaveReviewSessionComments { .. } => CommandKind::SaveReviewSessionComments,
             Self::DeleteReviewSession { .. } => CommandKind::DeleteReviewSession,

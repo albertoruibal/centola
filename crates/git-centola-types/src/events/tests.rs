@@ -409,6 +409,11 @@ fn sample_commands() -> Vec<Command> {
             job_id: "rev1".to_owned(),
         },
         Command::ListReviewSessions { repo: RepoId(1) },
+        Command::ListSavedSessions { repo: RepoId(1) },
+        Command::DeleteSavedSession {
+            repo: RepoId(1),
+            id: "saved".to_owned(),
+        },
         Command::LoadReviewSession {
             repo: RepoId(1),
             session_id: "rev1".to_owned(),
@@ -626,6 +631,8 @@ fn expected_result_kind(command: &Command) -> ResultKind {
         Command::ResumeReviewAtStep { .. } => ResultKind::ReviewResumed,
         Command::CancelReview { .. } => ResultKind::ReviewCancelled,
         Command::ListReviewSessions { .. } => ResultKind::ReviewSessions,
+        Command::ListSavedSessions { .. } => ResultKind::SavedSessions,
+        Command::DeleteSavedSession { .. } => ResultKind::SavedSessionDeleted,
         Command::LoadReviewSession { .. } => ResultKind::ReviewSessionLoaded,
         Command::SaveReviewSessionComments { .. } => ResultKind::ReviewSessionSaved,
         Command::DeleteReviewSession { .. } => ResultKind::ReviewSessionDeleted,

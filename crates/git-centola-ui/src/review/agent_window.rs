@@ -6,9 +6,7 @@ pub struct AgentWindowState {
     pub active: Option<usize>,
     pub dock: DockState<AgentKey>,
     next_key: u64,
-    pub saved_sessions: Vec<ReviewSession>,
-    pub saved_agent_sessions: Vec<AgentJob>,
-    pub saved_tab: SavedSessionTab,
+    pub saved_sessions: Vec<SessionSummary>,
     pub saved_open: bool,
     pub saved_generation: u64,
     pub pending_delete: Option<String>,
@@ -32,8 +30,6 @@ impl Default for AgentWindowState {
             dock: DockState::new(Vec::new()),
             next_key: 0,
             saved_sessions: Vec::new(),
-            saved_agent_sessions: Vec::new(),
-            saved_tab: SavedSessionTab::default(),
             saved_open: false,
             saved_generation: 0,
             pending_delete: None,
@@ -52,8 +48,8 @@ impl Default for AgentWindowState {
 pub struct AgentWindowResponse {
     pub refresh_sessions: bool,
     pub sessions_repo: Option<RepoId>,
-    pub load_session: Option<String>,
-    pub delete_session: Option<String>,
+    pub open_saved_session: Option<SessionSummary>,
+    pub delete_saved_session: Option<SessionSummary>,
     pub close_sessions: Vec<AgentKey>,
     pub session_actions: Vec<(usize, ReviewAction)>,
     pub coding_actions: Vec<(AgentKey, CodingAgentAction)>,
@@ -411,7 +407,6 @@ impl AgentWindowState {
         {
             self.saved_repo = Some(repo);
             self.saved_sessions.clear();
-            self.saved_agent_sessions.clear();
             self.pending_delete = None;
             response.refresh_sessions = true;
             response.sessions_repo = Some(repo);
@@ -603,7 +598,6 @@ impl AgentWindowState {
                             if self.saved_repo != Some(repo) {
                                 self.saved_repo = Some(repo);
                                 self.saved_sessions.clear();
-                                self.saved_agent_sessions.clear();
                                 self.pending_delete = None;
                             }
                             response.sessions_repo = Some(repo);
@@ -928,6 +922,21 @@ impl TabViewer for AgentDockViewer<'_> {
             let actions = {
                 let session = &mut self.sessions[index];
                 let mut actions = session.show_agent_header(ui);
+                // A draft session keeps its task composer pinned to the bottom
+                // of the tab; the scrollable body fills the space above it.
+                if session
+                    .agent
+                    .as_ref()
+                    .is_some_and(|agent| agent.jobs.is_empty())
+                {
+                    egui::Panel::bottom(("agent-composer", tab.0))
+                        .resizable(false)
+                        .show(ui, |ui| {
+                            if let Some(agent) = session.agent.as_mut() {
+                                actions.extend(agent.show_composer(ui, true));
+                            }
+                        });
+                }
                 egui::ScrollArea::vertical()
                     .id_salt(("agent-session-body", tab.0))
                     .auto_shrink([false, false])

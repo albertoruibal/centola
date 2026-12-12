@@ -1,5 +1,6 @@
 ---
-source: crates/git-centola-backend/src/review_jobs.rs
+source: crates/git-centola-backend/src/review_jobs/tests.rs
+assertion_line: 1254
 expression: stored
 ---
 {
@@ -73,6 +74,7 @@ expression: stored
     "state": "paused",
     "trace": []
   },
+  "kind": "review",
   "providerId": "p1",
   "rule": {
     "batch_by_file": true,

@@ -5,10 +5,11 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use git_centola_types::{SessionState, StoredSession};
+use git_centola_types::{SessionKind, SessionState, StoredSession};
 use serde_json::Value;
 
 use crate::error::BackendError;
+use crate::model_log::remove_prompt_journal;
 
 pub const MAX_SESSIONS_PER_REPO: usize = 12;
 
@@ -32,11 +33,11 @@ pub fn read(dir: &Path, id: &str) -> Option<StoredSession> {
 const RESERVED_KEYS: [&str; 4] = ["id", "repoPath", "createdAt", "updatedAt"];
 
 fn is_review_session(session: &StoredSession) -> bool {
-    session.content.contains_key("job") && session.content.contains_key("changes")
+    session.kind() == Some(SessionKind::Review)
 }
 
 fn is_agent_session(session: &StoredSession) -> bool {
-    session.content.get("kind").and_then(Value::as_str) == Some("agent")
+    session.kind() == Some(SessionKind::Agent)
 }
 
 fn agent_resumable(session: &StoredSession) -> bool {
@@ -80,9 +81,13 @@ pub fn write(dir: &Path, session: &StoredSession) -> Result<(), BackendError> {
 }
 
 pub fn delete(dir: &Path, id: &str) -> bool {
-    session_file(dir, id)
+    let removed = session_file(dir, id)
         .and_then(|file| fs::remove_file(file).ok())
-        .is_some()
+        .is_some();
+    if removed {
+        remove_prompt_journal(dir, id);
+    }
+    removed
 }
 
 pub fn list(dir: &Path, repo_path: &Path) -> Vec<StoredSession> {
@@ -312,6 +317,46 @@ mod tests {
             .count();
         assert_eq!(reviews, MAX_SESSIONS_PER_REPO);
         assert_eq!(chats, MAX_SESSIONS_PER_REPO);
+    }
+
+    #[test]
+    fn classifies_explicit_and_legacy_session_kinds() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let repo = directory.path().join("repo");
+
+        let mut legacy_review = session("legacy", &repo, 1);
+        legacy_review
+            .content
+            .insert("changes".to_owned(), serde_json::json!({}));
+        assert_eq!(legacy_review.kind(), Some(SessionKind::Review));
+
+        let mut explicit_review = legacy_review.clone();
+        explicit_review.id = "review".to_owned();
+        explicit_review
+            .content
+            .insert("kind".to_owned(), serde_json::json!("review"));
+        assert_eq!(explicit_review.kind(), Some(SessionKind::Review));
+
+        let mut agent = session("agent", &repo, 2);
+        agent
+            .content
+            .insert("kind".to_owned(), serde_json::json!("agent"));
+        assert_eq!(agent.kind(), Some(SessionKind::Agent));
+
+        let other = session("chat", &repo, 3);
+        assert_eq!(other.kind(), None);
+    }
+
+    #[test]
+    fn deletes_the_prompt_journal_with_the_session() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let repo = directory.path().join("repo");
+        let sessions = directory.path().join("sessions");
+        write(&sessions, &session("s1", &repo, 10)).expect("write");
+        let journal = sessions.join("s1.prompts.jsonl");
+        fs::write(&journal, "{}\n").expect("journal");
+        assert!(delete(&sessions, "s1"));
+        assert!(!journal.exists());
     }
 
     #[test]

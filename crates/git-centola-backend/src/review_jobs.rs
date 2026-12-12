@@ -1,6 +1,4 @@
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::fs::{self, OpenOptions};
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -29,7 +27,7 @@ use crate::review_tools::{
     ChatMessage, MAX_TOKEN_DRIFT, ToolContext, estimate_tokens, execute_tool, matches_any_glob,
     message_tokens, messages_tokens, summarize_result, tool_definitions,
 };
-use crate::sessions::{now_ms, read, restrict_file, write};
+use crate::sessions::{now_ms, read, write};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -77,6 +75,7 @@ fn to_stored_session(session: &StoredReviewSession) -> Option<git_centola_types:
     let repo_path = object.remove("repoPath")?.as_str()?.to_owned();
     let created_at = object.remove("createdAt")?.as_u64()?;
     let updated_at = object.remove("updatedAt")?.as_u64()?;
+    object.insert("kind".to_owned(), Value::String("review".to_owned()));
     Some(git_centola_types::StoredSession {
         id,
         repo_path: PathBuf::from(repo_path),
@@ -131,7 +130,6 @@ mod batch;
 mod context;
 mod guards;
 mod job;
-mod journal;
 mod manager;
 mod run;
 mod session;
@@ -144,6 +142,7 @@ use batch::*;
 use context::*;
 use guards::*;
 use job::*;
-use journal::*;
 use run::*;
 use session::*;
+
+use crate::model_log::*;

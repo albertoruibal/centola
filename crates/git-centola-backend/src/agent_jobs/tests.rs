@@ -216,6 +216,61 @@ async fn writes_edit_and_finishes() {
 }
 
 #[tokio::test]
+async fn journals_prompts_and_restores_them_after_restart() {
+    let responses = vec![finish_response("done")];
+    let (fixture, task) = setup(
+        responses,
+        "finish quickly",
+        AgentTaskMode::Fix,
+        AgentLimits::default(),
+    )
+    .await;
+    let state = wait_done(task).await;
+    assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
+
+    let sessions = fixture._sessions.path();
+    let raw = fs::read_to_string(sessions.join("job.json")).expect("session file");
+    assert!(
+        !raw.contains("\"prompts\""),
+        "prompts must live in the shared journal"
+    );
+    assert!(sessions.join("job.prompts.jsonl").exists());
+
+    let manager = AgentManager::new(sessions.to_path_buf());
+    manager.restore().expect("restore");
+    let prompt = manager.log("job", 0).expect("restored prompt");
+    assert!(!prompt.text.is_empty());
+
+    let summaries = manager.summaries_for_repo(fixture._repo.path());
+    assert_eq!(summaries.len(), 1);
+    assert_eq!(summaries[0].kind, git_centola_types::SessionKind::Agent);
+    assert_eq!(summaries[0].title, "finish quickly");
+    assert!(summaries[0].updated_at > 0);
+}
+
+#[tokio::test]
+async fn discard_removes_the_saved_agent_session_and_journal() {
+    let responses = vec![finish_response("done")];
+    let (fixture, task) = setup(
+        responses,
+        "finish quickly",
+        AgentTaskMode::Fix,
+        AgentLimits::default(),
+    )
+    .await;
+    let state = wait_done(task).await;
+    assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
+
+    let sessions = fixture._sessions.path();
+    let manager = AgentManager::new(sessions.to_path_buf());
+    manager.restore().expect("restore");
+    assert!(manager.status("job").is_some());
+    manager.discard("job").await.expect("discard");
+    assert!(!sessions.join("job.json").exists());
+    assert!(!sessions.join("job.prompts.jsonl").exists());
+}
+
+#[tokio::test]
 async fn finish_snapshots_dirty_edits() {
     let responses = vec![
         tool_response(vec![(

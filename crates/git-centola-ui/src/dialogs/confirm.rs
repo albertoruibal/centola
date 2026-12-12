@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use eframe::egui;
+use git_centola_types::RepoId;
 
 use super::{DialogAction, footer, footer_danger, header};
 use crate::review::AgentKey;
@@ -32,6 +33,10 @@ pub enum ConfirmIntent {
     MergeAgentSession {
         key: AgentKey,
         job_id: String,
+    },
+    DeleteSavedSession {
+        repo: RepoId,
+        id: String,
     },
     Generic,
 }

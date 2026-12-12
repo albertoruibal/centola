@@ -1,5 +1,7 @@
 use super::*;
 
+use git_centola_types::{SessionKind, SessionState, SessionSummary};
+
 /// In-memory job registry beside `ReviewManager`. Persistence/resume after a
 /// backend restart is wired through `sessions.rs` in the next step.
 #[derive(Debug, Default)]
@@ -35,7 +37,7 @@ impl AgentManager {
             let Some(session) = sessions::read(&self.sessions_dir, id) else {
                 continue;
             };
-            if session.content.get("kind").and_then(Value::as_str) != Some("agent") {
+            if session.kind() != Some(git_centola_types::SessionKind::Agent) {
                 continue;
             }
             let Some(config) = session
@@ -56,13 +58,28 @@ impl AgentManager {
                 .content
                 .get("checkpoint")
                 .and_then(|value| serde_json::from_value::<AgentCheckpoint>(value.clone()).ok());
-            let prompts = session
+            let legacy_prompts = session
                 .content
                 .get("prompts")
                 .and_then(|value| {
                     serde_json::from_value::<Vec<AgentPromptStep>>(value.clone()).ok()
                 })
                 .unwrap_or_default();
+            let journal = crate::model_log::load_prompt_journal(&self.sessions_dir, id);
+            let migrated = journal.is_none() && !legacy_prompts.is_empty();
+            let (prompts, journal_lines) = if let Some(journal) = journal {
+                journal
+            } else {
+                let lines = legacy_prompts.len() as u64;
+                if !legacy_prompts.is_empty() {
+                    let _ = crate::model_log::rewrite_prompt_journal(
+                        &self.sessions_dir,
+                        id,
+                        &legacy_prompts,
+                    );
+                }
+                (legacy_prompts, lines)
+            };
             if matches!(
                 &job.state,
                 AgentJobState::Running | AgentJobState::AwaitingInput { .. }
@@ -89,10 +106,10 @@ impl AgentManager {
             if let Some(checkpoint) = checkpoint {
                 handle.set_checkpoint(Some(checkpoint));
             }
-            for prompt in prompts {
-                handle.push_prompt(prompt);
+            handle.set_journal(prompts, journal_lines);
+            if migrated {
+                handle.persist();
             }
-            handle.persist();
             self.handles
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -259,16 +276,25 @@ impl AgentManager {
 
     pub async fn discard(&self, id: &str) -> Result<(), BackendError> {
         let handle = self
-            .handles
+            .handle(id)
+            .ok_or_else(|| BackendError::InvalidInput(format!("unknown agent job {id}")))?;
+        if matches!(
+            handle.status().state,
+            AgentJobState::Running | AgentJobState::AwaitingInput { .. }
+        ) {
+            return Err(BackendError::Conflict(
+                "pause or cancel the agent before discarding it".to_owned(),
+            ));
+        }
+        self.handles
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(id);
-        let Some(handle) = handle else {
-            return Err(BackendError::InvalidInput(format!(
-                "unknown agent job {id}"
-            )));
-        };
-        handle.workspace().clone().discard().await
+        let result = handle.workspace().clone().discard().await;
+        // The session file is the saved-list entry; remove it with the
+        // worktree so a discarded job cannot be restored after a restart.
+        sessions::delete(&self.sessions_dir, id);
+        result
     }
 
     pub fn ids(&self) -> Vec<String> {
@@ -318,12 +344,67 @@ impl AgentManager {
             .collect()
     }
 
+    /// Build unified saved-session rows for the coding-agent harness.
+    pub fn summaries_for_repo(&self, repo: &std::path::Path) -> Vec<SessionSummary> {
+        let handles: Vec<Arc<AgentHandle>> = self
+            .handles
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .values()
+            .cloned()
+            .collect();
+        handles
+            .into_iter()
+            .filter(|handle| handle.repo == repo)
+            .map(|handle| {
+                let job = handle.status();
+                let config = handle.config();
+                let stored = sessions::read(&self.sessions_dir, &job.id);
+                let updated_at = stored
+                    .as_ref()
+                    .map_or_else(sessions::now_ms, |session| session.updated_at);
+                SessionSummary {
+                    id: job.id.clone(),
+                    kind: SessionKind::Agent,
+                    title: agent_title(&config, &job),
+                    state: agent_session_state(&job.state),
+                    updated_at,
+                    review: None,
+                    agent: Some(job),
+                }
+            })
+            .collect()
+    }
+
     pub(super) fn handle(&self, id: &str) -> Option<Arc<AgentHandle>> {
         self.handles
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(id)
             .cloned()
+    }
+}
+
+fn agent_title(config: &AgentRunConfig, job: &AgentJob) -> String {
+    config
+        .task
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .map(ToOwned::to_owned)
+        .or_else(|| job.summary.clone())
+        .filter(|title| !title.trim().is_empty())
+        .unwrap_or_else(|| job.id.clone())
+}
+
+fn agent_session_state(state: &AgentJobState) -> SessionState {
+    match state {
+        AgentJobState::Running => SessionState::Running,
+        AgentJobState::AwaitingInput { .. } => SessionState::AwaitingInput,
+        AgentJobState::Done { .. } => SessionState::Done,
+        AgentJobState::Paused { .. } => SessionState::Paused,
+        AgentJobState::Cancelled { .. } => SessionState::Cancelled,
+        AgentJobState::Failed { .. } => SessionState::Error,
     }
 }
 

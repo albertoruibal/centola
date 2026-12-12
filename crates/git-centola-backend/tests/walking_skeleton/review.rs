@@ -164,6 +164,17 @@ async fn runs_pauses_and_inspects_a_review_through_commands() {
     assert_eq!(sessions.len(), 1);
     assert_eq!(sessions[0].id, id);
 
+    let CommandResult::SavedSessions { sessions } = backend
+        .execute(Command::ListSavedSessions { repo }, &cancel)
+        .await
+        .expect("saved sessions")
+    else {
+        panic!("expected saved sessions");
+    };
+    assert_eq!(sessions.len(), 1);
+    assert_eq!(sessions[0].id, id);
+    assert_eq!(sessions[0].kind, git_centola_types::SessionKind::Review);
+
     let CommandResult::ReviewSessionLoaded { view } = backend
         .execute(
             Command::LoadReviewSession {
@@ -213,18 +224,30 @@ async fn runs_pauses_and_inspects_a_review_through_commands() {
         .expect_err("local commit reviews cannot post");
     assert!(error.to_string().contains("Missing request number"));
 
-    let CommandResult::ReviewSessionDeleted { deleted } = backend
+    let CommandResult::SavedSessionDeleted {
+        id: deleted_id,
+        deleted,
+    } = backend
         .execute(
-            Command::DeleteReviewSession {
+            Command::DeleteSavedSession {
                 repo,
-                session_id: id,
+                id: id.clone(),
             },
             &cancel,
         )
         .await
-        .expect("delete")
+        .expect("delete saved session")
     else {
         panic!("expected delete");
     };
     assert!(deleted);
+    assert_eq!(deleted_id, id);
+    let CommandResult::SavedSessions { sessions } = backend
+        .execute(Command::ListSavedSessions { repo }, &cancel)
+        .await
+        .expect("saved sessions after delete")
+    else {
+        panic!("expected saved sessions");
+    };
+    assert!(sessions.is_empty());
 }

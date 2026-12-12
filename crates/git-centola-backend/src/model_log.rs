@@ -1,10 +1,22 @@
-use super::*;
+use std::fs::{self, OpenOptions};
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+
+use git_centola_types::{ReviewPromptStep, StoredSession};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::sessions::restrict_file;
 
 /// Prompt journal operations are append-only; updates are expressed as a new
 /// `set` for the same index and truncations as a `truncate` record.
+///
+/// The journal is shared by both harnesses: review prompts carry batch indexes,
+/// while the coding agent logs one batch, so the model-log widget can render
+/// either without a second persistence format.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
-pub(super) enum PromptOp {
+pub(crate) enum PromptOp {
     Set {
         index: usize,
         prompt: ReviewPromptStep,
@@ -14,11 +26,11 @@ pub(super) enum PromptOp {
     },
 }
 
-pub(super) fn prompt_journal_path(sessions_dir: &Path, id: &str) -> PathBuf {
+pub(crate) fn prompt_journal_path(sessions_dir: &Path, id: &str) -> PathBuf {
     sessions_dir.join(format!("{id}.prompts.jsonl"))
 }
 
-pub(super) fn load_prompt_journal(
+pub(crate) fn load_prompt_journal(
     sessions_dir: &Path,
     id: &str,
 ) -> Option<(Vec<ReviewPromptStep>, u64)> {
@@ -45,7 +57,7 @@ pub(super) fn load_prompt_journal(
     Some((prompts, lines))
 }
 
-pub(super) fn append_prompt_ops(
+pub(crate) fn append_prompt_ops(
     sessions_dir: &Path,
     id: &str,
     ops: &[PromptOp],
@@ -64,7 +76,7 @@ pub(super) fn append_prompt_ops(
     Ok(())
 }
 
-pub(super) fn rewrite_prompt_journal(
+pub(crate) fn rewrite_prompt_journal(
     sessions_dir: &Path,
     id: &str,
     prompts: &[ReviewPromptStep],
@@ -86,12 +98,51 @@ pub(super) fn rewrite_prompt_journal(
     Ok(())
 }
 
-pub(super) fn drop_prompts(stored: &mut git_centola_types::StoredSession) {
+pub(crate) fn drop_prompts(stored: &mut StoredSession) {
     if let Some(job) = stored.content.get_mut("job").and_then(Value::as_object_mut) {
         job.remove("prompts");
     }
 }
 
-pub(super) fn remove_prompt_journal(sessions_dir: &Path, id: &str) {
+pub(crate) fn remove_prompt_journal(sessions_dir: &Path, id: &str) {
     let _ = fs::remove_file(prompt_journal_path(sessions_dir, id));
+}
+
+/// Bring a prompt journal up to date, appending changed steps and rewriting it
+/// once it grows too far beyond the live prompt count.
+///
+/// `journaled` and `journal_lines` are the caller's cached view of the file;
+/// they are updated in place so the next call can stay append-only.
+pub(crate) fn sync_prompt_journal(
+    sessions_dir: &Path,
+    id: &str,
+    prompts: &[ReviewPromptStep],
+    journaled: &mut Vec<ReviewPromptStep>,
+    journal_lines: &mut u64,
+) {
+    let mut ops = Vec::new();
+    if *journaled != prompts {
+        for (index, prompt) in prompts.iter().enumerate() {
+            if journaled.get(index) != Some(prompt) {
+                ops.push(PromptOp::Set {
+                    index,
+                    prompt: prompt.clone(),
+                });
+            }
+        }
+        if prompts.len() < journaled.len() {
+            ops.push(PromptOp::Truncate { len: prompts.len() });
+        }
+        *journaled = prompts.to_vec();
+    }
+    let prompt_count = prompts.len() as u64;
+    let line_count = *journal_lines + ops.len() as u64;
+    let rewrite = line_count > (prompt_count.max(1) * 8).max(512);
+    if rewrite {
+        let _ = rewrite_prompt_journal(sessions_dir, id, prompts);
+        *journal_lines = prompt_count;
+    } else if !ops.is_empty() {
+        let _ = append_prompt_ops(sessions_dir, id, &ops);
+        *journal_lines = line_count;
+    }
 }

@@ -147,13 +147,10 @@ pub(super) enum PendingTarget {
     AgentCodingList {
         repo: RepoId,
     },
-    AgentCodingSessions {
-        repo: RepoId,
-    },
     AgentSession {
         session_id: String,
     },
-    AgentSessions {
+    SavedSessions {
         repo: RepoId,
     },
     AgentRestore {

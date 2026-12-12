@@ -13,6 +13,7 @@ pub mod exec;
 pub mod forge;
 pub mod forge_client;
 mod http;
+pub(crate) mod model_log;
 pub mod paths;
 pub mod registry;
 pub mod repo;

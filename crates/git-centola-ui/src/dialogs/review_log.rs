@@ -73,6 +73,48 @@ impl ReviewLogDialog {
         }
     }
 
+    /// Keep an open agent model log current with its job. Agent prompts arrive
+    /// separately, so this refreshes the state and the tool-call trace; the
+    /// function calls then appear in the log as the agent makes them.
+    pub fn sync_agent_job(&mut self, job: &AgentJob) {
+        if !(self.open && self.agent) {
+            return;
+        }
+        let Some(current) = self.job.as_mut() else {
+            return;
+        };
+        if current.id != job.id {
+            return;
+        }
+        current.state = agent_review_state(&job.state);
+        current.error = job.error.clone();
+        current.trace = agent_trace(&job.trace);
+        current.llm_duration_ms = prompt_duration_ms(&current.prompts);
+    }
+
+    /// Append an agent prompt that was journaled after the log was opened,
+    /// keeping one row per step as the session loads the journal lazily.
+    pub fn sync_agent_prompt(&mut self, job_id: &str, prompt: &ReviewPromptStep) {
+        if !(self.open && self.agent) {
+            return;
+        }
+        let Some(current) = self.job.as_mut() else {
+            return;
+        };
+        if current.id != job_id
+            || current
+                .prompts
+                .iter()
+                .any(|existing| existing.step == prompt.step)
+        {
+            return;
+        }
+        let mut prompt = prompt.clone();
+        prompt.batch_index = prompt.batch_index.saturating_add(1);
+        current.prompts.push(prompt);
+        current.llm_duration_ms = prompt_duration_ms(&current.prompts);
+    }
+
     pub fn load(&mut self, prompt: ReviewPromptStep) {
         let loaded = self
             .job
@@ -536,39 +578,55 @@ fn open_step(
 }
 
 /// Present an agent job through the same model-log view as a review job. Agent
-/// prompts have no batches or tool-call trace, so they are logged as one batch.
+/// prompts have no batches, so they are logged as one batch.
 fn agent_log_job(job: &AgentJob, mut prompts: Vec<ReviewPromptStep>) -> ReviewJob {
     for prompt in &mut prompts {
         prompt.batch_index = prompt.batch_index.saturating_add(1);
     }
-    let mut trace = job.trace.clone();
-    for trace in &mut trace {
-        trace.batch_index = trace.batch_index.saturating_add(1);
-    }
-    let state = match &job.state {
-        AgentJobState::Running | AgentJobState::AwaitingInput { .. } => ReviewJobState::Running,
-        AgentJobState::Done { .. } => ReviewJobState::Done,
-        AgentJobState::Paused { .. } => ReviewJobState::Paused,
-        AgentJobState::Cancelled { .. } => ReviewJobState::Cancelled,
-        AgentJobState::Failed { .. } => ReviewJobState::Error,
-    };
-    let llm_duration_ms = prompts
-        .iter()
-        .map(|prompt| prompt.duration_ms)
-        .fold(0u64, u64::saturating_add);
+    let llm_duration_ms = prompt_duration_ms(&prompts);
     ReviewJob {
         id: job.id.clone(),
-        state,
+        state: agent_review_state(&job.state),
         batch_index: 1,
         batch_total: 1,
         batch_step: 0,
-        trace,
+        trace: agent_trace(&job.trace),
         prompts,
         llm_duration_ms,
         comments: Vec::new(),
         error: job.error.clone(),
         stalled_batch: None,
     }
+}
+
+/// Map an agent state onto the model log's review states.
+fn agent_review_state(state: &AgentJobState) -> ReviewJobState {
+    match state {
+        AgentJobState::Running | AgentJobState::AwaitingInput { .. } => ReviewJobState::Running,
+        AgentJobState::Done { .. } => ReviewJobState::Done,
+        AgentJobState::Paused { .. } => ReviewJobState::Paused,
+        AgentJobState::Cancelled { .. } => ReviewJobState::Cancelled,
+        AgentJobState::Failed { .. } => ReviewJobState::Error,
+    }
+}
+
+/// Agent traces carry batch 0; the model log renders them in its single batch.
+fn agent_trace(trace: &[ReviewTraceStep]) -> Vec<ReviewTraceStep> {
+    trace
+        .iter()
+        .cloned()
+        .map(|mut trace| {
+            trace.batch_index = trace.batch_index.saturating_add(1);
+            trace
+        })
+        .collect()
+}
+
+fn prompt_duration_ms(prompts: &[ReviewPromptStep]) -> u64 {
+    prompts
+        .iter()
+        .map(|prompt| prompt.duration_ms)
+        .fold(0u64, u64::saturating_add)
 }
 
 /// Default file name for an exported model log. Job ids are generated, but
@@ -799,6 +857,62 @@ mod tests {
         assert_eq!(review.batch_total, 1);
         assert!(review.prompts.iter().all(|prompt| prompt.batch_index == 1));
         assert_eq!(review.llm_duration_ms, 350);
+    }
+
+    #[test]
+    fn agent_model_log_syncs_function_calls_and_late_prompts() {
+        let job = AgentJob {
+            id: "agent-1".to_owned(),
+            mode: git_centola_types::AgentTaskMode::Fix,
+            state: AgentJobState::Running,
+            todos: Vec::new(),
+            commits: Vec::new(),
+            resumable: false,
+            prompt_count: 0,
+            trace: Vec::new(),
+            summary: None,
+            diff_bytes: 0,
+            diff_preview: String::new(),
+            error: None,
+        };
+        let mut dialog = ReviewLogDialog::default();
+        dialog.start_agent_for_repo(RepoId(1), &job, Vec::new());
+
+        let mut updated = job.clone();
+        updated.trace.push(ReviewTraceStep {
+            batch_index: 0,
+            step: 1,
+            tool: "read_file".to_owned(),
+            args: serde_json::json!({ "path": "src/lib.rs" }),
+            result_summary: "fn main() {}".to_owned(),
+            result: "fn main() {}".to_owned(),
+            duration_ms: 2,
+        });
+        dialog.sync_agent_job(&updated);
+        let logged = dialog.job.as_ref().expect("open log");
+        assert_eq!(logged.trace.len(), 1);
+        assert_eq!(logged.trace[0].tool, "read_file");
+        assert_eq!(logged.trace[0].batch_index, 1);
+
+        let prompt = ReviewPromptStep {
+            batch_index: 0,
+            step: 1,
+            text: "step 1".to_owned(),
+            chars: 6,
+            truncated: false,
+            duration_ms: 30,
+            prompt_tokens: None,
+            completion_tokens: None,
+            usage_estimated: false,
+            nudges: 0,
+            segments: Vec::new(),
+        };
+        dialog.sync_agent_prompt("agent-1", &prompt);
+        dialog.sync_agent_prompt("agent-1", &prompt);
+        let logged = dialog.job.as_ref().expect("open log");
+        assert_eq!(logged.prompts.len(), 1);
+        assert_eq!(logged.prompts[0].batch_index, 1);
+        assert_eq!(logged.llm_duration_ms, 30);
     }
 
     #[test]

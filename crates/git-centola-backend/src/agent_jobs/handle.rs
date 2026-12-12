@@ -7,6 +7,9 @@ pub(super) struct AgentRecord {
     checkpoint: Option<AgentCheckpoint>,
     prompts: Vec<AgentPromptStep>,
     messages: Vec<ChatMessage>,
+    /// Prompt-journal cache, shared with review sessions.
+    journaled: Vec<AgentPromptStep>,
+    journal_lines: u64,
 }
 
 /// Shared live state for one agent job. The loop updates it; the manager and
@@ -44,6 +47,8 @@ impl AgentHandle {
                 checkpoint: None,
                 prompts: Vec::new(),
                 messages: Vec::new(),
+                journaled: Vec::new(),
+                journal_lines: 0,
             }),
             paused: AtomicBool::new(false),
             cancelled: AtomicBool::new(false),
@@ -267,6 +272,18 @@ impl AgentHandle {
             .push(prompt);
     }
 
+    /// Seed the prompt log from a journal (or from a legacy inline list) after
+    /// a restart, so the next persist continues append-only.
+    pub(super) fn set_journal(&self, prompts: Vec<AgentPromptStep>, journal_lines: u64) {
+        let mut record = self
+            .record
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        record.journaled = prompts.clone();
+        record.journal_lines = journal_lines;
+        record.prompts = prompts;
+    }
+
     pub(super) fn push_trace(&self, trace: ReviewTraceStep) {
         self.record
             .lock()
@@ -277,10 +294,12 @@ impl AgentHandle {
     }
 
     pub(super) fn persist(&self) {
-        let record = self
+        let mut record = self
             .record
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        // Prompt texts live in the shared journal, not the session file.
+        let prompts = std::mem::take(&mut record.prompts);
         let mut content = serde_json::Map::new();
         content.insert("kind".to_owned(), json!("agent"));
         content.insert("state".to_owned(), json!(record.job.state.as_wire()));
@@ -296,10 +315,6 @@ impl AgentHandle {
             "config".to_owned(),
             serde_json::to_value(&record.config).unwrap_or_default(),
         );
-        content.insert(
-            "prompts".to_owned(),
-            serde_json::to_value(&record.prompts).unwrap_or_default(),
-        );
         let session = StoredSession {
             id: self.job_id.clone(),
             repo_path: self.repo.clone(),
@@ -308,5 +323,17 @@ impl AgentHandle {
             content,
         };
         let _ = sessions::write(&self.sessions_dir, &session);
+        let mut journaled = std::mem::take(&mut record.journaled);
+        let mut journal_lines = record.journal_lines;
+        crate::model_log::sync_prompt_journal(
+            &self.sessions_dir,
+            &self.job_id,
+            &prompts,
+            &mut journaled,
+            &mut journal_lines,
+        );
+        record.journaled = journaled;
+        record.journal_lines = journal_lines;
+        record.prompts = prompts;
     }
 }

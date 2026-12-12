@@ -7,7 +7,10 @@ impl CentolaApp {
         response: AgentWindowResponse,
     ) {
         let active_repo = self.repo_id();
-        let sessions_repo = response.sessions_repo.or(active_repo);
+        let sessions_repo = response
+            .sessions_repo
+            .or(self.agent.saved_repo)
+            .or(active_repo);
         if let Some(repo) = response.load_agent_jobs {
             self.send_with(
                 Command::ListAgentSessions { repo },
@@ -18,29 +21,65 @@ impl CentolaApp {
             && let Some(repo) = sessions_repo
         {
             self.send_with(
-                Command::ListReviewSessions { repo },
-                Some(PendingTarget::AgentSessions { repo }),
-            );
-            self.send_with(
-                Command::ListAgentSessions { repo },
-                Some(PendingTarget::AgentCodingSessions { repo }),
+                Command::ListSavedSessions { repo },
+                Some(PendingTarget::SavedSessions { repo }),
             );
         }
-        if let Some(session_id) = response.load_session
+        if let Some(session) = response.open_saved_session
             && let Some(repo) = sessions_repo
         {
-            self.send_with(
-                Command::LoadReviewSession { repo, session_id },
-                Some(PendingTarget::AgentNewSession { repo }),
-            );
+            match session.kind {
+                SessionKind::Review => {
+                    self.send_with(
+                        Command::LoadReviewSession {
+                            repo,
+                            session_id: session.id,
+                        },
+                        Some(PendingTarget::AgentNewSession { repo }),
+                    );
+                }
+                SessionKind::Agent => {
+                    if let Some(job) = session.agent {
+                        self.agent.add_agent_session(repo, Some(job));
+                        self.agent.saved_open = false;
+                        self.persist_workspace();
+                    }
+                }
+            }
         }
-        if let Some(session_id) = response.delete_session
+        if let Some(session) = response.delete_saved_session
             && let Some(repo) = sessions_repo
         {
-            self.send_with(
-                Command::DeleteReviewSession { repo, session_id },
-                Some(PendingTarget::AgentSessions { repo }),
-            );
+            match session.kind {
+                SessionKind::Review => {
+                    self.send_with(
+                        Command::DeleteSavedSession {
+                            repo,
+                            id: session.id,
+                        },
+                        Some(PendingTarget::SavedSessions { repo }),
+                    );
+                }
+                SessionKind::Agent => {
+                    self.dialogs.confirm.ask(
+                        "Delete agent session",
+                        format!(
+                            "Delete {} and discard its scratch worktree and branch?",
+                            session.id
+                        ),
+                        "Delete",
+                        true,
+                        Some(
+                            "The saved session and any unmerged agent work will be removed."
+                                .to_owned(),
+                        ),
+                        ConfirmIntent::DeleteSavedSession {
+                            repo,
+                            id: session.id,
+                        },
+                    );
+                }
+            }
         }
         let changed = response.changed;
         for (index, action) in response.session_actions {

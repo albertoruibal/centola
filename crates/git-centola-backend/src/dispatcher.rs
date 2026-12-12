@@ -187,9 +187,11 @@ impl Backend {
             | Command::EnsureReviewRefs { .. }
             | Command::ExportReviewLog { .. }
             | Command::GetReviewChanges { .. }
+            | Command::DeleteSavedSession { .. }
             | Command::ListAgentSessions { .. }
             | Command::ListReviewRequests { .. }
             | Command::ListReviewSessions { .. }
+            | Command::ListSavedSessions { .. }
             | Command::LoadReviewSession { .. }
             | Command::MergeAgentResult { .. }
             | Command::PauseAgent { .. }

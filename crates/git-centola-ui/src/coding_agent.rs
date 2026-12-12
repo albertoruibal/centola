@@ -128,6 +128,74 @@ impl CodingAgentState {
         self.show_with(ui, ai_available, false)
     }
 
+    /// Render the task composer for a draft agent session. The caller pins this
+    /// to the bottom of the session body so the text input sits at the bottom
+    /// of the pane, above the window status bar.
+    pub fn show_composer(
+        &mut self,
+        ui: &mut egui::Ui,
+        ai_available: bool,
+    ) -> Vec<CodingAgentAction> {
+        let mut actions = Vec::new();
+        if !ai_available || !self.jobs.is_empty() {
+            return actions;
+        }
+        ui.horizontal(|ui| {
+            let label = ui.label("Mode");
+            egui::ComboBox::from_id_salt("coding-agent-mode")
+                .selected_text(mode_label(self.mode))
+                .show_ui(ui, |ui| {
+                    for mode in [
+                        AgentTaskMode::Fix,
+                        AgentTaskMode::Feature,
+                        AgentTaskMode::Tests,
+                        AgentTaskMode::Refactor,
+                    ] {
+                        ui.selectable_value(&mut self.mode, mode, mode_label(mode));
+                    }
+                })
+                .response
+                .labelled_by(label.id);
+            if ui
+                .add_enabled(
+                    !self.starting && !self.task.trim().is_empty(),
+                    egui::Button::new("Start").min_size(egui::vec2(0.0, 30.0)),
+                )
+                .clicked()
+            {
+                self.starting = true;
+                self.status = "Starting…".to_owned();
+                self.selected = None;
+                self.prompts.clear();
+                self.diff = None;
+                self.diff_for = None;
+                actions.push(CodingAgentAction::Start {
+                    mode: self.mode,
+                    task: self.task.trim().to_owned(),
+                });
+            }
+            if crate::widgets::controls::toolbar_button(
+                ui,
+                crate::icons::Icon::Refresh,
+                "Refresh",
+                "Refresh",
+                true,
+            )
+            .clicked()
+            {
+                actions.push(CodingAgentAction::Load);
+            }
+        });
+        ui.label("Task");
+        ui.add(
+            egui::TextEdit::multiline(&mut self.task)
+                .desired_rows(3)
+                .desired_width(f32::INFINITY)
+                .hint_text("Describe the task (fix a bug, add a feature, write tests…)"),
+        );
+        actions
+    }
+
     fn show_with(
         &mut self,
         ui: &mut egui::Ui,
@@ -152,58 +220,6 @@ impl CodingAgentState {
         }
 
         if self.jobs.is_empty() {
-            ui.horizontal(|ui| {
-                let label = ui.label("Mode");
-                egui::ComboBox::from_id_salt("coding-agent-mode")
-                    .selected_text(mode_label(self.mode))
-                    .show_ui(ui, |ui| {
-                        for mode in [
-                            AgentTaskMode::Fix,
-                            AgentTaskMode::Feature,
-                            AgentTaskMode::Tests,
-                            AgentTaskMode::Refactor,
-                        ] {
-                            ui.selectable_value(&mut self.mode, mode, mode_label(mode));
-                        }
-                    })
-                    .response
-                    .labelled_by(label.id);
-                if ui
-                    .add_enabled(
-                        !self.starting && !self.task.trim().is_empty(),
-                        egui::Button::new("Start").min_size(egui::vec2(0.0, 30.0)),
-                    )
-                    .clicked()
-                {
-                    self.starting = true;
-                    self.status = "Starting…".to_owned();
-                    self.selected = None;
-                    self.prompts.clear();
-                    self.diff = None;
-                    self.diff_for = None;
-                    actions.push(CodingAgentAction::Start {
-                        mode: self.mode,
-                        task: self.task.trim().to_owned(),
-                    });
-                }
-                if crate::widgets::controls::toolbar_button(
-                    ui,
-                    crate::icons::Icon::Refresh,
-                    "Refresh",
-                    "Refresh",
-                    true,
-                )
-                .clicked()
-                {
-                    actions.push(CodingAgentAction::Load);
-                }
-            });
-            ui.add(
-                egui::TextEdit::multiline(&mut self.task)
-                    .desired_rows(3)
-                    .desired_width(f32::INFINITY)
-                    .hint_text("Describe the task (fix a bug, add a feature, write tests…)"),
-            );
             if !self.status.is_empty() {
                 ui.weak(&self.status);
             }

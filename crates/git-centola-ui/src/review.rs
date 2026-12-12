@@ -5,7 +5,7 @@ use egui_dock::{AllowedSplits, DockArea, DockState, TabViewer};
 use git_centola_types::{
     AgentJob, AgentTaskMode, CommandResult, DiffRefs, ForgeKind, RepoId, RepoInfo, ReviewChanges,
     ReviewComment, ReviewCommentStatus, ReviewFile, ReviewJob, ReviewJobState, ReviewRequest,
-    ReviewSession, ReviewSessionView, ReviewSeverity,
+    ReviewSession, ReviewSessionView, ReviewSeverity, SessionKind, SessionSummary,
 };
 use serde::{Deserialize, Serialize};
 
@@ -23,14 +23,6 @@ pub enum ReviewPanelTab {
     #[default]
     Diff,
     Comments,
-}
-
-/// Which saved-session list the restore dialog is showing.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum SavedSessionTab {
-    #[default]
-    Review,
-    Agent,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

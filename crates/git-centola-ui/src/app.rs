@@ -8,7 +8,8 @@ use egui_dock::{AllowedSplits, DockArea, DockState, TabViewer};
 use git_centola_backend::{AppPaths, Backend, RepoWatcher, Settings, Theme, run_dispatcher};
 use git_centola_types::{
     Command, CommandEnvelope, CommandKind, ConflictResolution, Event, RefKind, RepoId, RequestId,
-    ResetMode, ReviewChanges, SettingsPatch, StashEntry, UiSettingsPatch, WorktreeInfo,
+    ResetMode, ReviewChanges, SessionKind, SettingsPatch, StashEntry, UiSettingsPatch,
+    WorktreeInfo,
 };
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
