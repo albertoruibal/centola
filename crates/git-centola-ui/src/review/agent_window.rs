@@ -17,6 +17,13 @@ impl AgentWindowKind {
         }
     }
 
+    pub fn saved_sessions_title(self) -> &'static str {
+        match self {
+            AgentWindowKind::Coder => "Coder saved sessions",
+            AgentWindowKind::Reviewer => "Reviewer saved sessions",
+        }
+    }
+
     pub fn id_prefix(self) -> &'static str {
         match self {
             AgentWindowKind::Coder => "coder",

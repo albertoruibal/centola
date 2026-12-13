@@ -334,6 +334,11 @@ fn coder_and_reviewer_windows_have_distinct_identities() {
     assert_eq!(reviewer.kind, AgentWindowKind::Reviewer);
     assert_eq!(coder.kind.title(), "Coder");
     assert_eq!(reviewer.kind.title(), "Reviewer");
+    assert_eq!(coder.kind.saved_sessions_title(), "Coder saved sessions");
+    assert_eq!(
+        reviewer.kind.saved_sessions_title(),
+        "Reviewer saved sessions"
+    );
     assert_ne!(
         coder.kind.id_prefix(),
         reviewer.kind.id_prefix(),

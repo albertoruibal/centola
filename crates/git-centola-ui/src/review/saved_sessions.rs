@@ -200,7 +200,7 @@ pub(super) fn show_saved_sessions_dialog(
     let modal = crate::dialogs::show_modal(ctx, state.save_dialog_id(), |ui| {
         ui.set_width(width);
         let subtitle = format!("{} saved session(s)", state.saved_sessions.len());
-        close = crate::dialogs::header(ui, "Saved sessions", &subtitle);
+        close = crate::dialogs::header(ui, state.kind.saved_sessions_title(), &subtitle);
         ui.horizontal(|ui| {
             ui.label("Repository");
             let repos = state.open_repo_entries();

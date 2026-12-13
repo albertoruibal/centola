@@ -406,6 +406,7 @@ fn saved_sessions_dialog_lists_sessions_in_a_table() {
     let mut harness = saved_sessions_harness(true);
     harness.run_steps(2);
     assert!(harness.query_by_label("Fix the thing").is_some());
+    assert!(harness.query_by_label("Reviewer saved sessions").is_some());
     assert!(harness.query_by_label("1 saved session(s)").is_some());
     assert!(harness.query_by_label("Type").is_some());
     assert!(harness.query_by_label("● Review").is_some());
