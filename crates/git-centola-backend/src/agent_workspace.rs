@@ -4,6 +4,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::error::BackendError;
 use crate::exec::{run_git, run_git_checked};
+use crate::repo::FULL_DIFF_CONTEXT;
 
 const BRANCH_PREFIX: &str = "centola/agent-";
 const WORKTREE_PREFIX: &str = "centola-agent-";
@@ -157,7 +158,8 @@ impl AgentWorkspace {
         Ok((commit, diff))
     }
 
-    /// Full patch from the base ref to the current HEAD.
+    /// Full patch from the base ref to the current HEAD, with the whole file
+    /// as context so the coder diff shows full files rather than only hunks.
     pub async fn diff(&self) -> Result<String, BackendError> {
         let cancel = CancellationToken::new();
         let output = run_git_checked(
@@ -165,6 +167,7 @@ impl AgentWorkspace {
             &[
                 "diff".to_owned(),
                 "--no-ext-diff".to_owned(),
+                FULL_DIFF_CONTEXT.to_owned(),
                 format!("{}..HEAD", self.base_ref),
             ],
             &cancel,
@@ -365,6 +368,38 @@ mod tests {
         let diff = workspace.diff().await.expect("diff");
         assert!(diff.contains("file.txt"));
         assert!(diff.contains("+two"));
+
+        workspace.discard().await.expect("discard");
+    }
+
+    #[tokio::test]
+    async fn diff_keeps_the_whole_file_as_context() {
+        let repo = fixture().await;
+        let content: String = (1..=40).map(|n| format!("line {n}\n")).collect();
+        fs::write(repo.path().join("file.txt"), &content).expect("write long file");
+        git(repo.path(), &["add", "-A"]).await;
+        git(repo.path(), &["commit", "-qm", "long"]).await;
+
+        let parent = tempfile::tempdir().expect("worktree parent");
+        let workspace = AgentWorkspace::provision(repo.path(), "HEAD", "full", Some(parent.path()))
+            .await
+            .expect("provision");
+
+        let edited = content.replace("line 20\n", "line twenty\n");
+        fs::write(workspace.root.join("file.txt"), edited).expect("edit");
+        workspace.commit_all("edit").await.expect("commit");
+
+        let diff = workspace.diff().await.expect("diff");
+        assert!(
+            diff.contains(" line 1\n"),
+            "diff is missing the file's leading context:\n{diff}"
+        );
+        assert!(
+            diff.contains(" line 40\n"),
+            "diff is missing the file's trailing context:\n{diff}"
+        );
+        assert!(diff.contains("-line 20"));
+        assert!(diff.contains("+line twenty"));
 
         workspace.discard().await.expect("discard");
     }
