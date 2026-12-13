@@ -389,7 +389,8 @@ impl CodingAgentState {
     }
 
     /// List every tool call the run made, including calls whose assistant
-    /// turn had no text and therefore is not part of the transcript.
+    /// turn had no text and therefore is not part of the transcript. The
+    /// call's result stays out of the chat; open the model log to read it.
     fn show_tool_calls(&self, ui: &mut egui::Ui, job: &AgentJob) {
         if job.trace.is_empty() {
             return;
@@ -407,12 +408,6 @@ impl CodingAgentState {
                     ui.add(egui::Label::new(egui::RichText::new(argument).small().weak()).wrap());
                 }
             });
-            if !trace.result_summary.trim().is_empty() {
-                ui.add(
-                    egui::Label::new(egui::RichText::new(&trace.result_summary).small().weak())
-                        .wrap(),
-                );
-            }
         }
     }
 

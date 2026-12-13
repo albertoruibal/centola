@@ -1525,7 +1525,7 @@ fn implementation_footer_holds_the_job_actions_at_the_bottom_right() {
 }
 
 #[test]
-fn implementation_conversation_lists_every_tool_call() {
+fn implementation_conversation_lists_tool_calls_without_results() {
     let mut job = agent_job("agent-1", AgentJobState::Running);
     job.trace = vec![
         git_centola_types::ReviewTraceStep {
@@ -1580,6 +1580,6 @@ fn implementation_conversation_lists_every_tool_call() {
             .is_none(),
         "tool calls should show only the identifying argument, not the raw JSON"
     );
-    assert!(harness.query_by_label("fn main() {}").is_some());
-    assert!(harness.query_by_label("1 match").is_some());
+    assert!(harness.query_by_label("fn main() {}").is_none());
+    assert!(harness.query_by_label("1 match").is_none());
 }
