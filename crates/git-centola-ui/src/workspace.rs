@@ -196,6 +196,9 @@ pub struct Workspace {
     repo_dock: DockState<RepoKey>,
     next_tab_id: u64,
     agent: PersistedAgentWindow,
+    /// Coder agent jobs whose tabs the user closed, so reopening a repository
+    /// or restarting the app does not bring them back.
+    closed_agent_jobs: HashSet<String>,
 }
 
 impl Default for Workspace {
@@ -206,6 +209,7 @@ impl Default for Workspace {
             repo_dock: DockState::new(Vec::new()),
             next_tab_id: 0,
             agent: PersistedAgentWindow::default(),
+            closed_agent_jobs: HashSet::new(),
         }
     }
 }
@@ -220,6 +224,8 @@ struct PersistedWorkspace {
     tabs: Vec<PersistedTab>,
     #[serde(default)]
     agent: PersistedAgentWindow,
+    #[serde(default)]
+    closed_agent_jobs: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize)]

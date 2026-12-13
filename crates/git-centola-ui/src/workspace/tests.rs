@@ -432,3 +432,25 @@ fn loads_a_workspace_without_agent_state() {
     assert!(loaded.tabs().is_empty());
     assert!(loaded.take_agent_restore().sessions.is_empty());
 }
+
+#[test]
+fn persists_closed_agent_jobs_so_closed_tabs_stay_closed() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let path = directory.path().join("ui-state.json");
+    let mut workspace = Workspace::default();
+    workspace.close_agent_job("agent-2");
+    workspace.close_agent_job("agent-1");
+    workspace.save(&path).expect("save");
+
+    let mut loaded = Workspace::load(&path);
+    assert!(loaded.agent_job_closed("agent-1"));
+    assert!(loaded.agent_job_closed("agent-2"));
+    assert!(!loaded.agent_job_closed("agent-3"));
+
+    loaded.reopen_agent_job("agent-1");
+    loaded.save(&path).expect("save");
+
+    let loaded = Workspace::load(&path);
+    assert!(!loaded.agent_job_closed("agent-1"));
+    assert!(loaded.agent_job_closed("agent-2"));
+}

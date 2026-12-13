@@ -170,6 +170,7 @@ impl CentolaApp {
                 );
             }
             SessionKind::Agent => {
+                self.workspace.reopen_agent_job(&session.id);
                 if let Some(job) = session.agent {
                     self.coder.add_agent_session(repo, Some(job));
                     self.coder.saved_open = false;
@@ -358,6 +359,11 @@ impl CentolaApp {
         };
         let repo = session.repo;
         let key = session.id;
+        let job_ids: Vec<String> = session
+            .agent
+            .as_ref()
+            .map(|agent| agent.jobs.iter().map(|job| job.id.clone()).collect())
+            .unwrap_or_default();
         let coding_job = session
             .agent
             .as_ref()
@@ -372,5 +378,9 @@ impl CentolaApp {
             );
         }
         self.coder.remove_session(index);
+        for job_id in job_ids {
+            self.workspace.close_agent_job(job_id);
+        }
+        self.persist_workspace();
     }
 }

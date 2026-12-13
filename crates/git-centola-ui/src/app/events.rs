@@ -264,15 +264,20 @@ impl CentolaApp {
         let target = pending.and_then(|pending| pending.target);
 
         if let R::AgentSessions { sessions } = result {
+            let sessions: Vec<_> = sessions
+                .iter()
+                .filter(|job| !self.workspace.agent_job_closed(&job.id))
+                .cloned()
+                .collect();
             match target.as_ref() {
                 Some(PendingTarget::AgentCodingList { repo }) => {
-                    let _ = self.coder.sync_agent_jobs(*repo, sessions, None);
+                    let _ = self.coder.sync_agent_jobs(*repo, &sessions, None);
                     return;
                 }
                 Some(PendingTarget::AgentWindowCoding { key }) => {
                     if let Some(index) = self.coder.index_of_key(*key) {
                         let repo = self.coder.sessions[index].repo;
-                        let _ = self.coder.sync_agent_jobs(repo, sessions, Some(*key));
+                        let _ = self.coder.sync_agent_jobs(repo, &sessions, Some(*key));
                         if let Some(agent) = self.coder.sessions[index].agent.as_mut() {
                             agent.loaded = true;
                         }

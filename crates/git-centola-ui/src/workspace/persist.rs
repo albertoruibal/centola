@@ -40,6 +40,7 @@ impl Workspace {
             active,
             repo_dock,
             agent: persisted.agent,
+            closed_agent_jobs: persisted.closed_agent_jobs.into_iter().collect(),
         };
         workspace.sync_dock_active();
         workspace
@@ -56,11 +57,29 @@ impl Workspace {
         self.agent = agent;
     }
 
+    /// Whether the user closed this coder agent job's tab, so listing the
+    /// repository's jobs must not create it again.
+    pub fn agent_job_closed(&self, id: &str) -> bool {
+        self.closed_agent_jobs.contains(id)
+    }
+
+    /// Remember that a coder agent job tab was closed by the user.
+    pub fn close_agent_job(&mut self, id: impl Into<String>) {
+        self.closed_agent_jobs.insert(id.into());
+    }
+
+    /// Forget a closed job when the user reopens it from the saved sessions.
+    pub fn reopen_agent_job(&mut self, id: &str) {
+        self.closed_agent_jobs.remove(id);
+    }
+
     pub fn save(&self, path: &Path) -> io::Result<()> {
         let order = self.display_order();
         let active = self
             .active
             .and_then(|index| order.iter().position(|candidate| *candidate == index));
+        let mut closed_agent_jobs: Vec<String> = self.closed_agent_jobs.iter().cloned().collect();
+        closed_agent_jobs.sort();
         let persisted = PersistedWorkspace {
             version: STATE_VERSION,
             active,
@@ -77,6 +96,7 @@ impl Workspace {
                 })
                 .collect(),
             agent: self.agent.clone(),
+            closed_agent_jobs,
         };
         let bytes = serde_json::to_vec_pretty(&persisted)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
