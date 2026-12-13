@@ -93,9 +93,36 @@ pub(super) fn paint_logo_colored(painter: &egui::Painter, rect: Rect, accent: Co
     }
 }
 
-/// Paint the coder mark: a green centola mascot, tying it to build/run work.
+/// Paint the coder mark: a green centola mascot with a moustache, tying it to
+/// build/run work.
 pub fn paint_coder_logo(painter: &egui::Painter, rect: Rect) {
     paint_logo_colored(painter, rect, Color32::from_rgb(76, 195, 138));
+    let scale = rect.width().min(rect.height()) / 64.0;
+    let point = |x: f32, y: f32| {
+        pos2(
+            rect.left() + rect.width() * x / 64.0,
+            rect.top() + rect.height() * y / 64.0,
+        )
+    };
+    let moustache = Stroke::new((2.4 * scale).max(1.0), Color32::from_rgb(24, 27, 34));
+    painter.add(egui::Shape::line(
+        vec![
+            point(32.0, 35.0),
+            point(28.0, 36.5),
+            point(24.0, 36.0),
+            point(21.0, 33.0),
+        ],
+        moustache,
+    ));
+    painter.add(egui::Shape::line(
+        vec![
+            point(32.0, 35.0),
+            point(36.0, 36.5),
+            point(40.0, 36.0),
+            point(43.0, 33.0),
+        ],
+        moustache,
+    ));
 }
 
 /// Paint the reviewer mark: the centola mascot wearing round glasses.

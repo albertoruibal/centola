@@ -1,6 +1,7 @@
 use super::agent_button::{
-    AGENT_ICON_GAP, AGENT_SPINNER_SIZE, LOGO_BUTTON_PADDING, MARK_BUTTON_HEIGHT, MARK_BUTTON_WIDTH,
-    MARK_SIZE, WORDMARK_GAP, agent_button_layout, agent_button_rect, logo_layout,
+    AGENT_ICON_GAP, AGENT_SPINNER_SIZE, LOGO_BUTTON_PADDING, LOGO_SESSION_GAP, MARK_BUTTON_HEIGHT,
+    MARK_BUTTON_WIDTH, MARK_SIZE, WORDMARK_GAP, agent_button_layout, agent_button_rect,
+    logo_layout,
 };
 use super::svg::{PathToken, tokenize_path};
 use super::*;
@@ -86,6 +87,17 @@ fn logo_button_places_wordmark_before_the_mark() {
     assert!(mark_rect.right() <= rect.right());
     assert!((text_rect.center().y - rect.center().y).abs() < 0.01);
     assert!((mark_rect.center().y - rect.center().y).abs() < 0.01);
+}
+
+#[test]
+fn logo_lead_in_keeps_the_marks_evenly_spaced() {
+    let session_step = MARK_BUTTON_WIDTH + AGENT_ICON_GAP + AGENT_SPINNER_SIZE;
+    let logo_mark_to_button_right = LOGO_BUTTON_PADDING + MARK_SIZE / 2.0;
+    let session_mark_to_button_left = MARK_BUTTON_WIDTH / 2.0;
+
+    let logo_to_session =
+        logo_mark_to_button_right + LOGO_SESSION_GAP + session_mark_to_button_left;
+    assert!((logo_to_session - session_step).abs() < 0.01);
 }
 
 #[test]

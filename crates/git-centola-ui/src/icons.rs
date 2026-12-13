@@ -52,7 +52,9 @@ mod svg;
 #[cfg(test)]
 mod tests;
 
-pub use agent_button::{agent_button, coder_button, logo_button, reviewer_button};
+pub use agent_button::{
+    LOGO_SESSION_GAP, agent_button, coder_button, logo_button, reviewer_button,
+};
 pub use avatar::{avatar_color, initials};
 pub use buttons::{button, compact_button, small_button};
 pub use icon_paint::paint;

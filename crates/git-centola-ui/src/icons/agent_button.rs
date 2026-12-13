@@ -8,6 +8,12 @@ pub(super) const AGENT_ICON_GAP: f32 = 4.0;
 pub(super) const WORDMARK: &str = "Centola";
 pub(super) const WORDMARK_GAP: f32 = 6.0;
 pub(super) const LOGO_BUTTON_PADDING: f32 = 4.0;
+/// Space after the wordmark button so the logo, coder, and reviewer marks keep
+/// an equal step. Session buttons reserve room for a spinner after the mark,
+/// so the wordmark needs a wider lead-in to match them.
+pub const LOGO_SESSION_GAP: f32 = MARK_BUTTON_WIDTH + AGENT_ICON_GAP + AGENT_SPINNER_SIZE
+    - (LOGO_BUTTON_PADDING + MARK_SIZE / 2.0)
+    - MARK_BUTTON_WIDTH / 2.0;
 
 /// Toolbar button for the Centola wordmark and plain mark. The text and mark
 /// share one click target, so either opens About, and both highlight together.
