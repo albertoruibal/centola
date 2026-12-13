@@ -144,86 +144,200 @@ expression: tree
                   "children": [
                     {
                       "role": "TextRun",
-                      "value": "Axente agents"
+                      "value": "Agents"
                     }
                   ],
                   "role": "Label",
-                  "value": "Axente agents"
+                  "value": "Agents"
+                },
+                {
+                  "children": [
+                    {
+                      "role": "TextRun",
+                      "value": "Both agents are optimized for small local models (7B–14B parameters) and run entirely on your "
+                    },
+                    {
+                      "role": "TextRun",
+                      "value": "machine."
+                    }
+                  ],
+                  "role": "Label",
+                  "value": "Both agents are optimized for small local models (7B–14B parameters) and run entirely on your machine."
                 },
                 {
                   "children": [
                     {
                       "children": [
                         {
-                          "role": "TextRun",
-                          "value": "Centola Coder"
+                          "role": "GenericContainer"
+                        },
+                        {
+                          "children": [
+                            {
+                              "children": [
+                                {
+                                  "role": "TextRun",
+                                  "value": "Centola Coder"
+                                }
+                              ],
+                              "role": "Label",
+                              "value": "Centola Coder"
+                            }
+                          ],
+                          "role": "GenericContainer"
+                        },
+                        {
+                          "children": [
+                            {
+                              "role": "TextRun",
+                              "value": "• Write code in a scratch worktree"
+                            }
+                          ],
+                          "role": "Label",
+                          "value": "• Write code in a scratch worktree"
+                        },
+                        {
+                          "children": [
+                            {
+                              "role": "TextRun",
+                              "value": "• Follow-up prompts continue the session"
+                            }
+                          ],
+                          "role": "Label",
+                          "value": "• Follow-up prompts continue the session"
+                        },
+                        {
+                          "children": [
+                            {
+                              "role": "TextRun",
+                              "value": "• Task modes: Fix, Plan, Feature, Tests, "
+                            },
+                            {
+                              "role": "TextRun",
+                              "value": "Refactor"
+                            }
+                          ],
+                          "role": "Label",
+                          "value": "• Task modes: Fix, Plan, Feature, Tests, Refactor"
+                        },
+                        {
+                          "children": [
+                            {
+                              "role": "TextRun",
+                              "value": "• Conversation and diff panels"
+                            }
+                          ],
+                          "role": "Label",
+                          "value": "• Conversation and diff panels"
+                        },
+                        {
+                          "children": [
+                            {
+                              "role": "TextRun",
+                              "value": "• Todo list tracking per job"
+                            }
+                          ],
+                          "role": "Label",
+                          "value": "• Todo list tracking per job"
+                        },
+                        {
+                          "children": [
+                            {
+                              "role": "TextRun",
+                              "value": "• Pause, resume, cancel, merge jobs"
+                            }
+                          ],
+                          "role": "Label",
+                          "value": "• Pause, resume, cancel, merge jobs"
                         }
                       ],
-                      "role": "Label",
-                      "value": "Centola Coder"
+                      "role": "GenericContainer"
                     },
                     {
                       "children": [
                         {
-                          "role": "TextRun",
-                          "value": "Centola Reviewer"
+                          "role": "GenericContainer"
+                        },
+                        {
+                          "children": [
+                            {
+                              "children": [
+                                {
+                                  "role": "TextRun",
+                                  "value": "Centola Reviewer"
+                                }
+                              ],
+                              "role": "Label",
+                              "value": "Centola Reviewer"
+                            }
+                          ],
+                          "role": "GenericContainer"
+                        },
+                        {
+                          "children": [
+                            {
+                              "role": "TextRun",
+                              "value": "• Review GitLab MRs and GitHub PRs"
+                            }
+                          ],
+                          "role": "Label",
+                          "value": "• Review GitLab MRs and GitHub PRs"
+                        },
+                        {
+                          "children": [
+                            {
+                              "role": "TextRun",
+                              "value": "• Review commits and branch diffs"
+                            }
+                          ],
+                          "role": "Label",
+                          "value": "• Review commits and branch diffs"
+                        },
+                        {
+                          "children": [
+                            {
+                              "role": "TextRun",
+                              "value": "• Diff and comments panels"
+                            }
+                          ],
+                          "role": "Label",
+                          "value": "• Diff and comments panels"
+                        },
+                        {
+                          "children": [
+                            {
+                              "role": "TextRun",
+                              "value": "• Post inline and file-level comments"
+                            }
+                          ],
+                          "role": "Label",
+                          "value": "• Post inline and file-level comments"
+                        },
+                        {
+                          "children": [
+                            {
+                              "role": "TextRun",
+                              "value": "• Approve, checkout, fix with AI"
+                            }
+                          ],
+                          "role": "Label",
+                          "value": "• Approve, checkout, fix with AI"
+                        },
+                        {
+                          "children": [
+                            {
+                              "role": "TextRun",
+                              "value": "• Save and restore review sessions"
+                            }
+                          ],
+                          "role": "Label",
+                          "value": "• Save and restore review sessions"
                         }
                       ],
-                      "role": "Label",
-                      "value": "Centola Reviewer"
+                      "role": "GenericContainer"
                     }
                   ],
                   "role": "GenericContainer"
-                },
-                {
-                  "children": [
-                    {
-                      "role": "TextRun",
-                      "value": "• Write code in a scratch worktree and follow up with more prompts"
-                    }
-                  ],
-                  "role": "Label",
-                  "value": "• Write code in a scratch worktree and follow up with more prompts"
-                },
-                {
-                  "children": [
-                    {
-                      "role": "TextRun",
-                      "value": "• Review GitLab merge requests and GitHub pull requests"
-                    }
-                  ],
-                  "role": "Label",
-                  "value": "• Review GitLab merge requests and GitHub pull requests"
-                },
-                {
-                  "children": [
-                    {
-                      "role": "TextRun",
-                      "value": "• Review individual commits and branch diffs"
-                    }
-                  ],
-                  "role": "Label",
-                  "value": "• Review individual commits and branch diffs"
-                },
-                {
-                  "children": [
-                    {
-                      "role": "TextRun",
-                      "value": "• Fix merge and rebase conflicts with AI"
-                    }
-                  ],
-                  "role": "Label",
-                  "value": "• Fix merge and rebase conflicts with AI"
-                },
-                {
-                  "children": [
-                    {
-                      "role": "TextRun",
-                      "value": "• Generate commit messages with AI"
-                    }
-                  ],
-                  "role": "Label",
-                  "value": "• Generate commit messages with AI"
                 },
                 {
                   "children": [

@@ -155,7 +155,7 @@ impl CodingAgentState {
         }
     }
 
-    /// Render an Axente session tab. Each tab owns a single agent job, or is a
+    /// Render an agent session tab. Each tab owns a single agent job, or is a
     /// draft waiting for a task; pause/resume live in the session footer.
     pub fn show_in_session(
         &mut self,

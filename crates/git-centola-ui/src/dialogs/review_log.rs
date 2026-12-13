@@ -199,7 +199,7 @@ impl ReviewLogDialog {
     }
 
     /// Agent logs open as their own window so they can stay open beside the
-    /// Axente session instead of covering it like a modal dialog.
+    /// agent session instead of covering it like a modal dialog.
     fn show_agent_window(&mut self, ctx: &egui::Context) -> Vec<DialogAction> {
         let mut actions = Vec::new();
         let mut close = false;

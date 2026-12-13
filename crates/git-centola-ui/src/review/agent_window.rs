@@ -521,8 +521,8 @@ impl AgentWindowState {
             AgentWindowKind::Reviewer => base_pos,
         };
         let window_name = match kind {
-            AgentWindowKind::Coder => "centola coder window",
-            AgentWindowKind::Reviewer => "centola reviewer window",
+            AgentWindowKind::Coder => "coder window",
+            AgentWindowKind::Reviewer => "reviewer window",
         };
         let mut window = egui::Window::new(window_name)
             .id(area_id)
