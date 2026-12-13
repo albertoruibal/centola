@@ -65,8 +65,10 @@ impl AboutDialog {
                 ui.vertical(|ui| {
                     ui.set_width(column_width);
                     ui.vertical_centered(|ui| {
-                        let (coder_rect, _) = ui
-                            .allocate_exact_size(egui::Vec2::splat(agent_logo_size), egui::Sense::hover());
+                        let (coder_rect, _) = ui.allocate_exact_size(
+                            egui::Vec2::splat(agent_logo_size),
+                            egui::Sense::hover(),
+                        );
                         crate::icons::paint_coder_logo(ui.painter(), coder_rect);
                         ui.add_space(2.0);
                         ui.strong("Centola Coder");
@@ -87,8 +89,10 @@ impl AboutDialog {
                 ui.vertical(|ui| {
                     ui.set_width(column_width);
                     ui.vertical_centered(|ui| {
-                        let (reviewer_rect, _) = ui
-                            .allocate_exact_size(egui::Vec2::splat(agent_logo_size), egui::Sense::hover());
+                        let (reviewer_rect, _) = ui.allocate_exact_size(
+                            egui::Vec2::splat(agent_logo_size),
+                            egui::Sense::hover(),
+                        );
                         crate::icons::paint_reviewer_logo(ui.painter(), reviewer_rect);
                         ui.add_space(2.0);
                         ui.strong("Centola Reviewer");

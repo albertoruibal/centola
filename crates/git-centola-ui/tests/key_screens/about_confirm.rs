@@ -5,12 +5,15 @@ use crate::common::snapshot_tree;
 fn snapshots_the_about_screen() {
     let mut dialog = AboutDialog::default();
     dialog.start();
-    let mut harness = Harness::builder().allow_missing_glyphs().with_fit_contents().build_ui_state(
-        |ui, dialog: &mut AboutDialog| {
-            dialog.show(ui.ctx());
-        },
-        dialog,
-    );
+    let mut harness = Harness::builder()
+        .allow_missing_glyphs()
+        .with_fit_contents()
+        .build_ui_state(
+            |ui, dialog: &mut AboutDialog| {
+                dialog.show(ui.ctx());
+            },
+            dialog,
+        );
     harness.run();
 
     snapshot_tree(&harness, "about_dialog");

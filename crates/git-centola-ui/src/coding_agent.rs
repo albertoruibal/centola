@@ -462,27 +462,11 @@ impl CodingAgentState {
                 }
             },
         );
-        ui.horizontal(|ui| {
-            ui.strong(format!("{} · {}", job.id, state_label(&job.state)));
-            match &job.state {
-                AgentJobState::Paused { reason, .. } => {
-                    ui.weak(reason);
-                }
-                AgentJobState::Failed { error } => {
-                    ui.colored_label(ui.visuals().error_fg_color, error);
-                }
-                AgentJobState::AwaitingInput { .. } => {
-                    ui.weak("waiting for your answer");
-                }
-                AgentJobState::Done { .. }
-                | AgentJobState::Cancelled { .. }
-                | AgentJobState::Running => {}
-            }
-        });
     }
 
-    /// The conversation keeps the run's final result, while the session
-    /// metadata (task title, model log, job state) stays above the tabs.
+    /// The conversation keeps the run's final result, while the single session
+    /// metadata row (task title and model-log/status button) stays above the
+    /// tabs.
     fn show_finish_status(&self, ui: &mut egui::Ui, job: &AgentJob) {
         match &job.state {
             AgentJobState::Done { summary, commits } => {
@@ -880,22 +864,22 @@ fn file_from_patch(chunk: &str) -> ReviewFile {
         }
     }
 
-    if old_path.is_empty() && new_path.is_empty() {
-        if let Some(header) = chunk
+    if old_path.is_empty()
+        && new_path.is_empty()
+        && let Some(header) = chunk
             .lines()
             .next()
             .and_then(|line| line.strip_prefix("diff --git "))
-        {
-            let mut parts = header.split_whitespace();
-            old_path = parts
-                .next()
-                .map(|path| strip_prefix(&unquote_path(path), "a/"))
-                .unwrap_or_default();
-            new_path = parts
-                .next()
-                .map(|path| strip_prefix(&unquote_path(path), "b/"))
-                .unwrap_or_default();
-        }
+    {
+        let mut parts = header.split_whitespace();
+        old_path = parts
+            .next()
+            .map(|path| strip_prefix(&unquote_path(path), "a/"))
+            .unwrap_or_default();
+        new_path = parts
+            .next()
+            .map(|path| strip_prefix(&unquote_path(path), "b/"))
+            .unwrap_or_default();
     }
     if new_path.is_empty() {
         new_path = old_path.clone();
@@ -941,17 +925,6 @@ fn mode_label(mode: AgentTaskMode) -> &'static str {
         AgentTaskMode::Feature => "Feature",
         AgentTaskMode::Tests => "Tests",
         AgentTaskMode::Refactor => "Refactor",
-    }
-}
-
-fn state_label(state: &AgentJobState) -> &'static str {
-    match state {
-        AgentJobState::Running => "running",
-        AgentJobState::AwaitingInput { .. } => "needs answer",
-        AgentJobState::Done { .. } => "done",
-        AgentJobState::Paused { .. } => "paused",
-        AgentJobState::Cancelled { .. } => "cancelled",
-        AgentJobState::Failed { .. } => "failed",
     }
 }
 

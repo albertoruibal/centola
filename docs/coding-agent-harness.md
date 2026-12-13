@@ -1203,8 +1203,8 @@ to the diff.
   sessions rebuild them from the checkpoint's `ask_user` tool call and tool
   result.
 - UI: implementation sessions gain **Conversation** and **Diff** subtabs.
-  Above the tabs, the session header shows the task title, the model-log
-  button, and the job id and state (including a pause reason or error).
+  Above the tabs, a single session header row shows the task title on the
+  left and the model-log/status button on the right.
   Conversation renders the finish summary, user prompts, assistant replies,
   questions, answers and every tool call with its identifying argument and
   result summary, with the todo list beneath it. The pending question card and the task/follow-up composer both

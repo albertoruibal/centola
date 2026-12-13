@@ -37,31 +37,6 @@ expression: tree
                 {
                   "children": [
                     {
-                      "children": [
-                        {
-                          "role": "TextRun",
-                          "value": "agent-2 · needs answer"
-                        }
-                      ],
-                      "role": "Label",
-                      "value": "agent-2 · needs answer"
-                    },
-                    {
-                      "children": [
-                        {
-                          "role": "TextRun",
-                          "value": "waiting for your answer"
-                        }
-                      ],
-                      "role": "Label",
-                      "value": "waiting for your answer"
-                    }
-                  ],
-                  "role": "GenericContainer"
-                },
-                {
-                  "children": [
-                    {
                       "label": "Conversation",
                       "role": "Button"
                     },

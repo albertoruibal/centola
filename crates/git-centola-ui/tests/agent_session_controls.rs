@@ -1434,24 +1434,26 @@ fn implementation_session_metadata_stays_outside_the_conversation_tab() {
     harness.run_steps(2);
 
     let conversation = harness.get_by_label("Conversation").rect();
-    let state = harness.get_by_label_contains("agent-1 · paused").rect();
-    let reason = harness.get_by_label("paused by user").rect();
     let log = harness.get_by_label_contains("Agent Paused").rect();
-    for (name, rect) in [
-        ("job state", state),
-        ("pause reason", reason),
-        ("model log", log),
-    ] {
-        assert!(
-            rect.top() < conversation.top(),
-            "{name} should stay outside the conversation tab: conversation={conversation:?} {name}={rect:?}"
-        );
-    }
+    assert!(
+        log.top() < conversation.top(),
+        "the model log should stay outside the conversation tab: conversation={conversation:?} log={log:?}"
+    );
     assert!(
         harness
             .query_all_by_label_contains("Session metadata text")
             .all(|node| node.rect().top() < conversation.top()),
         "the session text should stay outside the conversation tab"
+    );
+    assert!(
+        harness
+            .query_by_label_contains("agent-1 · paused")
+            .is_none(),
+        "the second metadata row should be gone"
+    );
+    assert!(
+        harness.query_by_label("paused by user").is_none(),
+        "the pause reason should not get its own metadata row"
     );
 }
 
