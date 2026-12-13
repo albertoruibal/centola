@@ -577,6 +577,7 @@ impl CodingAgentState {
                         AgentTaskMode::Feature,
                         AgentTaskMode::Tests,
                         AgentTaskMode::Refactor,
+                        AgentTaskMode::Build,
                     ] {
                         ui.selectable_value(&mut self.mode, mode, mode_label(mode));
                     }
@@ -665,6 +666,7 @@ impl CodingAgentState {
                             AgentTaskMode::Feature,
                             AgentTaskMode::Tests,
                             AgentTaskMode::Refactor,
+                            AgentTaskMode::Build,
                         ] {
                             ui.selectable_value(&mut mode, option, mode_label(option));
                         }
@@ -919,6 +921,7 @@ fn mode_label(mode: AgentTaskMode) -> &'static str {
         AgentTaskMode::Feature => "Feature",
         AgentTaskMode::Tests => "Tests",
         AgentTaskMode::Refactor => "Refactor",
+        AgentTaskMode::Build => "Build",
     }
 }
 
@@ -959,6 +962,7 @@ mod tests {
     #[test]
     fn plan_mode_is_labelled() {
         assert_eq!(mode_label(AgentTaskMode::Plan), "Plan");
+        assert_eq!(mode_label(AgentTaskMode::Build), "Build");
     }
 
     #[test]

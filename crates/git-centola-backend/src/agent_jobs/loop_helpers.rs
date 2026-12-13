@@ -34,6 +34,9 @@ pub(super) fn system_prompt(config: &AgentRunConfig) -> String {
         AgentTaskMode::Refactor => {
             "Refactor mode: preserve behavior, then run the existing test suite."
         }
+        AgentTaskMode::Build => {
+            "Build mode: treat this as one end-to-end change. Diagnose any defect, implement the feature following existing repo patterns, keep a todo_write plan, add or update tests, refactor where it reduces risk while preserving behavior, run the project check, and commit in logical steps."
+        }
     };
     let test = if config.mode == AgentTaskMode::Plan {
         String::new()

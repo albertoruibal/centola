@@ -55,8 +55,8 @@ impl SettingsDialog {
         });
         hint(
             ui,
-            "Optional hint for Feature/Tests modes, e.g. cargo test. The agent still runs it \
-             through bash, so the network policy applies.",
+            "Optional hint for the edit modes (Fix, Feature, Tests, Refactor, Build), e.g. \
+             cargo test. The agent still runs it through bash, so the network policy applies.",
         );
         field_row(ui, "Worktree root", |ui| {
             ui.add(

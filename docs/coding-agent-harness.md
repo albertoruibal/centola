@@ -1230,3 +1230,13 @@ to the diff.
   **Implement plan** action, and can switch the next turn back to Plan or to
   any other mode. Changing mode refreshes the stored system prompt and tool
   list before the next request.
+
+## Rev 9 — combined Build mode
+
+- `AgentTaskMode::Build` is a single end-to-end preset: diagnose the defect,
+  implement the feature, add or update tests, refactor where it reduces risk,
+  run the project check, and commit in logical steps.
+- Build exposes the same full tool set as Fix, Feature, Tests, and Refactor.
+  `Plan` remains the only mode that removes write, shell, and commit tools.
+- The start form and follow-up composer list Build alongside the other edit
+  presets, and `AgentSettings.test_command` applies to every edit mode.

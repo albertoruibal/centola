@@ -13,6 +13,7 @@ pub enum AgentTaskMode {
     Feature,
     Tests,
     Refactor,
+    Build,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

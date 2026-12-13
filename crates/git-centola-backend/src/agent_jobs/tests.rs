@@ -333,6 +333,10 @@ fn plan_mode_exposes_only_read_only_tools() {
             .iter()
             .any(|name| name == "write_file")
     );
+    let build = names(AgentTaskMode::Build);
+    for expected in ["write_file", "edit_file", "bash", "scratch_commit"] {
+        assert!(build.iter().any(|name| name == expected), "{build:?}");
+    }
 }
 
 #[tokio::test]
