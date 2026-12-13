@@ -665,8 +665,8 @@ impl CodingAgentState {
                 .desired_width(f32::INFINITY)
                 .hint_text("Add another prompt to this session…"),
         );
-        if can_change_mode {
-            ui.horizontal(|ui| {
+        ui.horizontal(|ui| {
+            if can_change_mode {
                 let label = ui.label("Follow-up mode");
                 egui::ComboBox::from_id_salt(("coding-agent-follow-up-mode", job.id.as_str()))
                     .selected_text(mode_label(mode))
@@ -683,10 +683,8 @@ impl CodingAgentState {
                     })
                     .response
                     .labelled_by(label.id);
-            });
-            self.follow_up_mode = Some(mode);
-        }
-        ui.horizontal(|ui| {
+                self.follow_up_mode = Some(mode);
+            }
             let label = if can_change_mode {
                 if job.mode == AgentTaskMode::Plan && mode != AgentTaskMode::Plan {
                     "Implement plan"

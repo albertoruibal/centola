@@ -303,7 +303,7 @@ fn coding_agent_history_shows_questions_and_answers() {
 }
 
 #[test]
-fn coding_agent_follow_up_mode_sits_between_the_input_and_send_button() {
+fn coding_agent_follow_up_mode_sits_beside_the_send_button() {
     let mut state = CodingAgentState::default();
     state.jobs = vec![agent_job(
         "agent-order",
@@ -328,7 +328,11 @@ fn coding_agent_follow_up_mode_sits_between_the_input_and_send_button() {
     let mode = harness.get_by_label("Follow-up mode").rect();
     let send = harness.get_by_label("Send and continue").rect();
     assert!(
-        input.bottom() <= mode.top() && mode.bottom() <= send.top(),
-        "follow-up mode should sit under the input and above send: input={input:?} mode={mode:?} send={send:?}"
+        input.bottom() <= mode.top(),
+        "follow-up mode should sit under the input: input={input:?} mode={mode:?}"
+    );
+    assert!(
+        (mode.top() - send.top()).abs() <= 1.0 && mode.right() <= send.left(),
+        "follow-up mode should share a row with send and sit to its left: mode={mode:?} send={send:?}"
     );
 }
