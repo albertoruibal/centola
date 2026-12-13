@@ -274,6 +274,7 @@ impl CodingAgentState {
                 egui::ScrollArea::vertical()
                     .id_salt(ui.scope_id().with("agent-conversation"))
                     .auto_shrink([false, false])
+                    .stick_to_bottom(true)
                     .show(ui, |ui| {
                         self.show_conversation(ui, &job, &mut actions);
                     });
