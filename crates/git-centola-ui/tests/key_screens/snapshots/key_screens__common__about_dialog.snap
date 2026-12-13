@@ -154,15 +154,11 @@ expression: tree
                   "children": [
                     {
                       "role": "TextRun",
-                      "value": "Both agents are optimized for small local models (7B–14B parameters) and run entirely on your "
-                    },
-                    {
-                      "role": "TextRun",
-                      "value": "machine."
+                      "value": "Both agents are optimized for small local models and run entirely on your machine."
                     }
                   ],
                   "role": "Label",
-                  "value": "Both agents are optimized for small local models (7B–14B parameters) and run entirely on your machine."
+                  "value": "Both agents are optimized for small local models and run entirely on your machine."
                 },
                 {
                   "children": [

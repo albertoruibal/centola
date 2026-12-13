@@ -55,7 +55,7 @@ impl AboutDialog {
 
             ui.strong("Agents");
             ui.add_space(2.0);
-            ui.weak("Both agents are optimized for small local models (7B–14B parameters) and run entirely on your machine.");
+            ui.weak("Both agents are optimized for small local models and run entirely on your machine.");
             ui.add_space(4.0);
 
             let agent_logo_size = 56.0;
