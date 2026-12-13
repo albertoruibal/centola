@@ -12,8 +12,8 @@ pub enum AgentWindowKind {
 impl AgentWindowKind {
     pub fn title(self) -> &'static str {
         match self {
-            AgentWindowKind::Coder => "Centola Coder",
-            AgentWindowKind::Reviewer => "Centola Reviewer",
+            AgentWindowKind::Coder => "Coder",
+            AgentWindowKind::Reviewer => "Reviewer",
         }
     }
 

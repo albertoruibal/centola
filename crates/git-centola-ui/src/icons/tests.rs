@@ -1,7 +1,6 @@
 use super::agent_button::{
-    AGENT_ICON_GAP, AGENT_SPINNER_SIZE, LOGO_BUTTON_PADDING, LOGO_SESSION_GAP, MARK_BUTTON_HEIGHT,
-    MARK_BUTTON_WIDTH, MARK_SIZE, WORDMARK_GAP, agent_button_layout, agent_button_rect,
-    logo_layout,
+    AGENT_SPINNER_SIZE, BUTTON_PADDING, LABEL_GAP, MARK_BUTTON_HEIGHT, MARK_SIZE,
+    labeled_button_layout, spinner_rect,
 };
 use super::svg::{PathToken, tokenize_path};
 use super::*;
@@ -50,54 +49,32 @@ fn classifies_and_shortens_ref_decorations() {
 }
 
 #[test]
-fn agent_button_keeps_the_mark_beside_the_spinner() {
-    let rect = Rect::from_min_size(
-        pos2(0.0, 0.0),
-        vec2(
-            MARK_BUTTON_WIDTH + AGENT_ICON_GAP + AGENT_SPINNER_SIZE,
-            MARK_BUTTON_HEIGHT,
-        ),
-    );
-
-    let button = agent_button_rect(rect);
-    assert_eq!(button.width(), MARK_BUTTON_WIDTH);
-
-    let (logo, spinner) = agent_button_layout(rect, true);
-    let spinner = spinner.expect("spinner while busy");
-    assert!(logo.left() >= button.left() && logo.right() <= button.right());
-    assert!(spinner.left() >= button.right());
-    assert!(spinner.right() <= rect.right());
-    assert!(logo.right() <= spinner.left());
-
-    let (idle_logo, idle_spinner) = agent_button_layout(rect, false);
-    assert_eq!(idle_logo, logo);
-    assert!(idle_spinner.is_none());
-}
-
-#[test]
-fn logo_button_places_wordmark_before_the_mark() {
+fn labeled_button_places_the_mark_before_the_label() {
     let text = vec2(56.0, 16.0);
-    let width = LOGO_BUTTON_PADDING * 2.0 + text.x + WORDMARK_GAP + MARK_SIZE;
+    let width = BUTTON_PADDING * 2.0 + MARK_SIZE + LABEL_GAP + text.x;
     let rect = Rect::from_min_size(pos2(0.0, 0.0), vec2(width, MARK_BUTTON_HEIGHT));
 
-    let (text_rect, mark_rect) = logo_layout(rect, text);
-    assert!(text_rect.left() >= rect.left());
-    assert!((text_rect.right() + WORDMARK_GAP - mark_rect.left()).abs() < 0.01);
+    let (mark_rect, label_rect) = labeled_button_layout(rect, text);
+    assert!((mark_rect.left() - (rect.left() + BUTTON_PADDING)).abs() < 0.01);
     assert!((mark_rect.width() - MARK_SIZE).abs() < 0.01);
-    assert!(mark_rect.right() <= rect.right());
-    assert!((text_rect.center().y - rect.center().y).abs() < 0.01);
+    assert!((label_rect.left() - (mark_rect.right() + LABEL_GAP)).abs() < 0.01);
+    assert!(label_rect.right() <= rect.right());
     assert!((mark_rect.center().y - rect.center().y).abs() < 0.01);
+    assert!((label_rect.center().y - rect.center().y).abs() < 0.01);
 }
 
 #[test]
-fn logo_lead_in_keeps_the_marks_evenly_spaced() {
-    let session_step = MARK_BUTTON_WIDTH + AGENT_ICON_GAP + AGENT_SPINNER_SIZE;
-    let logo_mark_to_button_right = LOGO_BUTTON_PADDING + MARK_SIZE / 2.0;
-    let session_mark_to_button_left = MARK_BUTTON_WIDTH / 2.0;
+fn spinner_replaces_the_mark_in_place() {
+    let text = vec2(56.0, 16.0);
+    let width = BUTTON_PADDING * 2.0 + MARK_SIZE + LABEL_GAP + text.x;
+    let rect = Rect::from_min_size(pos2(0.0, 0.0), vec2(width, MARK_BUTTON_HEIGHT));
 
-    let logo_to_session =
-        logo_mark_to_button_right + LOGO_SESSION_GAP + session_mark_to_button_left;
-    assert!((logo_to_session - session_step).abs() < 0.01);
+    let (mark_rect, label_rect) = labeled_button_layout(rect, text);
+    let spinner = spinner_rect(mark_rect);
+    assert_eq!(spinner.center(), mark_rect.center());
+    assert_eq!(spinner.width(), AGENT_SPINNER_SIZE);
+    assert!(spinner.width() <= mark_rect.width());
+    assert!(spinner.right() <= label_rect.left());
 }
 
 #[test]

@@ -1001,7 +1001,7 @@ fn dragging_a_file_name_does_not_move_the_agent_window() {
 fn dragging_the_agent_header_moves_the_window() {
     let mut harness = agent_window_harness();
     let before = agent_window_rect(&harness);
-    let start = harness.get_by_label("Centola Reviewer").rect().center();
+    let start = harness.get_by_label("Reviewer").rect().center();
     let end = start + egui::vec2(60.0, 40.0);
     harness.hover_at(start);
     harness.step();
@@ -1043,7 +1043,7 @@ fn regression_double_click_at<State>(harness: &mut Harness<'_, State>, pos: egui
 fn agent_window_maximizes_and_restores_on_title_bar_double_click() {
     let mut harness = agent_window_harness();
     let before = agent_window_rect(&harness);
-    let title = harness.get_by_label("Centola Reviewer").rect().center();
+    let title = harness.get_by_label("Reviewer").rect().center();
     regression_double_click_at(&mut harness, title);
 
     let content = harness.ctx.content_rect();
@@ -1060,7 +1060,7 @@ fn agent_window_maximizes_and_restores_on_title_bar_double_click() {
         "agent window did not fill the content area: content={content:?} maximized={maximized:?}"
     );
 
-    let title = harness.get_by_label("Centola Reviewer").rect().center();
+    let title = harness.get_by_label("Reviewer").rect().center();
     regression_double_click_at(&mut harness, title);
     let restored = agent_window_rect(&harness);
     assert!(

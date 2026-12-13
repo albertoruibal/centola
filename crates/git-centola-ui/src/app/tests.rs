@@ -584,8 +584,9 @@ fn toolbar_shows_independent_coder_and_reviewer_buttons() {
         .build_ui_state(|ui, app: &mut CentolaApp| app.toolbar(ui), app);
     harness.run();
 
-    assert!(harness.query_by_label("Centola Coder").is_some());
-    assert!(harness.query_by_label("Centola Reviewer").is_some());
+    assert!(harness.query_by_label("Centola").is_some());
+    assert!(harness.query_by_label("Coder").is_some());
+    assert!(harness.query_by_label("Reviewer").is_some());
 }
 
 #[test]

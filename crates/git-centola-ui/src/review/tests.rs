@@ -332,8 +332,8 @@ fn coder_and_reviewer_windows_have_distinct_identities() {
     let reviewer = AgentWindowState::reviewer();
     assert_eq!(coder.kind, AgentWindowKind::Coder);
     assert_eq!(reviewer.kind, AgentWindowKind::Reviewer);
-    assert_eq!(coder.kind.title(), "Centola Coder");
-    assert_eq!(reviewer.kind.title(), "Centola Reviewer");
+    assert_eq!(coder.kind.title(), "Coder");
+    assert_eq!(reviewer.kind.title(), "Reviewer");
     assert_ne!(
         coder.kind.id_prefix(),
         reviewer.kind.id_prefix(),
