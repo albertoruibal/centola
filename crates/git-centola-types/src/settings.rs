@@ -73,8 +73,8 @@ pub struct AgentSettings {
     pub mount_git_in_container: bool,
     pub exec_timeout_ms: u64,
     pub question_timeout_ms: u64,
-    /// Hint for the edit modes (`Fix`/`Feature`/`Tests`/`Refactor`/`Build`);
-    /// not an allowlist.
+    /// Hint for `Build` (and the legacy `Fix`/`Feature`/`Tests`/`Refactor`
+    /// modes); not an allowlist.
     pub test_command: Option<String>,
     /// Parent directory for scratch worktrees; `None` = system temp dir.
     pub worktree_root: Option<PathBuf>,

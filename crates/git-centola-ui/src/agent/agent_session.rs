@@ -51,7 +51,7 @@ impl AgentSession {
     /// A new implementation session: a coding-agent task form waiting for input.
     pub fn new_coder(repo: RepoId) -> Self {
         let mut agent = CoderState::default();
-        agent.mode = AgentTaskMode::Feature;
+        agent.mode = AgentTaskMode::Build;
         Self {
             id: AgentKey::default(),
             repo,

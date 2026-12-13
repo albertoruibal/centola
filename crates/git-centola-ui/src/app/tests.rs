@@ -1230,7 +1230,7 @@ fn implementation_session_start_sends_start_agent_job() {
             coding_actions: vec![(
                 key,
                 CoderAction::Start {
-                    mode: git_centola_types::AgentTaskMode::Feature,
+                    mode: git_centola_types::AgentTaskMode::Build,
                     task: "build it".to_owned(),
                 },
             )],
@@ -1244,7 +1244,7 @@ fn implementation_session_start_sends_start_agent_job() {
         commands.try_recv().expect("start command").command,
         Command::StartAgentJob {
             repo,
-            mode: git_centola_types::AgentTaskMode::Feature,
+            mode: git_centola_types::AgentTaskMode::Build,
             task: "build it".to_owned(),
             base_ref: None,
             provider_id: None,
@@ -1296,7 +1296,7 @@ fn fix_with_ai_launches_an_agent_session() {
         panic!("expected a start agent job command");
     };
     assert_eq!(command_repo, repo);
-    assert_eq!(mode, git_centola_types::AgentTaskMode::Fix);
+    assert_eq!(mode, git_centola_types::AgentTaskMode::Build);
     assert_eq!(base_ref, Some("b".repeat(40)));
     assert!(task.contains("Check this"));
 
@@ -1307,7 +1307,7 @@ fn fix_with_ai_launches_an_agent_session() {
         .coder
         .as_ref()
         .expect("implementation session");
-    assert_eq!(agent.mode, git_centola_types::AgentTaskMode::Fix);
+    assert_eq!(agent.mode, git_centola_types::AgentTaskMode::Build);
     assert_eq!(agent.task, task);
     assert!(agent.starting);
 }

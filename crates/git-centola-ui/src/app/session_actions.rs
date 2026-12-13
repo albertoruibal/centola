@@ -313,7 +313,7 @@ impl CentolaApp {
                 if let Some(new_index) = self.coder.index_of_key(key)
                     && let Some(agent) = self.coder.sessions[new_index].coder.as_mut()
                 {
-                    agent.mode = git_centola_types::AgentTaskMode::Fix;
+                    agent.mode = git_centola_types::AgentTaskMode::Build;
                     agent.task = task.clone();
                     agent.starting = true;
                     agent.status = "Starting fix from review comment…".to_owned();
@@ -321,7 +321,7 @@ impl CentolaApp {
                 self.send_with(
                     Command::StartAgentJob {
                         repo,
-                        mode: git_centola_types::AgentTaskMode::Fix,
+                        mode: git_centola_types::AgentTaskMode::Build,
                         task,
                         base_ref,
                         provider_id: None,

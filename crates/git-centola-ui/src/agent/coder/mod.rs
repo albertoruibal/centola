@@ -50,7 +50,7 @@ impl Default for CoderState {
     fn default() -> Self {
         Self {
             task: String::new(),
-            mode: AgentTaskMode::Fix,
+            mode: AgentTaskMode::Build,
             jobs: Vec::new(),
             selected: None,
             prompts: Vec::new(),
@@ -553,14 +553,7 @@ impl CoderState {
             egui::ComboBox::from_id_salt("coding-agent-mode")
                 .selected_text(mode_label(self.mode))
                 .show_ui(ui, |ui| {
-                    for mode in [
-                        AgentTaskMode::Fix,
-                        AgentTaskMode::Plan,
-                        AgentTaskMode::Feature,
-                        AgentTaskMode::Tests,
-                        AgentTaskMode::Refactor,
-                        AgentTaskMode::Build,
-                    ] {
+                    for mode in MODE_CHOICES {
                         ui.selectable_value(&mut self.mode, mode, mode_label(mode));
                     }
                 })
@@ -622,13 +615,7 @@ impl CoderState {
             job.state,
             AgentJobState::Paused { .. } | AgentJobState::Done { .. }
         );
-        let mut mode = self.follow_up_mode.unwrap_or_else(|| {
-            if job.mode == AgentTaskMode::Plan && can_change_mode {
-                AgentTaskMode::Feature
-            } else {
-                job.mode
-            }
-        });
+        let mut mode = self.follow_up_mode.unwrap_or(AgentTaskMode::Build);
         if !can_change_mode {
             mode = job.mode;
         }
@@ -644,14 +631,7 @@ impl CoderState {
                 egui::ComboBox::from_id_salt(("coding-agent-follow-up-mode", job.id.as_str()))
                     .selected_text(mode_label(mode))
                     .show_ui(ui, |ui| {
-                        for option in [
-                            AgentTaskMode::Plan,
-                            AgentTaskMode::Fix,
-                            AgentTaskMode::Feature,
-                            AgentTaskMode::Tests,
-                            AgentTaskMode::Refactor,
-                            AgentTaskMode::Build,
-                        ] {
+                        for option in MODE_CHOICES {
                             ui.selectable_value(&mut mode, option, mode_label(option));
                         }
                     })
@@ -900,6 +880,10 @@ fn repo_label(
         .unwrap_or_else(|| format!("Repository {}", repo.0))
 }
 
+/// Modes offered by the pickers. The other presets remain accepted for
+/// sessions and commands created before Build existed.
+const MODE_CHOICES: [AgentTaskMode; 2] = [AgentTaskMode::Build, AgentTaskMode::Plan];
+
 fn mode_label(mode: AgentTaskMode) -> &'static str {
     match mode {
         AgentTaskMode::Fix => "Fix",
@@ -949,6 +933,11 @@ mod tests {
     fn plan_mode_is_labelled() {
         assert_eq!(mode_label(AgentTaskMode::Plan), "Plan");
         assert_eq!(mode_label(AgentTaskMode::Build), "Build");
+    }
+
+    #[test]
+    fn mode_picker_offers_only_build_and_plan() {
+        assert_eq!(MODE_CHOICES, [AgentTaskMode::Build, AgentTaskMode::Plan]);
     }
 
     #[test]

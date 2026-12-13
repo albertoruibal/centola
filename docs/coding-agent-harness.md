@@ -1238,5 +1238,7 @@ to the diff.
   run the project check, and commit in logical steps.
 - Build exposes the same full tool set as Fix, Feature, Tests, and Refactor.
   `Plan` remains the only mode that removes write, shell, and commit tools.
-- The start form and follow-up composer list Build alongside the other edit
-  presets, and `AgentSettings.test_command` applies to every edit mode.
+- The start form and follow-up composer offer Build and Plan. Fix, Feature,
+  Tests, and Refactor are no longer selectable but remain accepted for saved
+  sessions and external start commands. `AgentSettings.test_command` applies
+  to every edit mode.

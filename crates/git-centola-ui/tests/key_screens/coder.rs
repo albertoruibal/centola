@@ -196,7 +196,7 @@ fn coder_follow_up_composer_emits_a_prompt() {
         CoderAction::SendPrompt { job_id, text, mode }
             if job_id == "agent-4"
                 && text == "add another test"
-                && *mode == Some(AgentTaskMode::Fix)
+                && *mode == Some(AgentTaskMode::Build)
     )));
 }
 
@@ -230,7 +230,7 @@ fn coder_plan_follow_up_defaults_to_implement() {
         CoderAction::SendPrompt { job_id, text, mode }
             if job_id == "agent-plan"
                 && text == "implement it"
-                && *mode == Some(AgentTaskMode::Feature)
+                && *mode == Some(AgentTaskMode::Build)
     )));
 }
 
