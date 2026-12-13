@@ -35,14 +35,14 @@ impl AboutDialog {
             header_title(
                 ui,
                 "About Centola",
-                "A native local git GUI with AI-assisted code review.",
+                "A native local git GUI with AI agents.",
             );
             ui.add_space(6.0);
             ui.label(format!("Version {}", env!("CARGO_PKG_VERSION")));
             ui.add_space(4.0);
             ui.strong("Features");
             for item in [
-                "Interactive commit graph — commit, rebase, cherry-pick, revert, reset",
+                "Interactive commit graph: commit, rebase, cherry-pick, revert, reset",
                 "Branch, tag, and stash actions from the graph and detail pane",
                 "Unified / split diff viewer and commit search",
                 "File-level conflict resolution (current / incoming, line by line)",
@@ -71,16 +71,15 @@ impl AboutDialog {
                         );
                         crate::icons::paint_coder_logo(ui.painter(), coder_rect);
                         ui.add_space(2.0);
-                        ui.strong("Centola Coder");
+                        ui.strong("Coder (alpha)");
                     });
                     ui.add_space(2.0);
                     for item in [
-                        "Write code in a scratch worktree",
+                        "Writes code in a scratch worktree",
                         "Follow-up prompts continue the session",
-                        "Task modes: Fix, Plan, Feature, Tests, Refactor",
+                        "Task modes: Plan/Build",
                         "Conversation and diff panels",
                         "Todo list tracking per job",
-                        "Pause, resume, cancel, merge jobs",
                     ] {
                         ui.label(format!("• {item}"));
                     }
@@ -95,7 +94,7 @@ impl AboutDialog {
                         );
                         crate::icons::paint_reviewer_logo(ui.painter(), reviewer_rect);
                         ui.add_space(2.0);
-                        ui.strong("Centola Reviewer");
+                        ui.strong("Reviewer (beta)");
                     });
                     ui.add_space(2.0);
                     for item in [
@@ -104,7 +103,6 @@ impl AboutDialog {
                         "Diff and comments panels",
                         "Post inline and file-level comments",
                         "Approve, checkout, fix with AI",
-                        "Save and restore review sessions",
                     ] {
                         ui.label(format!("• {item}"));
                     }
