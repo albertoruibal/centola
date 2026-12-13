@@ -193,11 +193,15 @@ expression: tree
                           "children": [
                             {
                               "role": "TextRun",
-                              "value": "• Follow-up prompts continue the session"
+                              "value": "• Executes commands in a docker "
+                            },
+                            {
+                              "role": "TextRun",
+                              "value": "container"
                             }
                           ],
                           "role": "Label",
-                          "value": "• Follow-up prompts continue the session"
+                          "value": "• Executes commands in a docker container"
                         },
                         {
                           "children": [
@@ -208,16 +212,6 @@ expression: tree
                           ],
                           "role": "Label",
                           "value": "• Task modes: Plan/Build"
-                        },
-                        {
-                          "children": [
-                            {
-                              "role": "TextRun",
-                              "value": "• Conversation and diff panels"
-                            }
-                          ],
-                          "role": "Label",
-                          "value": "• Conversation and diff panels"
                         },
                         {
                           "children": [
@@ -288,16 +282,6 @@ expression: tree
                           ],
                           "role": "Label",
                           "value": "• Post inline and file-level comments"
-                        },
-                        {
-                          "children": [
-                            {
-                              "role": "TextRun",
-                              "value": "• Approve, checkout, fix with AI"
-                            }
-                          ],
-                          "role": "Label",
-                          "value": "• Approve, checkout, fix with AI"
                         }
                       ],
                       "role": "GenericContainer"

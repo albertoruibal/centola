@@ -76,9 +76,8 @@ impl AboutDialog {
                     ui.add_space(2.0);
                     for item in [
                         "Writes code in a scratch worktree",
-                        "Follow-up prompts continue the session",
+                        "Executes commands in a docker container",
                         "Task modes: Plan/Build",
-                        "Conversation and diff panels",
                         "Todo list tracking per job",
                     ] {
                         ui.label(format!("• {item}"));
@@ -102,7 +101,6 @@ impl AboutDialog {
                         "Review commits and branch diffs",
                         "Diff and comments panels",
                         "Post inline and file-level comments",
-                        "Approve, checkout, fix with AI",
                     ] {
                         ui.label(format!("• {item}"));
                     }
