@@ -192,7 +192,11 @@ impl CodingAgentState {
             let overlay = crate::theme::active_palette(ui).overlay;
             let composer_actions = egui::Panel::bottom(ui.scope_id().with("agent-draft-composer"))
                 .resizable(false)
-                .frame(egui::Frame::side_top_panel(ui.style()).fill(overlay))
+                .frame(
+                    egui::Frame::side_top_panel(ui.style())
+                        .inner_margin(egui::Margin::symmetric(0, 2))
+                        .fill(overlay),
+                )
                 .show(ui, |ui| self.show_composer(ui, ai_available, repo, repos))
                 .inner;
             actions.extend(composer_actions);
@@ -259,7 +263,11 @@ impl CodingAgentState {
                 let composer_actions =
                     egui::Panel::bottom(ui.scope_id().with("agent-follow-up-composer"))
                         .resizable(false)
-                        .frame(egui::Frame::side_top_panel(ui.style()).fill(overlay))
+                        .frame(
+                            egui::Frame::side_top_panel(ui.style())
+                                .inner_margin(egui::Margin::symmetric(0, 2))
+                                .fill(overlay),
+                        )
                         .show(ui, |ui| self.show_follow_up_composer(ui, ai_available))
                         .inner;
                 actions.extend(composer_actions);
@@ -566,6 +574,7 @@ impl CodingAgentState {
             egui::TextEdit::multiline(&mut self.task)
                 .desired_rows(3)
                 .desired_width(f32::INFINITY)
+                .margin(egui::Margin::symmetric(0, 5))
                 .hint_text("Describe the task (fix a bug, add a feature, write tests…)"),
         );
         ui.horizontal(|ui| {
@@ -663,6 +672,7 @@ impl CodingAgentState {
             egui::TextEdit::multiline(&mut self.follow_up_text)
                 .desired_rows(2)
                 .desired_width(f32::INFINITY)
+                .margin(egui::Margin::symmetric(0, 5))
                 .hint_text("Add another prompt to this session…"),
         );
         ui.horizontal(|ui| {
