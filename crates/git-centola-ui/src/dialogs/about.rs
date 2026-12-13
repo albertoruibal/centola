@@ -58,19 +58,17 @@ impl AboutDialog {
             ui.weak("Both agents are optimized for small local models (7B–14B parameters) and run entirely on your machine.");
             ui.add_space(4.0);
 
-            let agent_logo_size = 32.0;
+            let agent_logo_size = 56.0;
             let column_width = 240.0;
 
-            ui.horizontal(|ui| {
+            ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
                     ui.set_width(column_width);
-                    ui.horizontal_centered(|ui| {
+                    ui.vertical_centered(|ui| {
                         let (coder_rect, _) = ui
                             .allocate_exact_size(egui::Vec2::splat(agent_logo_size), egui::Sense::hover());
                         crate::icons::paint_coder_logo(ui.painter(), coder_rect);
-                    });
-                    ui.add_space(2.0);
-                    ui.horizontal_centered(|ui| {
+                        ui.add_space(2.0);
                         ui.strong("Centola Coder");
                     });
                     ui.add_space(2.0);
@@ -88,13 +86,11 @@ impl AboutDialog {
                 ui.add_space(16.0);
                 ui.vertical(|ui| {
                     ui.set_width(column_width);
-                    ui.horizontal_centered(|ui| {
+                    ui.vertical_centered(|ui| {
                         let (reviewer_rect, _) = ui
                             .allocate_exact_size(egui::Vec2::splat(agent_logo_size), egui::Sense::hover());
                         crate::icons::paint_reviewer_logo(ui.painter(), reviewer_rect);
-                    });
-                    ui.add_space(2.0);
-                    ui.horizontal_centered(|ui| {
+                        ui.add_space(2.0);
                         ui.strong("Centola Reviewer");
                     });
                     ui.add_space(2.0);
