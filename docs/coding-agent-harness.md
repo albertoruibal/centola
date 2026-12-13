@@ -1203,10 +1203,15 @@ to the diff.
   sessions rebuild them from the checkpoint's `ask_user` tool call and tool
   result.
 - UI: implementation sessions gain **Conversation** and **Diff** subtabs.
-  Conversation renders user prompts, assistant replies, questions, answers
-  and compact tool-call summaries, with the todo list beneath it. The pending
-  question card stays visible above the subtabs. A follow-up composer is
-  pinned below both tabs.
+  Above the tabs, the session header shows the task title, the model-log
+  button, and the job id and state (including a pause reason or error).
+  Conversation renders the finish summary, user prompts, assistant replies,
+  questions, answers and every tool call with its identifying argument and
+  result summary, with the todo list beneath it. The pending question card and the task/follow-up composer both
+  live inside the conversation tab. The diff tab reuses the review layout,
+  with the file list on the left and the selected file's diff on the right.
+  Pause/resume, cancel, discard and merge sit in the dialog footer beside the
+  status text.
 
 ## Rev 8 — read-only Plan mode
 

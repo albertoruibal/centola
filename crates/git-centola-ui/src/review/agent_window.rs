@@ -1006,49 +1006,16 @@ impl TabViewer for AgentDockViewer<'_> {
         let Some(index) = self.sessions.iter().position(|session| session.id == *tab) else {
             return;
         };
-        let kind = self.kind;
         *self.active = Some(index);
         if self.sessions[index].is_implementation() {
             let repos = self.repos;
-            let overlay = self.palette.overlay;
             let actions = {
                 let session = &mut self.sessions[index];
-                let mut actions = session.show_agent_header(ui);
-                // A draft session keeps its task composer pinned to the bottom
-                // of the tab; the scrollable body fills the space above it.
-                if session
-                    .agent
-                    .as_ref()
-                    .is_some_and(|agent| agent.jobs.is_empty())
-                {
-                    let repo = &mut session.repo;
-                    if let Some(agent) = session.agent.as_mut() {
-                        let composer_actions =
-                            egui::Panel::bottom(("agent-composer", kind.id_prefix(), tab.0))
-                                .resizable(false)
-                                .frame(egui::Frame::side_top_panel(ui.style()).fill(overlay))
-                                .show(ui, |ui| agent.show_composer(ui, true, repo, repos))
-                                .inner;
-                        actions.extend(composer_actions);
-                    }
-                } else if let Some(agent) = session.agent.as_mut() {
-                    let composer_actions =
-                        egui::Panel::bottom(("agent-follow-up", kind.id_prefix(), tab.0))
-                            .resizable(false)
-                            .frame(egui::Frame::side_top_panel(ui.style()).fill(overlay))
-                            .show(ui, |ui| agent.show_follow_up_composer(ui, true))
-                            .inner;
-                    actions.extend(composer_actions);
+                if let Some(agent) = session.agent.as_mut() {
+                    agent.show_session(ui, true, &mut session.repo, repos)
+                } else {
+                    Vec::new()
                 }
-                egui::ScrollArea::vertical()
-                    .id_salt(("agent-session-body", kind.id_prefix(), tab.0))
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        if let Some(agent) = session.agent.as_mut() {
-                            actions.extend(agent.show_in_session(ui, true));
-                        }
-                    });
-                actions
             };
             let status = self.sessions[index]
                 .agent

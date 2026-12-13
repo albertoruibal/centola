@@ -1336,3 +1336,248 @@ fn every_job_gets_its_own_tab_without_a_job_selector() {
         "a job tab must not render the task form or a job selector"
     );
 }
+
+fn implementation_harness(job: AgentJob) -> Harness<'static, (AgentWindowState, DiffViewer)> {
+    let mut window = AgentWindowState::default();
+    window.open = true;
+    window.add_agent_session(RepoId(1), Some(job));
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (AgentWindowState, DiffViewer)| {
+                let _ = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+            },
+            (window, DiffViewer::default()),
+        );
+    harness.run_steps(2);
+    harness
+}
+
+#[test]
+fn implementation_composer_lives_in_the_conversation_tab() {
+    let job = agent_job(
+        "agent-1",
+        AgentJobState::Done {
+            summary: "implemented".to_owned(),
+            commits: Vec::new(),
+        },
+    );
+    let mut harness = implementation_harness(job);
+    let conversation = harness.get_by_label("Conversation").rect();
+    let composer = harness.get_by_label("Send and continue").rect();
+    assert!(
+        composer.top() > conversation.bottom(),
+        "the follow-up composer should sit inside the conversation tab: conversation={conversation:?} composer={composer:?}"
+    );
+
+    harness.get_by_label("Diff").click();
+    harness.run_steps(2);
+    assert!(
+        harness.query_by_label("Send and continue").is_none(),
+        "the diff tab must not render the conversation composer"
+    );
+
+    harness.get_by_label("Conversation").click();
+    harness.run_steps(2);
+    assert!(harness.query_by_label("Send and continue").is_some());
+}
+
+#[test]
+fn implementation_finish_status_lives_in_the_conversation() {
+    let job = agent_job(
+        "agent-1",
+        AgentJobState::Done {
+            summary: "implemented".to_owned(),
+            commits: Vec::new(),
+        },
+    );
+    let harness = implementation_harness(job);
+    let conversation = harness.get_by_label("Conversation").rect();
+    let finished = harness.get_by_label("Finished").rect();
+    let summary = harness.get_by_label("implemented").rect();
+    assert!(
+        finished.top() > conversation.bottom(),
+        "the finish status should be inside the conversation: conversation={conversation:?} status={finished:?}"
+    );
+    assert!(
+        summary.top() > conversation.bottom(),
+        "the finish summary should be inside the conversation: conversation={conversation:?} summary={summary:?}"
+    );
+}
+
+#[test]
+fn implementation_session_metadata_stays_outside_the_conversation_tab() {
+    let job = agent_job(
+        "agent-1",
+        AgentJobState::Paused {
+            reason: "paused by user".to_owned(),
+            commits: Vec::new(),
+        },
+    );
+    let mut window = AgentWindowState::default();
+    window.open = true;
+    window.add_agent_session(RepoId(1), Some(job));
+    window.sessions[0].agent.as_mut().expect("agent state").task =
+        "Session metadata text".to_owned();
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (AgentWindowState, DiffViewer)| {
+                let _ = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+            },
+            (window, DiffViewer::default()),
+        );
+    harness.run_steps(2);
+
+    let conversation = harness.get_by_label("Conversation").rect();
+    let state = harness.get_by_label_contains("agent-1 · paused").rect();
+    let reason = harness.get_by_label("paused by user").rect();
+    let log = harness.get_by_label_contains("Agent Paused").rect();
+    for (name, rect) in [
+        ("job state", state),
+        ("pause reason", reason),
+        ("model log", log),
+    ] {
+        assert!(
+            rect.top() < conversation.top(),
+            "{name} should stay outside the conversation tab: conversation={conversation:?} {name}={rect:?}"
+        );
+    }
+    assert!(
+        harness
+            .query_all_by_label_contains("Session metadata text")
+            .all(|node| node.rect().top() < conversation.top()),
+        "the session text should stay outside the conversation tab"
+    );
+}
+
+#[test]
+fn implementation_diff_tab_uses_the_file_list_and_diff_layout() {
+    let patch = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-old a\n+new a\ndiff --git a/b.txt b/b.txt\n--- a/b.txt\n+++ b/b.txt\n@@ -1 +1 @@\n-old b\n+new b\n";
+    let mut job = agent_job(
+        "agent-1",
+        AgentJobState::Done {
+            summary: "implemented".to_owned(),
+            commits: Vec::new(),
+        },
+    );
+    job.diff_bytes = patch.len() as u64;
+    let mut harness = implementation_harness(job);
+    {
+        let agent = harness.state_mut().0.sessions[0]
+            .agent
+            .as_mut()
+            .expect("agent state");
+        agent.diff = Some(patch.to_owned());
+        agent.diff_for = Some("agent-1".to_owned());
+    }
+    harness.get_by_label("Diff").click();
+    harness.run_steps(2);
+
+    assert!(
+        harness
+            .query_all_by_label_contains("a.txt")
+            .next()
+            .is_some()
+    );
+    assert!(
+        harness
+            .query_all_by_label_contains("b.txt")
+            .next()
+            .is_some()
+    );
+    assert!(harness.query_by_label_contains("new a").is_some());
+    assert!(harness.query_by_label_contains("new b").is_none());
+
+    harness
+        .query_all_by_label_contains("b.txt")
+        .next()
+        .expect("b.txt file row")
+        .click();
+    harness.run_steps(2);
+    assert!(harness.query_by_label_contains("new b").is_some());
+}
+
+#[test]
+fn implementation_footer_holds_the_job_actions_at_the_bottom_right() {
+    let job = agent_job(
+        "agent-1",
+        AgentJobState::Done {
+            summary: "implemented".to_owned(),
+            commits: Vec::new(),
+        },
+    );
+    let harness = implementation_harness(job);
+    let window = agent_window_rect(&harness);
+    for label in ["Merge…", "Discard"] {
+        let rect = harness.get_by_label(label).rect();
+        assert!(
+            rect.center().y > window.center().y && rect.right() > window.center().x,
+            "{label} should be in the bottom-right footer: window={window:?} button={rect:?}"
+        );
+    }
+}
+
+#[test]
+fn implementation_conversation_lists_every_tool_call() {
+    let mut job = agent_job("agent-1", AgentJobState::Running);
+    job.trace = vec![
+        git_centola_types::ReviewTraceStep {
+            batch_index: 0,
+            step: 1,
+            tool: "read_file".to_owned(),
+            args: serde_json::json!({ "path": "src/lib.rs" }),
+            result_summary: "fn main() {}".to_owned(),
+            result: "fn main() {}".to_owned(),
+            duration_ms: 3,
+        },
+        git_centola_types::ReviewTraceStep {
+            batch_index: 0,
+            step: 2,
+            tool: "search_code".to_owned(),
+            args: serde_json::json!({ "query": "fn main" }),
+            result_summary: "1 match".to_owned(),
+            result: "src/lib.rs:1".to_owned(),
+            duration_ms: 4,
+        },
+    ];
+    let harness = implementation_harness(job);
+    assert!(harness.query_by_label("Tool calls").is_some());
+    assert!(
+        harness
+            .query_all_by_label_contains("read_file")
+            .next()
+            .is_some()
+    );
+    assert!(
+        harness
+            .query_all_by_label_contains("src/lib.rs")
+            .next()
+            .is_some()
+    );
+    assert!(
+        harness
+            .query_all_by_label_contains("search_code")
+            .next()
+            .is_some()
+    );
+    assert!(
+        harness
+            .query_all_by_label_contains("fn main")
+            .next()
+            .is_some()
+    );
+    assert!(
+        harness
+            .query_all_by_label_contains("{\"path\"")
+            .next()
+            .is_none(),
+        "tool calls should show only the identifying argument, not the raw JSON"
+    );
+    assert!(harness.query_by_label("fn main() {}").is_some());
+    assert!(harness.query_by_label("1 match").is_some());
+}

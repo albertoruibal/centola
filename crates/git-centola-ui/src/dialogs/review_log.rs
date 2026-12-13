@@ -709,7 +709,7 @@ fn preferred_arguments(tool: &str) -> &'static [&'static str] {
 /// Render the value that identifies a tool call on one line. Unknown tools and
 /// known tools missing their preferred fields fall back to the first usable
 /// argument so unexpected input still shows something.
-fn trace_argument_value(tool: &str, args: &serde_json::Value) -> Option<String> {
+pub(crate) fn trace_argument_value(tool: &str, args: &serde_json::Value) -> Option<String> {
     if let serde_json::Value::Object(args) = args {
         for key in preferred_arguments(tool) {
             if let Some(text) = argument_text(args.get(*key)) {

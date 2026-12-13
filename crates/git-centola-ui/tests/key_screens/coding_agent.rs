@@ -79,7 +79,10 @@ fn coding_agent_subtabs_switch_between_conversation_and_diff() {
             at: 0,
         },
     ];
-    state.diff = Some("+added line\n".to_owned());
+    state.diff = Some(
+        "diff --git a/src/lib.rs b/src/lib.rs\n--- a/src/lib.rs\n+++ b/src/lib.rs\n@@ -1 +1 @@\n-old\n+added line\n"
+            .to_owned(),
+    );
     state.diff_for = Some("agent-3".to_owned());
 
     let mut harness = Harness::builder().allow_missing_glyphs().build_ui_state(
@@ -94,7 +97,13 @@ fn coding_agent_subtabs_switch_between_conversation_and_diff() {
 
     harness.get_by_label("Diff").click();
     harness.run();
-    assert!(harness.query_by_label("+added line\n").is_some());
+    assert!(
+        harness
+            .query_all_by_label_contains("src/lib.rs")
+            .next()
+            .is_some()
+    );
+    assert!(harness.query_by_label_contains("added line").is_some());
     assert!(harness.query_by_label("I fixed it").is_none());
 
     harness.get_by_label("Conversation").click();
@@ -291,4 +300,35 @@ fn coding_agent_history_shows_questions_and_answers() {
     assert!(harness.query_by_label("You answered").is_some());
     assert!(harness.query_by_label("which option?").is_some());
     assert!(harness.query_by_label("selected: safe").is_some());
+}
+
+#[test]
+fn coding_agent_follow_up_mode_sits_between_the_input_and_send_button() {
+    let mut state = CodingAgentState::default();
+    state.jobs = vec![agent_job(
+        "agent-order",
+        AgentJobState::Done {
+            summary: "implemented".to_owned(),
+            commits: Vec::new(),
+        },
+    )];
+    state.selected = Some("agent-order".to_owned());
+
+    let mut harness = Harness::builder().allow_missing_glyphs().build_ui_state(
+        |ui, state: &mut CodingAgentState| {
+            let _ = state.show_follow_up_composer(ui, true);
+        },
+        state,
+    );
+    harness.run();
+
+    let input = harness
+        .get_by_role(egui::accesskit::Role::MultilineTextInput)
+        .rect();
+    let mode = harness.get_by_label("Follow-up mode").rect();
+    let send = harness.get_by_label("Send and continue").rect();
+    assert!(
+        input.bottom() <= mode.top() && mode.bottom() <= send.top(),
+        "follow-up mode should sit under the input and above send: input={input:?} mode={mode:?} send={send:?}"
+    );
 }

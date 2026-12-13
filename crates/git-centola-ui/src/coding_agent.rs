@@ -3,8 +3,10 @@ use std::time::{Duration, Instant};
 use eframe::egui;
 use git_centola_types::{
     AgentAnswer, AgentJob, AgentJobState, AgentPromptStep, AgentTaskMode, AgentTodoStatus,
-    AgentTurn, AgentTurnRole, CommandResult,
+    AgentTurn, AgentTurnRole, CommandResult, ReviewFile,
 };
+
+use crate::widgets::diff::DiffViewer;
 
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
 
@@ -28,6 +30,8 @@ pub struct CodingAgentState {
     pub follow_up_mode: Option<AgentTaskMode>,
     pub diff: Option<String>,
     pub diff_for: Option<String>,
+    pub diff_selected: usize,
+    pub diff_viewer: DiffViewer,
     pub status: String,
     pub starting: bool,
     pub loaded: bool,
@@ -56,6 +60,8 @@ impl Default for CodingAgentState {
             follow_up_mode: None,
             diff: None,
             diff_for: None,
+            diff_selected: 0,
+            diff_viewer: DiffViewer::default(),
             status: String::new(),
             starting: false,
             loaded: false,
@@ -156,13 +162,390 @@ impl CodingAgentState {
     }
 
     /// Render an agent session tab. Each tab owns a single agent job, or is a
-    /// draft waiting for a task; pause/resume live in the session footer.
+    /// draft waiting for a task; pause/resume and the other job actions live in
+    /// the session footer.
     pub fn show_in_session(
         &mut self,
         ui: &mut egui::Ui,
         ai_available: bool,
     ) -> Vec<CodingAgentAction> {
-        self.show_with(ui, ai_available, false)
+        let mut repo = git_centola_types::RepoId(0);
+        self.show_session(ui, ai_available, &mut repo, &[])
+    }
+
+    /// Render an agent session, including its task/follow-up composer inside
+    /// the conversation tab and the file/diff layout inside the diff tab.
+    pub fn show_session(
+        &mut self,
+        ui: &mut egui::Ui,
+        ai_available: bool,
+        repo: &mut git_centola_types::RepoId,
+        repos: &[(git_centola_types::RepoId, String)],
+    ) -> Vec<CodingAgentAction> {
+        let mut actions = Vec::new();
+        if !ai_available {
+            ui.weak("Configure an AI provider in Settings to use the coding agent.");
+            return actions;
+        }
+
+        if self.jobs.is_empty() {
+            let overlay = crate::theme::active_palette(ui).overlay;
+            let composer_actions = egui::Panel::bottom(ui.scope_id().with("agent-draft-composer"))
+                .resizable(false)
+                .frame(egui::Frame::side_top_panel(ui.style()).fill(overlay))
+                .show(ui, |ui| self.show_composer(ui, ai_available, repo, repos))
+                .inner;
+            actions.extend(composer_actions);
+            egui::ScrollArea::vertical()
+                .id_salt(ui.scope_id().with("agent-draft-body"))
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    if !self.status.is_empty() {
+                        ui.weak(&self.status);
+                    }
+                    ui.separator();
+                    ui.weak("No agent jobs yet.");
+                });
+            return actions;
+        }
+
+        // One tab owns one job. Pin the selection to it so the footer and the
+        // prompt/diff loaders always target the same job.
+        let job = self.jobs[0].clone();
+        if self.selected.as_deref() != Some(job.id.as_str()) {
+            self.selected = Some(job.id.clone());
+            self.prompts.clear();
+            self.history.clear();
+            self.follow_up_mode = None;
+            self.diff = None;
+            self.diff_for = None;
+            self.diff_selected = 0;
+            self.diff_viewer.reset();
+            self.refresh_requested = true;
+            self.history_loading = true;
+            self.pending_history_job = Some(job.id.clone());
+            actions.push(CodingAgentAction::LoadHistory(job.id.clone()));
+        }
+
+        let live = matches!(
+            job.state,
+            AgentJobState::Running | AgentJobState::AwaitingInput { .. }
+        );
+        if live {
+            ui.ctx().request_repaint_after(POLL_INTERVAL);
+        }
+        if (live && self.last_poll.elapsed() >= POLL_INTERVAL) || self.refresh_requested {
+            self.last_poll = Instant::now();
+            self.refresh_requested = false;
+            actions.push(CodingAgentAction::Poll(job.id.clone()));
+        }
+
+        self.show_job_status(ui, &job, &mut actions);
+        ui.add_space(4.0);
+
+        ui.horizontal(|ui| {
+            ui.selectable_value(
+                &mut self.panel,
+                CodingAgentPanel::Conversation,
+                "Conversation",
+            );
+            ui.selectable_value(&mut self.panel, CodingAgentPanel::Diff, "Diff");
+        });
+        ui.separator();
+
+        match self.panel {
+            CodingAgentPanel::Conversation => {
+                let overlay = crate::theme::active_palette(ui).overlay;
+                let composer_actions =
+                    egui::Panel::bottom(ui.scope_id().with("agent-follow-up-composer"))
+                        .resizable(false)
+                        .frame(egui::Frame::side_top_panel(ui.style()).fill(overlay))
+                        .show(ui, |ui| self.show_follow_up_composer(ui, ai_available))
+                        .inner;
+                actions.extend(composer_actions);
+                egui::ScrollArea::vertical()
+                    .id_salt(ui.scope_id().with("agent-conversation"))
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        self.show_conversation(ui, &job, &mut actions);
+                    });
+            }
+            CodingAgentPanel::Diff => {
+                self.show_diff(ui, &job, &mut actions);
+            }
+        }
+
+        // The log itself is shown in its own window; the session only keeps the
+        // prompts loaded so opening it from the conversation is instant.
+        if (job.prompt_count as usize) > self.prompts.len() && !self.log_loading {
+            let index = self.prompts.len() as u32;
+            self.log_loading = true;
+            self.pending_log_job = Some(job.id.clone());
+            actions.push(CodingAgentAction::LoadLog {
+                job_id: job.id.clone(),
+                index,
+            });
+        }
+
+        actions
+    }
+
+    fn show_conversation(
+        &mut self,
+        ui: &mut egui::Ui,
+        job: &AgentJob,
+        actions: &mut Vec<CodingAgentAction>,
+    ) {
+        self.show_finish_status(ui, job);
+
+        // The question is actionable, so it stays at the top of the
+        // conversation where it cannot be missed.
+        if let AgentJobState::AwaitingInput { question } = &job.state {
+            egui::Frame::group(ui.style()).show(ui, |ui| {
+                ui.label(&question.prompt);
+                for option in &question.options {
+                    if ui.button(&option.label).clicked() {
+                        self.answer_text.clear();
+                        actions.push(CodingAgentAction::Answer {
+                            job_id: job.id.clone(),
+                            question_id: question.id.clone(),
+                            answer: AgentAnswer {
+                                option: Some(option.label.clone()),
+                                free_text: None,
+                            },
+                        });
+                    }
+                    if let Some(description) = &option.description {
+                        ui.weak(description);
+                    }
+                }
+                if question.allow_free_text {
+                    ui.horizontal(|ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.answer_text)
+                                .hint_text("Type your own answer")
+                                .desired_width(320.0),
+                        );
+                        if ui.button("Submit").clicked() && !self.answer_text.trim().is_empty() {
+                            actions.push(CodingAgentAction::Answer {
+                                job_id: job.id.clone(),
+                                question_id: question.id.clone(),
+                                answer: AgentAnswer {
+                                    option: None,
+                                    free_text: Some(self.answer_text.trim().to_owned()),
+                                },
+                            });
+                            self.answer_text.clear();
+                        }
+                    });
+                }
+            });
+        }
+
+        if (job.history_count as usize) > self.history.len() && !self.history_loading {
+            self.history_loading = true;
+            self.pending_history_job = Some(job.id.clone());
+            actions.push(CodingAgentAction::LoadHistory(job.id.clone()));
+        }
+        if self.history.is_empty() {
+            if self.history_loading {
+                ui.weak("Loading conversation…");
+            } else {
+                ui.weak("No prompts yet.");
+            }
+        }
+        for turn in &self.history {
+            ui.add_space(4.0);
+            let (label, color) = match turn.role {
+                AgentTurnRole::User => ("You", ui.visuals().strong_text_color()),
+                AgentTurnRole::Answer => ("You answered", ui.visuals().strong_text_color()),
+                AgentTurnRole::Assistant => ("Agent", ui.visuals().weak_text_color()),
+                AgentTurnRole::Question => ("Agent question", ui.visuals().weak_text_color()),
+            };
+            ui.label(egui::RichText::new(label).strong().color(color));
+            ui.add(egui::Label::new(&turn.text).wrap());
+        }
+        self.show_tool_calls(ui, job);
+        if !job.todos.is_empty() {
+            ui.separator();
+            ui.label("Todo");
+            for todo in &job.todos {
+                let mark = match todo.status {
+                    AgentTodoStatus::Pending => "○",
+                    AgentTodoStatus::InProgress => "◐",
+                    AgentTodoStatus::Done => "✓",
+                };
+                ui.label(format!("{mark} {}", todo.text));
+            }
+        }
+    }
+
+    /// List every tool call the run made, including calls whose assistant
+    /// turn had no text and therefore is not part of the transcript.
+    fn show_tool_calls(&self, ui: &mut egui::Ui, job: &AgentJob) {
+        if job.trace.is_empty() {
+            return;
+        }
+        ui.separator();
+        ui.label(egui::RichText::new("Tool calls").strong());
+        for trace in &job.trace {
+            ui.horizontal_wrapped(|ui| {
+                ui.add(
+                    egui::Label::new(egui::RichText::new(&trace.tool).monospace().small()).wrap(),
+                );
+                if let Some(argument) =
+                    crate::dialogs::review_log::trace_argument_value(&trace.tool, &trace.args)
+                {
+                    ui.add(egui::Label::new(egui::RichText::new(argument).small().weak()).wrap());
+                }
+            });
+            if !trace.result_summary.trim().is_empty() {
+                ui.add(
+                    egui::Label::new(egui::RichText::new(&trace.result_summary).small().weak())
+                        .wrap(),
+                );
+            }
+        }
+    }
+
+    fn show_job_status(
+        &self,
+        ui: &mut egui::Ui,
+        job: &AgentJob,
+        actions: &mut Vec<CodingAgentAction>,
+    ) {
+        let task = self.task.trim();
+        let title = if task.is_empty() {
+            job.summary.as_deref().unwrap_or("Agent session")
+        } else {
+            task
+        };
+        let state = match &job.state {
+            AgentJobState::Running => "Running",
+            AgentJobState::AwaitingInput { .. } => "Needs answer",
+            AgentJobState::Done { .. } => "Done",
+            AgentJobState::Paused { .. } => "Paused",
+            AgentJobState::Cancelled { .. } => "Cancelled",
+            AgentJobState::Failed { .. } => "Failed",
+        };
+        egui::Sides::new().shrink_left().truncate().show(
+            ui,
+            |ui| {
+                ui.add(egui::Label::new(egui::RichText::new(title).weak()).truncate());
+            },
+            |ui| {
+                let mut status = format!("Agent {state} · {} prompts", job.prompt_count);
+                if job.llm_duration_ms > 0 {
+                    status.push_str(" · ");
+                    status.push_str(&crate::review::format_duration_ms(job.llm_duration_ms));
+                }
+                let response = crate::widgets::controls::secondary_icon_button(
+                    ui,
+                    crate::icons::Icon::Document,
+                    &status,
+                    "Open model log",
+                    true,
+                );
+                if response.clicked() {
+                    actions.push(CodingAgentAction::OpenLog {
+                        job: Box::new(job.clone()),
+                        prompts: self.prompts.clone(),
+                    });
+                }
+            },
+        );
+        ui.horizontal(|ui| {
+            ui.strong(format!("{} · {}", job.id, state_label(&job.state)));
+            match &job.state {
+                AgentJobState::Paused { reason, .. } => {
+                    ui.weak(reason);
+                }
+                AgentJobState::Failed { error } => {
+                    ui.colored_label(ui.visuals().error_fg_color, error);
+                }
+                AgentJobState::AwaitingInput { .. } => {
+                    ui.weak("waiting for your answer");
+                }
+                AgentJobState::Done { .. }
+                | AgentJobState::Cancelled { .. }
+                | AgentJobState::Running => {}
+            }
+        });
+    }
+
+    /// The conversation keeps the run's final result, while the session
+    /// metadata (task title, model log, job state) stays above the tabs.
+    fn show_finish_status(&self, ui: &mut egui::Ui, job: &AgentJob) {
+        match &job.state {
+            AgentJobState::Done { summary, commits } => {
+                ui.label(egui::RichText::new("Finished").strong());
+                if !summary.trim().is_empty() {
+                    ui.add(egui::Label::new(summary).wrap());
+                }
+                if !commits.is_empty() {
+                    ui.weak(format!("{} commit(s)", commits.len()));
+                }
+                ui.add_space(4.0);
+            }
+            AgentJobState::Cancelled { commits } => {
+                ui.label(egui::RichText::new("Finished").strong());
+                ui.weak("The run was cancelled.");
+                if !commits.is_empty() {
+                    ui.weak(format!("{} commit(s)", commits.len()));
+                }
+                ui.add_space(4.0);
+            }
+            AgentJobState::Failed { error } => {
+                ui.label(egui::RichText::new("Finished").strong());
+                ui.colored_label(ui.visuals().error_fg_color, error);
+                ui.add_space(4.0);
+            }
+            AgentJobState::Running
+            | AgentJobState::AwaitingInput { .. }
+            | AgentJobState::Paused { .. } => {}
+        }
+    }
+
+    fn show_diff(
+        &mut self,
+        ui: &mut egui::Ui,
+        job: &AgentJob,
+        actions: &mut Vec<CodingAgentAction>,
+    ) {
+        if !matches!(
+            job.state,
+            AgentJobState::Done { .. }
+                | AgentJobState::Paused { .. }
+                | AgentJobState::Cancelled { .. }
+        ) {
+            ui.weak("The diff is available when the run pauses or finishes.");
+            return;
+        }
+        if self.diff_for.as_deref() != Some(job.id.as_str()) && !self.diff_loading {
+            self.diff_loading = true;
+            self.pending_diff_job = Some(job.id.clone());
+            actions.push(CodingAgentAction::LoadDiff(job.id.clone()));
+        }
+        match &self.diff {
+            Some(diff) if !diff.is_empty() => {
+                let files = patch_files(diff);
+                let height = ui.available_height().max(160.0);
+                crate::review::show_file_changes(
+                    ui,
+                    &files,
+                    &mut self.diff_selected,
+                    &mut self.diff_viewer,
+                    height,
+                    "agent-diff-files",
+                );
+            }
+            Some(_) => {
+                ui.weak("No changes.");
+            }
+            None => {
+                ui.weak("Loading diff…");
+            }
+        }
     }
 
     /// Render the task composer for a draft agent session. The caller pins this
@@ -228,265 +611,14 @@ impl CodingAgentState {
                 self.follow_up_mode = None;
                 self.diff = None;
                 self.diff_for = None;
+                self.diff_selected = 0;
+                self.diff_viewer.reset();
                 actions.push(CodingAgentAction::Start {
                     mode: self.mode,
                     task: self.task.trim().to_owned(),
                 });
             }
         });
-        actions
-    }
-
-    fn show_with(
-        &mut self,
-        ui: &mut egui::Ui,
-        ai_available: bool,
-        show_pause_resume: bool,
-    ) -> Vec<CodingAgentAction> {
-        let mut actions = Vec::new();
-        if !ai_available {
-            ui.weak("Configure an AI provider in Settings to use the coding agent.");
-            return actions;
-        }
-
-        if self.jobs.is_empty() {
-            if !self.status.is_empty() {
-                ui.weak(&self.status);
-            }
-            ui.separator();
-            ui.weak("No agent jobs yet.");
-            return actions;
-        }
-
-        // One tab owns one job. Pin the selection to it so the footer and the
-        // prompt/diff loaders always target the same job.
-        let job = self.jobs[0].clone();
-        if self.selected.as_deref() != Some(job.id.as_str()) {
-            self.selected = Some(job.id.clone());
-            self.prompts.clear();
-            self.history.clear();
-            self.follow_up_mode = None;
-            self.diff = None;
-            self.diff_for = None;
-            self.refresh_requested = true;
-            self.history_loading = true;
-            self.pending_history_job = Some(job.id.clone());
-            actions.push(CodingAgentAction::LoadHistory(job.id.clone()));
-        }
-
-        let live = matches!(
-            job.state,
-            AgentJobState::Running | AgentJobState::AwaitingInput { .. }
-        );
-        if live {
-            ui.ctx().request_repaint_after(POLL_INTERVAL);
-        }
-        if (live && self.last_poll.elapsed() >= POLL_INTERVAL) || self.refresh_requested {
-            self.last_poll = Instant::now();
-            self.refresh_requested = false;
-            actions.push(CodingAgentAction::Poll(job.id.clone()));
-        }
-
-        ui.horizontal(|ui| {
-            ui.strong(format!("{} · {}", job.id, state_label(&job.state)));
-            match &job.state {
-                AgentJobState::Paused { reason, .. } => ui.weak(reason),
-                AgentJobState::Failed { error } => {
-                    ui.colored_label(ui.visuals().error_fg_color, error)
-                }
-                AgentJobState::Done { summary, .. } => ui.weak(summary),
-                AgentJobState::AwaitingInput { .. } => ui.weak("waiting for your answer"),
-                _ => ui.weak(""),
-            };
-        });
-
-        ui.horizontal(|ui| match &job.state {
-            AgentJobState::Running => {
-                if show_pause_resume && ui.button("Pause").clicked() {
-                    actions.push(CodingAgentAction::Pause(job.id.clone()));
-                }
-                if ui.button("Cancel").clicked() {
-                    actions.push(CodingAgentAction::Cancel(job.id.clone()));
-                }
-            }
-            AgentJobState::AwaitingInput { .. } => {
-                if ui.button("Cancel").clicked() {
-                    actions.push(CodingAgentAction::Cancel(job.id.clone()));
-                }
-            }
-            AgentJobState::Paused { .. } => {
-                if show_pause_resume && ui.button("Resume").clicked() {
-                    actions.push(CodingAgentAction::Resume(job.id.clone()));
-                }
-                if ui.button("Discard").clicked() {
-                    actions.push(CodingAgentAction::Discard(job.id.clone()));
-                }
-            }
-            AgentJobState::Done { .. } => {
-                if ui.button("Merge…").clicked() {
-                    actions.push(CodingAgentAction::Merge(job.id.clone()));
-                }
-                if ui.button("Discard").clicked() {
-                    actions.push(CodingAgentAction::Discard(job.id.clone()));
-                }
-            }
-            AgentJobState::Cancelled { .. } | AgentJobState::Failed { .. } => {
-                if ui.button("Discard").clicked() {
-                    actions.push(CodingAgentAction::Discard(job.id.clone()));
-                }
-            }
-        });
-
-        // The question is actionable, so it stays visible regardless of which
-        // subtab the operator is reading.
-        if let AgentJobState::AwaitingInput { question } = &job.state {
-            egui::Frame::group(ui.style()).show(ui, |ui| {
-                ui.label(&question.prompt);
-                for option in &question.options {
-                    if ui.button(&option.label).clicked() {
-                        self.answer_text.clear();
-                        actions.push(CodingAgentAction::Answer {
-                            job_id: job.id.clone(),
-                            question_id: question.id.clone(),
-                            answer: AgentAnswer {
-                                option: Some(option.label.clone()),
-                                free_text: None,
-                            },
-                        });
-                    }
-                    if let Some(description) = &option.description {
-                        ui.weak(description);
-                    }
-                }
-                if question.allow_free_text {
-                    ui.horizontal(|ui| {
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.answer_text)
-                                .hint_text("Type your own answer")
-                                .desired_width(320.0),
-                        );
-                        if ui.button("Submit").clicked() && !self.answer_text.trim().is_empty() {
-                            actions.push(CodingAgentAction::Answer {
-                                job_id: job.id.clone(),
-                                question_id: question.id.clone(),
-                                answer: AgentAnswer {
-                                    option: None,
-                                    free_text: Some(self.answer_text.trim().to_owned()),
-                                },
-                            });
-                            self.answer_text.clear();
-                        }
-                    });
-                }
-            });
-        }
-
-        ui.horizontal(|ui| {
-            ui.selectable_value(
-                &mut self.panel,
-                CodingAgentPanel::Conversation,
-                "Conversation",
-            );
-            ui.selectable_value(&mut self.panel, CodingAgentPanel::Diff, "Diff");
-        });
-        ui.separator();
-
-        match self.panel {
-            CodingAgentPanel::Conversation => {
-                if (job.history_count as usize) > self.history.len() && !self.history_loading {
-                    self.history_loading = true;
-                    self.pending_history_job = Some(job.id.clone());
-                    actions.push(CodingAgentAction::LoadHistory(job.id.clone()));
-                }
-                if self.history.is_empty() {
-                    if self.history_loading {
-                        ui.weak("Loading conversation…");
-                    } else {
-                        ui.weak("No prompts yet.");
-                    }
-                }
-                for turn in &self.history {
-                    ui.add_space(4.0);
-                    let (label, color) = match turn.role {
-                        AgentTurnRole::User => ("You", ui.visuals().strong_text_color()),
-                        AgentTurnRole::Answer => ("You answered", ui.visuals().strong_text_color()),
-                        AgentTurnRole::Assistant => ("Agent", ui.visuals().weak_text_color()),
-                        AgentTurnRole::Question => {
-                            ("Agent question", ui.visuals().weak_text_color())
-                        }
-                    };
-                    ui.label(egui::RichText::new(label).strong().color(color));
-                    ui.add(egui::Label::new(&turn.text).wrap());
-                    if turn.role == AgentTurnRole::Assistant {
-                        for trace in job.trace.iter().filter(|trace| trace.step == turn.step) {
-                            ui.add(
-                                egui::Label::new(
-                                    egui::RichText::new(format!(
-                                        "· {} {}",
-                                        trace.tool, trace.result_summary
-                                    ))
-                                    .small()
-                                    .weak(),
-                                )
-                                .truncate(),
-                            );
-                        }
-                    }
-                }
-                if !job.todos.is_empty() {
-                    ui.separator();
-                    ui.label("Todo");
-                    for todo in &job.todos {
-                        let mark = match todo.status {
-                            AgentTodoStatus::Pending => "○",
-                            AgentTodoStatus::InProgress => "◐",
-                            AgentTodoStatus::Done => "✓",
-                        };
-                        ui.label(format!("{mark} {}", todo.text));
-                    }
-                }
-            }
-            CodingAgentPanel::Diff => {
-                if matches!(
-                    job.state,
-                    AgentJobState::Done { .. }
-                        | AgentJobState::Paused { .. }
-                        | AgentJobState::Cancelled { .. }
-                ) {
-                    if self.diff_for.as_deref() != Some(job.id.as_str()) && !self.diff_loading {
-                        self.diff_loading = true;
-                        self.pending_diff_job = Some(job.id.clone());
-                        actions.push(CodingAgentAction::LoadDiff(job.id.clone()));
-                    }
-                    match &self.diff {
-                        Some(diff) if !diff.is_empty() => {
-                            ui.add(egui::Label::new(egui::RichText::new(diff).monospace()).wrap());
-                        }
-                        Some(_) => {
-                            ui.weak("No changes.");
-                        }
-                        None => {
-                            ui.weak("Loading diff…");
-                        }
-                    }
-                } else {
-                    ui.weak("The diff is available when the run pauses or finishes.");
-                }
-            }
-        }
-
-        // The log itself is shown in its own window; the session only keeps the
-        // prompts loaded so opening it from the footer is instant.
-        if (job.prompt_count as usize) > self.prompts.len() && !self.log_loading {
-            let index = self.prompts.len() as u32;
-            self.log_loading = true;
-            self.pending_log_job = Some(job.id.clone());
-            actions.push(CodingAgentAction::LoadLog {
-                job_id: job.id.clone(),
-                index,
-            });
-        }
-
         actions
     }
 
@@ -524,6 +656,15 @@ impl CodingAgentState {
                 job.mode
             }
         });
+        if !can_change_mode {
+            mode = job.mode;
+        }
+        ui.add(
+            egui::TextEdit::multiline(&mut self.follow_up_text)
+                .desired_rows(2)
+                .desired_width(f32::INFINITY)
+                .hint_text("Add another prompt to this session…"),
+        );
         if can_change_mode {
             ui.horizontal(|ui| {
                 let label = ui.label("Follow-up mode");
@@ -544,15 +685,7 @@ impl CodingAgentState {
                     .labelled_by(label.id);
             });
             self.follow_up_mode = Some(mode);
-        } else {
-            mode = job.mode;
         }
-        ui.add(
-            egui::TextEdit::multiline(&mut self.follow_up_text)
-                .desired_rows(2)
-                .desired_width(f32::INFINITY)
-                .hint_text("Add another prompt to this session…"),
-        );
         ui.horizontal(|ui| {
             let label = if can_change_mode {
                 if job.mode == AgentTaskMode::Plan && mode != AgentTaskMode::Plan {
@@ -623,6 +756,8 @@ impl CodingAgentState {
                 self.diff_loading = false;
                 self.diff_for = self.pending_diff_job.take();
                 self.diff = Some(patch.clone());
+                self.diff_selected = 0;
+                self.diff_viewer.reset();
                 true
             }
             CommandResult::AgentHistory { job_id, turns } => {
@@ -680,6 +815,104 @@ impl CodingAgentState {
             self.jobs.push(job);
         }
     }
+}
+
+/// Split a unified patch into one entry per file so the diff tab can show the
+/// same file list and per-file viewer as a review session.
+fn patch_files(patch: &str) -> Vec<ReviewFile> {
+    let mut chunks: Vec<String> = Vec::new();
+    for line in patch.lines() {
+        if line.starts_with("diff --git ") || chunks.is_empty() {
+            chunks.push(String::new());
+        }
+        if let Some(chunk) = chunks.last_mut() {
+            chunk.push_str(line);
+            chunk.push('\n');
+        }
+    }
+    let files: Vec<ReviewFile> = chunks
+        .iter()
+        .filter(|chunk| !chunk.trim().is_empty())
+        .map(|chunk| file_from_patch(chunk))
+        .collect();
+    files
+}
+
+fn file_from_patch(chunk: &str) -> ReviewFile {
+    let mut old_path = String::new();
+    let mut new_path = String::new();
+    let mut new_file = false;
+    let mut deleted_file = false;
+    let mut renamed_file = false;
+    let mut binary = false;
+
+    for line in chunk.lines() {
+        if let Some(path) = line.strip_prefix("--- ") {
+            let path = unquote_path(path.trim());
+            if path == "/dev/null" {
+                new_file = true;
+            } else {
+                old_path = strip_prefix(&path, "a/");
+            }
+        } else if let Some(path) = line.strip_prefix("+++ ") {
+            let path = unquote_path(path.trim());
+            if path == "/dev/null" {
+                deleted_file = true;
+            } else {
+                new_path = strip_prefix(&path, "b/");
+            }
+        } else if let Some(path) = line.strip_prefix("rename from ") {
+            renamed_file = true;
+            old_path = unquote_path(path.trim());
+        } else if let Some(path) = line.strip_prefix("rename to ") {
+            renamed_file = true;
+            new_path = unquote_path(path.trim());
+        } else if line.starts_with("Binary files ") || line.starts_with("GIT binary patch") {
+            binary = true;
+        }
+    }
+
+    if old_path.is_empty() && new_path.is_empty() {
+        if let Some(header) = chunk
+            .lines()
+            .next()
+            .and_then(|line| line.strip_prefix("diff --git "))
+        {
+            let mut parts = header.split_whitespace();
+            old_path = parts
+                .next()
+                .map(|path| strip_prefix(&unquote_path(path), "a/"))
+                .unwrap_or_default();
+            new_path = parts
+                .next()
+                .map(|path| strip_prefix(&unquote_path(path), "b/"))
+                .unwrap_or_default();
+        }
+    }
+    if new_path.is_empty() {
+        new_path = old_path.clone();
+    }
+    ReviewFile {
+        old_path,
+        new_path,
+        new_file,
+        deleted_file,
+        renamed_file,
+        diff: chunk.to_owned(),
+        binary: binary.then_some(true),
+        is_submodule: None,
+    }
+}
+
+fn strip_prefix(path: &str, prefix: &str) -> String {
+    path.strip_prefix(prefix).unwrap_or(path).to_owned()
+}
+
+fn unquote_path(path: &str) -> String {
+    path.strip_prefix('"')
+        .and_then(|path| path.strip_suffix('"'))
+        .unwrap_or(path)
+        .to_owned()
 }
 
 fn repo_label(

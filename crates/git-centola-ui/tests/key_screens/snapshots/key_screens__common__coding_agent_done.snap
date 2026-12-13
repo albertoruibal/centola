@@ -13,6 +13,30 @@ expression: tree
                 {
                   "children": [
                     {
+                      "label": "Agent Done · 0 prompts",
+                      "role": "Button"
+                    }
+                  ],
+                  "role": "GenericContainer"
+                },
+                {
+                  "children": [
+                    {
+                      "children": [
+                        {
+                          "role": "TextRun",
+                          "value": "fix the test"
+                        }
+                      ],
+                      "role": "Label",
+                      "value": "fix the test"
+                    }
+                  ],
+                  "role": "GenericContainer"
+                },
+                {
+                  "children": [
+                    {
                       "children": [
                         {
                           "role": "TextRun",
@@ -21,29 +45,6 @@ expression: tree
                       ],
                       "role": "Label",
                       "value": "agent-1 · done"
-                    },
-                    {
-                      "children": [
-                        {
-                          "role": "TextRun",
-                          "value": "implemented"
-                        }
-                      ],
-                      "role": "Label",
-                      "value": "implemented"
-                    }
-                  ],
-                  "role": "GenericContainer"
-                },
-                {
-                  "children": [
-                    {
-                      "label": "Merge…",
-                      "role": "Button"
-                    },
-                    {
-                      "label": "Discard",
-                      "role": "Button"
                     }
                   ],
                   "role": "GenericContainer"
@@ -64,16 +65,116 @@ expression: tree
                 {
                   "children": [
                     {
-                      "role": "TextRun",
-                      "value": "+added line\n"
-                    },
-                    {
-                      "role": "TextRun",
-                      "value": ""
+                      "children": [
+                        {
+                          "children": [
+                            {
+                              "role": "TextRun",
+                              "value": "Changes (1)"
+                            }
+                          ],
+                          "role": "Label",
+                          "value": "Changes (1)"
+                        },
+                        {
+                          "children": [
+                            {
+                              "children": [
+                                {
+                                  "label": "+0 -0 M ",
+                                  "role": "Button"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            }
+                          ],
+                          "role": "GenericContainer"
+                        }
+                      ],
+                      "role": "GenericContainer"
                     }
                   ],
-                  "role": "Label",
-                  "value": "+added line\n"
+                  "role": "Pane"
+                },
+                {
+                  "label": "Resize panel",
+                  "role": "Splitter"
+                },
+                {
+                  "children": [
+                    {
+                      "children": [
+                        {
+                          "children": [
+                            {
+                              "label": "Split",
+                              "role": "Button"
+                            },
+                            {
+                              "label": "Unified",
+                              "role": "Button"
+                            },
+                            {
+                              "label": "↓",
+                              "role": "Button"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "role": "TextRun",
+                                  "value": "diff — / 0"
+                                }
+                              ],
+                              "role": "Label",
+                              "value": "diff — / 0"
+                            },
+                            {
+                              "label": "↑",
+                              "role": "Button"
+                            }
+                          ],
+                          "role": "GenericContainer"
+                        },
+                        {
+                          "children": [
+                            {
+                              "children": [
+                                {
+                                  "role": "TextRun",
+                                  "value": ""
+                                }
+                              ],
+                              "role": "Label",
+                              "value": ""
+                            }
+                          ],
+                          "role": "GenericContainer"
+                        }
+                      ],
+                      "role": "GenericContainer"
+                    },
+                    {
+                      "children": [
+                        {
+                          "children": [
+                            {
+                              "children": [
+                                {
+                                  "role": "TextRun",
+                                  "value": "+added line"
+                                }
+                              ],
+                              "role": "Label",
+                              "value": "+added line"
+                            }
+                          ],
+                          "role": "GenericContainer"
+                        }
+                      ],
+                      "role": "GenericContainer"
+                    }
+                  ],
+                  "role": "GenericContainer"
                 }
               ],
               "role": "GenericContainer"

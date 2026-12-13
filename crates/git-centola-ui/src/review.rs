@@ -163,7 +163,7 @@ mod tests;
 
 pub use agent_session::AgentSession;
 pub use agent_window::{AgentWindowKind, AgentWindowResponse, AgentWindowState};
-pub use changes::show_changes;
+pub use changes::{show_changes, show_file_changes};
 pub use merge_requests::MergeRequestsState;
 
 pub(crate) use agent_window::{TABLE_SPACING, format_duration_ms};

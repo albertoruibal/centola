@@ -406,9 +406,13 @@ impl AgentSession {
         actions
     }
 
-    /// Render the implementation session's top status row. Like a review
-    /// session, the status button doubles as the model-log opener.
-    pub(super) fn show_agent_header(&self, ui: &mut egui::Ui) -> Vec<CodingAgentAction> {
+    /// Render the implementation session's job actions for the window footer.
+    ///
+    /// Must be called from a right-to-left layout so the buttons line up with
+    /// the dialog's bottom-right edge. Buttons are added right-to-left in
+    /// reverse of their visual order: Merge/Discard, then Cancel, then
+    /// Pause/Resume on the far left of the group.
+    pub(super) fn show_footer_agent_actions(&self, ui: &mut egui::Ui) -> Vec<CodingAgentAction> {
         use crate::widgets::controls;
         use git_centola_types::AgentJobState;
 
@@ -419,96 +423,63 @@ impl AgentSession {
         let Some(job) = agent.selected_job().or_else(|| agent.jobs.last()) else {
             return actions;
         };
-        ui.add_space(8.0);
-        let task = agent.task.trim();
-        let title = if task.is_empty() {
-            job.summary.as_deref().unwrap_or("Agent session")
-        } else {
-            task
+        let button = |ui: &mut egui::Ui, icon, label: &str, tooltip: &str| {
+            controls::secondary_icon_button(ui, icon, label, tooltip, true).clicked()
         };
-        let state = match &job.state {
-            AgentJobState::Running => "Running",
-            AgentJobState::AwaitingInput { .. } => "Needs answer",
-            AgentJobState::Done { .. } => "Done",
-            AgentJobState::Paused { .. } => "Paused",
-            AgentJobState::Cancelled { .. } => "Cancelled",
-            AgentJobState::Failed { .. } => "Failed",
-        };
-        egui::Sides::new().shrink_left().truncate().show(
-            ui,
-            |ui| {
-                ui.add(egui::Label::new(egui::RichText::new(title).weak()).truncate());
-            },
-            |ui| {
-                let mut status = format!("Agent {state} · {} prompts", job.prompt_count);
-                if job.llm_duration_ms > 0 {
-                    status.push_str(" · ");
-                    status.push_str(&format_duration_ms(job.llm_duration_ms));
-                }
-                let response = controls::secondary_icon_button(
+
+        match &job.state {
+            AgentJobState::Done { .. } => {
+                if button(
                     ui,
-                    crate::icons::Icon::Document,
-                    &status,
-                    "Open model log",
-                    true,
-                );
-                if response.clicked() {
-                    actions.push(CodingAgentAction::OpenLog {
-                        job: Box::new(job.clone()),
-                        prompts: agent.prompts.clone(),
-                    });
+                    crate::icons::Icon::Close,
+                    "Discard",
+                    "Discard the agent worktree",
+                ) {
+                    actions.push(CodingAgentAction::Discard(job.id.clone()));
                 }
-            },
-        );
-        actions
-    }
-
-    /// Render the model log and pause/resume actions for an implementation
-    /// session's footer.
-    ///
-    /// Must be called from a right-to-left layout so the buttons line up with
-    /// the dialog's bottom-right edge.
-    pub(super) fn show_footer_agent_actions(&self, ui: &mut egui::Ui) -> Vec<CodingAgentAction> {
-        use crate::widgets::controls;
-        use git_centola_types::AgentJobState;
-
-        let mut actions = Vec::new();
-        let Some(agent) = &self.agent else {
-            return actions;
-        };
-
-        let actionable = |job: &&AgentJob| {
-            matches!(
-                job.state,
-                AgentJobState::Running
-                    | AgentJobState::AwaitingInput { .. }
-                    | AgentJobState::Paused { .. }
-            )
-        };
-        if let Some(job) = agent
-            .selected_job()
-            .filter(actionable)
-            .or_else(|| agent.jobs.iter().find(actionable))
-        {
-            let toggle = match job.state {
-                AgentJobState::Running | AgentJobState::AwaitingInput { .. } => Some((
-                    crate::icons::Icon::Pause,
-                    "Pause",
-                    "Pause agent",
-                    CodingAgentAction::Pause(job.id.clone()),
-                )),
-                AgentJobState::Paused { .. } => Some((
-                    crate::icons::Icon::Play,
-                    "Resume",
-                    "Resume agent",
-                    CodingAgentAction::Resume(job.id.clone()),
-                )),
-                _ => None,
-            };
-            if let Some((icon, label, tooltip, action)) = toggle {
-                let response = controls::secondary_icon_button(ui, icon, label, tooltip, true);
-                if response.clicked() {
-                    actions.push(action);
+                if button(
+                    ui,
+                    crate::icons::Icon::Branch,
+                    "Merge…",
+                    "Merge the agent result",
+                ) {
+                    actions.push(CodingAgentAction::Merge(job.id.clone()));
+                }
+            }
+            AgentJobState::Paused { .. } => {
+                if button(
+                    ui,
+                    crate::icons::Icon::Close,
+                    "Discard",
+                    "Discard the agent worktree",
+                ) {
+                    actions.push(CodingAgentAction::Discard(job.id.clone()));
+                }
+                if button(ui, crate::icons::Icon::Play, "Resume", "Resume agent") {
+                    actions.push(CodingAgentAction::Resume(job.id.clone()));
+                }
+            }
+            AgentJobState::Cancelled { .. } | AgentJobState::Failed { .. } => {
+                if button(
+                    ui,
+                    crate::icons::Icon::Close,
+                    "Discard",
+                    "Discard the agent worktree",
+                ) {
+                    actions.push(CodingAgentAction::Discard(job.id.clone()));
+                }
+            }
+            AgentJobState::Running | AgentJobState::AwaitingInput { .. } => {
+                if button(
+                    ui,
+                    crate::icons::Icon::Close,
+                    "Cancel",
+                    "Cancel the agent run",
+                ) {
+                    actions.push(CodingAgentAction::Cancel(job.id.clone()));
+                }
+                if button(ui, crate::icons::Icon::Pause, "Pause", "Pause agent") {
+                    actions.push(CodingAgentAction::Pause(job.id.clone()));
                 }
             }
         }

@@ -50,16 +50,28 @@ pub fn show_changes(
     height: f32,
     panel_id: &str,
 ) {
-    if changes.files.is_empty() {
+    show_file_changes(ui, &changes.files, selected_file, diff, height, panel_id);
+}
+
+/// Render a file list beside the selected file's diff. This is the shared
+/// layout used by review sessions and coding-agent sessions.
+pub fn show_file_changes(
+    ui: &mut egui::Ui,
+    files: &[ReviewFile],
+    selected_file: &mut usize,
+    diff: &mut DiffViewer,
+    height: f32,
+    panel_id: &str,
+) {
+    if files.is_empty() {
         ui.label("No changed files.");
         return;
     }
-    if *selected_file >= changes.files.len() {
-        *selected_file = changes.files.len() - 1;
+    if *selected_file >= files.len() {
+        *selected_file = files.len() - 1;
     }
     let mut clicked = None;
-    let counts: Vec<ChangeCounts> = changes
-        .files
+    let counts: Vec<ChangeCounts> = files
         .iter()
         .map(|file| {
             let (additions, deletions) = diff_line_counts(&file.diff);
@@ -87,12 +99,12 @@ pub fn show_changes(
         .min_size(120.0)
         .max_size(list_max)
         .show(ui, |ui| {
-            ui.strong(format!("Changes ({})", changes.files.len()));
+            ui.strong(format!("Changes ({})", files.len()));
             egui::ScrollArea::vertical()
                 .id_salt((panel_id, "review-files"))
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
-                    for (index, file) in changes.files.iter().enumerate() {
+                    for (index, file) in files.iter().enumerate() {
                         let status = if file.new_file {
                             "A"
                         } else if file.deleted_file {
@@ -129,7 +141,7 @@ pub fn show_changes(
         egui::vec2(diff_width, height),
         egui::Layout::top_down(egui::Align::Min),
         |ui| {
-            let file = &changes.files[*selected_file];
+            let file = &files[*selected_file];
             if file.binary == Some(true) {
                 ui.monospace(&file.new_path);
                 ui.weak("Binary file");
