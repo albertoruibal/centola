@@ -10,9 +10,13 @@ impl CentolaApp {
         let ai_available = settings.public().ai.is_configured();
         let ui_state_path = paths.state_dir().join("ui-state.json");
         let mut workspace = Workspace::load(&ui_state_path);
-        let agent_restore_state = workspace.take_agent_restore();
-        let agent_restore = agent_restore_state.sessions.into_iter().map(Some).collect();
-        let agent_restore_active = agent_restore_state.active;
+        let reviewer_restore_state = workspace.take_reviewer_restore();
+        let reviewer_restore = reviewer_restore_state
+            .sessions
+            .into_iter()
+            .map(Some)
+            .collect();
+        let reviewer_restore_active = reviewer_restore_state.active;
         theme::apply(&creation_context.egui_ctx, settings.ui.theme);
         store_layout(&creation_context.egui_ctx, diff_view);
         let diff_viewer = DiffViewer::with_layout(diff_view);
@@ -63,8 +67,8 @@ impl CentolaApp {
             pending: HashMap::new(),
             repo_dock_suspended: false,
             pending_persist: false,
-            agent_restore,
-            agent_restore_active,
+            reviewer_restore,
+            reviewer_restore_active,
         };
 
         if let Some(path) = host::initial_repository() {
@@ -111,27 +115,27 @@ impl CentolaApp {
     }
 
     /// Reload agent sessions for a repository that just became available.
-    pub(in crate::app) fn restore_agent_sessions_for_repo(
+    pub(in crate::app) fn restore_reviewer_sessions_for_repo(
         &mut self,
         repo: &git_centola_types::RepoInfo,
     ) {
-        for position in 0..self.agent_restore.len() {
-            let matches = self.agent_restore[position]
+        for position in 0..self.reviewer_restore.len() {
+            let matches = self.reviewer_restore[position]
                 .as_ref()
                 .is_some_and(|entry| same_path(&entry.repo_path, &repo.path));
             if !matches {
                 continue;
             }
-            let Some(entry) = self.agent_restore[position].take() else {
+            let Some(entry) = self.reviewer_restore[position].take() else {
                 continue;
             };
-            let active = self.agent_restore_active == Some(position);
+            let active = self.reviewer_restore_active == Some(position);
             self.send_with(
                 Command::LoadReviewSession {
                     repo: repo.id,
                     session_id: entry.session_id,
                 },
-                Some(PendingTarget::AgentRestore {
+                Some(PendingTarget::ReviewerRestore {
                     repo: repo.id,
                     position,
                     selected_file: entry.selected_file,

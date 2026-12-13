@@ -1,11 +1,11 @@
 //! Shared loop plumbing for agent jobs. Review-specific nudge/guard copy stays
-//! in `review_jobs.rs`; this module only holds the mechanics both loops share.
+//! in `agent/reviewer/`; this module only holds the mechanics both loops share.
 
 use std::collections::{HashSet, VecDeque};
 
 use serde_json::{Value, json};
 
-use crate::review_tools::{ChatMessage, ToolCall, messages_tokens, summarize_result};
+use crate::agent::tools::{ChatMessage, ToolCall, messages_tokens, summarize_result};
 
 /// How many times a tool-call round may repeat before it is treated as a loop.
 pub(crate) const MAX_REPEAT_ROUNDS: usize = 3;

@@ -320,7 +320,7 @@ impl CentolaApp {
                                 provider_id: None,
                                 rule: None,
                             },
-                            Some(PendingTarget::AgentNewSession { repo }),
+                            Some(PendingTarget::ReviewerNewSession { repo }),
                         );
                     }
                 }
@@ -375,7 +375,7 @@ impl CentolaApp {
                                 let repo = self.coder.sessions[index].repo;
                                 self.send_with(
                                     Command::MergeAgentResult { repo, job_id },
-                                    Some(PendingTarget::AgentWindowCoding { key }),
+                                    Some(PendingTarget::CoderWindow { key }),
                                 );
                             }
                         }

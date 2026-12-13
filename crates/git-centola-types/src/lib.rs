@@ -2,10 +2,15 @@ pub mod agent;
 pub mod commands;
 pub mod events;
 pub mod models;
-pub mod review;
 pub mod sessions;
 pub mod settings;
 
+pub use agent::reviewer::{
+    CompareMode, DiffRefs, ReviewChanges, ReviewComment, ReviewCommentStage, ReviewCommentStatus,
+    ReviewCommitInfo, ReviewCompareInfo, ReviewFile, ReviewJob, ReviewJobState, ReviewOutputKind,
+    ReviewOutputSegment, ReviewPostResult, ReviewPromptStep, ReviewRequest, ReviewSession,
+    ReviewSessionView, ReviewTraceStep,
+};
 pub use agent::{
     AgentAnswer, AgentJob, AgentJobState, AgentOption, AgentPromptStep, AgentQuestion,
     AgentTaskMode, AgentTodo, AgentTodoStatus, AgentTurn, AgentTurnRole,
@@ -18,12 +23,6 @@ pub use models::{
     OperationKind, RebaseAction, RebasePlan, RebasePlanItem, RebaseTodoItem, RefInfo, RefKind,
     RemoteInfo, RemoteStatus, RepoId, RepoInfo, RepoStatus, ResetMode, StashEntry, StatusEntry,
     StatusFile, SubmoduleInfo, SubmoduleState, WorktreeInfo,
-};
-pub use review::{
-    CompareMode, DiffRefs, ReviewChanges, ReviewComment, ReviewCommentStage, ReviewCommentStatus,
-    ReviewCommitInfo, ReviewCompareInfo, ReviewFile, ReviewJob, ReviewJobState, ReviewOutputKind,
-    ReviewOutputSegment, ReviewPostResult, ReviewPromptStep, ReviewRequest, ReviewSession,
-    ReviewSessionView, ReviewTraceStep,
 };
 pub use sessions::{SessionKind, SessionState, SessionSummary, StoredSession};
 pub use settings::{

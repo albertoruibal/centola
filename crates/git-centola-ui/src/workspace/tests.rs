@@ -383,7 +383,7 @@ fn ignores_missing_or_corrupt_state() {
 
 #[test]
 fn persists_open_agent_sessions_and_order() {
-    use crate::review::{PersistedAgentSession, ReviewPanelTab};
+    use crate::agent::{PersistedAgentSession, ReviewerPanelTab};
 
     let directory = tempfile::tempdir().expect("tempdir");
     let path = directory.path().join("ui-state.json");
@@ -396,14 +396,14 @@ fn persists_open_agent_sessions_and_order() {
                 repo_path: PathBuf::from("/tmp/one"),
                 session_id: "one".to_owned(),
                 selected_file: 2,
-                panel: ReviewPanelTab::Comments,
+                panel: ReviewerPanelTab::Comments,
                 show_hidden_comments: true,
             },
             PersistedAgentSession {
                 repo_path: PathBuf::from("/tmp/two"),
                 session_id: "two".to_owned(),
                 selected_file: 0,
-                panel: ReviewPanelTab::Diff,
+                panel: ReviewerPanelTab::Diff,
                 show_hidden_comments: false,
             },
         ],
@@ -411,15 +411,15 @@ fn persists_open_agent_sessions_and_order() {
     workspace.save(&path).expect("save");
 
     let mut loaded = Workspace::load(&path);
-    let agent = loaded.take_agent_restore();
+    let agent = loaded.take_reviewer_restore();
     assert_eq!(agent.active, Some(1));
     assert_eq!(agent.sessions.len(), 2);
     assert_eq!(agent.sessions[0].session_id, "one");
     assert_eq!(agent.sessions[0].selected_file, 2);
-    assert_eq!(agent.sessions[0].panel, ReviewPanelTab::Comments);
+    assert_eq!(agent.sessions[0].panel, ReviewerPanelTab::Comments);
     assert!(agent.sessions[0].show_hidden_comments);
     assert_eq!(agent.sessions[1].session_id, "two");
-    assert!(loaded.take_agent_restore().sessions.is_empty());
+    assert!(loaded.take_reviewer_restore().sessions.is_empty());
 }
 
 #[test]
@@ -430,27 +430,27 @@ fn loads_a_workspace_without_agent_state() {
 
     let mut loaded = Workspace::load(&path);
     assert!(loaded.tabs().is_empty());
-    assert!(loaded.take_agent_restore().sessions.is_empty());
+    assert!(loaded.take_reviewer_restore().sessions.is_empty());
 }
 
 #[test]
-fn persists_closed_agent_jobs_so_closed_tabs_stay_closed() {
+fn persists_closed_coder_jobs_so_closed_tabs_stay_closed() {
     let directory = tempfile::tempdir().expect("tempdir");
     let path = directory.path().join("ui-state.json");
     let mut workspace = Workspace::default();
-    workspace.close_agent_job("agent-2");
-    workspace.close_agent_job("agent-1");
+    workspace.close_coder_job("agent-2");
+    workspace.close_coder_job("agent-1");
     workspace.save(&path).expect("save");
 
     let mut loaded = Workspace::load(&path);
-    assert!(loaded.agent_job_closed("agent-1"));
-    assert!(loaded.agent_job_closed("agent-2"));
-    assert!(!loaded.agent_job_closed("agent-3"));
+    assert!(loaded.coder_job_closed("agent-1"));
+    assert!(loaded.coder_job_closed("agent-2"));
+    assert!(!loaded.coder_job_closed("agent-3"));
 
-    loaded.reopen_agent_job("agent-1");
+    loaded.reopen_coder_job("agent-1");
     loaded.save(&path).expect("save");
 
     let loaded = Workspace::load(&path);
-    assert!(!loaded.agent_job_closed("agent-1"));
-    assert!(loaded.agent_job_closed("agent-2"));
+    assert!(!loaded.coder_job_closed("agent-1"));
+    assert!(loaded.coder_job_closed("agent-2"));
 }

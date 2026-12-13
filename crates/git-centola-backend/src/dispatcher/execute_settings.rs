@@ -108,11 +108,11 @@ impl Backend {
             }
             Command::ListSessions { repo } => {
                 let info = self.registry.get(repo)?.clone();
-                let sessions = crate::sessions::list(&self.paths.sessions_dir(), &info.path);
+                let sessions = crate::agent::sessions::list(&self.paths.sessions_dir(), &info.path);
                 Ok(CommandResult::Sessions { sessions })
             }
             Command::ReadSession { repo, id } => {
-                let session = crate::sessions::read(&self.paths.sessions_dir(), &id);
+                let session = crate::agent::sessions::read(&self.paths.sessions_dir(), &id);
                 let session = match (session, repo) {
                     (Some(session), Some(repo)) => {
                         let info = self.registry.get(repo)?;
@@ -125,7 +125,7 @@ impl Backend {
             Command::SaveSession { repo, mut session } => {
                 let info = self.registry.get(repo)?.clone();
                 session.repo_path = info.path.clone();
-                crate::sessions::write(&self.paths.sessions_dir(), &session)?;
+                crate::agent::sessions::write(&self.paths.sessions_dir(), &session)?;
                 Ok(CommandResult::SessionSaved { id: session.id })
             }
             Command::DeleteSession { repo, id } => {
@@ -133,14 +133,14 @@ impl Backend {
                 let deleted = match repo {
                     Some(repo) => {
                         let info = self.registry.get(repo)?;
-                        match crate::sessions::read(&sessions_dir, &id) {
+                        match crate::agent::sessions::read(&sessions_dir, &id) {
                             Some(session) if session.repo_path == info.path => {
-                                crate::sessions::delete(&sessions_dir, &id)
+                                crate::agent::sessions::delete(&sessions_dir, &id)
                             }
                             _ => false,
                         }
                     }
-                    None => crate::sessions::delete(&sessions_dir, &id),
+                    None => crate::agent::sessions::delete(&sessions_dir, &id),
                 };
                 Ok(CommandResult::SessionDeleted { id, deleted })
             }

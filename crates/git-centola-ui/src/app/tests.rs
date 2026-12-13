@@ -86,8 +86,8 @@ fn app_with_workspace(workspace: Workspace) -> (CentolaApp, mpsc::Receiver<Comma
         pending: HashMap::new(),
         repo_dock_suspended: false,
         pending_persist: false,
-        agent_restore: Vec::new(),
-        agent_restore_active: None,
+        reviewer_restore: Vec::new(),
+        reviewer_restore_active: None,
     };
     (app, command_rx)
 }
@@ -1221,7 +1221,7 @@ fn closing_a_running_review_tab_pauses_its_review() {
 fn implementation_session_start_sends_start_agent_job() {
     let (mut app, mut commands) = app_with_workspace(Workspace::default());
     let repo = RepoId(7);
-    app.coder.add_agent_session(repo, None);
+    app.coder.add_coder_session(repo, None);
     let key = app.coder.sessions[0].id;
 
     app.handle_coder_response(
@@ -1229,7 +1229,7 @@ fn implementation_session_start_sends_start_agent_job() {
         AgentWindowResponse {
             coding_actions: vec![(
                 key,
-                CodingAgentAction::Start {
+                CoderAction::Start {
                     mode: git_centola_types::AgentTaskMode::Feature,
                     task: "build it".to_owned(),
                 },
@@ -1278,10 +1278,10 @@ fn fix_with_ai_launches_an_agent_session() {
         sample_job("rev-1"),
     ));
 
-    app.handle_agent_action(
+    app.handle_reviewer_action(
         &egui::Context::default(),
         0,
-        ReviewAction::FixWithAi { comment },
+        ReviewerAction::FixWithAi { comment },
     );
 
     let envelope = commands.try_recv().expect("start command");
@@ -1304,7 +1304,7 @@ fn fix_with_ai_launches_an_agent_session() {
     assert_eq!(app.coder.sessions.len(), 1);
     assert!(app.coder.open);
     let agent = app.coder.sessions[0]
-        .agent
+        .coder
         .as_ref()
         .expect("implementation session");
     assert_eq!(agent.mode, git_centola_types::AgentTaskMode::Fix);
@@ -1316,7 +1316,7 @@ fn fix_with_ai_launches_an_agent_session() {
 fn agent_results_route_to_coder_sessions() {
     let (mut app, _commands) = app_with_workspace(Workspace::default());
     let repo = RepoId(7);
-    app.coder.add_agent_session(repo, None);
+    app.coder.add_coder_session(repo, None);
     let key = app.coder.sessions[0].id;
     let job = sample_agent_job("agent-1", git_centola_types::AgentJobState::Running);
 
@@ -1326,14 +1326,14 @@ fn agent_results_route_to_coder_sessions() {
             result: git_centola_types::CommandResult::AgentStarted { job: job.clone() },
         },
         Some(PendingRequest {
-            target: Some(PendingTarget::AgentWindowCoding { key }),
+            target: Some(PendingTarget::CoderWindow { key }),
             repo: Some(repo),
             kind: CommandKind::StartAgentJob,
             label: None,
         }),
     );
 
-    let agent = app.coder.sessions[0].agent.as_ref().expect("agent state");
+    let agent = app.coder.sessions[0].coder.as_ref().expect("agent state");
     assert_eq!(agent.selected.as_deref(), Some("agent-1"));
     assert_eq!(agent.jobs, vec![job]);
 }
@@ -1342,7 +1342,7 @@ fn agent_results_route_to_coder_sessions() {
 fn agent_status_updates_an_open_model_log_with_function_calls() {
     let (mut app, _commands) = app_with_workspace(Workspace::default());
     let repo = RepoId(7);
-    let key = app.coder.add_agent_session(
+    let key = app.coder.add_coder_session(
         repo,
         Some(sample_agent_job(
             "agent-1",
@@ -1350,14 +1350,14 @@ fn agent_status_updates_an_open_model_log_with_function_calls() {
         )),
     );
     let started = app.coder.sessions[0]
-        .agent
+        .coder
         .as_ref()
         .expect("agent state")
         .jobs[0]
         .clone();
     app.dialogs
         .review_log
-        .start_agent_for_repo(repo, &started, Vec::new());
+        .start_coder_for_repo(repo, &started, Vec::new());
 
     let mut job = sample_agent_job("agent-1", git_centola_types::AgentJobState::Running);
     job.trace.push(git_centola_types::ReviewTraceStep {
@@ -1376,7 +1376,7 @@ fn agent_status_updates_an_open_model_log_with_function_calls() {
             result: git_centola_types::CommandResult::AgentStatus { job },
         },
         Some(PendingRequest {
-            target: Some(PendingTarget::AgentWindowCoding { key }),
+            target: Some(PendingTarget::CoderWindow { key }),
             repo: Some(repo),
             kind: CommandKind::AgentStatus,
             label: None,
@@ -1392,7 +1392,7 @@ fn agent_status_updates_an_open_model_log_with_function_calls() {
 fn polling_running_jobs_refreshes_agent_tool_traces_outside_the_active_tab() {
     let (mut app, mut commands) = app_with_workspace(Workspace::default());
     let repo = RepoId(7);
-    let key = app.coder.add_agent_session(
+    let key = app.coder.add_coder_session(
         repo,
         Some(sample_agent_job(
             "agent-1",
@@ -1421,7 +1421,7 @@ fn polling_running_jobs_refreshes_agent_tool_traces_outside_the_active_tab() {
             .and_then(|pending| pending.target.as_ref());
         assert!(matches!(
             target,
-            Some(PendingTarget::AgentWindowCoding { key: target_key }) if *target_key == key
+            Some(PendingTarget::CoderWindow { key: target_key }) if *target_key == key
         ));
     }
     assert!(
@@ -1434,7 +1434,7 @@ fn polling_running_jobs_refreshes_agent_tool_traces_outside_the_active_tab() {
 fn agent_session_list_splits_into_one_tab_per_job() {
     let (mut app, _commands) = app_with_workspace(Workspace::default());
     let repo = RepoId(7);
-    let draft = app.coder.add_agent_session(repo, None);
+    let draft = app.coder.add_coder_session(repo, None);
     let jobs = vec![
         sample_agent_job("agent-1", git_centola_types::AgentJobState::Running),
         sample_agent_job(
@@ -1454,7 +1454,7 @@ fn agent_session_list_splits_into_one_tab_per_job() {
             },
         },
         Some(PendingRequest {
-            target: Some(PendingTarget::AgentWindowCoding { key: draft }),
+            target: Some(PendingTarget::CoderWindow { key: draft }),
             repo: Some(repo),
             kind: CommandKind::ListAgentSessions,
             label: None,
@@ -1465,7 +1465,7 @@ fn agent_session_list_splits_into_one_tab_per_job() {
     assert_eq!(app.coder.session_order().len(), 2);
     assert_eq!(app.coder.index_of_key(draft), Some(0));
     for (session, job) in app.coder.sessions.iter().zip(&jobs) {
-        let agent = session.agent.as_ref().expect("agent state");
+        let agent = session.coder.as_ref().expect("agent state");
         assert_eq!(agent.jobs, vec![job.clone()]);
     }
 }
@@ -1491,7 +1491,7 @@ fn auto_loaded_agent_jobs_become_tabs() {
             result: git_centola_types::CommandResult::AgentSessions { sessions: jobs },
         },
         Some(PendingRequest {
-            target: Some(PendingTarget::AgentCodingList { repo }),
+            target: Some(PendingTarget::CoderJobList { repo }),
             repo: Some(repo),
             kind: CommandKind::ListAgentSessions,
             label: None,
@@ -1503,10 +1503,10 @@ fn auto_loaded_agent_jobs_become_tabs() {
 }
 
 #[test]
-fn closed_agent_jobs_stay_closed_when_the_job_list_reloads() {
+fn closed_coder_jobs_stay_closed_when_the_job_list_reloads() {
     let (mut app, _commands) = app_with_workspace(Workspace::default());
     let repo = RepoId(7);
-    let key = app.coder.add_agent_session(
+    let key = app.coder.add_coder_session(
         repo,
         Some(sample_agent_job(
             "agent-1",
@@ -1536,7 +1536,7 @@ fn closed_agent_jobs_stay_closed_when_the_job_list_reloads() {
             result: git_centola_types::CommandResult::AgentSessions { sessions: jobs },
         },
         Some(PendingRequest {
-            target: Some(PendingTarget::AgentCodingList { repo }),
+            target: Some(PendingTarget::CoderJobList { repo }),
             repo: Some(repo),
             kind: CommandKind::ListAgentSessions,
             label: None,
@@ -1544,7 +1544,7 @@ fn closed_agent_jobs_stay_closed_when_the_job_list_reloads() {
     );
 
     assert_eq!(app.coder.sessions.len(), 1);
-    let agent = app.coder.sessions[0].agent.as_ref().expect("agent state");
+    let agent = app.coder.sessions[0].coder.as_ref().expect("agent state");
     assert_eq!(agent.jobs[0].id, "agent-2");
 }
 
@@ -1552,7 +1552,7 @@ fn closed_agent_jobs_stay_closed_when_the_job_list_reloads() {
 fn discarding_an_agent_job_closes_its_tab() {
     let (mut app, _commands) = app_with_workspace(Workspace::default());
     let repo = RepoId(7);
-    let key = app.coder.add_agent_session(
+    let key = app.coder.add_coder_session(
         repo,
         Some(sample_agent_job(
             "agent-1",
@@ -1569,7 +1569,7 @@ fn discarding_an_agent_job_closes_its_tab() {
             result: git_centola_types::CommandResult::AgentDiscarded { discarded: true },
         },
         Some(PendingRequest {
-            target: Some(PendingTarget::AgentWindowCoding { key }),
+            target: Some(PendingTarget::CoderWindow { key }),
             repo: Some(repo),
             kind: CommandKind::DiscardAgent,
             label: None,
@@ -1583,9 +1583,9 @@ fn discarding_an_agent_job_closes_its_tab() {
 fn closing_a_running_implementation_tab_pauses_its_job() {
     let (mut app, mut commands) = app_with_workspace(Workspace::default());
     let repo = RepoId(7);
-    app.coder.add_agent_session(repo, None);
+    app.coder.add_coder_session(repo, None);
     let job = sample_agent_job("agent-1", git_centola_types::AgentJobState::Running);
-    if let Some(agent) = app.coder.sessions[0].agent.as_mut() {
+    if let Some(agent) = app.coder.sessions[0].coder.as_mut() {
         agent.jobs = vec![job];
         agent.selected = Some("agent-1".to_owned());
     }
@@ -1637,12 +1637,12 @@ fn coder_session_list_fills_the_restore_dialog() {
 
     let summary = git_centola_types::SessionSummary {
         id: job.id.clone(),
-        kind: git_centola_types::SessionKind::Agent,
+        kind: git_centola_types::SessionKind::Coder,
         title: job.summary.clone().unwrap_or_else(|| job.id.clone()),
         state: git_centola_types::SessionState::Done,
         updated_at: 1,
         review: None,
-        agent: Some(job.clone()),
+        coder: Some(job.clone()),
     };
     app.route_review_event(
         &Event::CommandCompleted {
@@ -1695,11 +1695,11 @@ fn restored_agent_sessions_keep_their_order_and_do_not_open_the_window() {
         job: sample_job(id),
     };
     let restore_target = |position: usize, active: bool| PendingRequest {
-        target: Some(PendingTarget::AgentRestore {
+        target: Some(PendingTarget::ReviewerRestore {
             repo: repo.id,
             position,
             selected_file: 0,
-            panel: ReviewPanelTab::Diff,
+            panel: ReviewerPanelTab::Diff,
             show_hidden_comments: false,
             active,
         }),
@@ -1707,23 +1707,23 @@ fn restored_agent_sessions_keep_their_order_and_do_not_open_the_window() {
         kind: CommandKind::LoadReviewSession,
         label: None,
     };
-    app.agent_restore = vec![
+    app.reviewer_restore = vec![
         Some(PersistedAgentSession {
             repo_path: repo.path.clone(),
             session_id: "second".to_owned(),
             selected_file: 0,
-            panel: ReviewPanelTab::Diff,
+            panel: ReviewerPanelTab::Diff,
             show_hidden_comments: false,
         }),
         Some(PersistedAgentSession {
             repo_path: repo.path.clone(),
             session_id: "first".to_owned(),
             selected_file: 0,
-            panel: ReviewPanelTab::Diff,
+            panel: ReviewerPanelTab::Diff,
             show_hidden_comments: false,
         }),
     ];
-    app.agent_restore_active = Some(1);
+    app.reviewer_restore_active = Some(1);
 
     for (id, position, active) in [("second", 1, false), ("first", 0, true)] {
         app.route_review_event(

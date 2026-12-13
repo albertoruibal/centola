@@ -9,20 +9,20 @@ use git_centola_types::{
     ReviewJob, ReviewJobState, ReviewOutputKind, ReviewOutputSegment, ReviewPromptStep,
     ReviewRequest, ReviewSession, ReviewTraceStep, StatusEntry, StatusFile,
 };
-use git_centola_ui::coding_agent::{CodingAgentAction, CodingAgentState};
+use git_centola_ui::agent::coder::{CoderAction, CoderState};
+use git_centola_ui::agent::{MergeRequestAction, MergeRequestsState};
 use git_centola_ui::dialogs::review_step::{ReviewStepContent, ReviewStepDialog};
 use git_centola_ui::dialogs::{
     AboutDialog, CommitDialog, CompareDialog, ConfirmDialog, ConfirmIntent, ConflictDialog,
     DialogAction, DiffDialog, NameDialog, NameMode, ReviewLogDialog, SettingsDialog,
 };
-use git_centola_ui::review::{MergeRequestAction, MergeRequestsState};
 use git_centola_ui::toasts::{ToastKind, Toasts};
 use serde_json::{Value, json};
 
 #[path = "key_screens/about_confirm.rs"]
 mod about_confirm;
-#[path = "key_screens/coding_agent.rs"]
-mod coding_agent;
+#[path = "key_screens/coder.rs"]
+mod coder;
 #[path = "key_screens/commit.rs"]
 mod commit;
 #[path = "key_screens/common.rs"]

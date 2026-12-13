@@ -1,8 +1,5 @@
 pub mod activity;
-pub mod agent_docker;
-pub mod agent_jobs;
-pub mod agent_tools;
-pub mod agent_workspace;
+pub mod agent;
 pub mod ai;
 pub mod config;
 pub mod conflict_fix;
@@ -13,15 +10,9 @@ pub mod exec;
 pub mod forge;
 pub mod forge_client;
 mod http;
-pub(crate) mod model_log;
 pub mod paths;
 pub mod registry;
 pub mod repo;
-pub mod review_comments;
-pub mod review_jobs;
-pub mod review_target;
-pub mod review_tools;
-pub mod sessions;
 pub mod watch;
 
 pub use activity::{ActivityGuard, ActivityTracker};

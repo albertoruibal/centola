@@ -47,7 +47,7 @@ fn settings_toggle_hides_ai_tabs_and_disables_ai() {
     harness.run();
 
     assert!(harness.query_by_label("AI providers").is_none());
-    assert!(harness.query_by_label("AI review rules").is_none());
+    assert!(harness.query_by_label("AI reviewer").is_none());
     assert!(harness.query_by_label("AI commit").is_none());
 
     harness.get_by_label("Save").click();
@@ -88,7 +88,7 @@ fn settings_dialog_keeps_its_footer_at_the_bottom_right_across_tabs() {
         "Theme",
         "Git hosting",
         "AI providers",
-        "AI review rules",
+        "AI reviewer",
         "AI commit",
     ] {
         harness.get_by_label(tab).click();

@@ -1,0 +1,115 @@
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use tokio::sync::oneshot;
+use tokio_util::sync::CancellationToken;
+
+use git_centola_types::{
+    AgentAnswer, AgentJob, AgentJobState, AgentPromptStep, AgentQuestion, AgentTaskMode, AgentTodo,
+    AgentTurn, AgentTurnRole, ReviewOutputKind, ReviewOutputSegment, ReviewTraceStep,
+    StoredSession,
+};
+
+use crate::agent::coder::tools::{
+    AgentToolContext, AgentToolOutcome, AskUserRequest, tool_definitions,
+};
+use crate::agent::docker::DockerSandbox;
+use crate::agent::sessions;
+use crate::agent::tools::{ChatMessage, estimate_tokens, summarize_result, truncate_head_tail};
+use crate::agent::workspace::AgentWorkspace;
+use crate::ai::{ChatError, chat_completion};
+use crate::config::StoredProvider;
+use crate::engine::loop_utils::{
+    MAX_REPEAT_PERIOD, MAX_REPEAT_ROUNDS, MAX_SIGNATURE_OCCURRENCES, call_key, prune_messages,
+    repeats_cycle, round_signature, signature_occurrences, to_wire,
+};
+use crate::error::BackendError;
+
+const CHECKPOINT_VERSION: u32 = 1;
+const DIFF_PREVIEW_CHARS: usize = 4_000;
+const ROUND_LIMIT_NUDGE: &str = "The run reached its round or time limit. Exploration is over: only finish is executable now. Call finish with a summary of what changed, which checks ran, and any remaining risk.";
+const TEXT_NUDGE: &str =
+    "Continue by calling a tool (or finish when the task is complete). Do not answer in prose.";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentLimits {
+    pub max_rounds: u32,
+    pub max_llm_ms: u64,
+    pub max_capped_rounds: u32,
+    pub max_empty_searches: u32,
+    pub max_typo_reads: u32,
+    pub max_questions: u32,
+}
+
+impl Default for AgentLimits {
+    fn default() -> Self {
+        Self {
+            max_rounds: 40,
+            max_llm_ms: 15 * 60 * 1000,
+            max_capped_rounds: 3,
+            max_empty_searches: 8,
+            max_typo_reads: 4,
+            max_questions: 12,
+        }
+    }
+}
+
+/// Everything frozen at job start (settings changes mid-run must not mutate an
+/// in-flight run).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentRunConfig {
+    pub job_id: String,
+    pub repo: PathBuf,
+    pub base_ref: String,
+    pub mode: AgentTaskMode,
+    pub task: String,
+    pub worktree_root: Option<PathBuf>,
+    pub docker_image: String,
+    pub network_allowed: bool,
+    pub mount_git: bool,
+    pub use_docker: bool,
+    pub exec_timeout_ms: u64,
+    pub tool_result_chars: usize,
+    pub test_command: Option<String>,
+    pub question_timeout_ms: u64,
+    pub provider_id: Option<String>,
+    pub limits: AgentLimits,
+}
+
+impl AgentRunConfig {
+    fn worktree_git_dir(&self) -> PathBuf {
+        self.repo.join(".git")
+    }
+}
+
+pub struct AgentDeps {
+    pub config: AgentRunConfig,
+    pub provider: StoredProvider,
+    pub api_key: String,
+    pub workspace: AgentWorkspace,
+    pub sandbox: Option<DockerSandbox>,
+    pub checkpoint: Option<AgentCheckpoint>,
+    pub handle: Arc<AgentHandle>,
+}
+
+mod checkpoint;
+mod handle;
+mod loop_helpers;
+mod manager;
+mod run;
+#[cfg(test)]
+mod tests;
+mod tools;
+
+pub use manager::AgentManager;
+
+use checkpoint::*;
+use handle::*;
+use loop_helpers::*;
+use run::*;

@@ -52,7 +52,7 @@ impl CentolaApp {
             {
                 if workspace_repo {
                     self.workspace.attach_repo(repo);
-                    self.restore_agent_sessions_for_repo(repo);
+                    self.restore_reviewer_sessions_for_repo(repo);
                 } else {
                     opened = Some(repo.clone());
                 }
@@ -130,7 +130,7 @@ impl CentolaApp {
         if let Some(repo) = opened {
             self.stash_active_history();
             let index = self.workspace.open_repo(repo.clone());
-            self.restore_agent_sessions_for_repo(&repo);
+            self.restore_reviewer_sessions_for_repo(&repo);
             self.workspace.set_active(index);
             let selection = self.workspace.tabs()[index].selection.clone();
             self.state.clear_repo_data();
@@ -171,12 +171,12 @@ impl CentolaApp {
         }
     }
 
-    pub(in crate::app) fn route_to_agent_session(
+    pub(in crate::app) fn route_to_reviewer_session(
         &mut self,
         target: Option<&PendingTarget>,
         result: &git_centola_types::CommandResult,
     ) -> bool {
-        if let Some(PendingTarget::AgentSession { session_id }) = target
+        if let Some(PendingTarget::ReviewerSession { session_id }) = target
             && let Some(index) = self.reviewer.session_index(session_id)
         {
             self.reviewer.sessions[index].handle_result(result);
@@ -201,12 +201,12 @@ impl CentolaApp {
                     tab.merge_requests.status = message.to_owned();
                 }
             }
-            PendingTarget::AgentStart { .. } | PendingTarget::AgentNewSession { .. } => {
+            PendingTarget::ReviewerStart { .. } | PendingTarget::ReviewerNewSession { .. } => {
                 self.reviewer.open = true;
             }
-            PendingTarget::AgentWindowCoding { key } => {
+            PendingTarget::CoderWindow { key } => {
                 if let Some(index) = self.coder.index_of_key(key)
-                    && let Some(agent) = self.coder.sessions[index].agent.as_mut()
+                    && let Some(agent) = self.coder.sessions[index].coder.as_mut()
                 {
                     agent.status = message.to_owned();
                     agent.starting = false;
@@ -215,7 +215,7 @@ impl CentolaApp {
             PendingTarget::SavedSessions { kind, .. } => {
                 self.window_mut(kind).saved_status = message.to_owned();
             }
-            PendingTarget::AgentSession { session_id } => {
+            PendingTarget::ReviewerSession { session_id } => {
                 if let Some(index) = self.reviewer.session_index(&session_id) {
                     self.reviewer.sessions[index].status = message.to_owned();
                 }
@@ -237,7 +237,7 @@ impl CentolaApp {
             }
             R::AgentLog { prompt } => {
                 let job_id = self.coder.sessions[index]
-                    .agent
+                    .coder
                     .as_ref()
                     .and_then(|agent| agent.selected_job())
                     .map(|job| job.id.clone());
@@ -266,19 +266,19 @@ impl CentolaApp {
         if let R::AgentSessions { sessions } = result {
             let sessions: Vec<_> = sessions
                 .iter()
-                .filter(|job| !self.workspace.agent_job_closed(&job.id))
+                .filter(|job| !self.workspace.coder_job_closed(&job.id))
                 .cloned()
                 .collect();
             match target.as_ref() {
-                Some(PendingTarget::AgentCodingList { repo }) => {
-                    let _ = self.coder.sync_agent_jobs(*repo, &sessions, None);
+                Some(PendingTarget::CoderJobList { repo }) => {
+                    let _ = self.coder.sync_coder_jobs(*repo, &sessions, None);
                     return;
                 }
-                Some(PendingTarget::AgentWindowCoding { key }) => {
+                Some(PendingTarget::CoderWindow { key }) => {
                     if let Some(index) = self.coder.index_of_key(*key) {
                         let repo = self.coder.sessions[index].repo;
-                        let _ = self.coder.sync_agent_jobs(repo, &sessions, Some(*key));
-                        if let Some(agent) = self.coder.sessions[index].agent.as_mut() {
+                        let _ = self.coder.sync_coder_jobs(repo, &sessions, Some(*key));
+                        if let Some(agent) = self.coder.sessions[index].coder.as_mut() {
                             agent.loaded = true;
                         }
                     }
@@ -288,12 +288,12 @@ impl CentolaApp {
             }
         }
 
-        if let Some(PendingTarget::AgentWindowCoding { key }) = target.as_ref()
+        if let Some(PendingTarget::CoderWindow { key }) = target.as_ref()
             && let Some(index) = self.coder.index_of_key(*key)
         {
             let close = matches!(result, R::AgentDiscarded { .. } | R::AgentMerged { .. });
             let applied = self.coder.sessions[index]
-                .agent
+                .coder
                 .as_mut()
                 .is_some_and(|agent| agent.apply_result(result));
             if applied {
@@ -314,7 +314,7 @@ impl CentolaApp {
 
         match result {
             R::ReviewStarted { job } => {
-                if let Some(PendingTarget::AgentStart { repo, changes }) = target.as_ref() {
+                if let Some(PendingTarget::ReviewerStart { repo, changes }) = target.as_ref() {
                     let mut session = AgentSession::with_job(*repo, *changes.clone(), job.clone());
                     if let Some(path) = self.repo_path_for(*repo) {
                         session.repo_path = path;
@@ -324,7 +324,7 @@ impl CentolaApp {
                 }
             }
             R::ReviewStartedWithChanges { job, changes } => {
-                if let Some(PendingTarget::AgentNewSession { repo }) = target.as_ref() {
+                if let Some(PendingTarget::ReviewerNewSession { repo }) = target.as_ref() {
                     let mut session = AgentSession::with_job(*repo, changes.clone(), job.clone());
                     if let Some(path) = self.repo_path_for(*repo) {
                         session.repo_path = path;
@@ -334,7 +334,7 @@ impl CentolaApp {
                 }
             }
             R::ReviewSessionLoaded { view } => match target.as_ref() {
-                Some(PendingTarget::AgentNewSession { repo }) => {
+                Some(PendingTarget::ReviewerNewSession { repo }) => {
                     let mut session = AgentSession::from_view(*repo, view.clone());
                     if let Some(path) = self.repo_path_for(*repo) {
                         session.repo_path = path;
@@ -350,7 +350,7 @@ impl CentolaApp {
                     }
                     self.persist_workspace();
                 }
-                Some(PendingTarget::AgentRestore {
+                Some(PendingTarget::ReviewerRestore {
                     repo,
                     position,
                     selected_file,
@@ -435,7 +435,7 @@ impl CentolaApp {
                                 provider_id: None,
                                 rule: None,
                             },
-                            Some(PendingTarget::AgentStart {
+                            Some(PendingTarget::ReviewerStart {
                                 repo,
                                 changes: Box::new(changes.clone()),
                             }),
@@ -457,7 +457,7 @@ impl CentolaApp {
             | R::ReviewSessionSaved { .. }
             | R::ReviewPosted { .. }
             | R::ReviewBranchCheckedOut { .. } => {
-                if !self.route_to_agent_session(target.as_ref(), result)
+                if !self.route_to_reviewer_session(target.as_ref(), result)
                     && let Some(PendingTarget::MergeRequests { tab }) = target.as_ref()
                     && let Some(tab) = self.workspace.tabs_mut().get_mut(*tab)
                 {
@@ -465,7 +465,7 @@ impl CentolaApp {
                 }
             }
             R::ReviewApproved => {
-                if !self.route_to_agent_session(target.as_ref(), result)
+                if !self.route_to_reviewer_session(target.as_ref(), result)
                     && let Some(PendingTarget::MergeRequests { tab }) = target.as_ref()
                 {
                     let repo = self
@@ -489,7 +489,7 @@ impl CentolaApp {
         }
     }
 
-    pub(in crate::app) fn poll_review_jobs(&mut self, ui: &egui::Ui) {
+    pub(in crate::app) fn poll_reviewer_jobs(&mut self, ui: &egui::Ui) {
         let now = ui.input(|input| input.time);
         if now - self.last_review_poll < 1.0 {
             return;
@@ -519,7 +519,7 @@ impl CentolaApp {
                     repo,
                     job_id: job_id.clone(),
                 },
-                Some(PendingTarget::AgentSession { session_id: job_id }),
+                Some(PendingTarget::ReviewerSession { session_id: job_id }),
             );
         }
         let agent_polls: Vec<(RepoId, AgentKey, String)> = self
@@ -527,14 +527,14 @@ impl CentolaApp {
             .sessions
             .iter()
             .filter_map(|session| {
-                let job_id = session.agent.as_ref()?.running_job_id()?;
+                let job_id = session.coder.as_ref()?.running_job_id()?;
                 Some((session.repo, session.id, job_id.to_owned()))
             })
             .collect();
         for (repo, key, job_id) in agent_polls {
             self.send_with(
                 Command::AgentStatus { repo, job_id },
-                Some(PendingTarget::AgentWindowCoding { key }),
+                Some(PendingTarget::CoderWindow { key }),
             );
         }
     }

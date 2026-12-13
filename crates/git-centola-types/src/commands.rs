@@ -2,9 +2,9 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use crate::agent::reviewer::{DiffRefs, ReviewChanges, ReviewComment};
 use crate::agent::{AgentAnswer, AgentTaskMode};
 use crate::models::{ConflictFixKind, ConflictResolution, RebaseTodoItem, RepoId, ResetMode};
-use crate::review::{DiffRefs, ReviewChanges, ReviewComment};
 use crate::sessions::StoredSession;
 use crate::settings::{ForgeKind, ReviewRule, SettingsPatch};
 mod command;

@@ -8,8 +8,8 @@ use egui_dock::{DockState, NodeIndex};
 use git_centola_types::{Commit, OperationKind, RepoInfo, RepoStatus, StashEntry};
 use serde::{Deserialize, Serialize};
 
+use crate::agent::{MergeRequestsState, PersistedAgentWindow};
 use crate::icons::Icon;
-use crate::review::{MergeRequestsState, PersistedAgentWindow};
 use crate::theme;
 use crate::widgets::commit_graph::GraphLayout;
 use crate::widgets::terminal::TerminalSession;
@@ -198,7 +198,7 @@ pub struct Workspace {
     agent: PersistedAgentWindow,
     /// Coder agent jobs whose tabs the user closed, so reopening a repository
     /// or restarting the app does not bring them back.
-    closed_agent_jobs: HashSet<String>,
+    closed_coder_jobs: HashSet<String>,
 }
 
 impl Default for Workspace {
@@ -209,7 +209,7 @@ impl Default for Workspace {
             repo_dock: DockState::new(Vec::new()),
             next_tab_id: 0,
             agent: PersistedAgentWindow::default(),
-            closed_agent_jobs: HashSet::new(),
+            closed_coder_jobs: HashSet::new(),
         }
     }
 }
@@ -224,8 +224,8 @@ struct PersistedWorkspace {
     tabs: Vec<PersistedTab>,
     #[serde(default)]
     agent: PersistedAgentWindow,
-    #[serde(default)]
-    closed_agent_jobs: Vec<String>,
+    #[serde(default, rename = "closed_agent_jobs", alias = "closed_coder_jobs")]
+    closed_coder_jobs: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize)]

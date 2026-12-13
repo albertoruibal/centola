@@ -321,9 +321,9 @@ fn sample_commands() -> Vec<Command> {
         },
         Command::EnsureReviewRefs {
             repo: RepoId(1),
-            changes: Box::new(crate::review::ReviewChanges {
+            changes: Box::new(crate::agent::reviewer::ReviewChanges {
                 forge: crate::settings::ForgeKind::GitLab,
-                mr: crate::review::ReviewRequest {
+                mr: crate::agent::reviewer::ReviewRequest {
                     iid: 1,
                     title: String::new(),
                     author: String::new(),
@@ -338,7 +338,7 @@ fn sample_commands() -> Vec<Command> {
                     approvals_required: 0,
                 },
                 files: Vec::new(),
-                diff_refs: crate::review::DiffRefs {
+                diff_refs: crate::agent::reviewer::DiffRefs {
                     base_sha: String::new(),
                     head_sha: String::new(),
                     start_sha: String::new(),
@@ -431,7 +431,7 @@ fn sample_commands() -> Vec<Command> {
             repo: RepoId(1),
             iid: 1,
             comments: Vec::new(),
-            diff_refs: crate::review::DiffRefs {
+            diff_refs: crate::agent::reviewer::DiffRefs {
                 base_sha: String::new(),
                 head_sha: String::new(),
                 start_sha: String::new(),
@@ -516,10 +516,10 @@ fn sample_commands() -> Vec<Command> {
     ]
 }
 
-fn sample_review_changes() -> crate::review::ReviewChanges {
-    crate::review::ReviewChanges {
+fn sample_review_changes() -> crate::agent::reviewer::ReviewChanges {
+    crate::agent::reviewer::ReviewChanges {
         forge: crate::settings::ForgeKind::GitLab,
-        mr: crate::review::ReviewRequest {
+        mr: crate::agent::reviewer::ReviewRequest {
             iid: 1,
             title: String::new(),
             author: String::new(),
@@ -534,7 +534,7 @@ fn sample_review_changes() -> crate::review::ReviewChanges {
             approvals_required: 0,
         },
         files: Vec::new(),
-        diff_refs: crate::review::DiffRefs {
+        diff_refs: crate::agent::reviewer::DiffRefs {
             base_sha: String::new(),
             head_sha: String::new(),
             start_sha: String::new(),

@@ -1,0 +1,944 @@
+use std::fs;
+
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpListener;
+use tokio::time::timeout;
+
+use super::*;
+
+struct Fixture {
+    _repo: tempfile::TempDir,
+    _parent: tempfile::TempDir,
+    _sessions: tempfile::TempDir,
+    workspace: AgentWorkspace,
+    handle: Arc<AgentHandle>,
+}
+
+fn tool_response(calls: Vec<(&str, Value)>) -> Value {
+    let calls: Vec<Value> = calls
+        .into_iter()
+        .enumerate()
+        .map(|(index, (name, args))| {
+            json!({
+                "id": format!("call_{index}"),
+                "type": "function",
+                "function": { "name": name, "arguments": args.to_string() }
+            })
+        })
+        .collect();
+    json!({
+        "choices": [{
+            "message": { "content": "", "tool_calls": calls },
+            "finish_reason": "tool_calls"
+        }],
+        "usage": { "prompt_tokens": 10, "completion_tokens": 5 }
+    })
+}
+
+fn finish_response(summary: &str) -> Value {
+    tool_response(vec![("finish", json!({ "summary": summary }))])
+}
+
+fn finish_response_with_content(summary: &str, content: &str) -> Value {
+    let mut response = finish_response(summary);
+    response["choices"][0]["message"]["content"] = json!(content);
+    response
+}
+
+async fn scripted_server(responses: Vec<Value>) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let address = listener.local_addr().expect("addr");
+    tokio::spawn(async move {
+        let mut index = 0usize;
+        loop {
+            let Ok((mut socket, _)) = listener.accept().await else {
+                break;
+            };
+            let mut buffer = vec![0u8; 65536];
+            let _ = socket.read(&mut buffer).await;
+            let body = responses
+                .get(index)
+                .or_else(|| responses.last())
+                .cloned()
+                .unwrap_or_else(|| finish_response("done"))
+                .to_string();
+            index += 1;
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = socket.write_all(response.as_bytes()).await;
+        }
+    });
+    format!("http://{address}")
+}
+
+async fn git(repo: &std::path::Path, args: &[&str]) {
+    let cancel = CancellationToken::new();
+    let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
+    crate::exec::run_git_checked(repo, &args, &cancel)
+        .await
+        .expect("git command");
+}
+
+async fn setup(
+    responses: Vec<Value>,
+    task: &str,
+    mode: AgentTaskMode,
+    limits: AgentLimits,
+) -> (Fixture, tokio::task::JoinHandle<AgentJobState>) {
+    let repo = tempfile::tempdir().expect("repo");
+    git(repo.path(), &["init", "-q"]).await;
+    git(repo.path(), &["config", "user.email", "test@example.com"]).await;
+    git(repo.path(), &["config", "user.name", "Test"]).await;
+    fs::write(repo.path().join("tracked.txt"), "tracked\n").expect("fixture");
+    git(repo.path(), &["add", "-A"]).await;
+    git(repo.path(), &["commit", "-qm", "init"]).await;
+
+    let parent = tempfile::tempdir().expect("parent");
+    let workspace = AgentWorkspace::provision(repo.path(), "HEAD", "job", Some(parent.path()))
+        .await
+        .expect("workspace");
+
+    let base_url = scripted_server(responses).await;
+    let provider = StoredProvider {
+        base_url,
+        model: "test".to_owned(),
+        context_window: 65_536,
+        max_tokens: 1024,
+        tool_result_chars: 4096,
+        ..StoredProvider::default()
+    };
+    let config = AgentRunConfig {
+        job_id: "job".to_owned(),
+        repo: repo.path().to_path_buf(),
+        base_ref: "HEAD".to_owned(),
+        mode,
+        task: task.to_owned(),
+        worktree_root: Some(parent.path().to_path_buf()),
+        docker_image: String::new(),
+        network_allowed: false,
+        mount_git: false,
+        use_docker: false,
+        exec_timeout_ms: 5_000,
+        tool_result_chars: 4096,
+        test_command: None,
+        question_timeout_ms: 0,
+        provider_id: None,
+        limits,
+    };
+    let sessions = tempfile::tempdir().expect("sessions");
+    let job = AgentJob {
+        id: config.job_id.clone(),
+        title: String::new(),
+        mode,
+        state: AgentJobState::Running,
+        todos: Vec::new(),
+        commits: Vec::new(),
+        resumable: false,
+        prompt_count: 0,
+        history_count: 0,
+        llm_duration_ms: 0,
+        trace: Vec::new(),
+        summary: None,
+        diff_bytes: 0,
+        diff_preview: String::new(),
+        error: None,
+    };
+    let handle = Arc::new(AgentHandle::new(
+        job,
+        config.clone(),
+        workspace.clone(),
+        sessions.path().to_path_buf(),
+    ));
+    let deps = AgentDeps {
+        config: config.clone(),
+        provider: provider.clone(),
+        api_key: String::new(),
+        workspace: workspace.clone(),
+        sandbox: None,
+        checkpoint: None,
+        handle: handle.clone(),
+    };
+    let task = tokio::spawn(run_agent_job(deps));
+    (
+        Fixture {
+            _repo: repo,
+            _parent: parent,
+            _sessions: sessions,
+            workspace,
+            handle,
+        },
+        task,
+    )
+}
+
+async fn wait_done(task: tokio::task::JoinHandle<AgentJobState>) -> AgentJobState {
+    timeout(Duration::from_secs(10), task)
+        .await
+        .expect("agent job timed out")
+        .expect("agent task panicked")
+}
+
+#[tokio::test]
+async fn writes_edit_and_finishes() {
+    let responses = vec![
+        tool_response(vec![(
+            "write_file",
+            json!({ "path": "src/a.rs", "content": "fn a() {}\n" }),
+        )]),
+        tool_response(vec![(
+            "edit_file",
+            json!({ "path": "src/a.rs", "old_string": "fn a", "new_string": "fn b" }),
+        )]),
+        tool_response(vec![("scratch_commit", json!({ "message": "edit" }))]),
+        finish_response("implemented"),
+    ];
+    let (fixture, task) = setup(
+        responses,
+        "add src/a.rs",
+        AgentTaskMode::Fix,
+        AgentLimits::default(),
+    )
+    .await;
+
+    let state = wait_done(task).await;
+    assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
+    assert_eq!(fixture.handle.status().commits.len(), 1);
+    let diff = fixture.workspace.diff().await.expect("diff");
+    assert!(diff.contains("src/a.rs"));
+    assert!(diff.contains("fn b"));
+    let status = fixture.handle.status();
+    assert!(status.diff_bytes > 0);
+    assert!(status.diff_preview.contains("src/a.rs"));
+    assert!(status.diff_preview.chars().count() <= DIFF_PREVIEW_CHARS + 32);
+    assert_eq!(fixture.handle.prompts().len(), 4);
+    assert_eq!(status.trace.len(), 4);
+    assert!(
+        status
+            .trace
+            .iter()
+            .any(|trace| { trace.tool == "write_file" && trace.args["path"] == "src/a.rs" })
+    );
+    assert!(status.trace.iter().any(|trace| trace.tool == "finish"));
+}
+
+#[tokio::test]
+async fn journals_prompts_and_restores_them_after_restart() {
+    let responses = vec![finish_response("done")];
+    let (fixture, task) = setup(
+        responses,
+        "finish quickly",
+        AgentTaskMode::Fix,
+        AgentLimits::default(),
+    )
+    .await;
+    let state = wait_done(task).await;
+    assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
+
+    let sessions = fixture._sessions.path();
+    let raw = fs::read_to_string(sessions.join("job.json")).expect("session file");
+    assert!(
+        !raw.contains("\"prompts\""),
+        "prompts must live in the shared journal"
+    );
+    assert!(sessions.join("job.prompts.jsonl").exists());
+
+    let manager = AgentManager::new(sessions.to_path_buf());
+    manager.restore().expect("restore");
+    let prompt = manager.log("job", 0).expect("restored prompt");
+    assert!(!prompt.text.is_empty());
+
+    let summaries = manager.summaries_for_repo(fixture._repo.path());
+    assert_eq!(summaries.len(), 1);
+    assert_eq!(summaries[0].kind, git_centola_types::SessionKind::Coder);
+    assert_eq!(summaries[0].title, "finish quickly");
+    assert!(summaries[0].updated_at > 0);
+}
+
+#[tokio::test]
+async fn discard_removes_the_saved_agent_session_and_journal() {
+    let responses = vec![finish_response("done")];
+    let (fixture, task) = setup(
+        responses,
+        "finish quickly",
+        AgentTaskMode::Fix,
+        AgentLimits::default(),
+    )
+    .await;
+    let state = wait_done(task).await;
+    assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
+
+    let sessions = fixture._sessions.path();
+    let manager = AgentManager::new(sessions.to_path_buf());
+    manager.restore().expect("restore");
+    assert!(manager.status("job").is_some());
+    manager.discard("job").await.expect("discard");
+    assert!(!sessions.join("job.json").exists());
+    assert!(!sessions.join("job.prompts.jsonl").exists());
+}
+
+#[tokio::test]
+async fn finish_snapshots_dirty_edits() {
+    let responses = vec![
+        tool_response(vec![(
+            "write_file",
+            json!({ "path": "dirty.txt", "content": "dirty\n" }),
+        )]),
+        finish_response("done"),
+    ];
+    let (fixture, task) = setup(
+        responses,
+        "write dirty.txt",
+        AgentTaskMode::Fix,
+        AgentLimits::default(),
+    )
+    .await;
+
+    let state = wait_done(task).await;
+    assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
+    assert_eq!(fixture.handle.status().commits.len(), 1);
+    let diff = fixture.workspace.diff().await.expect("diff");
+    assert!(diff.contains("dirty.txt"));
+    assert!(diff.contains("+dirty"));
+}
+
+#[test]
+fn plan_mode_exposes_only_read_only_tools() {
+    let names = |mode| {
+        native_tools(mode)
+            .into_iter()
+            .filter_map(|tool| tool["function"]["name"].as_str().map(ToOwned::to_owned))
+            .collect::<Vec<_>>()
+    };
+    let plan = names(AgentTaskMode::Plan);
+    for expected in [
+        "list_files",
+        "read_file",
+        "search_code",
+        "git_log",
+        "show_commit",
+        "todo_write",
+        "ask_user",
+        "finish",
+    ] {
+        assert!(plan.iter().any(|name| name == expected), "{plan:?}");
+    }
+    for forbidden in ["write_file", "edit_file", "bash", "scratch_commit"] {
+        assert!(!plan.iter().any(|name| name == forbidden), "{plan:?}");
+    }
+    assert!(
+        names(AgentTaskMode::Fix)
+            .iter()
+            .any(|name| name == "write_file")
+    );
+    let build = names(AgentTaskMode::Build);
+    for expected in ["write_file", "edit_file", "bash", "scratch_commit"] {
+        assert!(build.iter().any(|name| name == expected), "{build:?}");
+    }
+}
+
+#[tokio::test]
+async fn plan_mode_refuses_writes_and_finishes() {
+    let responses = vec![
+        tool_response(vec![
+            (
+                "write_file",
+                json!({ "path": "plan.txt", "content": "should not exist" }),
+            ),
+            ("bash", json!({ "command": "touch plan.txt" })),
+        ]),
+        finish_response("plan"),
+    ];
+    let (fixture, task) = setup(
+        responses,
+        "plan a change",
+        AgentTaskMode::Plan,
+        AgentLimits::default(),
+    )
+    .await;
+    let state = wait_done(task).await;
+    assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
+    assert!(!fixture.workspace.root.join("plan.txt").exists());
+    let trace = fixture.handle.status().trace;
+    for step in trace.iter().filter(|step| step.tool != "finish") {
+        assert!(step.result_summary.contains("read-only"), "{trace:?}");
+    }
+    let diff = fixture.workspace.diff().await.expect("diff");
+    assert!(diff.is_empty(), "{diff}");
+}
+
+#[tokio::test]
+async fn ask_user_pauses_and_resumes() {
+    let responses = vec![
+        tool_response(vec![(
+            "ask_user",
+            json!({
+                "question": "which option?",
+                "options": [{ "label": "a" }, { "label": "b" }]
+            }),
+        )]),
+        finish_response("answered"),
+    ];
+    let (fixture, task) = setup(
+        responses,
+        "ambiguous task",
+        AgentTaskMode::Fix,
+        AgentLimits::default(),
+    )
+    .await;
+
+    // Wait until the loop parks on the question.
+    timeout(Duration::from_secs(5), async {
+        loop {
+            if matches!(
+                fixture.handle.status().state,
+                AgentJobState::AwaitingInput { .. }
+            ) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("waiting for question");
+
+    let history = fixture.handle.history();
+    assert_eq!(history.len(), 2, "{history:?}");
+    assert_eq!(history[1].role, AgentTurnRole::Question);
+    assert!(history[1].text.contains("which option?"));
+    assert!(history[1].text.contains("- a"));
+
+    assert!(!fixture.handle.answer(AgentAnswer {
+        option: Some("not-an-option".to_owned()),
+        free_text: None,
+    }));
+    assert!(fixture.handle.answer(AgentAnswer {
+        option: Some("b".to_owned()),
+        free_text: None,
+    }));
+
+    let state = wait_done(task).await;
+    assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
+    assert_eq!(fixture.handle.prompts().len(), 2);
+    let history = fixture.handle.history();
+    assert_eq!(history.len(), 3, "{history:?}");
+    assert_eq!(history[2].role, AgentTurnRole::Answer);
+    assert_eq!(history[2].text, "selected: b");
+}
+
+#[tokio::test]
+async fn cap_round_refuses_everything_but_finish() {
+    let responses = vec![
+        tool_response(vec![(
+            "write_file",
+            json!({ "path": "a.txt", "content": "a\n" }),
+        )]),
+        tool_response(vec![
+            ("bash", json!({ "command": "echo hi" })),
+            ("finish", json!({ "summary": "capped" })),
+        ]),
+    ];
+    let limits = AgentLimits {
+        max_rounds: 1,
+        ..AgentLimits::default()
+    };
+    let (fixture, task) = setup(responses, "do work", AgentTaskMode::Fix, limits).await;
+
+    let state = wait_done(task).await;
+    assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
+    let messages = fixture.handle.messages();
+    assert!(
+        messages
+            .iter()
+            .any(|message| message.content.contains("round limit: only finish")),
+        "the bash call must be refused, not executed"
+    );
+    assert!(
+        !messages
+            .iter()
+            .any(|message| message.content.contains("bash is unavailable")),
+        "bash must never reach the tool layer during a capped round"
+    );
+}
+
+#[tokio::test]
+async fn repeat_signature_pauses() {
+    let responses = vec![tool_response(vec![(
+        "read_file",
+        json!({ "path": "tracked.txt" }),
+    )])];
+    let (fixture, task) = setup(
+        responses,
+        "keep reading",
+        AgentTaskMode::Fix,
+        AgentLimits::default(),
+    )
+    .await;
+
+    let state = wait_done(task).await;
+    match state {
+        AgentJobState::Paused { reason, .. } => assert!(reason.contains("loop"), "{reason}"),
+        other => panic!("expected Paused, got {other:?}"),
+    }
+    assert!(fixture.handle.checkpoint().is_some());
+}
+
+#[tokio::test]
+async fn feature_mode_plans_commits_and_finishes() {
+    let responses = vec![
+        tool_response(vec![(
+            "todo_write",
+            json!({ "items": [
+                    { "text": "write a", "status": "in_progress" },
+                    { "text": "write b", "status": "pending" },
+                    { "text": "test", "status": "pending" }
+                ] }),
+        )]),
+        tool_response(vec![(
+            "write_file",
+            json!({ "path": "a.txt", "content": "a\n" }),
+        )]),
+        tool_response(vec![("scratch_commit", json!({ "message": "add a" }))]),
+        tool_response(vec![(
+            "write_file",
+            json!({ "path": "b.txt", "content": "b\n" }),
+        )]),
+        tool_response(vec![("scratch_commit", json!({ "message": "add b" }))]),
+        tool_response(vec![(
+            "todo_write",
+            json!({ "items": [
+                    { "text": "write a", "status": "done" },
+                    { "text": "write b", "status": "done" },
+                    { "text": "test", "status": "done" }
+                ] }),
+        )]),
+        finish_response("feature done"),
+    ];
+    let (fixture, task) = setup(
+        responses,
+        "add a and b",
+        AgentTaskMode::Feature,
+        AgentLimits::default(),
+    )
+    .await;
+
+    let state = wait_done(task).await;
+    assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
+    let status = fixture.handle.status();
+    assert_eq!(status.commits.len(), 2);
+    assert_eq!(status.todos.len(), 3);
+    assert!(
+        status
+            .todos
+            .iter()
+            .all(|todo| todo.status == git_centola_types::AgentTodoStatus::Done)
+    );
+    let diff = fixture.workspace.diff().await.expect("diff");
+    assert!(diff.contains("a.txt"));
+    assert!(diff.contains("b.txt"));
+}
+
+#[tokio::test]
+async fn plan_follow_up_can_switch_to_implementation_mode() {
+    let responses = vec![finish_response("plan")];
+    let (fixture, task) = setup(
+        responses,
+        "plan the change",
+        AgentTaskMode::Plan,
+        AgentLimits::default(),
+    )
+    .await;
+    let state = wait_done(task).await;
+    assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
+
+    let manager = AgentManager::new(fixture._sessions.path().to_path_buf());
+    manager.restore().expect("restore");
+    let base_url = scripted_server(vec![
+        tool_response(vec![(
+            "write_file",
+            json!({ "path": "implemented.txt", "content": "done" }),
+        )]),
+        finish_response("implemented"),
+    ])
+    .await;
+    let provider = StoredProvider {
+        base_url,
+        model: "test".to_owned(),
+        context_window: 65_536,
+        max_tokens: 1024,
+        tool_result_chars: 4096,
+        ..StoredProvider::default()
+    };
+    manager
+        .send_prompt(
+            "job",
+            "implement it".to_owned(),
+            Some(AgentTaskMode::Feature),
+            provider,
+            String::new(),
+        )
+        .await
+        .expect("implement plan");
+
+    timeout(Duration::from_secs(10), async {
+        loop {
+            if let Some(job) = manager.status("job")
+                && matches!(job.state, AgentJobState::Done { .. })
+                && job.mode == AgentTaskMode::Feature
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("plan follow-up timed out");
+
+    assert!(fixture.workspace.root.join("implemented.txt").is_file());
+    let diff = fixture.workspace.diff().await.expect("diff");
+    assert!(diff.contains("implemented.txt"), "{diff}");
+}
+
+#[tokio::test]
+async fn follow_up_after_done_continues_and_keeps_history() {
+    let responses = vec![finish_response_with_content("first", "first reply")];
+    let (fixture, task) = setup(
+        responses,
+        "first task",
+        AgentTaskMode::Fix,
+        AgentLimits::default(),
+    )
+    .await;
+    let state = wait_done(task).await;
+    assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
+
+    let manager = AgentManager::new(fixture._sessions.path().to_path_buf());
+    manager.restore().expect("restore");
+    let before = manager.history("job");
+    assert_eq!(before.len(), 2, "{before:?}");
+    assert_eq!(before[0].role, AgentTurnRole::User);
+    assert_eq!(before[0].text, "first task");
+    assert_eq!(before[1].role, AgentTurnRole::Assistant);
+    assert_eq!(before[1].text, "first reply");
+
+    let base_url =
+        scripted_server(vec![finish_response_with_content("second", "second reply")]).await;
+    let provider = StoredProvider {
+        base_url,
+        model: "test".to_owned(),
+        context_window: 65_536,
+        max_tokens: 1024,
+        tool_result_chars: 4096,
+        ..StoredProvider::default()
+    };
+    manager
+        .send_prompt("job", "do more".to_owned(), None, provider, String::new())
+        .await
+        .expect("send follow-up");
+
+    timeout(Duration::from_secs(10), async {
+        loop {
+            if let Some(job) = manager.status("job")
+                && matches!(job.state, AgentJobState::Done { .. })
+                && manager.history("job").len() >= 4
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("follow-up timed out");
+
+    let history = manager.history("job");
+    assert_eq!(history.len(), 4, "{history:?}");
+    assert_eq!(history[2].role, AgentTurnRole::User);
+    assert_eq!(history[2].text, "do more");
+    assert_eq!(history[3].role, AgentTurnRole::Assistant);
+    assert_eq!(history[3].text, "second reply");
+}
+
+#[tokio::test]
+async fn follow_up_rejected_for_cancelled_job() {
+    let responses = vec![tool_response(vec![(
+        "read_file",
+        json!({ "path": "tracked.txt" }),
+    )])];
+    let (fixture, task) = setup(
+        responses,
+        "cancel me",
+        AgentTaskMode::Fix,
+        AgentLimits::default(),
+    )
+    .await;
+    fixture.handle.cancel();
+    let state = wait_done(task).await;
+    assert!(
+        matches!(state, AgentJobState::Cancelled { .. }),
+        "{state:?}"
+    );
+
+    let manager = AgentManager::new(fixture._sessions.path().to_path_buf());
+    manager.restore().expect("restore");
+    let provider = StoredProvider {
+        base_url: "http://127.0.0.1:9/v1".to_owned(),
+        model: "test".to_owned(),
+        context_window: 65_536,
+        max_tokens: 1024,
+        tool_result_chars: 4096,
+        ..StoredProvider::default()
+    };
+    let error = manager
+        .send_prompt("job", "continue".to_owned(), None, provider, String::new())
+        .await
+        .expect_err("cancelled jobs cannot continue");
+    assert!(error.to_string().contains("cannot continue"), "{error}");
+}
+
+#[tokio::test]
+async fn agent_prompt_output_is_journaled_for_the_model_log() {
+    let responses = vec![finish_response_with_content("done", "visible reply")];
+    let (fixture, task) = setup(
+        responses,
+        "show output",
+        AgentTaskMode::Fix,
+        AgentLimits::default(),
+    )
+    .await;
+    let state = wait_done(task).await;
+    assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
+    let prompt = fixture.handle.log(0).expect("prompt");
+    assert!(
+        prompt
+            .segments
+            .iter()
+            .any(|segment| matches!(segment.kind, ReviewOutputKind::Content)
+                && segment.text == "visible reply"),
+        "{:?}",
+        prompt.segments
+    );
+}
+
+#[tokio::test]
+async fn resume_after_restart_finishes() {
+    let responses = vec![tool_response(vec![(
+        "read_file",
+        json!({ "path": "tracked.txt" }),
+    )])];
+    let (fixture, task) = setup(
+        responses,
+        "keep reading",
+        AgentTaskMode::Fix,
+        AgentLimits::default(),
+    )
+    .await;
+    let state = wait_done(task).await;
+    assert!(matches!(state, AgentJobState::Paused { .. }), "{state:?}");
+
+    let manager = AgentManager::new(fixture._sessions.path().to_path_buf());
+    manager.restore().expect("restore");
+    let restored = manager.status("job").expect("restored job");
+    assert!(matches!(restored.state, AgentJobState::Paused { .. }));
+    assert!(restored.resumable);
+
+    let base_url = scripted_server(vec![finish_response("resumed")]).await;
+    let provider = StoredProvider {
+        base_url,
+        model: "test".to_owned(),
+        context_window: 65_536,
+        max_tokens: 1024,
+        tool_result_chars: 4096,
+        ..StoredProvider::default()
+    };
+    manager
+        .resume("job", provider, String::new())
+        .await
+        .expect("resume");
+
+    timeout(Duration::from_secs(10), async {
+        loop {
+            if let Some(job) = manager.status("job")
+                && matches!(job.state, AgentJobState::Done { .. })
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("resumed job timed out");
+}
+#[tokio::test]
+#[ignore = "requires a live local AI service and a docker-visible worktree root"]
+async fn live_agent_smoke() {
+    let base_url = std::env::var("CENTOLA_LIVE_BASE_URL")
+        .unwrap_or_else(|_| "http://centola-live-llama:11434/v1".to_owned());
+    let shared_root =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/live-worktrees");
+    std::fs::create_dir_all(&shared_root).expect("shared root");
+
+    let repo = tempfile::tempdir().expect("repo");
+    git(repo.path(), &["init", "-q"]).await;
+    git(repo.path(), &["config", "user.email", "test@example.com"]).await;
+    git(repo.path(), &["config", "user.name", "Test"]).await;
+    fs::create_dir_all(repo.path().join("src")).expect("src");
+    fs::write(
+            repo.path().join("Cargo.toml"),
+            "[package]\nname = \"live-smoke\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+        )
+        .expect("cargo");
+    fs::write(
+            repo.path().join("src/lib.rs"),
+            "pub fn add(a: i32, b: i32) -> i32 { a - b }\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn adds() { assert_eq!(super::add(2, 2), 4); }\n}\n",
+        )
+        .expect("lib");
+    git(repo.path(), &["add", "-A"]).await;
+    git(repo.path(), &["commit", "-qm", "init"]).await;
+
+    let workspace = AgentWorkspace::provision(repo.path(), "HEAD", "live", Some(&shared_root))
+        .await
+        .expect("workspace");
+    let sandbox = DockerSandbox::start(
+        "live",
+        &workspace.root,
+        &repo.path().join(".git"),
+        "rust:1-slim",
+        false,
+        false,
+    )
+    .await
+    .expect("sandbox");
+    let provider = StoredProvider {
+        base_url,
+        model: "local".to_owned(),
+        context_window: 32_768,
+        max_tokens: 8192,
+        tool_result_chars: 8192,
+        ..StoredProvider::default()
+    };
+    let config = AgentRunConfig {
+            job_id: "live".to_owned(),
+            repo: repo.path().to_path_buf(),
+            base_ref: "HEAD".to_owned(),
+            mode: AgentTaskMode::Fix,
+            task: "The test in this repository fails. Find the bug, fix it so `cargo test` passes, commit the change with a clear message, and call finish.".to_owned(),
+            worktree_root: Some(shared_root.clone()),
+            docker_image: "rust:1-slim".to_owned(),
+            network_allowed: false,
+            mount_git: false,
+            use_docker: true,
+            exec_timeout_ms: 180_000,
+            tool_result_chars: 8192,
+            test_command: Some("cargo test".to_owned()),
+            question_timeout_ms: 600_000,
+            provider_id: None,
+            limits: AgentLimits::default(),
+        };
+    let sessions = tempfile::tempdir().expect("sessions");
+    let job = AgentJob {
+        id: "live".to_owned(),
+        title: String::new(),
+        mode: AgentTaskMode::Fix,
+        state: AgentJobState::Running,
+        todos: Vec::new(),
+        commits: Vec::new(),
+        resumable: false,
+        prompt_count: 0,
+        history_count: 0,
+        llm_duration_ms: 0,
+        trace: Vec::new(),
+        summary: None,
+        diff_bytes: 0,
+        diff_preview: String::new(),
+        error: None,
+    };
+    let handle = Arc::new(AgentHandle::new(
+        job,
+        config.clone(),
+        workspace.clone(),
+        sessions.path().to_path_buf(),
+    ));
+    let deps = AgentDeps {
+        config,
+        provider,
+        api_key: String::new(),
+        workspace: workspace.clone(),
+        sandbox: Some(sandbox),
+        checkpoint: None,
+        handle: handle.clone(),
+    };
+    let mut task = tokio::spawn(run_agent_job(deps));
+    let state = timeout(Duration::from_secs(1800), async {
+        loop {
+            tokio::select! {
+                result = &mut task => break result.expect("join"),
+                _ = tokio::time::sleep(Duration::from_millis(500)) => {
+                    if let AgentJobState::AwaitingInput { question } = handle.status().state {
+                        let answer = if let Some(option) = question.options.first() {
+                            AgentAnswer {
+                                option: Some(option.label.clone()),
+                                free_text: None,
+                            }
+                        } else {
+                            AgentAnswer {
+                                option: None,
+                                free_text: Some("Proceed with the safest option.".to_owned()),
+                            }
+                        };
+                        let _ = handle.answer(answer);
+                    }
+                }
+            }
+        }
+    })
+    .await
+    .expect("live agent timed out");
+    eprintln!("live agent state: {state:?}");
+    assert!(
+        matches!(state, AgentJobState::Done { .. }),
+        "live state: {state:?}\nlog: {:?}",
+        handle.prompts()
+    );
+    let commits = workspace.commits().await.expect("commits");
+    assert!(!commits.is_empty(), "the agent made no commits");
+    let status = std::process::Command::new("git")
+        .args([
+            "-C",
+            workspace.root.to_str().expect("utf8"),
+            "status",
+            "--porcelain",
+        ])
+        .output()
+        .expect("git status");
+    assert!(
+        status.stdout.is_empty(),
+        "worktree not clean: {}",
+        String::from_utf8_lossy(&status.stdout)
+    );
+    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
+    let test = std::process::Command::new(cargo)
+        .arg("test")
+        .current_dir(&workspace.root)
+        .status()
+        .expect("cargo test");
+    assert!(test.success(), "host-side cargo test failed");
+    let ps = std::process::Command::new("docker")
+        .args([
+            "ps",
+            "-a",
+            "--filter",
+            "name=centola-agent-live",
+            "--format",
+            "{{.Names}}",
+        ])
+        .output()
+        .expect("docker ps");
+    assert!(
+        ps.stdout.is_empty(),
+        "sandbox left running: {}",
+        String::from_utf8_lossy(&ps.stdout)
+    );
+    workspace.discard().await.expect("discard");
+}

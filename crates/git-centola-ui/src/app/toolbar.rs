@@ -138,16 +138,16 @@ impl CentolaApp {
                         self.dialogs.about.start();
                     }
                     if self.ai_available {
-                        let agent_running = self.coder.has_running_agent();
-                        let coder_tooltip = if agent_running {
-                            "Centola Coder · agent running"
+                        let coder_running = self.coder.has_running_coder();
+                        let coder_tooltip = if coder_running {
+                            "Centola Coder · running"
                         } else {
                             "Centola Coder"
                         };
-                        if icons::coder_button(ui, agent_running, coder_tooltip).clicked() {
+                        if icons::coder_button(ui, coder_running, coder_tooltip).clicked() {
                             self.toggle_coder();
                         }
-                        let review_running = self.reviewer.has_running_review();
+                        let review_running = self.reviewer.has_running_reviewer();
                         let reviewer_tooltip = if review_running {
                             "Centola Reviewer · review in progress"
                         } else {

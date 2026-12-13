@@ -246,10 +246,10 @@ pub enum CommandResult {
         username: String,
     },
     ReviewRequests {
-        requests: Vec<crate::review::ReviewRequest>,
+        requests: Vec<crate::agent::reviewer::ReviewRequest>,
     },
     ReviewChanges {
-        changes: crate::review::ReviewChanges,
+        changes: crate::agent::reviewer::ReviewChanges,
     },
     ReviewRefsEnsured {
         fetched: bool,
@@ -260,19 +260,19 @@ pub enum CommandResult {
     },
     ReviewApproved,
     ReviewStarted {
-        job: crate::review::ReviewJob,
+        job: crate::agent::reviewer::ReviewJob,
     },
     ReviewStartedWithChanges {
-        job: crate::review::ReviewJob,
-        changes: crate::review::ReviewChanges,
+        job: crate::agent::reviewer::ReviewJob,
+        changes: crate::agent::reviewer::ReviewChanges,
     },
     #[serde(rename = "review_status", alias = "review_status_result")]
     ReviewStatus {
-        job: crate::review::ReviewJob,
+        job: crate::agent::reviewer::ReviewJob,
     },
     #[serde(rename = "review_log", alias = "review_log_result")]
     ReviewLog {
-        prompt: crate::review::ReviewPromptStep,
+        prompt: crate::agent::reviewer::ReviewPromptStep,
     },
     ReviewLogExported {
         path: PathBuf,
@@ -282,16 +282,16 @@ pub enum CommandResult {
         paused: bool,
     },
     ReviewResumed {
-        job: crate::review::ReviewJob,
+        job: crate::agent::reviewer::ReviewJob,
     },
     ReviewCancelled {
         cancelled: bool,
     },
     ReviewSessions {
-        sessions: Vec<crate::review::ReviewSession>,
+        sessions: Vec<crate::agent::reviewer::ReviewSession>,
     },
     ReviewSessionLoaded {
-        view: crate::review::ReviewSessionView,
+        view: crate::agent::reviewer::ReviewSessionView,
     },
     ReviewSessionSaved {
         saved: bool,
@@ -300,7 +300,7 @@ pub enum CommandResult {
         deleted: bool,
     },
     ReviewPosted {
-        results: Vec<crate::review::ReviewPostResult>,
+        results: Vec<crate::agent::reviewer::ReviewPostResult>,
     },
     ReviewFileContents {
         contents: crate::models::FileContents,

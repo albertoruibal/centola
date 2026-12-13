@@ -4,7 +4,7 @@ use eframe::egui;
 use git_centola_types::RepoId;
 
 use super::{DialogAction, footer, footer_danger, header};
-use crate::review::{AgentKey, AgentWindowKind};
+use crate::agent::{AgentKey, AgentWindowKind};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConfirmIntent {

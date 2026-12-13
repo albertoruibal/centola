@@ -5,7 +5,7 @@ use git_centola_types::{
 
 use super::review_step::{ReviewStepContent, ReviewStepDialog};
 use super::{DialogAction, header_body};
-use crate::review::format_duration_ms;
+use crate::agent::format_duration_ms;
 
 #[derive(Debug, Default)]
 pub struct ReviewLogDialog {
@@ -13,7 +13,7 @@ pub struct ReviewLogDialog {
     pub job: Option<ReviewJob>,
     repo: Option<RepoId>,
     viewer: ReviewStepDialog,
-    agent: bool,
+    coder: bool,
     pub status: String,
 }
 
@@ -30,14 +30,14 @@ impl ReviewLogDialog {
 
     /// Open the model log for a coding-agent job. Agent prompts are already
     /// loaded in the panel, so the log renders without extra backend requests.
-    pub fn start_agent_for_repo(
+    pub fn start_coder_for_repo(
         &mut self,
         repo: RepoId,
         job: &AgentJob,
         prompts: Vec<ReviewPromptStep>,
     ) {
         self.start_with_repo(Some(repo), Some(agent_log_job(job, prompts)));
-        self.agent = true;
+        self.coder = true;
     }
 
     fn start_with_repo(&mut self, repo: Option<RepoId>, job: Option<ReviewJob>) {
@@ -45,7 +45,7 @@ impl ReviewLogDialog {
         self.repo = repo;
         self.job = job;
         self.viewer = ReviewStepDialog::default();
-        self.agent = false;
+        self.coder = false;
         self.status.clear();
     }
 
@@ -77,7 +77,7 @@ impl ReviewLogDialog {
     /// separately, so this refreshes the state and the tool-call trace; the
     /// function calls then appear in the log as the agent makes them.
     pub fn sync_agent_job(&mut self, job: &AgentJob) {
-        if !(self.open && self.agent) {
+        if !(self.open && self.coder) {
             return;
         }
         let Some(current) = self.job.as_mut() else {
@@ -95,7 +95,7 @@ impl ReviewLogDialog {
     /// Append an agent prompt that was journaled after the log was opened,
     /// keeping one row per step as the session loads the journal lazily.
     pub fn sync_agent_prompt(&mut self, job_id: &str, prompt: &ReviewPromptStep) {
-        if !(self.open && self.agent) {
+        if !(self.open && self.coder) {
             return;
         }
         let Some(current) = self.job.as_mut() else {
@@ -141,8 +141,8 @@ impl ReviewLogDialog {
         if !self.open {
             return Vec::new();
         }
-        if self.agent {
-            self.show_agent_window(ctx)
+        if self.coder {
+            self.show_coder_window(ctx)
         } else {
             self.show_modal(ctx)
         }
@@ -200,7 +200,7 @@ impl ReviewLogDialog {
 
     /// Agent logs open as their own window so they can stay open beside the
     /// agent session instead of covering it like a modal dialog.
-    fn show_agent_window(&mut self, ctx: &egui::Context) -> Vec<DialogAction> {
+    fn show_coder_window(&mut self, ctx: &egui::Context) -> Vec<DialogAction> {
         let mut actions = Vec::new();
         let mut close = false;
         let content = ctx.content_rect();
@@ -223,7 +223,7 @@ impl ReviewLogDialog {
             .show(ctx, |ui| {
                 close = header_body(ui, "Model log", &log_subtitle(job));
                 let Some(job) = job else {
-                    ui.weak("No agent job selected.");
+                    ui.weak("No coder job selected.");
                     return;
                 };
                 let body_height = (ui.available_height() - 56.0).max(120.0);
@@ -284,7 +284,7 @@ fn show_model_log_body(
     viewer: &mut ReviewStepDialog,
     actions: &mut Vec<DialogAction>,
     body_height: f32,
-    agent: bool,
+    coder: bool,
 ) {
     ui.allocate_ui_with_layout(
         egui::vec2(ui.available_width(), body_height),
@@ -294,7 +294,7 @@ fn show_model_log_body(
                 .id_salt("model-log-timeline")
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
-                    show_log(ui, job, viewer, actions, agent);
+                    show_log(ui, job, viewer, actions, coder);
                 });
         },
     );
@@ -305,7 +305,7 @@ fn show_log(
     job: &ReviewJob,
     viewer: &mut ReviewStepDialog,
     actions: &mut Vec<DialogAction>,
-    agent: bool,
+    coder: bool,
 ) {
     if job.prompts.is_empty() && job.trace.is_empty() {
         ui.weak("Nothing logged yet.");
@@ -337,7 +337,7 @@ fn show_log(
         let striped = row_index % 2 == 1;
         if is_prompt {
             show_prompt(
-                ui, job, index, viewer, actions, &columns, row_height, striped, agent,
+                ui, job, index, viewer, actions, &columns, row_height, striped, coder,
             );
         } else {
             show_trace(
@@ -365,7 +365,7 @@ struct ReviewLogColumns {
 
 impl ReviewLogColumns {
     fn for_width(width: f32) -> Self {
-        let spacing = crate::review::TABLE_SPACING * 6.0;
+        let spacing = crate::agent::TABLE_SPACING * 6.0;
         // Input/Output have their own actions column and Resume gets a separate
         // one so the three buttons never compete for the same space. The kind
         // column absorbs whatever is left.
@@ -387,25 +387,24 @@ impl ReviewLogColumns {
 }
 
 fn show_log_header(ui: &mut egui::Ui, columns: &ReviewLogColumns, height: f32) {
-    let response =
-        crate::review::table_row(ui, height, false, false, egui::Sense::hover(), |row| {
-            for (label, width, align_right) in [
-                ("Step", columns.step, false),
-                ("Kind", columns.kind, false),
-                ("Input tok", columns.input, true),
-                ("Output tok", columns.output, true),
-                ("Time", columns.time, true),
-                ("Actions", columns.actions, false),
-                ("Resume", columns.resume, false),
-            ] {
-                let text = egui::RichText::new(label).strong();
-                if align_right {
-                    crate::review::table_cell_right(row, width, height, text);
-                } else {
-                    crate::review::table_cell(row, width, height, text);
-                }
+    let response = crate::agent::table_row(ui, height, false, false, egui::Sense::hover(), |row| {
+        for (label, width, align_right) in [
+            ("Step", columns.step, false),
+            ("Kind", columns.kind, false),
+            ("Input tok", columns.input, true),
+            ("Output tok", columns.output, true),
+            ("Time", columns.time, true),
+            ("Actions", columns.actions, false),
+            ("Resume", columns.resume, false),
+        ] {
+            let text = egui::RichText::new(label).strong();
+            if align_right {
+                crate::agent::table_cell_right(row, width, height, text);
+            } else {
+                crate::agent::table_cell(row, width, height, text);
             }
-        });
+        }
+    });
     ui.painter().hline(
         response.rect.x_range(),
         response.rect.bottom(),
@@ -450,7 +449,7 @@ fn show_prompt(
     columns: &ReviewLogColumns,
     row_height: f32,
     striped: bool,
-    agent: bool,
+    coder: bool,
 ) {
     let prompt = &job.prompts[index];
     let token = |value: Option<u32>| {
@@ -467,49 +466,49 @@ fn show_prompt(
     let input_tokens = token(prompt.prompt_tokens);
     let output_tokens = token(prompt.completion_tokens);
     let time = format_duration_ms(prompt.duration_ms);
-    let can_resume = !agent
+    let can_resume = !coder
         && matches!(
             job.state,
             ReviewJobState::Paused | ReviewJobState::Error | ReviewJobState::Cancelled
         );
-    crate::review::table_row(
+    crate::agent::table_row(
         ui,
         row_height,
         striped,
         false,
         egui::Sense::hover(),
         |row| {
-            crate::review::table_cell(
+            crate::agent::table_cell(
                 row,
                 columns.step,
                 row_height,
                 egui::RichText::new(prompt.step.to_string()),
             );
-            crate::review::table_cell(
+            crate::agent::table_cell(
                 row,
                 columns.kind,
                 row_height,
                 egui::RichText::new("Model").strong(),
             );
-            crate::review::table_cell_right(
+            crate::agent::table_cell_right(
                 row,
                 columns.input,
                 row_height,
                 egui::RichText::new(input_tokens),
             );
-            crate::review::table_cell_right(
+            crate::agent::table_cell_right(
                 row,
                 columns.output,
                 row_height,
                 egui::RichText::new(output_tokens),
             );
-            crate::review::table_cell_right(
+            crate::agent::table_cell_right(
                 row,
                 columns.time,
                 row_height,
                 egui::RichText::new(time),
             );
-            crate::review::table_actions(row, columns.actions, row_height, |ui| {
+            crate::agent::table_actions(row, columns.actions, row_height, |ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 ui.spacing_mut().button_padding = egui::vec2(6.0, 4.0);
                 if ui
@@ -524,7 +523,7 @@ fn show_prompt(
                         prompt,
                         ReviewStepContent::Input,
                         actions,
-                        agent,
+                        coder,
                     );
                 }
                 if !prompt.segments.is_empty()
@@ -540,11 +539,11 @@ fn show_prompt(
                         prompt,
                         ReviewStepContent::Output,
                         actions,
-                        agent,
+                        coder,
                     );
                 }
             });
-            crate::review::table_actions(row, columns.resume, row_height, |ui| {
+            crate::agent::table_actions(row, columns.resume, row_height, |ui| {
                 ui.spacing_mut().button_padding = egui::vec2(6.0, 4.0);
                 if can_resume && ui.small_button("Resume from here").clicked() {
                     actions.push(DialogAction::ResumeReviewAtStep {
@@ -746,7 +745,7 @@ fn show_trace(
 ) {
     let time = format_duration_ms(trace.duration_ms);
     let has_output = !trace.result.is_empty() || !trace.result_summary.is_empty();
-    crate::review::table_row(
+    crate::agent::table_row(
         ui,
         row_height,
         striped,
@@ -755,27 +754,22 @@ fn show_trace(
         |row| {
             // Tool calls belong to the model step directly above them; leave the
             // step/batch field empty instead of repeating it on every call.
-            crate::review::table_cell(row, columns.step, row_height, egui::RichText::new(""));
+            crate::agent::table_cell(row, columns.step, row_height, egui::RichText::new(""));
             show_trace_kind(row, columns.kind, row_height, trace);
-            crate::review::table_cell_right(
-                row,
-                columns.input,
-                row_height,
-                egui::RichText::new(""),
-            );
-            crate::review::table_cell_right(
+            crate::agent::table_cell_right(row, columns.input, row_height, egui::RichText::new(""));
+            crate::agent::table_cell_right(
                 row,
                 columns.output,
                 row_height,
                 egui::RichText::new(""),
             );
-            crate::review::table_cell_right(
+            crate::agent::table_cell_right(
                 row,
                 columns.time,
                 row_height,
                 egui::RichText::new(time),
             );
-            crate::review::table_actions(row, columns.actions, row_height, |ui| {
+            crate::agent::table_actions(row, columns.actions, row_height, |ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 ui.spacing_mut().button_padding = egui::vec2(6.0, 4.0);
                 if ui
@@ -794,7 +788,7 @@ fn show_trace(
                     viewer.open_trace(&job.id, trace, ReviewStepContent::Output);
                 }
             });
-            crate::review::table_cell(row, columns.resume, row_height, egui::RichText::new(""));
+            crate::agent::table_cell(row, columns.resume, row_height, egui::RichText::new(""));
         },
     );
 }
@@ -882,7 +876,7 @@ mod tests {
             error: None,
         };
         let mut dialog = ReviewLogDialog::default();
-        dialog.start_agent_for_repo(RepoId(1), &job, Vec::new());
+        dialog.start_coder_for_repo(RepoId(1), &job, Vec::new());
 
         let mut updated = job.clone();
         updated.trace.push(ReviewTraceStep {

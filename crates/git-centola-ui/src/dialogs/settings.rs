@@ -35,22 +35,22 @@ pub struct SettingsDialog {
     pub loaded: bool,
     pub providers: Vec<ProviderDraft>,
     pub active_provider: Option<String>,
-    pub instructions: String,
-    pub comment_prefix: String,
-    pub severity: ReviewSeverity,
-    pub ignore_globs: String,
-    pub max_comments: u32,
-    pub batch_by_file: bool,
+    pub reviewer_instructions: String,
+    pub reviewer_comment_prefix: String,
+    pub reviewer_severity: ReviewSeverity,
+    pub reviewer_ignore_globs: String,
+    pub reviewer_max_comments: u32,
+    pub reviewer_batch_by_file: bool,
     pub commit_instructions: String,
     pub include_history: bool,
     pub max_diff_chars: u32,
-    pub agent_docker_image: String,
-    pub agent_docker_network: bool,
-    pub agent_mount_git: bool,
-    pub agent_exec_timeout_ms: u64,
-    pub agent_question_timeout_ms: u64,
-    pub agent_test_command: String,
-    pub agent_worktree_root: String,
+    pub coder_docker_image: String,
+    pub coder_docker_network: bool,
+    pub coder_mount_git: bool,
+    pub coder_exec_timeout_ms: u64,
+    pub coder_question_timeout_ms: u64,
+    pub coder_test_command: String,
+    pub coder_worktree_root: String,
     pub gitlab_base_url: String,
     pub gitlab_token: String,
     pub gitlab_has_token: bool,
@@ -71,11 +71,11 @@ pub struct SettingsDialog {
 
 mod agent;
 mod ai;
+mod commit;
 mod core;
 mod forge;
 mod general;
 mod provider;
-mod review_commit;
 #[cfg(test)]
 #[allow(clippy::field_reassign_with_default)]
 mod tests;

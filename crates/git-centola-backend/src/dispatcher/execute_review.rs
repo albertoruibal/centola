@@ -32,7 +32,7 @@ impl Backend {
             Command::CompareChanges { repo, base, head } => {
                 let info = self.registry.get(repo)?.clone();
                 let (forge, _) = self.forge_target(&info.path, None, cancel).await?;
-                let changes = crate::review_target::review_changes_for_compare(
+                let changes = crate::agent::reviewer::target::review_changes_for_compare(
                     &info.path, &base, &head, false, forge, cancel,
                 )
                 .await?;
@@ -126,7 +126,7 @@ impl Backend {
                     })?;
                 let api_key = self.settings.provider_api_key(&provider);
                 let (forge, _) = self.forge_target(&info.path, None, cancel).await?;
-                let changes = crate::review_target::review_changes_for_commit(
+                let changes = crate::agent::reviewer::target::review_changes_for_commit(
                     &info.path, &hash, forge, cancel,
                 )
                 .await?;
@@ -163,7 +163,7 @@ impl Backend {
                     })?;
                 let api_key = self.settings.provider_api_key(&provider);
                 let (forge, _) = self.forge_target(&info.path, None, cancel).await?;
-                let changes = crate::review_target::review_changes_for_compare(
+                let changes = crate::agent::reviewer::target::review_changes_for_compare(
                     &info.path, &base, &head, false, forge, cancel,
                 )
                 .await?;
@@ -204,7 +204,11 @@ impl Backend {
                 let api_key = self.settings.provider_api_key(&provider);
                 self.next_agent_id = self.next_agent_id.wrapping_add(1);
                 let config = AgentRunConfig {
-                    job_id: format!("agent-{}-{}", crate::sessions::now_ms(), self.next_agent_id),
+                    job_id: format!(
+                        "agent-{}-{}",
+                        crate::agent::sessions::now_ms(),
+                        self.next_agent_id
+                    ),
                     repo: info.path.clone(),
                     base_ref: base_ref.unwrap_or_else(|| "HEAD".to_owned()),
                     mode,
@@ -541,17 +545,17 @@ impl Backend {
             Command::DeleteSavedSession { repo, id } => {
                 let info = self.registry.get(repo)?.clone();
                 let sessions_dir = self.paths.sessions_dir();
-                let stored = crate::sessions::read(&sessions_dir, &id)
+                let stored = crate::agent::sessions::read(&sessions_dir, &id)
                     .filter(|session| session.repo_path == info.path);
                 let deleted = match stored.as_ref().and_then(|session| session.kind()) {
-                    Some(git_centola_types::SessionKind::Review) => {
+                    Some(git_centola_types::SessionKind::Reviewer) => {
                         self.reviews.delete(&info.path, &id)
                     }
-                    Some(git_centola_types::SessionKind::Agent) => {
+                    Some(git_centola_types::SessionKind::Coder) => {
                         if self.agents.repo_of(&id).as_deref() == Some(info.path.as_path()) {
                             matches!(self.agents.discard(&id).await, Ok(()))
                         } else {
-                            crate::sessions::delete(&sessions_dir, &id)
+                            crate::agent::sessions::delete(&sessions_dir, &id)
                         }
                     }
                     None => false,
@@ -639,7 +643,7 @@ impl Backend {
                 old_path,
             } => {
                 let info = self.registry.get(repo)?.clone();
-                let contents = crate::review_target::file_contents_between(
+                let contents = crate::agent::reviewer::target::file_contents_between(
                     &info.path,
                     &base_sha,
                     &head_sha,

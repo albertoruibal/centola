@@ -173,7 +173,7 @@ async fn runs_pauses_and_inspects_a_review_through_commands() {
     };
     assert_eq!(sessions.len(), 1);
     assert_eq!(sessions[0].id, id);
-    assert_eq!(sessions[0].kind, git_centola_types::SessionKind::Review);
+    assert_eq!(sessions[0].kind, git_centola_types::SessionKind::Reviewer);
 
     let CommandResult::ReviewSessionLoaded { view } = backend
         .execute(

@@ -3,8 +3,8 @@ use super::*;
 pub(super) fn session_matches_window(kind: SessionKind, window: AgentWindowKind) -> bool {
     matches!(
         (kind, window),
-        (SessionKind::Review, AgentWindowKind::Reviewer)
-            | (SessionKind::Agent, AgentWindowKind::Coder)
+        (SessionKind::Reviewer, AgentWindowKind::Reviewer)
+            | (SessionKind::Coder, AgentWindowKind::Coder)
     )
 }
 
@@ -142,31 +142,31 @@ pub(super) enum PendingTarget {
         tab: usize,
         iid: u64,
     },
-    AgentStart {
+    ReviewerStart {
         repo: RepoId,
         changes: Box<ReviewChanges>,
     },
-    AgentNewSession {
+    ReviewerNewSession {
         repo: RepoId,
     },
-    AgentWindowCoding {
+    CoderWindow {
         key: AgentKey,
     },
-    AgentCodingList {
+    CoderJobList {
         repo: RepoId,
     },
-    AgentSession {
+    ReviewerSession {
         session_id: String,
     },
     SavedSessions {
         repo: RepoId,
         kind: AgentWindowKind,
     },
-    AgentRestore {
+    ReviewerRestore {
         repo: RepoId,
         position: usize,
         selected_file: usize,
-        panel: ReviewPanelTab,
+        panel: ReviewerPanelTab,
         show_hidden_comments: bool,
         active: bool,
     },

@@ -22,23 +22,23 @@ impl SettingsDialog {
             .collect();
         self.active_provider = settings.ai.active_provider_id;
         let review: ReviewRule = settings.review;
-        self.instructions = review.instructions;
-        self.comment_prefix = review.comment_prefix;
-        self.severity = review.severity_threshold;
-        self.ignore_globs = review.ignore_globs.join("\n");
-        self.max_comments = review.max_comments;
-        self.batch_by_file = review.batch_by_file;
+        self.reviewer_instructions = review.instructions;
+        self.reviewer_comment_prefix = review.comment_prefix;
+        self.reviewer_severity = review.severity_threshold;
+        self.reviewer_ignore_globs = review.ignore_globs.join("\n");
+        self.reviewer_max_comments = review.max_comments;
+        self.reviewer_batch_by_file = review.batch_by_file;
         let commit: CommitRule = settings.commit;
         self.commit_instructions = commit.instructions;
         self.include_history = commit.include_history;
         self.max_diff_chars = commit.max_diff_chars;
-        self.agent_docker_image = settings.agent.docker_image;
-        self.agent_docker_network = settings.agent.docker_network;
-        self.agent_mount_git = settings.agent.mount_git_in_container;
-        self.agent_exec_timeout_ms = settings.agent.exec_timeout_ms;
-        self.agent_question_timeout_ms = settings.agent.question_timeout_ms;
-        self.agent_test_command = settings.agent.test_command.clone().unwrap_or_default();
-        self.agent_worktree_root = settings
+        self.coder_docker_image = settings.agent.docker_image;
+        self.coder_docker_network = settings.agent.docker_network;
+        self.coder_mount_git = settings.agent.mount_git_in_container;
+        self.coder_exec_timeout_ms = settings.agent.exec_timeout_ms;
+        self.coder_question_timeout_ms = settings.agent.question_timeout_ms;
+        self.coder_test_command = settings.agent.test_command.clone().unwrap_or_default();
+        self.coder_worktree_root = settings
             .agent
             .worktree_root
             .as_ref()
@@ -134,18 +134,18 @@ impl SettingsDialog {
                 active_provider_id: Some(self.active_provider.clone()),
             }),
             review: Some(ReviewRulePatch {
-                instructions: Some(self.instructions.clone()),
-                comment_prefix: Some(self.comment_prefix.clone()),
-                severity_threshold: Some(self.severity),
+                instructions: Some(self.reviewer_instructions.clone()),
+                comment_prefix: Some(self.reviewer_comment_prefix.clone()),
+                severity_threshold: Some(self.reviewer_severity),
                 ignore_globs: Some(
-                    self.ignore_globs
+                    self.reviewer_ignore_globs
                         .lines()
                         .map(|line| line.trim().to_owned())
                         .filter(|line| !line.is_empty())
                         .collect(),
                 ),
-                max_comments: Some(self.max_comments),
-                batch_by_file: Some(self.batch_by_file),
+                max_comments: Some(self.reviewer_max_comments),
+                batch_by_file: Some(self.reviewer_batch_by_file),
             }),
             commit: Some(CommitRulePatch {
                 instructions: Some(self.commit_instructions.clone()),
@@ -153,18 +153,18 @@ impl SettingsDialog {
                 max_diff_chars: Some(self.max_diff_chars),
             }),
             agent: Some(AgentSettingsPatch {
-                docker_image: Some(self.agent_docker_image.clone()),
-                docker_network: Some(self.agent_docker_network),
-                mount_git_in_container: Some(self.agent_mount_git),
-                exec_timeout_ms: Some(self.agent_exec_timeout_ms),
-                question_timeout_ms: Some(self.agent_question_timeout_ms),
+                docker_image: Some(self.coder_docker_image.clone()),
+                docker_network: Some(self.coder_docker_network),
+                mount_git_in_container: Some(self.coder_mount_git),
+                exec_timeout_ms: Some(self.coder_exec_timeout_ms),
+                question_timeout_ms: Some(self.coder_question_timeout_ms),
                 test_command: Some(
-                    (!self.agent_test_command.trim().is_empty())
-                        .then(|| self.agent_test_command.trim().to_owned()),
+                    (!self.coder_test_command.trim().is_empty())
+                        .then(|| self.coder_test_command.trim().to_owned()),
                 ),
                 worktree_root: Some(
-                    (!self.agent_worktree_root.trim().is_empty())
-                        .then(|| PathBuf::from(self.agent_worktree_root.trim())),
+                    (!self.coder_worktree_root.trim().is_empty())
+                        .then(|| PathBuf::from(self.coder_worktree_root.trim())),
                 ),
             }),
             gitlab: Some(GitLabPatch {
@@ -239,8 +239,8 @@ impl SettingsDialog {
                             match self.tab.unwrap_or(SettingsTab::General) {
                                 SettingsTab::General => self.show_general(ui),
                                 SettingsTab::Ai => self.show_ai(ui, &mut actions),
-                                SettingsTab::Coder => self.show_agent(ui),
-                                SettingsTab::Reviewer => self.show_review(ui),
+                                SettingsTab::Coder => self.show_coder(ui),
+                                SettingsTab::Reviewer => self.show_reviewer(ui),
                                 SettingsTab::Commit => self.show_commit(ui),
                                 SettingsTab::Forge => self.show_forge(ui, &mut actions),
                                 SettingsTab::Theme => self.show_theme(ui, &mut actions),

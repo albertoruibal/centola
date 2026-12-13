@@ -14,7 +14,7 @@ use git_centola_types::{
 };
 
 use crate::activity::ActivityTracker;
-use crate::agent_jobs::{AgentLimits, AgentRunConfig};
+use crate::agent::coder::{AgentLimits, AgentRunConfig};
 use crate::config::Settings;
 use crate::error::BackendError;
 use crate::paths::AppPaths;
@@ -33,8 +33,8 @@ pub struct Backend {
     settings: Settings,
     registry: RepositoryRegistry,
     activity: ActivityTracker,
-    reviews: crate::review_jobs::ReviewManager,
-    agents: crate::agent_jobs::AgentManager,
+    reviews: crate::agent::reviewer::ReviewManager,
+    agents: crate::agent::coder::AgentManager,
     next_agent_id: u64,
 }
 
@@ -42,16 +42,16 @@ impl Backend {
     pub fn new(paths: AppPaths) -> Result<Self, BackendError> {
         paths.ensure()?;
         let settings = Settings::load(&paths)?;
-        crate::sessions::mark_interrupted(&paths.sessions_dir());
+        crate::agent::sessions::mark_interrupted(&paths.sessions_dir());
         let sessions_dir = paths.sessions_dir();
-        let agents = crate::agent_jobs::AgentManager::new(sessions_dir.clone());
+        let agents = crate::agent::coder::AgentManager::new(sessions_dir.clone());
         let _ = agents.restore();
         Ok(Self {
             paths,
             settings,
             registry: RepositoryRegistry::default(),
             activity: ActivityTracker::default(),
-            reviews: crate::review_jobs::ReviewManager::new(sessions_dir),
+            reviews: crate::agent::reviewer::ReviewManager::new(sessions_dir),
             agents,
             next_agent_id: 0,
         })

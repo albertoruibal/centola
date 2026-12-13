@@ -1,7 +1,7 @@
 use eframe::egui;
 
 use super::{DialogAction, DialogMaximize, header_in_rect};
-use crate::review::show_changes;
+use crate::agent::show_changes;
 use crate::widgets::diff::DiffViewer;
 
 const DEFAULT_SIZE: egui::Vec2 = egui::vec2(1100.0, 760.0);

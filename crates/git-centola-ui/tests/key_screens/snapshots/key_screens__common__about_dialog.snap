@@ -51,11 +51,11 @@ expression: tree
                       "children": [
                         {
                           "role": "TextRun",
-                          "value": "A native local git GUI with AI-assisted code review."
+                          "value": "A native local git GUI with AI agents."
                         }
                       ],
                       "role": "Label",
-                      "value": "A native local git GUI with AI-assisted code review."
+                      "value": "A native local git GUI with AI agents."
                     }
                   ],
                   "role": "GenericContainer"
@@ -84,11 +84,11 @@ expression: tree
                   "children": [
                     {
                       "role": "TextRun",
-                      "value": "• Interactive commit graph — commit, rebase, cherry-pick, revert, reset"
+                      "value": "• Interactive commit graph: commit, rebase, cherry-pick, revert, reset"
                     }
                   ],
                   "role": "Label",
-                  "value": "• Interactive commit graph — commit, rebase, cherry-pick, revert, reset"
+                  "value": "• Interactive commit graph: commit, rebase, cherry-pick, revert, reset"
                 },
                 {
                   "children": [
@@ -170,11 +170,11 @@ expression: tree
                               "children": [
                                 {
                                   "role": "TextRun",
-                                  "value": "Centola Coder"
+                                  "value": "Coder (alpha)"
                                 }
                               ],
                               "role": "Label",
-                              "value": "Centola Coder"
+                              "value": "Coder (alpha)"
                             }
                           ],
                           "role": "GenericContainer"
@@ -183,11 +183,11 @@ expression: tree
                           "children": [
                             {
                               "role": "TextRun",
-                              "value": "• Write code in a scratch worktree"
+                              "value": "• Writes code in a scratch worktree"
                             }
                           ],
                           "role": "Label",
-                          "value": "• Write code in a scratch worktree"
+                          "value": "• Writes code in a scratch worktree"
                         },
                         {
                           "children": [
@@ -203,15 +203,11 @@ expression: tree
                           "children": [
                             {
                               "role": "TextRun",
-                              "value": "• Task modes: Fix, Plan, Feature, Tests, "
-                            },
-                            {
-                              "role": "TextRun",
-                              "value": "Refactor"
+                              "value": "• Task modes: Plan/Build"
                             }
                           ],
                           "role": "Label",
-                          "value": "• Task modes: Fix, Plan, Feature, Tests, Refactor"
+                          "value": "• Task modes: Plan/Build"
                         },
                         {
                           "children": [
@@ -232,16 +228,6 @@ expression: tree
                           ],
                           "role": "Label",
                           "value": "• Todo list tracking per job"
-                        },
-                        {
-                          "children": [
-                            {
-                              "role": "TextRun",
-                              "value": "• Pause, resume, cancel, merge jobs"
-                            }
-                          ],
-                          "role": "Label",
-                          "value": "• Pause, resume, cancel, merge jobs"
                         }
                       ],
                       "role": "GenericContainer"
@@ -254,11 +240,11 @@ expression: tree
                               "children": [
                                 {
                                   "role": "TextRun",
-                                  "value": "Centola Reviewer"
+                                  "value": "Reviewer (beta)"
                                 }
                               ],
                               "role": "Label",
-                              "value": "Centola Reviewer"
+                              "value": "Reviewer (beta)"
                             }
                           ],
                           "role": "GenericContainer"
@@ -312,16 +298,6 @@ expression: tree
                           ],
                           "role": "Label",
                           "value": "• Approve, checkout, fix with AI"
-                        },
-                        {
-                          "children": [
-                            {
-                              "role": "TextRun",
-                              "value": "• Save and restore review sessions"
-                            }
-                          ],
-                          "role": "Label",
-                          "value": "• Save and restore review sessions"
                         }
                       ],
                       "role": "GenericContainer"

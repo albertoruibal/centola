@@ -147,7 +147,7 @@ fn agent_model_log_opens_in_its_own_window_without_download() {
         error: None,
     };
     let mut dialog = ReviewLogDialog::default();
-    dialog.start_agent_for_repo(
+    dialog.start_coder_for_repo(
         git_centola_types::RepoId(1),
         &job,
         vec![review_prompt("output".to_owned())],

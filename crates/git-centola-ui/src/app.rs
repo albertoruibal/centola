@@ -15,18 +15,18 @@ use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
-use crate::coding_agent::CodingAgentAction;
+use crate::agent::CoderAction;
+use crate::agent::{
+    AgentKey, AgentSession, AgentWindowKind, AgentWindowResponse, AgentWindowState,
+    MergeRequestAction, PersistedAgentSession, ReviewerAction, ReviewerPanelTab, TABLE_SPACING,
+    table_cell, table_row,
+};
 use crate::dates;
 use crate::dialogs::{
     ConfirmIntent, DialogAction, Dialogs, NameMode, PromptIntent, WorktreeInputIntent,
 };
 use crate::host;
 use crate::icons::{self, Icon};
-use crate::review::{
-    AgentKey, AgentSession, AgentWindowKind, AgentWindowResponse, AgentWindowState,
-    MergeRequestAction, PersistedAgentSession, ReviewAction, ReviewPanelTab, TABLE_SPACING,
-    table_cell, table_row,
-};
 use crate::search::{branch_matches, filter_commits, tag_matches};
 use crate::state::{AppState, HISTORY_PAGE_SIZE};
 use crate::theme;
@@ -57,7 +57,6 @@ use refs::*;
 use tab_viewers::*;
 use tables::*;
 use window::*;
-mod agent_actions;
 mod core;
 mod detail_panel;
 mod dialog_open;
@@ -70,6 +69,7 @@ mod operations_panel;
 mod persistence;
 mod refs_panels;
 mod repo_helpers;
+mod session_actions;
 mod status_bar;
 mod status_panel;
 mod tab_dock;
@@ -119,8 +119,8 @@ pub struct CentolaApp {
     pending: HashMap<RequestId, PendingRequest>,
     repo_dock_suspended: bool,
     pending_persist: bool,
-    agent_restore: Vec<Option<PersistedAgentSession>>,
-    agent_restore_active: Option<usize>,
+    reviewer_restore: Vec<Option<PersistedAgentSession>>,
+    reviewer_restore_active: Option<usize>,
 }
 
 impl CentolaApp {
@@ -139,7 +139,7 @@ impl eframe::App for CentolaApp {
         let now = ui.input(|input| input.time);
         self.drain_events(now);
         self.poll_activity(ui);
-        self.poll_review_jobs(ui);
+        self.poll_reviewer_jobs(ui);
         self.graph.ai_available = self.ai_available;
 
         let palette = theme::active_palette(ui);

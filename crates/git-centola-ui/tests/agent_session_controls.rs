@@ -5,9 +5,9 @@ use git_centola_types::{
     ReviewPromptStep, ReviewRequest, ReviewSession, ReviewSeverity, SessionKind, SessionState,
     SessionSummary,
 };
-use git_centola_ui::coding_agent::CodingAgentAction;
-use git_centola_ui::review::{
-    AgentKey, AgentSession, AgentWindowResponse, AgentWindowState, ReviewAction, ReviewPanelTab,
+use git_centola_ui::agent::coder::CoderAction;
+use git_centola_ui::agent::{
+    AgentKey, AgentSession, AgentWindowResponse, AgentWindowState, ReviewerAction, ReviewerPanelTab,
 };
 use git_centola_ui::widgets::diff::DiffViewer;
 
@@ -149,7 +149,7 @@ fn status_button_opens_the_model_log() {
     harness.run_steps(2);
     assert!(matches!(
         harness.state().2.session_actions.as_slice(),
-        [(0, ReviewAction::OpenLog(job))] if job.id == "session-1"
+        [(0, ReviewerAction::OpenLog(job))] if job.id == "session-1"
     ));
 }
 
@@ -244,7 +244,7 @@ fn running_session_tab_shows_a_spinner() {
 fn saved_session(id: &str) -> SessionSummary {
     SessionSummary {
         id: id.to_owned(),
-        kind: SessionKind::Review,
+        kind: SessionKind::Reviewer,
         title: "Fix the thing".to_owned(),
         state: SessionState::Done,
         updated_at: 1_700_000_000,
@@ -263,19 +263,19 @@ fn saved_session(id: &str) -> SessionSummary {
             commit: None,
             compare: None,
         }),
-        agent: None,
+        coder: None,
     }
 }
 
 fn agent_summary(job: AgentJob) -> SessionSummary {
     SessionSummary {
         id: job.id.clone(),
-        kind: SessionKind::Agent,
+        kind: SessionKind::Coder,
         title: job.summary.clone().unwrap_or_else(|| job.id.clone()),
         state: SessionState::Running,
         updated_at: 1_700_000_000,
         review: None,
-        agent: Some(job),
+        coder: Some(job),
     }
 }
 
@@ -376,7 +376,7 @@ fn agent_status_appears_in_the_header() {
     let mut job = agent_job("agent-1", AgentJobState::Running);
     job.prompt_count = 2;
     job.llm_duration_ms = 65_000;
-    window.add_agent_session(RepoId(1), Some(job));
+    window.add_coder_session(RepoId(1), Some(job));
     let mut harness = Harness::builder()
         .with_size([1000.0, 700.0])
         .allow_missing_glyphs()
@@ -409,7 +409,7 @@ fn saved_sessions_dialog_lists_sessions_in_a_table() {
     assert!(harness.query_by_label("Reviewer saved sessions").is_some());
     assert!(harness.query_by_label("1 saved session(s)").is_some());
     assert!(harness.query_by_label("Type").is_some());
-    assert!(harness.query_by_label("● Review").is_some());
+    assert!(harness.query_by_label("● Reviewer").is_some());
     assert!(harness.query_by_label("Time").is_some());
     assert!(harness.query_by_label("1m05s").is_some());
 }
@@ -609,7 +609,7 @@ fn new_session_menu_adds_an_implementation_session() {
 }
 
 #[test]
-fn implementation_session_start_emits_a_coding_agent_action() {
+fn implementation_session_start_emits_a_coder_action() {
     let mut window = AgentWindowState::coder();
     window.open = true;
     let mut harness = Harness::builder()
@@ -617,12 +617,7 @@ fn implementation_session_start_emits_a_coding_agent_action() {
         .allow_missing_glyphs()
         .with_accessibility_check(false)
         .build_ui_state(
-            |ui,
-             state: &mut (
-                AgentWindowState,
-                DiffViewer,
-                Vec<(AgentKey, CodingAgentAction)>,
-            )| {
+            |ui, state: &mut (AgentWindowState, DiffViewer, Vec<(AgentKey, CoderAction)>)| {
                 let response = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
                 state.2.extend(response.coding_actions);
             },
@@ -636,7 +631,7 @@ fn implementation_session_start_emits_a_coding_agent_action() {
     harness.run_steps(2);
 
     harness.state_mut().0.sessions[0]
-        .agent
+        .coder
         .as_mut()
         .expect("implementation session")
         .task = "implement the thing".to_owned();
@@ -646,7 +641,7 @@ fn implementation_session_start_emits_a_coding_agent_action() {
 
     assert!(harness.state().2.iter().any(|(_, action)| matches!(
         action,
-        CodingAgentAction::Start { task, .. } if task == "implement the thing"
+        CoderAction::Start { task, .. } if task == "implement the thing"
     )));
 }
 
@@ -654,7 +649,7 @@ fn implementation_session_start_emits_a_coding_agent_action() {
 fn draft_composer_lets_you_choose_the_repository() {
     let mut window = AgentWindowState::coder();
     window.open_repos = vec![repo_info(1, "one"), repo_info(2, "two")];
-    window.add_agent_session(RepoId(1), None);
+    window.add_coder_session(RepoId(1), None);
     let mut harness = Harness::builder()
         .with_size([1000.0, 700.0])
         .allow_missing_glyphs()
@@ -701,7 +696,7 @@ fn saved_agent_sessions_can_be_restored() {
     harness.run_steps(2);
 
     assert!(harness.query_all_by_label("agent-1").count() >= 1);
-    assert!(harness.query_by_label("◆ Agent").is_some());
+    assert!(harness.query_by_label("◆ Coder").is_some());
     harness.get_by_label("Open").click();
     harness.run_steps(2);
 
@@ -714,7 +709,7 @@ fn saved_agent_sessions_can_be_restored() {
         .expect("restored implementation session");
     assert!(
         session
-            .agent
+            .coder
             .as_ref()
             .expect("agent state")
             .jobs
@@ -750,7 +745,7 @@ fn saved_agent_sessions_show_their_time() {
         );
     harness.run_steps(2);
 
-    assert!(harness.query_by_label("◆ Agent").is_some());
+    assert!(harness.query_by_label("◆ Coder").is_some());
     assert!(harness.query_by_label("1m05s").is_some());
 }
 
@@ -885,7 +880,7 @@ fn agent_comments_show_the_code_they_target() {
         error: None,
     }];
     let mut session = AgentSession::with_job(RepoId(1), changes, job);
-    session.panel = ReviewPanelTab::Comments;
+    session.panel = ReviewerPanelTab::Comments;
     let mut window = AgentWindowState::default();
     window.add_session(session);
     let mut harness = Harness::builder()
@@ -925,7 +920,7 @@ fn review_comments_offer_fix_with_ai() {
         error: None,
     }];
     let mut session = AgentSession::with_job(RepoId(1), changes, job);
-    session.panel = ReviewPanelTab::Comments;
+    session.panel = ReviewerPanelTab::Comments;
     let mut window = AgentWindowState::default();
     window.add_session(session);
     let mut harness = Harness::builder()
@@ -933,7 +928,7 @@ fn review_comments_offer_fix_with_ai() {
         .allow_missing_glyphs()
         .with_accessibility_check(false)
         .build_ui_state(
-            |ui, state: &mut (AgentWindowState, DiffViewer, Vec<(usize, ReviewAction)>)| {
+            |ui, state: &mut (AgentWindowState, DiffViewer, Vec<(usize, ReviewerAction)>)| {
                 let response = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
                 state.2.extend(response.session_actions);
             },
@@ -946,7 +941,7 @@ fn review_comments_offer_fix_with_ai() {
 
     assert!(harness.state().2.iter().any(|(_, action)| matches!(
         action,
-        ReviewAction::FixWithAi { comment } if comment.id == "c1"
+        ReviewerAction::FixWithAi { comment } if comment.id == "c1"
     )));
 }
 
@@ -1124,9 +1119,9 @@ fn implementation_session_model_log_opens_with_loaded_prompts() {
     window.open = true;
     let mut job = agent_job("agent-1", AgentJobState::Running);
     job.prompt_count = 1;
-    window.add_agent_session(RepoId(1), Some(job));
+    window.add_coder_session(RepoId(1), Some(job));
     window.sessions[0]
-        .agent
+        .coder
         .as_mut()
         .expect("implementation session")
         .prompts = vec![ReviewPromptStep {
@@ -1148,12 +1143,7 @@ fn implementation_session_model_log_opens_with_loaded_prompts() {
         .allow_missing_glyphs()
         .with_accessibility_check(false)
         .build_ui_state(
-            |ui,
-             state: &mut (
-                AgentWindowState,
-                DiffViewer,
-                Vec<(AgentKey, CodingAgentAction)>,
-            )| {
+            |ui, state: &mut (AgentWindowState, DiffViewer, Vec<(AgentKey, CoderAction)>)| {
                 let response = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
                 state.2.extend(response.coding_actions);
             },
@@ -1166,7 +1156,7 @@ fn implementation_session_model_log_opens_with_loaded_prompts() {
 
     assert!(harness.state().2.iter().any(|(_, action)| matches!(
         action,
-        CodingAgentAction::OpenLog { prompts, .. } if prompts.len() == 1
+        CoderAction::OpenLog { prompts, .. } if prompts.len() == 1
     )));
 }
 
@@ -1184,19 +1174,14 @@ fn implementation_session_model_log_carries_function_calls() {
         result: "fn main() {}".to_owned(),
         duration_ms: 3,
     });
-    window.add_agent_session(RepoId(1), Some(job));
+    window.add_coder_session(RepoId(1), Some(job));
 
     let mut harness = Harness::builder()
         .with_size([1000.0, 700.0])
         .allow_missing_glyphs()
         .with_accessibility_check(false)
         .build_ui_state(
-            |ui,
-             state: &mut (
-                AgentWindowState,
-                DiffViewer,
-                Vec<(AgentKey, CodingAgentAction)>,
-            )| {
+            |ui, state: &mut (AgentWindowState, DiffViewer, Vec<(AgentKey, CoderAction)>)| {
                 let response = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
                 state.2.extend(response.coding_actions);
             },
@@ -1209,7 +1194,7 @@ fn implementation_session_model_log_carries_function_calls() {
 
     assert!(harness.state().2.iter().any(|(_, action)| matches!(
         action,
-        CodingAgentAction::OpenLog { job, .. }
+        CoderAction::OpenLog { job, .. }
             if job.trace.iter().any(|trace| trace.tool == "read_file")
     )));
 }
@@ -1225,7 +1210,7 @@ fn implementation_session_body_scrolls_when_it_does_not_fit() {
             status: git_centola_types::AgentTodoStatus::Pending,
         })
         .collect();
-    window.add_agent_session(RepoId(1), Some(job));
+    window.add_coder_session(RepoId(1), Some(job));
     let mut harness = Harness::builder()
         .with_size([520.0, 380.0])
         .allow_missing_glyphs()
@@ -1262,18 +1247,13 @@ fn implementation_session_footer_pauses_and_resumes_its_job() {
     ] {
         let mut window = AgentWindowState::default();
         window.open = true;
-        window.add_agent_session(RepoId(1), Some(agent_job("agent-1", state)));
+        window.add_coder_session(RepoId(1), Some(agent_job("agent-1", state)));
         let mut harness = Harness::builder()
             .with_size([1000.0, 700.0])
             .allow_missing_glyphs()
             .with_accessibility_check(false)
             .build_ui_state(
-                |ui,
-                 state: &mut (
-                    AgentWindowState,
-                    DiffViewer,
-                    Vec<(AgentKey, CodingAgentAction)>,
-                )| {
+                |ui, state: &mut (AgentWindowState, DiffViewer, Vec<(AgentKey, CoderAction)>)| {
                     let response = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
                     state.2.extend(response.coding_actions);
                 },
@@ -1288,9 +1268,9 @@ fn implementation_session_footer_pauses_and_resumes_its_job() {
         harness.run_steps(2);
         assert!(harness.state().2.iter().any(|(_, action)| {
             if pause {
-                matches!(action, CodingAgentAction::Pause(id) if id == "agent-1")
+                matches!(action, CoderAction::Pause(id) if id == "agent-1")
             } else {
-                matches!(action, CodingAgentAction::Resume(id) if id == "agent-1")
+                matches!(action, CoderAction::Resume(id) if id == "agent-1")
             }
         }));
     }
@@ -1310,7 +1290,7 @@ fn every_job_gets_its_own_tab_without_a_job_selector() {
             },
         ),
     ];
-    window.sync_agent_jobs(RepoId(1), &jobs, None);
+    window.sync_coder_jobs(RepoId(1), &jobs, None);
     let mut harness = Harness::builder()
         .with_size([1000.0, 700.0])
         .allow_missing_glyphs()
@@ -1328,7 +1308,7 @@ fn every_job_gets_its_own_tab_without_a_job_selector() {
     assert_eq!(window.session_order().len(), 2);
     assert_eq!(
         window.sessions[0]
-            .agent
+            .coder
             .as_ref()
             .expect("agent")
             .jobs
@@ -1345,7 +1325,7 @@ fn every_job_gets_its_own_tab_without_a_job_selector() {
 fn implementation_harness(job: AgentJob) -> Harness<'static, (AgentWindowState, DiffViewer)> {
     let mut window = AgentWindowState::default();
     window.open = true;
-    window.add_agent_session(RepoId(1), Some(job));
+    window.add_coder_session(RepoId(1), Some(job));
     let mut harness = Harness::builder()
         .with_size([1000.0, 700.0])
         .allow_missing_glyphs()
@@ -1443,8 +1423,8 @@ fn implementation_session_metadata_stays_outside_the_conversation_tab() {
     );
     let mut window = AgentWindowState::default();
     window.open = true;
-    window.add_agent_session(RepoId(1), Some(job));
-    window.sessions[0].agent.as_mut().expect("agent state").task =
+    window.add_coder_session(RepoId(1), Some(job));
+    window.sessions[0].coder.as_mut().expect("agent state").task =
         "Session metadata text".to_owned();
     let mut harness = Harness::builder()
         .with_size([1000.0, 700.0])
@@ -1496,7 +1476,7 @@ fn implementation_diff_tab_uses_the_file_list_and_diff_layout() {
     let mut harness = implementation_harness(job);
     {
         let agent = harness.state_mut().0.sessions[0]
-            .agent
+            .coder
             .as_mut()
             .expect("agent state");
         agent.diff = Some(patch.to_owned());

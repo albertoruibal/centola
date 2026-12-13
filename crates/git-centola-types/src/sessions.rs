@@ -4,29 +4,32 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::agent::AgentJob;
-use crate::review::ReviewSession;
+use crate::agent::reviewer::ReviewSession;
 
-/// Which harness produced a persisted session. Review and agent sessions share
-/// the same store and model-log journal, but stay distinguishable in the UI.
+/// Which harness produced a persisted session. Reviewer and coder sessions
+/// share the same store and model-log journal, but stay distinguishable in the
+/// UI.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SessionKind {
-    Review,
-    Agent,
+    #[serde(rename = "review", alias = "reviewer")]
+    Reviewer,
+    #[serde(rename = "agent", alias = "coder")]
+    Coder,
 }
 
 impl SessionKind {
     pub const fn as_str(self) -> &'static str {
         match self {
-            Self::Review => "review",
-            Self::Agent => "agent",
+            Self::Reviewer => "review",
+            Self::Coder => "agent",
         }
     }
 
     pub fn from_wire(value: &str) -> Option<Self> {
         match value {
-            "review" => Some(Self::Review),
-            "agent" => Some(Self::Agent),
+            "review" | "reviewer" => Some(Self::Reviewer),
+            "agent" | "coder" => Some(Self::Coder),
             _ => None,
         }
     }
@@ -93,8 +96,13 @@ pub struct SessionSummary {
     pub updated_at: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review: Option<ReviewSession>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub agent: Option<AgentJob>,
+    #[serde(
+        default,
+        rename = "agent",
+        alias = "coder",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub coder: Option<AgentJob>,
 }
 
 impl StoredSession {
@@ -105,7 +113,7 @@ impl StoredSession {
             return SessionKind::from_wire(kind);
         }
         (self.content.contains_key("job") && self.content.contains_key("changes"))
-            .then_some(SessionKind::Review)
+            .then_some(SessionKind::Reviewer)
     }
 
     pub fn job_state(&self) -> Option<SessionState> {

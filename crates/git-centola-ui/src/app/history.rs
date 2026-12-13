@@ -165,7 +165,7 @@ impl CentolaApp {
                 provider_id: None,
                 rule: None,
             },
-            Some(PendingTarget::AgentNewSession { repo }),
+            Some(PendingTarget::ReviewerNewSession { repo }),
         );
     }
 
