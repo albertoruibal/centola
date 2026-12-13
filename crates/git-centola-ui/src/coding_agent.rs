@@ -553,7 +553,6 @@ impl CodingAgentState {
             egui::TextEdit::multiline(&mut self.task)
                 .desired_rows(3)
                 .desired_width(f32::INFINITY)
-                .margin(egui::Margin::symmetric(0, 5))
                 .hint_text("Describe the task (fix a bug, add a feature, write tests…)"),
         );
         ui.horizontal(|ui| {
@@ -651,7 +650,6 @@ impl CodingAgentState {
             egui::TextEdit::multiline(&mut self.follow_up_text)
                 .desired_rows(2)
                 .desired_width(f32::INFINITY)
-                .margin(egui::Margin::symmetric(0, 5))
                 .hint_text("Add another prompt to this session…"),
         );
         ui.horizontal(|ui| {
