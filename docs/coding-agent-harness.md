@@ -1206,8 +1206,9 @@ to the diff.
   Above the tabs, a single session header row shows the task title on the
   left and the model-log/status button on the right.
   Conversation renders the finish summary, user prompts, assistant replies,
-  questions, answers and every tool call with its identifying argument and
-  result summary, with the todo list beneath it. The pending question card and the task/follow-up composer both
+  questions, answers and every tool call with its identifying argument, but
+  not the call's result (the model log holds those), with the todo list
+  beneath it. The pending question card and the task/follow-up composer both
   live inside the conversation tab. The diff tab reuses the review layout,
   with the file list on the left and the selected file's diff on the right.
   Pause/resume, cancel, discard and merge sit in the dialog footer beside the
