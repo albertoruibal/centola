@@ -10,7 +10,7 @@ use crate::agent::workspace::validate_run_id;
 use crate::error::BackendError;
 use crate::exec::{GitOutput, run_docker};
 
-const CONTAINER_PREFIX: &str = "centola-agent-";
+const CONTAINER_PREFIX: &str = "centola-coder-";
 const MEMORY_LIMIT: &str = "2g";
 const CPU_LIMIT: &str = "2";
 const PIDS_LIMIT: &str = "512";

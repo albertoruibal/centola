@@ -929,7 +929,7 @@ async fn live_agent_smoke() {
             "ps",
             "-a",
             "--filter",
-            "name=centola-agent-live",
+            "name=centola-coder-live",
             "--format",
             "{{.Names}}",
         ])

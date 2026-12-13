@@ -137,7 +137,7 @@ tool-round loop over `ai.rs::chat_completion`. Reuse review's context
 management (prune/tokens) by lifting the generic parts into a shared
 `engine/loop_utils.rs`; keep review-specific nudge text in
 `review_jobs.rs`. State lives in a **git scratch worktree**
-(`/tmp/centola-agent-<run>`, branch `centola/agent-<run>`): the model's
+(`/tmp/centola-coder-<run>`, branch `centola/coder-<run>`): the model's
 `write_file`/`edit_file` tools apply host-side inside it; `bash` runs
 inside a docker container bind-mounted with ONLY that worktree
 (`/workspace`, rw) + a tmpfs `/tmp`; opt-in, the repo's `.git` at its host
@@ -214,7 +214,7 @@ pub struct AgentWorkspace {
 }
 
 impl AgentWorkspace {
-    /// git worktree add -b centola/agent-<run> <root> <base_ref>
+    /// git worktree add -b centola/coder-<run> <root> <base_ref>
     /// root = worktree_root_for(run_id) (see note below)
     pub fn provision(repo: &Path, base_ref: &str, run_id: &str) -> Result<Self, BackendError>;
 
@@ -247,7 +247,7 @@ Notes:
   overridable by config: `/tmp` is `noexec` on some distros and the T7
   host-side `cargo test` would fail there.
 - `provision` must recover from a stale branch/worktree left by a crashed
-  run (`git worktree prune`, delete an existing `centola/agent-<run>`
+  run (`git worktree prune`, delete an existing `centola/coder-<run>`
   branch best-effort) instead of failing with `-b` exists.
 - `diff()` is meaningful only after `snapshot()` when there are dirty
   edits; the job always snapshots before reading the artifact.
@@ -271,7 +271,7 @@ place allowed to spawn containers:
 
 ```rust
 pub struct DockerSandbox {
-    pub container: String,       // centola-agent-<run>
+    pub container: String,       // centola-coder-<run>
     pub worktree_root: PathBuf,  // mounted at /workspace
     pub git_dir: PathBuf,        // repo .git; only mounted when mount_git
     pub mount_git: bool,         // default false (see security note)
@@ -797,7 +797,7 @@ through `bash`.
   keyboard reachable. On Done/Paused/Cancelled: fetch `AgentDiff` once and render it
   with the existing diff renderer (status carries only the preview/size),
   plus buttons [Merge...] / [Discard]. v1 merges by
-  `git merge --ff-only centola/agent-<run>` on the user's branch after an
+  `git merge --ff-only centola/coder-<run>` on the user's branch after an
   explicit confirm dialog (verified: ff-only works even while the scratch
   worktree still holds the branch; after a successful merge, discard the
   worktree/branch) / [Discard] calls `workspace.discard()`.
@@ -826,7 +826,7 @@ comment; task: "make the failing test in this repo pass, commit with a
 message". Run against the ai/ service. Acceptance: Done state, 1+ commits,
 `git -C $WORKTREE status` clean (finish snapshotted), test green inside
 the worktree (`cd $WORKTREE && cargo test` host-side), container stopped
-after Done (verify with `docker ps -a | grep centola-agent` empty), git
+after Done (verify with `docker ps -a | grep centola-coder` empty), git
 behavior matches `mount_git` (unavailable by default; read-only when
 enabled), review engine untouched and green.
 
@@ -1164,7 +1164,7 @@ Checked against the working tree on 2026-12-12:
    "$(id -u):$(id -g)"`, `git status` is clean inside the container.
    Without `--user`, git rejects the directory as "dubious ownership"; the
    T0 command now includes it.
-7. **ff-only merge re-verified**: `git merge --ff-only centola/agent-<run>`
+7. **ff-only merge re-verified**: `git merge --ff-only centola/coder-<run>`
    fast-forwards the user's branch while the scratch worktree still holds
    that branch.
 8. **CLI invocation fixed**: the package is `git-centola-cli` but its binary

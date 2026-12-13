@@ -101,7 +101,7 @@ impl AgentManager {
                 root,
                 repo: config.repo.clone(),
                 base_ref: config.base_ref.clone(),
-                branch: format!("centola/agent-{}", config.job_id),
+                branch: crate::agent::workspace::branch_name(&config.job_id),
                 run_id: config.job_id.clone(),
             };
             let history = session

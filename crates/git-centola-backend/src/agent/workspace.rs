@@ -6,8 +6,8 @@ use crate::error::BackendError;
 use crate::exec::{run_git, run_git_checked};
 use crate::repo::FULL_DIFF_CONTEXT;
 
-const BRANCH_PREFIX: &str = "centola/agent-";
-const WORKTREE_PREFIX: &str = "centola-agent-";
+const BRANCH_PREFIX: &str = "centola/coder-";
+const WORKTREE_PREFIX: &str = "centola-coder-";
 const DEFAULT_COMMIT_MESSAGE: &str = "centola agent: snapshot";
 
 /// A scratch git worktree the agent edits. The worktree lives outside the
@@ -28,7 +28,7 @@ impl AgentWorkspace {
     ///
     /// Recovers from a crashed previous run by pruning stale worktree
     /// metadata, removing a leftover directory, and deleting an existing
-    /// `centola/agent-<run>` branch before adding it again.
+    /// `centola/coder-<run>` branch before adding it again.
     pub async fn provision(
         repo: &Path,
         base_ref: &str,
@@ -40,7 +40,7 @@ impl AgentWorkspace {
 
         let cancel = CancellationToken::new();
         let root = worktree_root_for(run_id, configured_root);
-        let branch = format!("{BRANCH_PREFIX}{run_id}");
+        let branch = branch_name(run_id);
         let root_arg = path_arg(&root)?;
 
         // Resolve the base ref to a commit now and store the SHA: `HEAD`
@@ -228,6 +228,11 @@ fn worktree_remove_args(root_arg: &str) -> Vec<String> {
     ]
 }
 
+/// The scratch branch name for `run_id`.
+pub fn branch_name(run_id: &str) -> String {
+    format!("{BRANCH_PREFIX}{run_id}")
+}
+
 /// The full worktree path for `run_id` under the configured root (or the
 /// system temp directory).
 pub fn worktree_root_for(run_id: &str, configured_root: Option<&Path>) -> PathBuf {
@@ -315,7 +320,7 @@ mod tests {
         .await
         .expect("branch list")
         .stdout;
-        assert!(branches.contains("centola/agent-run1"));
+        assert!(branches.contains("centola/coder-run1"));
 
         let root = workspace.root.clone();
         let branch = workspace.branch.clone();
@@ -334,7 +339,7 @@ mod tests {
         .await
         .expect("worktree list")
         .stdout;
-        assert!(!list.contains("centola-agent-run1"));
+        assert!(!list.contains("centola-coder-run1"));
 
         let branches = run_git_checked(
             repo.path(),
@@ -491,7 +496,7 @@ mod tests {
         .stdout;
         assert_eq!(
             list.lines()
-                .filter(|line| line.contains("centola-agent"))
+                .filter(|line| line.contains("centola-coder"))
                 .count(),
             0
         );
