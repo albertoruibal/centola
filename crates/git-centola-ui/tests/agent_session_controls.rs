@@ -602,6 +602,10 @@ fn new_session_menu_adds_an_implementation_session() {
         task_input.top() > empty.bottom() && start.top() > task_input.bottom(),
         "the repo, mode, and start controls should sit below the task input: input={task_input:?} empty={empty:?} start={start:?}"
     );
+    assert!(
+        (start.right() - task_input.right()).abs() <= 1.0,
+        "start should be aligned to the right edge of the input: input={task_input:?} start={start:?}"
+    );
 }
 
 #[test]
@@ -1383,6 +1387,26 @@ fn implementation_composer_lives_in_the_conversation_tab() {
     harness.get_by_label("Conversation").click();
     harness.run_steps(2);
     assert!(harness.query_by_label("Send and continue").is_some());
+}
+
+#[test]
+fn implementation_follow_up_send_is_aligned_to_the_right_of_the_input() {
+    let job = agent_job(
+        "agent-1",
+        AgentJobState::Done {
+            summary: "implemented".to_owned(),
+            commits: Vec::new(),
+        },
+    );
+    let harness = implementation_harness(job);
+    let input = harness
+        .get_by_role(egui::accesskit::Role::MultilineTextInput)
+        .rect();
+    let send = harness.get_by_label("Send and continue").rect();
+    assert!(
+        (send.right() - input.right()).abs() <= 1.0,
+        "send should be aligned to the right edge of the input: input={input:?} send={send:?}"
+    );
 }
 
 #[test]

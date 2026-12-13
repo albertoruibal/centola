@@ -64,8 +64,13 @@ expression: tree
                         {
                           "children": [
                             {
-                              "label": "Queue prompt",
-                              "role": "Button"
+                              "children": [
+                                {
+                                  "label": "Queue prompt",
+                                  "role": "Button"
+                                }
+                              ],
+                              "role": "GenericContainer"
                             }
                           ],
                           "role": "GenericContainer"

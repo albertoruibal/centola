@@ -584,29 +584,31 @@ impl CodingAgentState {
                 })
                 .response
                 .labelled_by(mode_caption.id);
-            if ui
-                .add_enabled(
-                    !self.starting && !self.task.trim().is_empty(),
-                    egui::Button::new("Start").min_size(egui::vec2(0.0, 30.0)),
-                )
-                .clicked()
-            {
-                self.starting = true;
-                self.status = "Starting…".to_owned();
-                self.selected = None;
-                self.prompts.clear();
-                self.history.clear();
-                self.panel = CodingAgentPanel::Conversation;
-                self.follow_up_mode = None;
-                self.diff = None;
-                self.diff_for = None;
-                self.diff_selected = 0;
-                self.diff_viewer.reset();
-                actions.push(CodingAgentAction::Start {
-                    mode: self.mode,
-                    task: self.task.trim().to_owned(),
-                });
-            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui
+                    .add_enabled(
+                        !self.starting && !self.task.trim().is_empty(),
+                        egui::Button::new("Start").min_size(egui::vec2(0.0, 30.0)),
+                    )
+                    .clicked()
+                {
+                    self.starting = true;
+                    self.status = "Starting…".to_owned();
+                    self.selected = None;
+                    self.prompts.clear();
+                    self.history.clear();
+                    self.panel = CodingAgentPanel::Conversation;
+                    self.follow_up_mode = None;
+                    self.diff = None;
+                    self.diff_for = None;
+                    self.diff_selected = 0;
+                    self.diff_viewer.reset();
+                    actions.push(CodingAgentAction::Start {
+                        mode: self.mode,
+                        task: self.task.trim().to_owned(),
+                    });
+                }
+            });
         });
         actions
     }
@@ -684,22 +686,24 @@ impl CodingAgentState {
             } else {
                 "Queue prompt"
             };
-            if ui
-                .add_enabled(
-                    !self.starting && !self.follow_up_text.trim().is_empty(),
-                    egui::Button::new(label).min_size(egui::vec2(0.0, 30.0)),
-                )
-                .clicked()
-            {
-                self.starting = true;
-                self.status = "Sending prompt…".to_owned();
-                actions.push(CodingAgentAction::SendPrompt {
-                    job_id: job.id.clone(),
-                    text: self.follow_up_text.trim().to_owned(),
-                    mode: can_change_mode.then_some(mode),
-                });
-                self.follow_up_text.clear();
-            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui
+                    .add_enabled(
+                        !self.starting && !self.follow_up_text.trim().is_empty(),
+                        egui::Button::new(label).min_size(egui::vec2(0.0, 30.0)),
+                    )
+                    .clicked()
+                {
+                    self.starting = true;
+                    self.status = "Sending prompt…".to_owned();
+                    actions.push(CodingAgentAction::SendPrompt {
+                        job_id: job.id.clone(),
+                        text: self.follow_up_text.trim().to_owned(),
+                        mode: can_change_mode.then_some(mode),
+                    });
+                    self.follow_up_text.clear();
+                }
+            });
         });
         actions
     }

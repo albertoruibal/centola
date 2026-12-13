@@ -335,4 +335,8 @@ fn coding_agent_follow_up_mode_sits_beside_the_send_button() {
         (mode.top() - send.top()).abs() <= 1.0 && mode.right() <= send.left(),
         "follow-up mode should share a row with send and sit to its left: mode={mode:?} send={send:?}"
     );
+    assert!(
+        (send.right() - input.right()).abs() <= 1.0,
+        "send should be aligned to the right edge of the input: input={input:?} send={send:?}"
+    );
 }
