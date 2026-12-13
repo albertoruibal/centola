@@ -20,7 +20,7 @@ impl SettingsDialog {
             "Image for the agent's shell. It must provide bash and timeout (e.g. rust:1-slim). The \
              first run may pull it.",
         );
-        toggle_row(
+        toggle_row_plain(
             ui,
             "Allow network in the agent container",
             &mut self.agent_docker_network,
@@ -30,7 +30,7 @@ impl SettingsDialog {
             "Off by default. Enable when the task needs to fetch dependencies; the model can then \
              reach the network.",
         );
-        toggle_row(ui, "Mount .git read-only", &mut self.agent_mount_git);
+        toggle_row_plain(ui, "Mount .git read-only", &mut self.agent_mount_git);
         hint(
             ui,
             "Lets bash run read-only git commands. This exposes .git/config (which may contain \

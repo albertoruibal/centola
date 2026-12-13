@@ -22,8 +22,8 @@ pub enum SettingsTab {
     General,
     Theme,
     Ai,
-    Agent,
-    Review,
+    Coder,
+    Reviewer,
     Commit,
     Forge,
 }

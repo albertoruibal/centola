@@ -5,7 +5,7 @@ fn settings_comment_prefix_field_updates_the_saved_patch() {
     let mut dialog = SettingsDialog::default();
     dialog.start(Theme::Dark);
     dialog.loaded = true;
-    dialog.tab = Some(git_centola_ui::dialogs::settings::SettingsTab::Review);
+    dialog.tab = Some(git_centola_ui::dialogs::settings::SettingsTab::Reviewer);
     let mut harness = Harness::builder()
         .with_size([1000.0, 900.0])
         .allow_missing_glyphs()

@@ -92,9 +92,20 @@ pub(super) fn field_row(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut eg
 
 /// A boolean row with the label pinned left and the check flush to the right edge.
 pub(super) fn toggle_row(ui: &mut egui::Ui, label: &str, value: &mut bool) {
+    toggle_row_inner(ui, label, value, true);
+}
+
+/// Like [`toggle_row`] but without the Centola icon.
+pub(super) fn toggle_row_plain(ui: &mut egui::Ui, label: &str, value: &mut bool) {
+    toggle_row_inner(ui, label, value, false);
+}
+
+fn toggle_row_inner(ui: &mut egui::Ui, label: &str, value: &mut bool, show_icon: bool) {
     ui.horizontal(|ui| {
         let label = ui.label(label);
-        ui.add(egui::WidgetAtom::new(crate::icons::agent_icon(16.0)));
+        if show_icon {
+            ui.add(egui::WidgetAtom::new(crate::icons::agent_icon(16.0)));
+        }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.checkbox(value, "").labelled_by(label.id);
         });

@@ -56,8 +56,8 @@ impl SettingsDialog {
                 self.tab,
                 Some(
                     SettingsTab::Ai
-                        | SettingsTab::Agent
-                        | SettingsTab::Review
+                        | SettingsTab::Coder
+                        | SettingsTab::Reviewer
                         | SettingsTab::Commit
                 )
             )
@@ -197,8 +197,8 @@ impl SettingsDialog {
                     (SettingsTab::Theme, "Theme"),
                     (SettingsTab::Forge, "Git hosting"),
                     (SettingsTab::Ai, "AI providers"),
-                    (SettingsTab::Agent, "AI agent"),
-                    (SettingsTab::Review, "AI review rules"),
+                    (SettingsTab::Coder, "AI coder"),
+                    (SettingsTab::Reviewer, "AI reviewer"),
                     (SettingsTab::Commit, "AI commit"),
                 ]
                 .into_iter()
@@ -207,8 +207,8 @@ impl SettingsDialog {
                         || !matches!(
                             *tab,
                             SettingsTab::Ai
-                                | SettingsTab::Agent
-                                | SettingsTab::Review
+                                | SettingsTab::Coder
+                                | SettingsTab::Reviewer
                                 | SettingsTab::Commit
                         )
                 }) {
@@ -239,8 +239,8 @@ impl SettingsDialog {
                             match self.tab.unwrap_or(SettingsTab::General) {
                                 SettingsTab::General => self.show_general(ui),
                                 SettingsTab::Ai => self.show_ai(ui, &mut actions),
-                                SettingsTab::Agent => self.show_agent(ui),
-                                SettingsTab::Review => self.show_review(ui),
+                                SettingsTab::Coder => self.show_agent(ui),
+                                SettingsTab::Reviewer => self.show_review(ui),
                                 SettingsTab::Commit => self.show_commit(ui),
                                 SettingsTab::Forge => self.show_forge(ui, &mut actions),
                                 SettingsTab::Theme => self.show_theme(ui, &mut actions),
