@@ -391,14 +391,17 @@ impl CoderState {
         ui.separator();
         ui.label(egui::RichText::new("Tool calls").strong());
         for trace in &job.trace {
-            ui.horizontal_wrapped(|ui| {
+            ui.horizontal(|ui| {
                 ui.add(
-                    egui::Label::new(egui::RichText::new(&trace.tool).monospace().small()).wrap(),
+                    egui::Label::new(egui::RichText::new(&trace.tool).monospace().small())
+                        .truncate(),
                 );
                 if let Some(argument) =
                     crate::dialogs::review_log::trace_argument_value(&trace.tool, &trace.args)
                 {
-                    ui.add(egui::Label::new(egui::RichText::new(argument).small().weak()).wrap());
+                    ui.add(
+                        egui::Label::new(egui::RichText::new(argument).small().weak()).truncate(),
+                    );
                 }
             });
         }
