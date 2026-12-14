@@ -731,6 +731,116 @@ fn commit_context_menu_edits_a_commit_message() {
 }
 
 #[test]
+fn commit_context_menu_copies_the_comment() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let commits = vec![commit("head", &[])];
+    let layout = GraphLayout::from_commits(&commits);
+    let mut harness = Harness::builder()
+        .with_size([800.0, 900.0])
+        .allow_missing_glyphs()
+        .build_ui_state(
+            move |ui, state: &mut (GraphInteraction, Option<egui::Pos2>, Option<GraphAction>)| {
+                state.1 = Some(ui.cursor().min);
+                let response = CommitGraph::show_rows(
+                    ui,
+                    &layout,
+                    &commits,
+                    None,
+                    None,
+                    0..layout.rows.len(),
+                    &mut state.0,
+                );
+                if response.action.is_some() {
+                    state.2 = response.action;
+                }
+            },
+            (GraphInteraction::default(), None, None),
+        );
+    harness.run();
+
+    let start = harness.state().1.expect("row start");
+    let pos = start + vec2(700.0, ROW_HEIGHT / 2.0);
+    harness.hover_at(pos);
+    for pressed in [true, false] {
+        harness.event(egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: egui::Modifiers::default(),
+        });
+    }
+    harness.run();
+
+    assert!(harness.query_by_label("Copy comment").is_some());
+    harness.get_by_label("Copy comment").click();
+    harness.run();
+
+    assert_eq!(
+        harness.state().2,
+        Some(GraphAction::CopyComment("head".to_owned()))
+    );
+}
+
+#[test]
+fn commit_context_menu_ellipsizes_long_reference_checkouts() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let reference = "feature/a-very-long-branch-name-that-must-not-widen-the-context-menu";
+    let mut head = commit("head", &[]);
+    head.refs = vec![reference.to_owned()];
+    let commits = vec![head];
+    let layout = GraphLayout::from_commits(&commits);
+    let mut harness = Harness::builder()
+        .with_size([800.0, 300.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            move |ui, state: &mut (GraphInteraction, Option<egui::Pos2>)| {
+                state.1 = Some(ui.cursor().min);
+                let _ = CommitGraph::show_rows(
+                    ui,
+                    &layout,
+                    &commits,
+                    None,
+                    None,
+                    0..layout.rows.len(),
+                    &mut state.0,
+                );
+            },
+            (GraphInteraction::default(), None),
+        );
+    harness.run();
+
+    let start = harness.state().1.expect("row start");
+    let pos = start + vec2(700.0, ROW_HEIGHT / 2.0);
+    harness.hover_at(pos);
+    for pressed in [true, false] {
+        harness.event(egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: egui::Modifiers::default(),
+        });
+    }
+    harness.run();
+
+    let checkout_label = format!("Checkout {reference}");
+    let checkout = harness.get_by_label(&checkout_label);
+    let rect = checkout.rect();
+    assert!(
+        rect.width() <= theme::MENU_WIDTH + 1.0,
+        "checkout item widened the menu to {}px",
+        rect.width()
+    );
+    assert!(
+        rect.height() <= 24.0,
+        "checkout item wrapped to {}px",
+        rect.height()
+    );
+}
+
+#[test]
 fn commit_context_menu_hides_the_ai_review_when_disabled() {
     use egui_kittest::{Harness, kittest::Queryable};
 

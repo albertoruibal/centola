@@ -23,7 +23,7 @@ impl CentolaApp {
         }
     }
 
-    pub(in crate::app) fn drain_events(&mut self, now: f64) {
+    pub(in crate::app) fn drain_events(&mut self, now: f64, context: &egui::Context) {
         let mut opened = None;
         while let Ok(event) = self.event_rx.try_recv() {
             if matches!(
@@ -86,6 +86,20 @@ impl CentolaApp {
             } = &event
             {
                 self.set_ai_available(settings.ai.is_configured());
+            }
+            if let (
+                Event::CommandCompleted {
+                    result: git_centola_types::CommandResult::CommitMessageRead { message, .. },
+                    ..
+                },
+                Some(PendingRequest {
+                    target: Some(PendingTarget::CopyComment),
+                    ..
+                }),
+            ) = (&event, pending.as_ref())
+            {
+                context.copy_text(message.clone());
+                self.state.notice = Some("copied comment".to_owned());
             }
             self.route_review_event(&event, pending);
             self.dialogs.handle_event(&event);

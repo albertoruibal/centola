@@ -137,7 +137,7 @@ impl eframe::App for CentolaApp {
             theme::apply(ui.ctx(), theme);
         }
         let now = ui.input(|input| input.time);
-        self.drain_events(now);
+        self.drain_events(now, ui.ctx());
         self.poll_activity(ui);
         self.poll_reviewer_jobs(ui);
         self.graph.ai_available = self.ai_available;

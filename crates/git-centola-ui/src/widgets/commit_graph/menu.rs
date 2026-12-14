@@ -62,9 +62,24 @@ pub(super) fn menu_commit(
         *action = Some(GraphAction::CopyHash(commit.id.clone()));
         ui.close();
     }
+    if ui.button("Copy comment").clicked() {
+        *action = Some(GraphAction::CopyComment(commit.id.clone()));
+        ui.close();
+    }
     for reference in &commit.refs {
-        if ui.button(format!("Checkout {reference}")).clicked() {
-            *action = Some(GraphAction::Checkout(reference.clone()));
+        let label = format!("Checkout {}", icons::ref_label(reference));
+        let clicked = ui
+            .scope(|ui| {
+                ui.set_max_width(theme::MENU_WIDTH);
+                ui.add(egui::Button::new(label).truncate())
+            })
+            .inner
+            .on_hover_text(reference.as_str())
+            .clicked();
+        if clicked {
+            *action = Some(GraphAction::Checkout(
+                icons::ref_label(reference).to_owned(),
+            ));
             ui.close();
         }
     }

@@ -57,6 +57,7 @@ pub enum GraphAction {
     CreateWorktree(String),
     CopyHash(String),
     CopyName(String),
+    CopyComment(String),
     DeleteTag(String),
     DeleteBranch { name: String, remote: bool },
     RenameBranch { name: String, remote: bool },

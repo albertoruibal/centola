@@ -260,6 +260,12 @@ impl CentolaApp {
                 context.copy_text(name.clone());
                 self.state.notice = Some(format!("copied {name}"));
             }
+            GraphAction::CopyComment(id) => {
+                self.send_with(
+                    Command::ReadCommitMessage { repo, id },
+                    Some(PendingTarget::CopyComment),
+                );
+            }
             GraphAction::DeleteTag(name) => {
                 self.dialogs.confirm.ask(
                     "Delete tag?",

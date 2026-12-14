@@ -474,7 +474,7 @@ fn ignores_stale_results_from_an_inactive_repository() {
             },
         })
         .expect("queue stale event");
-    app.drain_events(0.0);
+    app.drain_events(0.0, &egui::Context::default());
 
     assert!(app.state.commits.is_empty());
 }
@@ -506,7 +506,7 @@ fn background_repo_open_attaches_without_switching_the_active_repository() {
             result: git_centola_types::CommandResult::RepoOpened { repo: two.clone() },
         })
         .expect("queue repo opened event");
-    app.drain_events(0.0);
+    app.drain_events(0.0, &egui::Context::default());
 
     assert_eq!(app.workspace.active_index(), Some(0));
     assert_eq!(app.state.repo.as_ref().map(|repo| repo.id), Some(one.id));
@@ -638,7 +638,7 @@ fn disabling_ai_closes_both_windows_and_applies_to_the_app() {
             },
         })
         .expect("queue settings event");
-    app.drain_events(0.0);
+    app.drain_events(0.0, &egui::Context::default());
 
     assert!(!app.ai_available);
     assert!(!app.coder.open);
@@ -664,7 +664,7 @@ fn enabling_ai_without_a_configured_model_keeps_ai_actions_hidden() {
             },
         })
         .expect("queue settings event");
-    app.drain_events(0.0);
+    app.drain_events(0.0, &egui::Context::default());
 
     assert!(!app.ai_available);
     assert!(!app.reviewer.open);
@@ -2530,9 +2530,48 @@ fn checkout_action_reports_in_flight_feedback() {
             },
         })
         .expect("queue checkout completion");
-    app.drain_events(0.0);
+    app.drain_events(0.0, &egui::Context::default());
 
     assert!(app.in_flight_action().is_none());
+}
+
+#[test]
+fn copy_comment_action_reads_and_copies_the_full_message() {
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, mut commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+
+    app.handle_graph_action(
+        GraphAction::CopyComment("abc123".to_owned()),
+        &egui::Context::default(),
+    );
+
+    assert!(matches!(
+        commands.try_recv().expect("read commit message").command,
+        Command::ReadCommitMessage { id, .. } if id == "abc123"
+    ));
+
+    let request_id = *app.pending.keys().next().expect("pending copy");
+    let context = egui::Context::default();
+    app.event_tx
+        .try_send(Event::CommandCompleted {
+            request_id,
+            result: git_centola_types::CommandResult::CommitMessageRead {
+                id: "abc123".to_owned(),
+                message: "Subject\n\nFull body".to_owned(),
+            },
+        })
+        .expect("queue copy completion");
+    app.drain_events(0.0, &context);
+
+    assert_eq!(app.state.notice.as_deref(), Some("copied comment"));
+    let copied = context.output(|output| output.commands.clone());
+    assert!(copied.iter().any(|command| matches!(
+        command,
+        egui::OutputCommand::CopyText(text) if text == "Subject\n\nFull body"
+    )));
 }
 
 #[test]
@@ -2629,7 +2668,7 @@ fn reject_push(app: &mut CentolaApp, force_with_lease: bool) {
             ),
         })
         .expect("queue rejected push");
-    app.drain_events(0.0);
+    app.drain_events(0.0, &egui::Context::default());
 }
 
 #[test]
@@ -2655,7 +2694,7 @@ fn the_toolbar_push_offers_a_force_push_after_rejection() {
             ),
         })
         .expect("queue rejected push");
-    app.drain_events(0.0);
+    app.drain_events(0.0, &egui::Context::default());
 
     assert!(app.dialogs.confirm.open);
     assert_eq!(
@@ -2719,7 +2758,7 @@ fn errors_are_queued_as_toasts_and_stay_out_of_the_status_bar() {
             ),
         })
         .expect("queue failure");
-    app.drain_events(0.0);
+    app.drain_events(0.0, &egui::Context::default());
 
     let mut harness = Harness::builder()
         .with_size([800.0, 200.0])

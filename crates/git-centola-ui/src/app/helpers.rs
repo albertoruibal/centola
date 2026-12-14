@@ -175,6 +175,7 @@ pub(super) enum PendingTarget {
         branch: String,
         force_with_lease: bool,
     },
+    CopyComment,
     WorkspaceRepo,
     CompareDialog,
 }
