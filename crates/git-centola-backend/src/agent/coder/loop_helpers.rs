@@ -59,6 +59,7 @@ pub(super) fn system_prompt(config: &AgentRunConfig) -> String {
          git is unavailable by default (if this run enabled it, git is read-only — use scratch_commit, not git commit); \
          network is disabled unless the session enabled it. Do not install anything unless asked. \
          {mode} {test}\
+         If you use todo_write, keep its statuses current and mark each item done as its work completes. \
          When the task is complete, call finish with a summary of what changed, which checks you ran and their result, and any remaining risk."
     )
 }
@@ -241,6 +242,15 @@ pub(super) async fn snapshot_artifact(
     let commits = workspace.commits().await.unwrap_or_default();
     let diff = workspace.diff().await.unwrap_or_default();
     (commits, diff)
+}
+
+/// A successful finish means the task is complete, so any items the model left
+/// pending are no longer outstanding. This also covers capped rounds, where
+/// todo_write is refused and only finish can run.
+pub(super) fn mark_todos_done(todos: &mut [AgentTodo]) {
+    for todo in todos {
+        todo.status = AgentTodoStatus::Done;
+    }
 }
 
 pub(super) async fn finish_state(

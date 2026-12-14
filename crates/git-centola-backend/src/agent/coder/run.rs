@@ -446,6 +446,8 @@ pub(super) async fn run_agent_loop(
         set_messages(handle, &messages);
 
         if let Some(summary) = finish_summary {
+            mark_todos_done(&mut todos);
+            handle.set_todos(todos.clone());
             set_checkpoint(
                 handle,
                 step,

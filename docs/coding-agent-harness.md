@@ -564,7 +564,10 @@ and is exactly what the next request would send):
   with a tool result.
 - `todo_write` → replace the todo list (1..=20 items), publish it on the
   live handle immediately (status/todos), include it in the next
-  checkpoint, return "updated N items". No side effects.
+  checkpoint, return "updated N items". No side effects. When `finish` is
+  accepted, any remaining pending/in-progress items are marked done before
+  the checkpoint and final state are saved; this also covers capped rounds,
+  where `todo_write` is refused.
 - round/LLM-time cap → **mirror review exactly**: capped rounds keep the
   tools and set `tool_choice: "required"`; **every tool except `finish` is
   refused** with an ordinary tool-result message (read/search/bash/

@@ -541,6 +541,50 @@ async fn feature_mode_plans_commits_and_finishes() {
 }
 
 #[tokio::test]
+async fn finish_marks_remaining_todos_done() {
+    let responses = vec![
+        tool_response(vec![(
+            "todo_write",
+            json!({ "items": [
+                    { "text": "write a", "status": "done" },
+                    { "text": "write b", "status": "in_progress" },
+                    { "text": "test", "status": "pending" }
+                ] }),
+        )]),
+        finish_response("done anyway"),
+    ];
+    let (fixture, task) = setup(
+        responses,
+        "do work",
+        AgentTaskMode::Feature,
+        AgentLimits::default(),
+    )
+    .await;
+
+    let state = wait_done(task).await;
+    assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
+    let status = fixture.handle.status();
+    assert_eq!(status.todos.len(), 3);
+    assert!(
+        status
+            .todos
+            .iter()
+            .all(|todo| todo.status == AgentTodoStatus::Done),
+        "{:?}",
+        status.todos
+    );
+    let checkpoint = fixture.handle.checkpoint().expect("checkpoint");
+    assert!(
+        checkpoint
+            .todos
+            .iter()
+            .all(|todo| todo.status == AgentTodoStatus::Done),
+        "{:?}",
+        checkpoint.todos
+    );
+}
+
+#[tokio::test]
 async fn plan_follow_up_can_switch_to_implementation_mode() {
     let responses = vec![finish_response("plan")];
     let (fixture, task) = setup(
