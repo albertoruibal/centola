@@ -829,7 +829,13 @@ async fn refuses_searches_after_the_no_match_budget() {
         .iter()
         .filter(|step| step.result.contains("search budget"))
     {
-        assert_eq!(step.duration_ms, 0, "refused searches must not run git");
+        // The wall clock is only millisecond-granular, so a refused call can
+        // straddle a tick and report 1 ms. Real git searches take far longer.
+        assert!(
+            step.duration_ms <= 1,
+            "refused searches must not run git, took {} ms",
+            step.duration_ms
+        );
     }
     // The refusal text rode the request for the following round.
     let final_prompt = manager.log(&id, 10).expect("last prompt");
