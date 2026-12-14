@@ -302,6 +302,15 @@ async fn finish_snapshots_dirty_edits() {
     let diff = fixture.workspace.diff().await.expect("diff");
     assert!(diff.contains("dirty.txt"));
     assert!(diff.contains("+dirty"));
+    let cancel = CancellationToken::new();
+    let message = crate::exec::run_git_checked(
+        &fixture.workspace.root,
+        &["log".to_owned(), "-1".to_owned(), "--format=%s".to_owned()],
+        &cancel,
+    )
+    .await
+    .expect("commit message");
+    assert_eq!(message.stdout.trim(), "done");
 }
 
 #[test]

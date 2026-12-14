@@ -258,7 +258,7 @@ pub(super) async fn finish_state(
     workspace: &AgentWorkspace,
     summary: &str,
 ) -> AgentJobState {
-    let (commits, diff) = snapshot_artifact(workspace, "centola agent: final snapshot").await;
+    let (commits, diff) = snapshot_artifact(workspace, summary).await;
     handle.set_artifact(&diff);
     let state = AgentJobState::Done {
         summary: summary.to_owned(),

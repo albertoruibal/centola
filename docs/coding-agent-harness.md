@@ -413,8 +413,8 @@ schemas like `review_tools::tool_definitions`; all outputs clamped):
 - **finish {summary}**: in-process sentinel; raises the agent's
   `Submitted`-equivalent. For `Feature`/`Tests` work the description asks
   the model to state what was implemented, which tests it ran (and the
-  result), and any remaining risk; the job snapshots and records **all**
-  commits, not just the last one.
+  result), and any remaining risk; the job snapshots with that summary as
+  the commit message and records **all** commits, not just the last one.
 
 `edit_file` core (complete):
 
@@ -538,11 +538,12 @@ Loop = review's run_batch shape: query → execute tools (mixed structured +
 docker bash) → clamp → append → prune to budget → **checkpoint** → guards
 (checkpoint after prune, like review's `BatchCheckpoint`, so it is bounded
 and is exactly what the next request would send):
-- `finish` call → `workspace.snapshot("centola agent: final snapshot")`,
-  then Done with summary + `workspace.commits()`; the full diff is saved
-  in the session artifact (`AgentDiff` reads it), not in the status.
-  (Snapshot auto-commits dirty edits so the artifact is never empty by
-  accident.)
+- `finish` call → `workspace.snapshot(summary)` (the model's finish
+  summary is the commit message), then Done with summary +
+  `workspace.commits()`; the full diff is saved in the session artifact
+  (`AgentDiff` reads it), not in the status. (Snapshot auto-commits dirty
+  edits so the artifact is never empty by accident; an empty summary
+  falls back to the default snapshot message.)
 - `ask_user` → validate 2..=5 options, publish `AwaitingInput { question }`
   on the job handle, persist `job.state = "awaiting_input"` +
   `job.pendingQuestion` + checkpoint, then park the SAME loop in
