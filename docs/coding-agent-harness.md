@@ -218,8 +218,9 @@ impl AgentWorkspace {
     /// root = worktree_root_for(run_id) (see note below)
     pub fn provision(repo: &Path, base_ref: &str, run_id: &str) -> Result<Self, BackendError>;
 
-    /// git add -A && git -c user.name="Centola Agent" -c user.email="agent@local"
-    ///   commit -m msg; None = nothing to commit
+    /// git add -A && git -c user.name=<repo user.name> -c user.email=<repo user.email>
+    ///   commit -m msg; falls back to Centola Agent when the repo has no identity;
+    ///   None = nothing to commit
     pub fn commit_all(&self, message: &str) -> Result<Option<String>, BackendError>;
 
     /// commit_all(default message) when dirty, then diff(); used on finish/pause.

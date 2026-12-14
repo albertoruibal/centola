@@ -311,6 +311,22 @@ async fn finish_snapshots_dirty_edits() {
     .await
     .expect("commit message");
     assert_eq!(message.stdout.trim(), "done");
+
+    let author = crate::exec::run_git_checked(
+        &fixture.workspace.root,
+        &[
+            "log".to_owned(),
+            "-1".to_owned(),
+            "--format=%an%n%ae".to_owned(),
+        ],
+        &cancel,
+    )
+    .await
+    .expect("commit author");
+    assert_eq!(
+        author.stdout.lines().collect::<Vec<_>>(),
+        ["Test", "test@example.com"]
+    );
 }
 
 #[test]

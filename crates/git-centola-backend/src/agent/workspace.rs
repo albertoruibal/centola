@@ -9,6 +9,8 @@ use crate::repo::FULL_DIFF_CONTEXT;
 const BRANCH_PREFIX: &str = "centola/coder-";
 const WORKTREE_PREFIX: &str = "centola-coder-";
 const DEFAULT_COMMIT_MESSAGE: &str = "centola agent: snapshot";
+const FALLBACK_AUTHOR_NAME: &str = "Centola Agent";
+const FALLBACK_AUTHOR_EMAIL: &str = "agent@local";
 
 /// A scratch git worktree the agent edits. The worktree lives outside the
 /// user's checkout on its own branch, so nothing touches the user's index or
@@ -103,6 +105,16 @@ impl AgentWorkspace {
         })
     }
 
+    /// The identity coder commits should use: the repository's configured
+    /// `user.name`/`user.email` (what the user's own commits use), falling back
+    /// to Centola Agent when either is unset.
+    async fn resolved_identity(&self) -> (String, String) {
+        let cancel = CancellationToken::new();
+        let name = configured_value(&self.repo, "user.name", &cancel).await;
+        let email = configured_value(&self.repo, "user.email", &cancel).await;
+        identity_or_fallback(name.as_deref(), email.as_deref())
+    }
+
     /// Stage everything and commit. Returns `None` when the worktree is clean.
     pub async fn commit_all(&self, message: &str) -> Result<Option<String>, BackendError> {
         let cancel = CancellationToken::new();
@@ -123,13 +135,14 @@ impl AgentWorkspace {
         } else {
             message
         };
+        let (name, email) = self.resolved_identity().await;
         run_git_checked(
             &self.root,
             &[
                 "-c".to_owned(),
-                "user.name=Centola Agent".to_owned(),
+                format!("user.name={name}"),
                 "-c".to_owned(),
-                "user.email=agent@local".to_owned(),
+                format!("user.email={email}"),
                 "commit".to_owned(),
                 "-m".to_owned(),
                 message.to_owned(),
@@ -216,6 +229,31 @@ impl AgentWorkspace {
         )
         .await;
         Ok(())
+    }
+}
+
+async fn configured_value(repo: &Path, key: &str, cancel: &CancellationToken) -> Option<String> {
+    let output = run_git(
+        repo,
+        &["config".to_owned(), "--get".to_owned(), key.to_owned()],
+        cancel,
+    )
+    .await
+    .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let value = output.stdout.trim();
+    (!value.is_empty()).then(|| value.to_owned())
+}
+
+fn identity_or_fallback(name: Option<&str>, email: Option<&str>) -> (String, String) {
+    match (name, email) {
+        (Some(name), Some(email)) => (name.to_owned(), email.to_owned()),
+        _ => (
+            FALLBACK_AUTHOR_NAME.to_owned(),
+            FALLBACK_AUTHOR_EMAIL.to_owned(),
+        ),
     }
 }
 
@@ -375,6 +413,66 @@ mod tests {
         assert!(diff.contains("+two"));
 
         workspace.discard().await.expect("discard");
+    }
+
+    #[tokio::test]
+    async fn commit_all_uses_the_repository_identity() {
+        let repo = fixture().await;
+        let parent = tempfile::tempdir().expect("worktree parent");
+        let workspace =
+            AgentWorkspace::provision(repo.path(), "HEAD", "identity", Some(parent.path()))
+                .await
+                .expect("provision");
+
+        fs::write(workspace.root.join("file.txt"), "identified\n").expect("edit");
+        workspace.commit_all("edit file").await.expect("commit");
+
+        let cancel = CancellationToken::new();
+        let author = run_git_checked(
+            &workspace.root,
+            &[
+                "log".to_owned(),
+                "-1".to_owned(),
+                "--format=%an%n%ae".to_owned(),
+            ],
+            &cancel,
+        )
+        .await
+        .expect("commit author")
+        .stdout;
+        let lines: Vec<&str> = author.lines().collect();
+        assert_eq!(lines, ["Test", "test@example.com"]);
+
+        workspace.discard().await.expect("discard");
+    }
+
+    #[test]
+    fn identity_falls_back_when_the_repository_has_none() {
+        assert_eq!(
+            identity_or_fallback(Some("Ada"), Some("ada@example.com")),
+            ("Ada".to_owned(), "ada@example.com".to_owned())
+        );
+        assert_eq!(
+            identity_or_fallback(None, None),
+            (
+                FALLBACK_AUTHOR_NAME.to_owned(),
+                FALLBACK_AUTHOR_EMAIL.to_owned()
+            )
+        );
+        assert_eq!(
+            identity_or_fallback(Some("Ada"), None),
+            (
+                FALLBACK_AUTHOR_NAME.to_owned(),
+                FALLBACK_AUTHOR_EMAIL.to_owned()
+            )
+        );
+        assert_eq!(
+            identity_or_fallback(None, Some("ada@example.com")),
+            (
+                FALLBACK_AUTHOR_NAME.to_owned(),
+                FALLBACK_AUTHOR_EMAIL.to_owned()
+            )
+        );
     }
 
     #[tokio::test]
