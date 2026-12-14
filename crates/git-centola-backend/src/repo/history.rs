@@ -29,6 +29,7 @@ pub async fn log_page(
             format!("--skip={skip}"),
             format!("--max-count={limit}"),
             "--date=iso-strict".to_owned(),
+            "--decorate=full".to_owned(),
             format!("--pretty=format:{COMMIT_FORMAT}"),
         ],
         cancel,
@@ -97,6 +98,7 @@ pub async fn commit_details(
         &[
             "show".to_owned(),
             "-s".to_owned(),
+            "--decorate=full".to_owned(),
             format!("--pretty=format:{COMMIT_FORMAT}"),
             id.to_owned(),
         ],

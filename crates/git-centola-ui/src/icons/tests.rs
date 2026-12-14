@@ -30,6 +30,15 @@ fn classifies_and_shortens_ref_decorations() {
     );
     assert_eq!(ref_icon("tag: v1"), Some(RefIcon::Tag));
     assert_eq!(ref_icon("refs/heads/main"), Some(RefIcon::Local));
+    assert_eq!(
+        ref_icon("refs/heads/centola/coder-run1"),
+        Some(RefIcon::Local)
+    );
+    assert_eq!(
+        ref_icon("refs/remotes/origin/centola/coder-run1"),
+        Some(RefIcon::Remote)
+    );
+    assert_eq!(ref_icon("refs/stash"), Some(RefIcon::Stash));
     assert_eq!(ref_icon("stash@{0}"), Some(RefIcon::Stash));
 
     assert_eq!(ref_label("HEAD -> main"), "main");

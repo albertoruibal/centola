@@ -16,9 +16,9 @@ expression: log
         "99740e90faa61bd03c627825fa6b410f23f84469"
       ],
       "refs": [
-        "HEAD -> main",
-        "tag: v1.0.0",
-        "feature"
+        "HEAD -> refs/heads/main",
+        "tag: refs/tags/v1.0.0",
+        "refs/heads/feature"
       ]
     },
     {

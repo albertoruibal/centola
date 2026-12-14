@@ -67,7 +67,7 @@ pub fn ref_icon(reference: &str) -> Option<RefIcon> {
         Some(RefIcon::Remote)
     } else if reference.starts_with("refs/heads/") {
         Some(RefIcon::Local)
-    } else if reference.starts_with("stash@{") {
+    } else if reference == "refs/stash" || reference.starts_with("stash@{") {
         Some(RefIcon::Stash)
     } else if reference.contains('/') {
         Some(RefIcon::Remote)

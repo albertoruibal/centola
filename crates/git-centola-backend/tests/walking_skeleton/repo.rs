@@ -323,7 +323,8 @@ async fn log_includes_commits_from_diverged_branches() {
     );
     assert!(commits.iter().any(|commit| commit.summary == "Main work"));
     assert!(commits.iter().any(|commit| {
-        commit.summary == "Feature work" && commit.refs.iter().any(|name| name == "feature")
+        commit.summary == "Feature work"
+            && commit.refs.iter().any(|name| name == "refs/heads/feature")
     }));
 }
 

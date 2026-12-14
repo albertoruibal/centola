@@ -308,6 +308,51 @@ fn branch_chip_opens_a_context_menu_on_right_click() {
 }
 
 #[test]
+fn slash_named_local_branch_chip_offers_local_deletion() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut head = commit("head", &[]);
+    head.refs = vec!["refs/heads/centola/coder-run1".to_owned()];
+    let commits = vec![head];
+    let layout = GraphLayout::from_commits(&commits);
+    let mut harness = Harness::builder()
+        .with_size([800.0, 300.0])
+        .allow_missing_glyphs()
+        .build_ui_state(
+            move |ui, state: &mut (GraphInteraction, Option<egui::Pos2>)| {
+                state.1 = Some(ui.cursor().min);
+                let _ = CommitGraph::show_rows(
+                    ui,
+                    &layout,
+                    &commits,
+                    None,
+                    None,
+                    0..layout.rows.len(),
+                    &mut state.0,
+                );
+            },
+            (GraphInteraction::default(), None),
+        );
+    harness.run();
+
+    let start = harness.state().1.expect("row start");
+    let pos = start + vec2(12.0, ROW_HEIGHT / 2.0);
+    harness.hover_at(pos);
+    for pressed in [true, false] {
+        harness.event(egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: egui::Modifiers::default(),
+        });
+    }
+    harness.run();
+
+    assert!(harness.query_by_label("Delete branch").is_some());
+    assert!(harness.query_by_label("Delete remote branch").is_none());
+}
+
+#[test]
 fn stash_row_opens_a_context_menu_on_right_click() {
     use egui_kittest::{Harness, kittest::Queryable};
 
