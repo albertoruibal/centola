@@ -20,12 +20,13 @@ const BACKSTOP_SLACK_MS: u64 = 5_000;
 const BUILT_IMAGE_PREFIX: &str = "centola-coder-build";
 const BUILT_IMAGE_HASH_BYTES: usize = 16;
 
-/// Resolve the image a coder sandbox should run. A non-empty Dockerfile is
-/// built with an empty context and tagged by its content hash; an empty
-/// Dockerfile means the configured image is used as-is.
-pub async fn resolve_image(dockerfile: &str, image: &str) -> Result<String, BackendError> {
+/// Build the Dockerfile into an image tagged by its content hash. The build
+/// uses an empty context, so `COPY`/`ADD` are unavailable.
+pub async fn build_image(dockerfile: &str) -> Result<String, BackendError> {
     if dockerfile.trim().is_empty() {
-        return Ok(image.to_owned());
+        return Err(BackendError::InvalidInput(
+            "the Dockerfile is empty".to_owned(),
+        ));
     }
 
     let tag = format!("{BUILT_IMAGE_PREFIX}:{}", dockerfile_tag(dockerfile));
@@ -638,10 +639,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn empty_dockerfile_uses_the_configured_image() {
-        let image = resolve_image("  \n", "debian:stable-slim")
-            .await
-            .expect("image");
-        assert_eq!(image, "debian:stable-slim");
+    async fn empty_dockerfile_is_rejected() {
+        let error = build_image("  \n").await.expect_err("empty Dockerfile");
+        assert!(error.to_string().contains("Dockerfile is empty"));
     }
 }

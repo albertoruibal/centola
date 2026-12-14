@@ -2,7 +2,7 @@ use super::*;
 
 use git_centola_types::{SessionKind, SessionState, SessionSummary};
 
-use crate::agent::docker::resolve_image;
+use crate::agent::docker::build_image;
 
 /// In-memory job registry beside `ReviewManager`. Persistence/resume after a
 /// backend restart is wired through `sessions.rs` in the next step.
@@ -151,7 +151,7 @@ impl AgentManager {
         // Freeze the resolved base commit, not a moving ref.
         config.base_ref = workspace.base_ref.clone();
         let sandbox = if config.use_docker {
-            let image = match resolve_image(&config.dockerfile, &config.docker_image).await {
+            let image = match build_image(&config.dockerfile).await {
                 Ok(image) => image,
                 Err(error) => {
                     let _ = workspace.clone().discard().await;
@@ -244,7 +244,7 @@ impl AgentManager {
         }
         let config = handle.config();
         let sandbox = if config.use_docker {
-            let image = resolve_image(&config.dockerfile, &config.docker_image).await?;
+            let image = build_image(&config.dockerfile).await?;
             Some(
                 DockerSandbox::start(
                     &config.job_id,
@@ -314,7 +314,7 @@ impl AgentManager {
                 }
                 let config = handle.config();
                 let sandbox = if config.use_docker {
-                    let image = resolve_image(&config.dockerfile, &config.docker_image).await?;
+                    let image = build_image(&config.dockerfile).await?;
                     Some(
                         DockerSandbox::start(
                             &config.job_id,

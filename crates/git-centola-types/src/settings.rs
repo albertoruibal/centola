@@ -68,30 +68,27 @@ impl Default for CommitRule {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AgentSettings {
-    pub docker_image: String,
-    /// Optional Dockerfile built at job start and used instead of `docker_image`.
+    /// Dockerfile built at job start and used as the agent's shell image.
     pub dockerfile: String,
     pub docker_network: bool,
     pub mount_git_in_container: bool,
     pub exec_timeout_ms: u64,
     pub question_timeout_ms: u64,
-    /// Hint for `Build` (and the legacy `Fix`/`Feature`/`Tests`/`Refactor`
-    /// modes); not an allowlist.
-    pub test_command: Option<String>,
     /// Parent directory for scratch worktrees; `None` = system temp dir.
     pub worktree_root: Option<PathBuf>,
 }
 
+/// Minimal image with the `bash` and `timeout` the sandbox preflights.
+pub const DEFAULT_DOCKERFILE: &str = "FROM debian:stable-slim\n";
+
 impl Default for AgentSettings {
     fn default() -> Self {
         Self {
-            docker_image: "debian:stable-slim".to_owned(),
-            dockerfile: String::new(),
+            dockerfile: DEFAULT_DOCKERFILE.to_owned(),
             docker_network: false,
             mount_git_in_container: false,
             exec_timeout_ms: 120_000,
             question_timeout_ms: 0,
-            test_command: None,
             worktree_root: None,
         }
     }
@@ -105,8 +102,6 @@ pub type PublicAgentSettings = AgentSettings;
 #[serde(default)]
 pub struct AgentSettingsPatch {
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub docker_image: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub dockerfile: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub docker_network: Option<bool>,
@@ -116,12 +111,6 @@ pub struct AgentSettingsPatch {
     pub exec_timeout_ms: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub question_timeout_ms: Option<u64>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "double_option"
-    )]
-    pub test_command: Option<Option<String>>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",

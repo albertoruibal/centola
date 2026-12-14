@@ -33,36 +33,28 @@ impl SettingsDialog {
              container. Changes stay on a separate branch until you review and merge them.",
         );
         ui.add_space(4.0);
-        field_row(ui, "Docker image", |ui| {
-            ui.add(
-                egui::TextEdit::singleline(&mut self.coder_docker_image)
-                    .hint_text("debian:stable-slim")
-                    .desired_width(FIELD_WIDTH),
-            );
-        });
-        hint(
-            ui,
-            "Image for the agent's shell. It must provide bash and timeout (e.g. \
-             debian:stable-slim). The first run may pull it.",
-        );
-        ui.label("Dockerfile (optional)");
+        ui.label("Dockerfile");
         ui.add(
             egui::TextEdit::multiline(&mut self.coder_dockerfile)
                 .desired_rows(10)
                 .desired_width(f32::INFINITY)
-                .hint_text("# Leave empty to use the image above\nFROM debian:stable-slim"),
+                .hint_text("FROM debian:stable-slim"),
         );
-        if ui
-            .button("Insert example (Rust, Java, Node commented)")
-            .clicked()
-        {
-            self.coder_dockerfile = DOCKERFILE_EXAMPLE.to_owned();
-        }
+        ui.horizontal(|ui| {
+            if ui
+                .button("Insert example (Rust, Java, Node commented)")
+                .clicked()
+            {
+                self.coder_dockerfile = DOCKERFILE_EXAMPLE.to_owned();
+            }
+            if ui.button("Reset to default").clicked() {
+                self.coder_dockerfile = git_centola_types::DEFAULT_DOCKERFILE.to_owned();
+            }
+        });
         hint(
             ui,
-            "When set, the coder builds this Dockerfile with an empty build context and uses the \
-             resulting image instead of the Docker image above. Builds run on the host and need \
-             network access for package installs.",
+            "Built at job start with an empty build context. The image must provide bash and \
+             timeout. Builds run on the host and need network access for package installs.",
         );
         toggle_row_plain(
             ui,
@@ -89,18 +81,6 @@ impl SettingsDialog {
         hint(
             ui,
             "How long the agent waits for an answer. 0 waits indefinitely.",
-        );
-        field_row(ui, "Test command", |ui| {
-            ui.add(
-                egui::TextEdit::singleline(&mut self.coder_test_command)
-                    .hint_text("cargo test")
-                    .desired_width(FIELD_WIDTH),
-            );
-        });
-        hint(
-            ui,
-            "Optional hint for Build (and legacy edit modes), e.g. cargo test. The agent still \
-             runs it through bash, so the network policy applies.",
         );
         field_row(ui, "Worktree root", |ui| {
             ui.add(

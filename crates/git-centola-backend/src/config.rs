@@ -326,9 +326,6 @@ impl Settings {
             }
         }
         if let Some(agent) = patch.agent {
-            if let Some(docker_image) = agent.docker_image {
-                self.agent.docker_image = docker_image;
-            }
             if let Some(dockerfile) = agent.dockerfile {
                 self.agent.dockerfile = dockerfile;
             }
@@ -343,9 +340,6 @@ impl Settings {
             }
             if let Some(question_timeout_ms) = agent.question_timeout_ms {
                 self.agent.question_timeout_ms = question_timeout_ms;
-            }
-            if let Some(test_command) = agent.test_command {
-                self.agent.test_command = test_command;
             }
             if let Some(worktree_root) = agent.worktree_root {
                 self.agent.worktree_root = worktree_root;

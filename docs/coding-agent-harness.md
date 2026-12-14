@@ -587,7 +587,7 @@ and is exactly what the next request would send):
    `AgentManager` (journal the wire prompts like reviews do; use the agent
    manager's `log(id, n)` in tests). Write sessions with an explicit
    `"kind": "agent"` discriminator. **Freeze the run config at start** in
-   the session (`mode`, `base_ref`, `docker_image`, `dockerfile`, effective
+   the session (`mode`, `base_ref`, `dockerfile`, effective
    `network_allowed`, `mount_git`, `exec_timeout_ms`, `test_command`,
    `worktree_root`, provider id) and use
    that on resume — changing global settings or the provider dialog while a
@@ -718,27 +718,25 @@ Tests (scripted SSE server harness from review_jobs tests:
 
 `config.rs`: keep ONE provider store (`StoredProvider`). Add a new
 **global** `AgentSettings` beside the other settings structs (not a second
-provider copy): `docker_image` default `"debian:stable-slim"`; `dockerfile:
-String` default empty (when set, built at job start and used instead of
-`docker_image`); `docker_network:
+provider copy): `dockerfile` default `DEFAULT_DOCKERFILE`
+(`FROM debian:stable-slim`); `docker_network:
 bool` default false (the per-run `StartAgentJob.network_allowed` overrides
 it); `mount_git_in_container: bool` default **false** (per-run override
 too; enables the read-only `.git` mount and its credential-exposure
 caveat); `exec_timeout_ms` default 120_000; `question_timeout_ms` default
 0 (wait indefinitely for an answer; a positive value pauses the job when
-it expires); `test_command: Option<String>` (e.g. `"cargo test"`, a hint
-for Feature/Tests modes, not an allowlist); `worktree_root: Option<PathBuf>`
+it expires); `worktree_root: Option<PathBuf>`
 (default `temp_dir`). Container CPU/MEM/PID and `MAX_QUESTIONS` constants
 stay in code, not config.
 
-`dockerfile` is optional. When non-empty, the coder writes it to a
-temporary directory, builds it with an **empty build context**, tags the
+There is no separate image setting: the coder always writes `dockerfile` to
+a temporary directory, builds it with an **empty build context**, tags the
 result by a SHA-256 prefix (`centola-coder-build:<hex>`), and runs that
-image instead of `docker_image`. Identical contents reuse the tag and the
-Docker layer cache. The build runs on the host docker daemon and needs
-network access for package installs even when the agent container has
-networking off. Because the context is empty, `COPY`/`ADD` are
-unavailable; install toolchains with `RUN apt-get`/`curl`/`rustup`.
+image. Identical contents reuse the tag and the Docker layer cache. The
+build runs on the host docker daemon and needs network access for package
+installs even when the agent container has networking off. Because the
+context is empty, `COPY`/`ADD` are unavailable; install toolchains with
+`RUN apt-get`/`curl`/`rustup`.
 
 Because the UI edits settings through patches, add the matching
 `AgentSettingsPatch` / `PublicAgentSettings` (and `AgentSettings` field) in
@@ -758,13 +756,12 @@ requests carry the provider/server defaults.
 Task modes are prompt presets, not separate engines:
 - `Fix` — diagnose, minimally repair, run the relevant check, commit.
 - `Feature` — implement the requested functionality: follow existing repo
-  patterns, keep a `todo_write` plan, add/update tests, run
-  `test_command`, commit in logical steps, then finish with a summary of
+  patterns, keep a `todo_write` plan, add/update tests, run the relevant
+  check, commit in logical steps, then finish with a summary of
   what changed and which checks passed.
 - `Tests` — add or repair tests; prove them red/green where practical.
 - `Refactor` — behavior-preserving changes; run the existing suite.
-The preset text lives in `agent_jobs.rs` (one place), and the
-`test_command` is only a hint the prompt includes; the model still runs it
+The preset text lives in `agent_jobs.rs` (one place); checks are run
 through `bash`.
 
 ### T6 — job dispatch + minimal UI (90 min)
@@ -892,25 +889,25 @@ centola-model-log-*.json or .hermes/.
   the container; mask credential helpers/global config and document the
   residual exposure, or leave it off. The bash description must match the
   run's setting, or the model burns rounds on failed git calls.
-- **A run freezes its own config**: mode, image, dockerfile, network/mount-git
+- **A run freezes its own config**: mode, dockerfile, network/mount-git
   choices, timeout, test command, worktree root, provider/model are saved
   at start and used on resume. Changing settings mid-pause must not mutate
   the in-flight run (T4 item 3).
 - **Network off by default breaks `cargo test` on repos with unchecked
   deps.** Accept: config toggle per session (codewhale pattern), surfaced
   in the UI start form; images with prewarmed caches are phase 2.
-- **First container start pulls the image** (can be minutes). Mitigation:
+- **First container start builds and pulls the image** (can be minutes). Mitigation:
   pull at job start with progress in the log; document in settings hint.
 - **docker dependency on the desktop app**: graceful Failed state with a
   "docker daemon unreachable" reason; structured-tools-only fallback mode
   T0-gated (no bash tool) is the degradation path.
 - **Resource caps**: 2g/2cpu/512 pids may be tight for `cargo test`; bump
   constants if builds are OOM/pids-limited.
-- **Global agent settings vs per-repo toolchains**: `docker_image` and
-  `test_command` are global; a Rust repo and a JS repo need different
-  images/commands. v1 allows the start form to override `network_allowed`
-  (and optionally `test_command`); per-repo agent profiles are phase 2.
-- **A configurable image must provide `bash` and `timeout`**: preflight at
+- **Global agent settings vs per-repo toolchains**: `dockerfile` is
+  global; a Rust repo and a JS repo need different images. v1 allows the
+  start form to override `network_allowed`; per-repo agent profiles are
+  phase 2.
+- **A configurable Dockerfile must provide `bash` and `timeout`**: preflight at
   start and fail clearly; otherwise every `bash` call fails after the job
   began.
 - **Pause snapshots create commits**: pausing snapshots dirty work into a
@@ -978,9 +975,10 @@ centola-model-log-*.json or .hermes/.
   diff review remain the real guardrails. Multi-commit runs merge as a
   whole (ff-only), so the human reviews the base..HEAD artifact, not each
   scratch commit.
-- **`test_command` is a hint, not an allowlist**: the model runs it through
-  `bash`, so the container/network policy still applies (a network-off
-  session can fail a test command that needs to fetch dependencies).
+- **The optional per-run `test_command` is a hint, not an allowlist**: the
+  model runs it through `bash`, so the container/network policy still applies
+  (a network-off session can fail a test command that needs to fetch
+  dependencies).
 
 YAGNI (explicitly NOT in this plan): resuming in the middle of a tool call
 or a partially-received model response; subagents/fleets; MCP; exec-policy
@@ -1052,7 +1050,7 @@ be able to stop and resume runs.
 - `AgentTaskMode { Fix, Feature, Tests, Refactor }` in the start command;
   modes are prompt presets in `agent_jobs.rs`.
 - `Feature` asks for: follow repo patterns, maintain a `todo_write` plan,
-  add/update tests, run `AgentSettings.test_command` via `bash`, commit in
+  add/update tests, run the project check via `bash`, commit in
   logical steps, finish with a summary of changes and checks.
 - New `todo_write` tool (1..=20 items, persisted in the checkpoint, shown
   as a checklist in the agent panel).
@@ -1139,7 +1137,7 @@ Re-read the code and the rev 4 plan on 2026-12-12. Corrected:
     `tool_call_id`; the pending assistant `tool_calls` message is appended
     only when answered/re-asked, so the message history never contains a
     tool call without a result.
-19. **Run config is frozen at start** (mode/image/dockerfile/network/mount_git/
+19. **Run config is frozen at start** (mode/dockerfile/network/mount_git/
     timeout/test command/worktree root/provider) and reused on resume.
 
 ## Rev 6 — reconciliation with the tree and the .hermes plan
@@ -1255,5 +1253,4 @@ to the diff.
   `Plan` remains the only mode that removes write, shell, and commit tools.
 - The start form and follow-up composer offer Build and Plan. Fix, Feature,
   Tests, and Refactor are no longer selectable but remain accepted for saved
-  sessions and external start commands. `AgentSettings.test_command` applies
-  to every edit mode.
+  sessions and external start commands.

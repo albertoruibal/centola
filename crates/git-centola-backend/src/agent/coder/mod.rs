@@ -70,7 +70,6 @@ pub struct AgentRunConfig {
     pub mode: AgentTaskMode,
     pub task: String,
     pub worktree_root: Option<PathBuf>,
-    pub docker_image: String,
     pub dockerfile: String,
     pub network_allowed: bool,
     pub mount_git: bool,

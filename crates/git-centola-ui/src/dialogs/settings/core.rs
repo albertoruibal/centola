@@ -32,13 +32,11 @@ impl SettingsDialog {
         self.commit_instructions = commit.instructions;
         self.include_history = commit.include_history;
         self.max_diff_chars = commit.max_diff_chars;
-        self.coder_docker_image = settings.agent.docker_image;
         self.coder_dockerfile = settings.agent.dockerfile;
         self.coder_docker_network = settings.agent.docker_network;
         self.coder_mount_git = settings.agent.mount_git_in_container;
         self.coder_exec_timeout_ms = settings.agent.exec_timeout_ms;
         self.coder_question_timeout_ms = settings.agent.question_timeout_ms;
-        self.coder_test_command = settings.agent.test_command.clone().unwrap_or_default();
         self.coder_worktree_root = settings
             .agent
             .worktree_root
@@ -154,16 +152,11 @@ impl SettingsDialog {
                 max_diff_chars: Some(self.max_diff_chars),
             }),
             agent: Some(AgentSettingsPatch {
-                docker_image: Some(self.coder_docker_image.clone()),
                 dockerfile: Some(self.coder_dockerfile.clone()),
                 docker_network: Some(self.coder_docker_network),
                 mount_git_in_container: Some(self.coder_mount_git),
                 exec_timeout_ms: Some(self.coder_exec_timeout_ms),
                 question_timeout_ms: Some(self.coder_question_timeout_ms),
-                test_command: Some(
-                    (!self.coder_test_command.trim().is_empty())
-                        .then(|| self.coder_test_command.trim().to_owned()),
-                ),
                 worktree_root: Some(
                     (!self.coder_worktree_root.trim().is_empty())
                         .then(|| PathBuf::from(self.coder_worktree_root.trim())),

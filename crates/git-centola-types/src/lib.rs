@@ -27,8 +27,8 @@ pub use models::{
 pub use sessions::{SessionKind, SessionState, SessionSummary, StoredSession};
 pub use settings::{
     AgentSettings, AgentSettingsPatch, AiModelInfo, AiSettingsPatch, CommitRule, CommitRulePatch,
-    DiffView, ForgeInfo, ForgeKind, ForgePreference, GitHubPatch, GitLabPatch, ProviderPatch,
-    PublicAgentSettings, PublicAiSettings, PublicGitHub, PublicGitLab, PublicProvider,
-    PublicSettings, PublicUiSettings, ReviewRule, ReviewRulePatch, ReviewSeverity, SettingsPatch,
-    Theme, UiSettingsPatch,
+    DEFAULT_DOCKERFILE, DiffView, ForgeInfo, ForgeKind, ForgePreference, GitHubPatch, GitLabPatch,
+    ProviderPatch, PublicAgentSettings, PublicAiSettings, PublicGitHub, PublicGitLab,
+    PublicProvider, PublicSettings, PublicUiSettings, ReviewRule, ReviewRulePatch, ReviewSeverity,
+    SettingsPatch, Theme, UiSettingsPatch,
 };
