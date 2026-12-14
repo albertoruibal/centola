@@ -143,6 +143,8 @@ pub enum Command {
         path: PathBuf,
         branch: String,
         create_branch: bool,
+        #[serde(default)]
+        start_point: Option<String>,
     },
     RemoveWorktree {
         repo: RepoId,

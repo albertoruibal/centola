@@ -116,6 +116,7 @@ async fn locks_unlocks_and_moves_worktrees() {
                 path: linked.clone(),
                 branch: "feature".to_owned(),
                 create_branch: false,
+                start_point: None,
             },
             &cancel,
         )

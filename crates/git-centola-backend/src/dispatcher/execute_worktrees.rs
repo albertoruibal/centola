@@ -74,9 +74,18 @@ impl Backend {
                 path,
                 branch,
                 create_branch,
+                start_point,
             } => {
                 let info = self.registry.get(repo)?.clone();
-                repo::add_worktree(&info.path, &path, &branch, create_branch, cancel).await?;
+                repo::add_worktree(
+                    &info.path,
+                    &path,
+                    &branch,
+                    create_branch,
+                    start_point.as_deref(),
+                    cancel,
+                )
+                .await?;
                 Ok(CommandResult::WorktreeAdded { path, branch })
             }
             Command::RemoveWorktree { repo, path, force } => {

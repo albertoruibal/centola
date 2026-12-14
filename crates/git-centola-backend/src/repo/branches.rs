@@ -142,7 +142,7 @@ pub async fn create_branch(
     cancel: &CancellationToken,
 ) -> Result<(), BackendError> {
     validate_ref_name(name)?;
-    let mut args = vec!["branch".to_owned(), name.to_owned()];
+    let mut args = vec!["switch".to_owned(), "-c".to_owned(), name.to_owned()];
     if let Some(start_point) = start_point {
         validate_revision(start_point)?;
         args.push(start_point.to_owned());

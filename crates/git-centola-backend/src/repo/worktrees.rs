@@ -22,6 +22,7 @@ pub async fn add_worktree(
     worktree_path: &Path,
     branch: &str,
     create_branch: bool,
+    start_point: Option<&str>,
     cancel: &CancellationToken,
 ) -> Result<(), BackendError> {
     validate_ref_name(branch)?;
@@ -31,12 +32,20 @@ pub async fn add_worktree(
             "worktree path cannot be empty".to_owned(),
         ));
     }
+    if let Some(start_point) = start_point
+        && create_branch
+    {
+        validate_revision(start_point)?;
+    }
 
     let mut args = vec!["worktree".to_owned(), "add".to_owned()];
     if create_branch {
         args.push("-b".to_owned());
         args.push(branch.to_owned());
         args.push(worktree_path);
+        if let Some(start_point) = start_point {
+            args.push(start_point.to_owned());
+        }
     } else {
         args.push(worktree_path);
         args.push(branch.to_owned());

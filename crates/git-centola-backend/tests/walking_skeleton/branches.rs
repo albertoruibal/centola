@@ -237,6 +237,14 @@ async fn creates_branches_tags_and_manages_stashes() {
         )
         .await
         .expect("create branch");
+    let CommandResult::Status { status } = backend
+        .execute(Command::Status { repo }, &cancel)
+        .await
+        .expect("status")
+    else {
+        panic!("expected status");
+    };
+    assert_eq!(status.branch.as_deref(), Some("topic"));
     backend
         .execute(
             Command::CheckoutBranch {

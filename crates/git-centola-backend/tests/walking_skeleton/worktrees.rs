@@ -32,6 +32,7 @@ async fn adds_removes_and_prunes_worktrees() {
                 path: linked.clone(),
                 branch: "feature".to_owned(),
                 create_branch: false,
+                start_point: None,
             },
             &cancel,
         )
@@ -92,6 +93,7 @@ async fn adds_removes_and_prunes_worktrees() {
                 path: created.clone(),
                 branch: "topic".to_owned(),
                 create_branch: true,
+                start_point: None,
             },
             &cancel,
         )

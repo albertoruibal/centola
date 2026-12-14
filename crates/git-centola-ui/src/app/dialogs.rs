@@ -136,19 +136,12 @@ impl CentolaApp {
                     start_point,
                 } => {
                     if let Some(repo) = repo {
-                        let create_branch = start_point.is_none();
-                        if let Some(start_point) = start_point {
-                            self.send(Command::CreateBranch {
-                                repo,
-                                name: branch.clone(),
-                                start_point: Some(start_point),
-                            });
-                        }
                         self.send(Command::AddWorktree {
                             repo,
                             path,
                             branch,
-                            create_branch,
+                            create_branch: true,
+                            start_point,
                         });
                     }
                 }

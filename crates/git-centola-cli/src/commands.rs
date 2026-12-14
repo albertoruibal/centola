@@ -100,6 +100,7 @@ pub(super) async fn run(
             path,
             branch,
             create_branch,
+            start_point: None,
         },
         Action::RemoveWorktree { path, force } => Command::RemoveWorktree {
             repo: repo.id,

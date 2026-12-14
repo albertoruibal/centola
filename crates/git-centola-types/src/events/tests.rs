@@ -124,6 +124,7 @@ fn sample_commands() -> Vec<Command> {
             path: PathBuf::from("/tmp/worktree"),
             branch: "topic".to_owned(),
             create_branch: false,
+            start_point: None,
         },
         Command::RemoveWorktree {
             repo: RepoId(1),
