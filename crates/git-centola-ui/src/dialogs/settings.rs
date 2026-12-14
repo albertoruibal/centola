@@ -41,6 +41,7 @@ pub struct SettingsDialog {
     pub reviewer_ignore_globs: String,
     pub reviewer_max_comments: u32,
     pub reviewer_batch_by_file: bool,
+    pub reviewer_suggest_changes: bool,
     pub commit_instructions: String,
     pub include_history: bool,
     pub max_diff_chars: u32,

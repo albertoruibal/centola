@@ -109,6 +109,8 @@ fn comment(status: ReviewCommentStatus) -> ReviewComment {
         new_line: Some(4),
         severity: ReviewSeverity::Warning,
         body: "Check this".to_owned(),
+        suggestion: None,
+        suggestion_start_line: None,
         status,
         stage: ReviewCommentStage::Parsed,
         hidden: false,

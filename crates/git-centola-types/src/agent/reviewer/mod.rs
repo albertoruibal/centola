@@ -115,6 +115,10 @@ pub struct ReviewComment {
     pub new_line: Option<u32>,
     pub severity: ReviewSeverity,
     pub body: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suggestion: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suggestion_start_line: Option<u32>,
     pub status: ReviewCommentStatus,
     pub stage: ReviewCommentStage,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -125,6 +129,53 @@ pub struct ReviewComment {
 
 fn is_false(value: &bool) -> bool {
     !*value
+}
+
+impl ReviewComment {
+    /// The comment body with the forge-specific suggested-change fence.
+    pub fn body_for(&self, forge: ForgeKind) -> String {
+        let Some(suggestion) = self
+            .suggestion
+            .as_deref()
+            .filter(|text| !text.trim().is_empty())
+        else {
+            return self.body.clone();
+        };
+        let Some(end) = self.new_line else {
+            return self.body.clone();
+        };
+        let start = self.suggestion_start_line.unwrap_or(end).min(end);
+        let info = match forge {
+            ForgeKind::GitLab => format!("suggestion:-{}+0", end - start),
+            ForgeKind::GitHub => "suggestion".to_owned(),
+        };
+        let fence = "`".repeat(fence_len(suggestion));
+        let mut body = self.body.trim_end().to_owned();
+        if !body.is_empty() {
+            body.push_str("\n\n");
+        }
+        body.push_str(&fence);
+        body.push_str(&info);
+        body.push('\n');
+        body.push_str(suggestion.trim_end_matches('\n'));
+        body.push('\n');
+        body.push_str(&fence);
+        body
+    }
+}
+
+fn fence_len(suggestion: &str) -> usize {
+    let mut longest = 0;
+    let mut current = 0;
+    for ch in suggestion.chars() {
+        if ch == '`' {
+            current += 1;
+            longest = longest.max(current);
+        } else {
+            current = 0;
+        }
+    }
+    (longest + 1).max(3)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -232,4 +283,68 @@ pub struct ReviewPostResult {
     pub discussion_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn comment(suggestion: &str, start: Option<u32>, end: u32) -> ReviewComment {
+        ReviewComment {
+            id: "c1".to_owned(),
+            file_path: "src/a.rs".to_owned(),
+            old_line: None,
+            new_line: Some(end),
+            severity: ReviewSeverity::Warning,
+            body: "explain".to_owned(),
+            suggestion: Some(suggestion.to_owned()),
+            suggestion_start_line: start,
+            status: ReviewCommentStatus::Pending,
+            stage: ReviewCommentStage::Parsed,
+            hidden: false,
+            discussion_id: None,
+            error: None,
+        }
+    }
+
+    #[test]
+    fn renders_gitlab_suggestions_with_line_offsets() {
+        let single = comment("fixed", None, 7);
+        assert!(
+            single
+                .body_for(ForgeKind::GitLab)
+                .contains("explain\n\n```suggestion:-0+0\nfixed\n```")
+        );
+        let multi = comment("fixed\nlines", Some(5), 7);
+        assert!(
+            multi
+                .body_for(ForgeKind::GitLab)
+                .contains("explain\n\n```suggestion:-2+0\nfixed\nlines\n```")
+        );
+    }
+
+    #[test]
+    fn renders_github_suggestions_without_offsets() {
+        let multi = comment("fixed\nlines", Some(5), 7);
+        assert!(
+            multi
+                .body_for(ForgeKind::GitHub)
+                .contains("explain\n\n```suggestion\nfixed\nlines\n```")
+        );
+    }
+
+    #[test]
+    fn uses_a_longer_fence_when_the_replacement_contains_backticks() {
+        let comment = comment("let s = \"```\";", None, 7);
+        let body = comment.body_for(ForgeKind::GitHub);
+        assert!(body.contains("````suggestion\nlet s = \"```\";\n````"));
+    }
+
+    #[test]
+    fn leaves_the_body_untouched_without_a_suggestion() {
+        let mut comment = comment("fixed", None, 7);
+        comment.suggestion = None;
+        assert_eq!(comment.body_for(ForgeKind::GitLab), "explain");
+        assert_eq!(comment.body_for(ForgeKind::GitHub), "explain");
+    }
 }

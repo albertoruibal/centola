@@ -180,7 +180,7 @@ pub(super) async fn run_batch(
             if !prune_messages(&mut messages, budget) {
                 return Err(BackendError::InvalidInput(format!(
                     "review prompt is too large for the model context ({} estimated tokens including the tool schema; message budget {budget}); increase Context (K) or review a smaller change.",
-                    request_tokens(&messages)
+                    request_tokens(&messages, rule.suggest_changes)
                 )));
             }
             {
@@ -199,7 +199,7 @@ pub(super) async fn run_batch(
             let mut request = json!({
                 "model": provider.model,
                 "messages": messages.iter().map(to_wire).collect::<Vec<_>>(),
-                "tools": native_tools(),
+                "tools": native_tools(rule.suggest_changes),
                 "tool_choice": "auto",
             });
             // Report-or-finish final rounds (opencode's max-steps pattern,

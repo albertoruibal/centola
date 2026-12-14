@@ -52,5 +52,9 @@ impl SettingsDialog {
             &mut self.reviewer_batch_by_file,
             "Batch changed files to fit small context windows",
         );
+        ui.checkbox(
+            &mut self.reviewer_suggest_changes,
+            "Propose code suggestions (GitLab suggestions / GitHub suggested changes)",
+        );
     }
 }

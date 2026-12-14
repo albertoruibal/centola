@@ -202,6 +202,64 @@ pub fn comment_from_tool(
         }
     }
 
+    let mut suggestion = raw["suggestion"]
+        .as_str()
+        .filter(|text| !text.trim().is_empty())
+        .map(ToOwned::to_owned);
+    let mut suggestion_start_line = positive_line(raw.get("suggestionStartLine"));
+    if !rule.suggest_changes {
+        suggestion = None;
+        suggestion_start_line = None;
+    }
+    if suggestion.is_none() {
+        suggestion_start_line = None;
+    } else {
+        let deleted = files.iter().any(|file| {
+            file.deleted_file && (file.new_path == file_path || file.old_path == file_path)
+        });
+        match new_line {
+            None => {
+                hints.push(
+                    "suggestion requires newLine that is present in the diff; suggestion dropped"
+                        .to_owned(),
+                );
+                suggestion = None;
+                suggestion_start_line = None;
+            }
+            Some(_) if deleted => {
+                hints.push("suggestion dropped: deleted files have no new-side lines".to_owned());
+                suggestion = None;
+                suggestion_start_line = None;
+            }
+            Some(end) => {
+                let start = suggestion_start_line.unwrap_or(end);
+                if start > end {
+                    hints.push(format!(
+                        "suggestionStartLine {start} is after newLine {end}; suggestion dropped"
+                    ));
+                    suggestion = None;
+                    suggestion_start_line = None;
+                } else if let Some(anchors) = file_anchors {
+                    if anchors.new_lines.contains(&start) {
+                        suggestion_start_line = Some(start);
+                    } else {
+                        hints.push(format!(
+                            "suggestionStartLine {start} is not in the diff; suggestion dropped"
+                        ));
+                        suggestion = None;
+                        suggestion_start_line = None;
+                    }
+                } else {
+                    hints.push(
+                        "suggestion dropped: the file has no diff lines to anchor to".to_owned(),
+                    );
+                    suggestion = None;
+                    suggestion_start_line = None;
+                }
+            }
+        }
+    }
+
     ToolComment {
         comment: Some(ReviewComment {
             id: id.to_owned(),
@@ -210,6 +268,8 @@ pub fn comment_from_tool(
             new_line,
             severity,
             body: final_body,
+            suggestion,
+            suggestion_start_line,
             status: ReviewCommentStatus::Pending,
             stage: ReviewCommentStage::Parsed,
             hidden: false,
@@ -242,6 +302,19 @@ mod tests {
             severity_threshold: ReviewSeverity::Warning,
             ..ReviewRule::default()
         }
+    }
+
+    fn suggestion_rule() -> ReviewRule {
+        ReviewRule {
+            suggest_changes: true,
+            ..rule()
+        }
+    }
+
+    fn suggestion_diff() -> Vec<ReviewFile> {
+        vec![file(
+            "@@ -1,2 +1,4 @@\n context\n-old\n+new\n+added\n context\n",
+        )]
     }
 
     #[test]
@@ -287,6 +360,116 @@ mod tests {
                 .expect("hint")
                 .contains("nearest new-side line is 2")
         );
+    }
+
+    #[test]
+    fn accepts_single_and_multiline_suggestions() {
+        let files = suggestion_diff();
+        let single = serde_json::json!({
+            "filePath": "src/a.rs",
+            "body": "fix it",
+            "severity": "warning",
+            "newLine": 2,
+            "suggestion": "let x = 1;"
+        });
+        let comment = comment_from_tool(&single, &suggestion_rule(), &files, "c1")
+            .comment
+            .expect("comment");
+        assert_eq!(comment.suggestion.as_deref(), Some("let x = 1;"));
+        assert_eq!(comment.suggestion_start_line, Some(2));
+
+        let indented = serde_json::json!({
+            "filePath": "src/a.rs",
+            "body": "keep indentation",
+            "severity": "warning",
+            "newLine": 2,
+            "suggestion": "    let x = 1;"
+        });
+        let comment = comment_from_tool(&indented, &suggestion_rule(), &files, "c3")
+            .comment
+            .expect("comment");
+        assert_eq!(comment.suggestion.as_deref(), Some("    let x = 1;"));
+
+        let multi = serde_json::json!({
+            "filePath": "src/a.rs",
+            "body": "fix both",
+            "severity": "warning",
+            "newLine": 3,
+            "suggestionStartLine": 2,
+            "suggestion": "let x = 1;\nlet y = 2;"
+        });
+        let result = comment_from_tool(&multi, &suggestion_rule(), &files, "c2");
+        let comment = result.comment.expect("comment");
+        assert_eq!(
+            comment.suggestion.as_deref(),
+            Some("let x = 1;\nlet y = 2;")
+        );
+        assert_eq!(comment.suggestion_start_line, Some(2));
+        assert!(result.hint.is_none());
+    }
+
+    #[test]
+    fn drops_suggestions_without_a_valid_new_side_anchor() {
+        let files = suggestion_diff();
+        let no_anchor = serde_json::json!({
+            "filePath": "src/a.rs",
+            "body": "fix it",
+            "severity": "warning",
+            "suggestion": "let x = 1;"
+        });
+        let comment = comment_from_tool(&no_anchor, &suggestion_rule(), &files, "c1")
+            .comment
+            .expect("comment");
+        assert!(comment.suggestion.is_none());
+        assert!(comment.suggestion_start_line.is_none());
+
+        let outside = serde_json::json!({
+            "filePath": "src/a.rs",
+            "body": "fix it",
+            "severity": "warning",
+            "newLine": 3,
+            "suggestionStartLine": 9,
+            "suggestion": "let x = 1;"
+        });
+        let result = comment_from_tool(&outside, &suggestion_rule(), &files, "c2");
+        let comment = result.comment.expect("comment");
+        assert!(comment.suggestion.is_none());
+        assert!(result.hint.expect("hint").contains("suggestionStartLine 9"));
+
+        let backwards = serde_json::json!({
+            "filePath": "src/a.rs",
+            "body": "fix it",
+            "severity": "warning",
+            "newLine": 2,
+            "suggestionStartLine": 4,
+            "suggestion": "let x = 1;"
+        });
+        let comment = comment_from_tool(&backwards, &suggestion_rule(), &files, "c3")
+            .comment
+            .expect("comment");
+        assert!(comment.suggestion.is_none());
+    }
+
+    #[test]
+    fn drops_suggestions_on_deleted_files_and_when_disabled() {
+        let mut deleted = suggestion_diff();
+        deleted[0].deleted_file = true;
+        let raw = serde_json::json!({
+            "filePath": "src/a.rs",
+            "body": "fix it",
+            "severity": "warning",
+            "newLine": 2,
+            "suggestion": "let x = 1;"
+        });
+        let comment = comment_from_tool(&raw, &suggestion_rule(), &deleted, "c1")
+            .comment
+            .expect("comment");
+        assert!(comment.suggestion.is_none());
+
+        let comment = comment_from_tool(&raw, &rule(), &suggestion_diff(), "c2")
+            .comment
+            .expect("comment");
+        assert!(comment.suggestion.is_none());
     }
 
     #[test]

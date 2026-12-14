@@ -203,7 +203,7 @@ pub(super) fn adapt_context_budget(
         let output_reserve = output_reserve_for(context_size, provider);
         let next = context_size
             .saturating_sub(output_reserve)
-            .saturating_sub(tools_tokens())
+            .saturating_sub(tools_tokens(record.rule.suggest_changes))
             .saturating_sub(SAFETY_MARGIN_TOKENS)
             .max(1024);
         record.budget = record.budget.min(next);
@@ -251,8 +251,8 @@ pub(super) fn truncated_nudge_message(max_tokens: Option<u32>) -> String {
     )
 }
 
-pub(super) fn native_tools() -> Vec<Value> {
-    tool_definitions()
+pub(super) fn native_tools(suggest_changes: bool) -> Vec<Value> {
+    tool_definitions(suggest_changes)
         .into_iter()
         .map(|tool| {
             json!({
@@ -267,17 +267,22 @@ pub(super) fn native_tools() -> Vec<Value> {
         .collect()
 }
 
-pub(super) fn tools_tokens() -> usize {
-    static TOOLS_TOKENS: OnceLock<usize> = OnceLock::new();
-    *TOOLS_TOKENS.get_or_init(|| {
-        let tools = serde_json::to_string(&native_tools()).unwrap_or_default();
-        estimate_tokens(&tools)
-    })
+pub(super) fn tools_tokens(suggest_changes: bool) -> usize {
+    static TOOLS_TOKENS: OnceLock<[usize; 2]> = OnceLock::new();
+    let tokens = TOOLS_TOKENS.get_or_init(|| {
+        let mut out = [0usize; 2];
+        for (index, enabled) in [false, true].into_iter().enumerate() {
+            let tools = serde_json::to_string(&native_tools(enabled)).unwrap_or_default();
+            out[index] = estimate_tokens(&tools);
+        }
+        out
+    });
+    tokens[usize::from(suggest_changes)]
 }
 
-pub(super) fn request_tokens(messages: &[ChatMessage]) -> usize {
+pub(super) fn request_tokens(messages: &[ChatMessage], suggest_changes: bool) -> usize {
     messages_tokens(messages)
-        .saturating_add(tools_tokens())
+        .saturating_add(tools_tokens(suggest_changes))
         .saturating_add(REQUEST_OVERHEAD_TOKENS)
 }
 
@@ -565,6 +570,13 @@ pub(super) fn build_system_prompt(
     lines.push(format!(
         "Report every issue by calling add_comment as soon as you can substantiate it — never wait until the end, and never write comments in a final message. Use the provided tools to read the rest of the repository at {head_label} before commenting. Give a line that is present in the diff, or omit the anchor for a comment about the file as a whole rather than guessing a line."
     ));
+    if rule.suggest_changes {
+        lines.push(String::new());
+        lines.push(
+            "When a concrete replacement fixes the issue, set the suggestion argument to the exact replacement code and keep the body as the explanation. Set suggestionStartLine to the first replaced line and newLine to the last; for a single line set both to the same line. Only suggest changes for new-side lines, do not wrap the suggestion in a code fence, and do not combine unrelated edits."
+                .to_owned(),
+        );
+    }
     lines.push(String::new());
     lines.push(
         "When you have covered the diff and have nothing further to report or inspect, call finish_batch to end this batch. Never write the review as a final message."

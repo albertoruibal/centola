@@ -106,6 +106,8 @@ pub(super) fn next_comment_seq(comments: &[ReviewComment]) -> u64 {
 
 pub(super) fn merge_comment(target: &mut ReviewComment, next: &ReviewComment) {
     target.body = next.body.clone();
+    target.suggestion = next.suggestion.clone();
+    target.suggestion_start_line = next.suggestion_start_line;
     target.status = next.status;
     target.hidden = next.hidden;
     target.discussion_id = next.discussion_id.clone();
@@ -162,6 +164,8 @@ pub(super) fn sync_comments(
                 next[index].new_line = comment.new_line;
                 next[index].severity = comment.severity;
                 next[index].body = comment.body;
+                next[index].suggestion = comment.suggestion;
+                next[index].suggestion_start_line = comment.suggestion_start_line;
                 next[index].stage = stage;
             }
         } else {

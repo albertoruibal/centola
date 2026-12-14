@@ -28,6 +28,7 @@ impl SettingsDialog {
         self.reviewer_ignore_globs = review.ignore_globs.join("\n");
         self.reviewer_max_comments = review.max_comments;
         self.reviewer_batch_by_file = review.batch_by_file;
+        self.reviewer_suggest_changes = review.suggest_changes;
         let commit: CommitRule = settings.commit;
         self.commit_instructions = commit.instructions;
         self.include_history = commit.include_history;
@@ -145,6 +146,7 @@ impl SettingsDialog {
                 ),
                 max_comments: Some(self.reviewer_max_comments),
                 batch_by_file: Some(self.reviewer_batch_by_file),
+                suggest_changes: Some(self.reviewer_suggest_changes),
             }),
             commit: Some(CommitRulePatch {
                 instructions: Some(self.commit_instructions.clone()),

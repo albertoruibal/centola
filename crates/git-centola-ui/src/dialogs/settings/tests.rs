@@ -96,3 +96,15 @@ fn forge_tested_status_names_the_forge() {
     assert_eq!(dialog.status, "GitHub OK as octocat.");
     assert!(dialog.testing_forge.is_none());
 }
+
+#[test]
+fn suggestion_setting_round_trips_through_the_patch() {
+    let mut dialog = SettingsDialog::default();
+    dialog.loaded = true;
+    dialog.reviewer_suggest_changes = true;
+    let patch = dialog.patch();
+    assert_eq!(
+        patch.review.as_ref().expect("review").suggest_changes,
+        Some(true)
+    );
+}

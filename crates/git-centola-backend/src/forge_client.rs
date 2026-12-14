@@ -5,7 +5,9 @@ use reqwest::Method;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
-use git_centola_types::{DiffRefs, ForgeKind, ReviewChanges, ReviewFile, ReviewRequest};
+use git_centola_types::{
+    DiffRefs, ForgeKind, ReviewChanges, ReviewComment, ReviewFile, ReviewRequest,
+};
 
 use crate::config::Settings;
 use crate::error::BackendError;

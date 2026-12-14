@@ -20,6 +20,12 @@ pub struct ReviewRule {
     pub ignore_globs: Vec<String>,
     pub max_comments: u32,
     pub batch_by_file: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub suggest_changes: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 impl Default for ReviewRule {
@@ -39,6 +45,7 @@ impl Default for ReviewRule {
             ],
             max_comments: 0,
             batch_by_file: true,
+            suggest_changes: false,
         }
     }
 }
@@ -300,6 +307,8 @@ pub struct ReviewRulePatch {
     pub max_comments: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub batch_by_file: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub suggest_changes: Option<bool>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

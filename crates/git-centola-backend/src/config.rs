@@ -324,6 +324,9 @@ impl Settings {
             if let Some(batch_by_file) = review.batch_by_file {
                 self.review.batch_by_file = batch_by_file;
             }
+            if let Some(suggest_changes) = review.suggest_changes {
+                self.review.suggest_changes = suggest_changes;
+            }
         }
         if let Some(agent) = patch.agent {
             if let Some(dockerfile) = agent.dockerfile {
@@ -745,6 +748,7 @@ mod tests {
             review: Some(git_centola_types::ReviewRulePatch {
                 severity_threshold: Some(ReviewSeverity::Error),
                 max_comments: Some(5),
+                suggest_changes: Some(true),
                 ..git_centola_types::ReviewRulePatch::default()
             }),
             ..SettingsPatch::default()
@@ -754,6 +758,7 @@ mod tests {
         assert!(settings.gitlab.token.is_empty());
         assert_eq!(settings.review.severity_threshold, ReviewSeverity::Error);
         assert_eq!(settings.review.max_comments, 5);
+        assert!(settings.review.suggest_changes);
     }
 
     #[test]

@@ -1266,6 +1266,8 @@ fn fix_with_ai_launches_an_agent_session() {
         new_line: Some(2),
         severity: git_centola_types::ReviewSeverity::Warning,
         body: "Check this".to_owned(),
+        suggestion: None,
+        suggestion_start_line: None,
         status: git_centola_types::ReviewCommentStatus::Pending,
         stage: git_centola_types::ReviewCommentStage::Parsed,
         hidden: false,

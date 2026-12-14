@@ -84,6 +84,66 @@ pub(crate) fn show_comments(
                 } else {
                     ui.label(&comment.body);
                 }
+                if editable {
+                    let comment_id = comment.id.clone();
+                    let new_line = comment.new_line;
+                    let mut start_line = comment.suggestion_start_line;
+                    let mut has_suggestion = comment.suggestion.is_some();
+                    let toggle = ui.add_enabled(
+                        new_line.is_some() || has_suggestion,
+                        egui::Checkbox::new(&mut has_suggestion, "Suggest change"),
+                    );
+                    if toggle.changed() {
+                        if has_suggestion {
+                            comment.suggestion = Some(String::new());
+                            start_line = new_line;
+                        } else {
+                            comment.suggestion = None;
+                            start_line = None;
+                        }
+                        outcome.dirty = true;
+                    }
+                    if let Some(suggestion) = comment.suggestion.as_mut() {
+                        let response = ui.add(
+                            egui::TextEdit::multiline(suggestion)
+                                .id_salt(("review-suggestion", id_salt, comment_id.as_str()))
+                                .desired_rows(2)
+                                .desired_width(f32::INFINITY)
+                                .hint_text("Replacement code for the selected line(s)"),
+                        );
+                        if response.changed() {
+                            outcome.dirty = true;
+                        }
+                        if let Some(end) = new_line {
+                            let mut start = start_line.unwrap_or(end).clamp(1, end);
+                            ui.horizontal(|ui| {
+                                ui.label("From line");
+                                if ui
+                                    .add(egui::DragValue::new(&mut start).range(1..=end))
+                                    .changed()
+                                {
+                                    start_line = Some(start);
+                                    outcome.dirty = true;
+                                }
+                                ui.weak(format!("to {end}"));
+                            });
+                            let info = match forge {
+                                Some(ForgeKind::GitLab) => {
+                                    format!("suggestion:-{}+0", end - start)
+                                }
+                                _ => "suggestion".to_owned(),
+                            };
+                            ui.weak(format!("Posts as ```{info}"));
+                        }
+                    }
+                    if comment.suggestion.is_some() {
+                        comment.suggestion_start_line = start_line;
+                    } else {
+                        comment.suggestion_start_line = None;
+                    }
+                } else if let Some(suggestion) = &comment.suggestion {
+                    ui.monospace(suggestion);
+                }
                 if let Some(error) = &comment.error {
                     ui.colored_label(theme::DANGER, error);
                 }

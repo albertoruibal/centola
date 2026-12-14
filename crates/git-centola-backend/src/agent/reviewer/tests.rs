@@ -1208,6 +1208,20 @@ fn snapshots_the_review_system_prompt() {
 }
 
 #[test]
+fn suggestion_instructions_appear_only_when_enabled() {
+    let (_directory, _root, changes) = fixture();
+    let plain = build_system_prompt(&ReviewRule::default(), &changes, &changes.files, 1, 1);
+    assert!(!plain.contains("suggestionStartLine"));
+
+    let rule = ReviewRule {
+        suggest_changes: true,
+        ..ReviewRule::default()
+    };
+    let enabled = build_system_prompt(&rule, &changes, &changes.files, 1, 1);
+    assert!(enabled.contains("suggestionStartLine"));
+}
+
+#[test]
 fn snapshots_the_stored_review_session() {
     let (_directory, _root, changes) = fixture();
     let session = StoredReviewSession {
@@ -1239,6 +1253,8 @@ fn snapshots_the_stored_review_session() {
                 new_line: Some(1),
                 severity: git_centola_types::ReviewSeverity::Warning,
                 body: "Check this".to_owned(),
+                suggestion: None,
+                suggestion_start_line: None,
                 status: ReviewCommentStatus::Pending,
                 stage: ReviewCommentStage::Parsed,
                 hidden: false,
@@ -1347,10 +1363,15 @@ fn request_tokens_count_the_tool_schema() {
         tool_call_id: None,
         tool_calls: Vec::new(),
     }];
-    assert!(tools_tokens() > 0);
+    assert!(tools_tokens(false) > 0);
+    assert!(tools_tokens(true) > tools_tokens(false));
     assert_eq!(
-        request_tokens(&messages),
-        messages_tokens(&messages) + tools_tokens() + REQUEST_OVERHEAD_TOKENS
+        request_tokens(&messages, false),
+        messages_tokens(&messages) + tools_tokens(false) + REQUEST_OVERHEAD_TOKENS
+    );
+    assert_eq!(
+        request_tokens(&messages, true),
+        messages_tokens(&messages) + tools_tokens(true) + REQUEST_OVERHEAD_TOKENS
     );
 }
 
@@ -1451,10 +1472,10 @@ async fn retries_after_context_overflow_and_shrinks_the_prompt() {
     let ceiling =
         provider.context_window as usize - provider.max_tokens as usize - SAFETY_MARGIN_TOKENS;
     assert!(
-        messages_tokens(&second) + tools_tokens() <= ceiling,
+        messages_tokens(&second) + tools_tokens(false) <= ceiling,
         "retry prompt {} + tools {} exceeds {ceiling}",
         messages_tokens(&second),
-        tools_tokens()
+        tools_tokens(false)
     );
 }
 

@@ -162,9 +162,10 @@ pub(super) fn checkpoint_from_logged_batch(
 
 pub(super) fn plan_review(handle: &JobHandle, provider: &StoredProvider) {
     let output_reserve = output_reserve_for(provider.context_window as usize, provider);
+    let suggest_changes = handle.with_record(|record| record.rule.suggest_changes);
     let configured_budget = (provider.context_window as usize)
         .saturating_sub(output_reserve)
-        .saturating_sub(tools_tokens())
+        .saturating_sub(tools_tokens(suggest_changes))
         .saturating_sub(SAFETY_MARGIN_TOKENS)
         .max(1024);
     let mut record = handle

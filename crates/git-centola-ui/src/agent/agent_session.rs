@@ -134,6 +134,15 @@ impl AgentSession {
             task.push_str(body);
             task.push('\n');
         }
+        if let Some(suggestion) = comment
+            .suggestion
+            .as_deref()
+            .filter(|text| !text.trim().is_empty())
+        {
+            task.push_str("\nSuggested replacement:\n```\n");
+            task.push_str(suggestion.trim_end_matches('\n'));
+            task.push_str("\n```\n");
+        }
         if let Some(file) = comment_file(&self.changes.files, &comment.file_path) {
             let lines = excerpt_lines(
                 &file.diff,
