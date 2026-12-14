@@ -64,11 +64,11 @@ expression: tree
                   "children": [
                     {
                       "role": "TextRun",
-                      "value": "Version 0.5.0"
+                      "value": "Version 0.6.0"
                     }
                   ],
                   "role": "Label",
-                  "value": "Version 0.5.0"
+                  "value": "Version 0.6.0"
                 },
                 {
                   "children": [
