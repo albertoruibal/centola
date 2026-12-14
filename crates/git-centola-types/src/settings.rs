@@ -83,7 +83,7 @@ pub struct AgentSettings {
 impl Default for AgentSettings {
     fn default() -> Self {
         Self {
-            docker_image: "rust:1-slim".to_owned(),
+            docker_image: "debian:stable-slim".to_owned(),
             docker_network: false,
             mount_git_in_container: false,
             exec_timeout_ms: 120_000,

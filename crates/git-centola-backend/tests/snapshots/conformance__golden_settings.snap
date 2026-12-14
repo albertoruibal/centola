@@ -33,7 +33,7 @@ expression: settings
       "max_diff_chars": 12000
     },
     "agent": {
-      "docker_image": "rust:1-slim",
+      "docker_image": "debian:stable-slim",
       "docker_network": false,
       "mount_git_in_container": false,
       "exec_timeout_ms": 120000,

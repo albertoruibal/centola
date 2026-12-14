@@ -120,7 +120,7 @@ Assumptions:
    WT=$(git -C <repo> worktree list --porcelain | ...)
    docker run --rm --read-only --user "$(id -u):$(id -g)" -e HOME=/tmp \
      -v "$WT:/workspace" -v "$GIT_DIR:$GIT_DIR:ro" \
-     -e GIT_OPTIONAL_LOCKS=0 -w /workspace rust:1-slim \
+     -e GIT_OPTIONAL_LOCKS=0 -w /workspace debian:stable-slim \
      git status
    ```
    Expected: clean status (verified with this layout: `--user` is required,
@@ -328,7 +328,7 @@ Notes:
   pids if cargo parallel builds hit it.
 - **Preflight the image**: `docker exec <c> bash -lc 'timeout 1 true'`
   (and a trivial command) at start; the image must provide `bash` and
-  `timeout` (rust:1-slim does), plus `git --version` when `mount_git` is
+  `timeout` (debian:stable-slim does), plus `git --version` when `mount_git` is
   on. Fail with a clear "image lacks bash/timeout/git" error before
   starting the loop, so a configurable image cannot strand every bash call.
 - If the container has died (backstop fired, daemon restart), return a
@@ -714,7 +714,7 @@ Tests (scripted SSE server harness from review_jobs tests:
 
 `config.rs`: keep ONE provider store (`StoredProvider`). Add a new
 **global** `AgentSettings` beside the other settings structs (not a second
-provider copy): `docker_image` default `"rust:1-slim"`; `docker_network:
+provider copy): `docker_image` default `"debian:stable-slim"`; `docker_network:
 bool` default false (the per-run `StartAgentJob.network_allowed` overrides
 it); `mount_git_in_container: bool` default **false** (per-run override
 too; enables the read-only `.git` mount and its credential-exposure

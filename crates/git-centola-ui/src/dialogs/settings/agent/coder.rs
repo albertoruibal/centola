@@ -11,14 +11,14 @@ impl SettingsDialog {
         field_row(ui, "Docker image", |ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut self.coder_docker_image)
-                    .hint_text("rust:1-slim")
+                    .hint_text("debian:stable-slim")
                     .desired_width(FIELD_WIDTH),
             );
         });
         hint(
             ui,
-            "Image for the agent's shell. It must provide bash and timeout (e.g. rust:1-slim). The \
-             first run may pull it.",
+            "Image for the agent's shell. It must provide bash and timeout (e.g. \
+             debian:stable-slim). The first run may pull it.",
         );
         toggle_row_plain(
             ui,
