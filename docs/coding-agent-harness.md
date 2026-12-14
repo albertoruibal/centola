@@ -587,7 +587,7 @@ and is exactly what the next request would send):
    `AgentManager` (journal the wire prompts like reviews do; use the agent
    manager's `log(id, n)` in tests). Write sessions with an explicit
    `"kind": "agent"` discriminator. **Freeze the run config at start** in
-   the session (`mode`, `base_ref`, `docker_image`, effective
+   the session (`mode`, `base_ref`, `docker_image`, `dockerfile`, effective
    `network_allowed`, `mount_git`, `exec_timeout_ms`, `test_command`,
    `worktree_root`, provider id) and use
    that on resume — changing global settings or the provider dialog while a
@@ -718,7 +718,9 @@ Tests (scripted SSE server harness from review_jobs tests:
 
 `config.rs`: keep ONE provider store (`StoredProvider`). Add a new
 **global** `AgentSettings` beside the other settings structs (not a second
-provider copy): `docker_image` default `"debian:stable-slim"`; `docker_network:
+provider copy): `docker_image` default `"debian:stable-slim"`; `dockerfile:
+String` default empty (when set, built at job start and used instead of
+`docker_image`); `docker_network:
 bool` default false (the per-run `StartAgentJob.network_allowed` overrides
 it); `mount_git_in_container: bool` default **false** (per-run override
 too; enables the read-only `.git` mount and its credential-exposure
@@ -728,6 +730,15 @@ it expires); `test_command: Option<String>` (e.g. `"cargo test"`, a hint
 for Feature/Tests modes, not an allowlist); `worktree_root: Option<PathBuf>`
 (default `temp_dir`). Container CPU/MEM/PID and `MAX_QUESTIONS` constants
 stay in code, not config.
+
+`dockerfile` is optional. When non-empty, the coder writes it to a
+temporary directory, builds it with an **empty build context**, tags the
+result by a SHA-256 prefix (`centola-coder-build:<hex>`), and runs that
+image instead of `docker_image`. Identical contents reuse the tag and the
+Docker layer cache. The build runs on the host docker daemon and needs
+network access for package installs even when the agent container has
+networking off. Because the context is empty, `COPY`/`ADD` are
+unavailable; install toolchains with `RUN apt-get`/`curl`/`rustup`.
 
 Because the UI edits settings through patches, add the matching
 `AgentSettingsPatch` / `PublicAgentSettings` (and `AgentSettings` field) in
@@ -881,7 +892,7 @@ centola-model-log-*.json or .hermes/.
   the container; mask credential helpers/global config and document the
   residual exposure, or leave it off. The bash description must match the
   run's setting, or the model burns rounds on failed git calls.
-- **A run freezes its own config**: mode, image, network/mount-git
+- **A run freezes its own config**: mode, image, dockerfile, network/mount-git
   choices, timeout, test command, worktree root, provider/model are saved
   at start and used on resume. Changing settings mid-pause must not mutate
   the in-flight run (T4 item 3).
@@ -1128,7 +1139,7 @@ Re-read the code and the rev 4 plan on 2026-12-12. Corrected:
     `tool_call_id`; the pending assistant `tool_calls` message is appended
     only when answered/re-asked, so the message history never contains a
     tool call without a result.
-19. **Run config is frozen at start** (mode/image/network/mount_git/
+19. **Run config is frozen at start** (mode/image/dockerfile/network/mount_git/
     timeout/test command/worktree root/provider) and reused on resume.
 
 ## Rev 6 — reconciliation with the tree and the .hermes plan

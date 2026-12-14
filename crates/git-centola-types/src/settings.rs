@@ -69,6 +69,8 @@ impl Default for CommitRule {
 #[serde(default)]
 pub struct AgentSettings {
     pub docker_image: String,
+    /// Optional Dockerfile built at job start and used instead of `docker_image`.
+    pub dockerfile: String,
     pub docker_network: bool,
     pub mount_git_in_container: bool,
     pub exec_timeout_ms: u64,
@@ -84,6 +86,7 @@ impl Default for AgentSettings {
     fn default() -> Self {
         Self {
             docker_image: "debian:stable-slim".to_owned(),
+            dockerfile: String::new(),
             docker_network: false,
             mount_git_in_container: false,
             exec_timeout_ms: 120_000,
@@ -103,6 +106,8 @@ pub type PublicAgentSettings = AgentSettings;
 pub struct AgentSettingsPatch {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub docker_image: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dockerfile: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub docker_network: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]

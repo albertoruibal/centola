@@ -45,6 +45,7 @@ pub struct SettingsDialog {
     pub include_history: bool,
     pub max_diff_chars: u32,
     pub coder_docker_image: String,
+    pub coder_dockerfile: String,
     pub coder_docker_network: bool,
     pub coder_mount_git: bool,
     pub coder_exec_timeout_ms: u64,

@@ -3,6 +3,7 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
 use crate::agent::tools::truncate_head_tail;
@@ -16,6 +17,55 @@ const CPU_LIMIT: &str = "2";
 const PIDS_LIMIT: &str = "512";
 const TMPFS_SIZE: &str = "512m";
 const BACKSTOP_SLACK_MS: u64 = 5_000;
+const BUILT_IMAGE_PREFIX: &str = "centola-coder-build";
+const BUILT_IMAGE_HASH_BYTES: usize = 16;
+
+/// Resolve the image a coder sandbox should run. A non-empty Dockerfile is
+/// built with an empty context and tagged by its content hash; an empty
+/// Dockerfile means the configured image is used as-is.
+pub async fn resolve_image(dockerfile: &str, image: &str) -> Result<String, BackendError> {
+    if dockerfile.trim().is_empty() {
+        return Ok(image.to_owned());
+    }
+
+    let tag = format!("{BUILT_IMAGE_PREFIX}:{}", dockerfile_tag(dockerfile));
+    let dir = tempfile::tempdir().map_err(|error| {
+        BackendError::InvalidInput(format!(
+            "cannot create a Dockerfile build directory: {error}"
+        ))
+    })?;
+    let dockerfile_path = dir.path().join("Dockerfile");
+    let context = dir.path().join("context");
+    std::fs::create_dir(&context)?;
+    std::fs::write(&dockerfile_path, dockerfile)?;
+
+    let args = vec![
+        "build".to_owned(),
+        "--file".to_owned(),
+        path_arg(&dockerfile_path)?,
+        "--tag".to_owned(),
+        tag.clone(),
+        path_arg(&context)?,
+    ];
+    let cancel = CancellationToken::new();
+    let output = run_docker(&args, &cancel).await?;
+    if !output.status.success() {
+        return Err(BackendError::Upstream(format!(
+            "failed to build the coder image from the Dockerfile: {}",
+            first_line(&output)
+        )));
+    }
+    Ok(tag)
+}
+
+fn dockerfile_tag(dockerfile: &str) -> String {
+    let digest = Sha256::digest(dockerfile.as_bytes());
+    digest
+        .iter()
+        .take(BUILT_IMAGE_HASH_BYTES)
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
 
 /// Result of one `bash` tool call inside the sandbox.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -577,5 +627,21 @@ mod tests {
         sandbox.stop();
         assert!(output.success(), "{}", output.render());
         assert!(output.stdout.contains("ok"));
+    }
+
+    #[test]
+    fn dockerfile_tag_is_stable_and_content_addressed() {
+        let tag = dockerfile_tag("FROM debian:stable-slim\n");
+        assert_eq!(tag.len(), BUILT_IMAGE_HASH_BYTES * 2);
+        assert_eq!(tag, dockerfile_tag("FROM debian:stable-slim\n"));
+        assert_ne!(tag, dockerfile_tag("FROM debian:stable-slim\nRUN true\n"));
+    }
+
+    #[tokio::test]
+    async fn empty_dockerfile_uses_the_configured_image() {
+        let image = resolve_image("  \n", "debian:stable-slim")
+            .await
+            .expect("image");
+        assert_eq!(image, "debian:stable-slim");
     }
 }

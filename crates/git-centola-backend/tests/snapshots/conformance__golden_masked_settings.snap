@@ -45,6 +45,7 @@ expression: settings
     },
     "agent": {
       "docker_image": "debian:stable-slim",
+      "dockerfile": "",
       "docker_network": false,
       "mount_git_in_container": false,
       "exec_timeout_ms": 120000,

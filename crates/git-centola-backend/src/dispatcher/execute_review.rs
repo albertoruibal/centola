@@ -215,6 +215,7 @@ impl Backend {
                     task,
                     worktree_root: self.settings.agent.worktree_root.clone(),
                     docker_image: self.settings.agent.docker_image.clone(),
+                    dockerfile: self.settings.agent.dockerfile.clone(),
                     network_allowed: network_allowed.unwrap_or(self.settings.agent.docker_network),
                     mount_git: mount_git.unwrap_or(self.settings.agent.mount_git_in_container),
                     use_docker: true,

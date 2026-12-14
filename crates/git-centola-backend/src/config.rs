@@ -329,6 +329,9 @@ impl Settings {
             if let Some(docker_image) = agent.docker_image {
                 self.agent.docker_image = docker_image;
             }
+            if let Some(dockerfile) = agent.dockerfile {
+                self.agent.dockerfile = dockerfile;
+            }
             if let Some(docker_network) = agent.docker_network {
                 self.agent.docker_network = docker_network;
             }

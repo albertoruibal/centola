@@ -1,5 +1,30 @@
 use super::super::*;
 
+const DOCKERFILE_EXAMPLE: &str = r#"FROM debian:stable-slim
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    bash ca-certificates curl git procps \
+ && rm -rf /var/lib/apt/lists/*
+
+# Rust toolchain (uncomment to install via rustup)
+# ENV RUSTUP_HOME=/usr/local/rustup \
+#     CARGO_HOME=/usr/local/cargo \
+#     PATH=/usr/local/cargo/bin:$PATH
+# RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+#       | sh -s -- -y --no-modify-path \
+#  && chmod -R a+rwX /usr/local/cargo /usr/local/rustup
+
+# Java (uncomment to install)
+# RUN apt-get update && apt-get install -y --no-install-recommends \
+#       default-jdk-headless \
+#  && rm -rf /var/lib/apt/lists/*
+
+# Node.js (uncomment to install)
+# RUN curl -fsSL https://deb.nodesource.com/setup_lts.x | bash - \
+#  && apt-get install -y --no-install-recommends nodejs \
+#  && rm -rf /var/lib/apt/lists/*
+"#;
+
 impl SettingsDialog {
     pub(in crate::dialogs::settings) fn show_coder(&mut self, ui: &mut egui::Ui) {
         hint(
@@ -19,6 +44,25 @@ impl SettingsDialog {
             ui,
             "Image for the agent's shell. It must provide bash and timeout (e.g. \
              debian:stable-slim). The first run may pull it.",
+        );
+        ui.label("Dockerfile (optional)");
+        ui.add(
+            egui::TextEdit::multiline(&mut self.coder_dockerfile)
+                .desired_rows(10)
+                .desired_width(f32::INFINITY)
+                .hint_text("# Leave empty to use the image above\nFROM debian:stable-slim"),
+        );
+        if ui
+            .button("Insert example (Rust, Java, Node commented)")
+            .clicked()
+        {
+            self.coder_dockerfile = DOCKERFILE_EXAMPLE.to_owned();
+        }
+        hint(
+            ui,
+            "When set, the coder builds this Dockerfile with an empty build context and uses the \
+             resulting image instead of the Docker image above. Builds run on the host and need \
+             network access for package installs.",
         );
         toggle_row_plain(
             ui,

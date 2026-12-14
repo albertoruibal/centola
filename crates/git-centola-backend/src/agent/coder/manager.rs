@@ -2,6 +2,8 @@ use super::*;
 
 use git_centola_types::{SessionKind, SessionState, SessionSummary};
 
+use crate::agent::docker::resolve_image;
+
 /// In-memory job registry beside `ReviewManager`. Persistence/resume after a
 /// backend restart is wired through `sessions.rs` in the next step.
 #[derive(Debug, Default)]
@@ -149,11 +151,18 @@ impl AgentManager {
         // Freeze the resolved base commit, not a moving ref.
         config.base_ref = workspace.base_ref.clone();
         let sandbox = if config.use_docker {
+            let image = match resolve_image(&config.dockerfile, &config.docker_image).await {
+                Ok(image) => image,
+                Err(error) => {
+                    let _ = workspace.clone().discard().await;
+                    return Err(error);
+                }
+            };
             match DockerSandbox::start(
                 &config.job_id,
                 &workspace.root,
                 &config.worktree_git_dir(),
-                &config.docker_image,
+                &image,
                 config.mount_git,
                 config.network_allowed,
             )
@@ -235,12 +244,13 @@ impl AgentManager {
         }
         let config = handle.config();
         let sandbox = if config.use_docker {
+            let image = resolve_image(&config.dockerfile, &config.docker_image).await?;
             Some(
                 DockerSandbox::start(
                     &config.job_id,
                     &handle.workspace().root,
                     &config.worktree_git_dir(),
-                    &config.docker_image,
+                    &image,
                     config.mount_git,
                     config.network_allowed,
                 )
@@ -304,12 +314,13 @@ impl AgentManager {
                 }
                 let config = handle.config();
                 let sandbox = if config.use_docker {
+                    let image = resolve_image(&config.dockerfile, &config.docker_image).await?;
                     Some(
                         DockerSandbox::start(
                             &config.job_id,
                             &handle.workspace().root,
                             &config.worktree_git_dir(),
-                            &config.docker_image,
+                            &image,
                             config.mount_git,
                             config.network_allowed,
                         )
