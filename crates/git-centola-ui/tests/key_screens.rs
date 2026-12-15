@@ -5,18 +5,18 @@ use egui_kittest::{
 use git_centola_backend::Theme;
 use git_centola_types::{
     AgentJob, AgentJobState, AgentOption, AgentQuestion, AgentTaskMode, AgentTodo, AgentTodoStatus,
-    CompareMode, ConflictSides, DiffRefs, ForgeKind, ReviewChanges, ReviewCompareInfo, ReviewFile,
-    ReviewJob, ReviewJobState, ReviewOutputKind, ReviewOutputSegment, ReviewPromptStep,
+    CompareMode, ConflictSides, DiffRefs, ForgeKind, RepoId, ReviewChanges, ReviewCompareInfo,
+    ReviewFile, ReviewJob, ReviewJobState, ReviewOutputKind, ReviewOutputSegment, ReviewPromptStep,
     ReviewRequest, ReviewSession, ReviewTraceStep, StatusEntry, StatusFile,
 };
 use git_centola_ui::agent::coder::{CoderAction, CoderState};
 use git_centola_ui::agent::{MergeRequestAction, MergeRequestsState};
 use git_centola_ui::dialogs::review_step::{ReviewStepContent, ReviewStepDialog};
 use git_centola_ui::dialogs::{
-    AboutDialog, CommitDialog, CommitMessageDialog, CompareDialog, ConfirmDialog, ConfirmIntent,
-    ConflictDialog, DialogAction, DiffDialog, NameDialog, NameMode, PromptDialog, PromptIntent,
-    ResetDialog, ReviewLogDialog, SettingsDialog, StashDialog, WorktreeInputDialog,
-    WorktreeInputIntent,
+    AboutDialog, AgentPromptDialog, AgentPromptIntent, AiConflictDialog, CommitDialog,
+    CommitMessageDialog, CompareDialog, ConfirmDialog, ConfirmIntent, ConflictDialog, DialogAction,
+    DiffDialog, NameDialog, NameMode, PromptDialog, PromptIntent, ResetDialog, ReviewLogDialog,
+    SettingsDialog, StashDialog, WorktreeInputDialog, WorktreeInputIntent,
 };
 use git_centola_ui::toasts::{ToastKind, Toasts};
 use serde_json::{Value, json};

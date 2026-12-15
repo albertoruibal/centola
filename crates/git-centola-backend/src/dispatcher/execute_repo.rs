@@ -133,6 +133,7 @@ impl Backend {
                 repo,
                 path,
                 provider_id,
+                instructions,
             } => {
                 let info = self.registry.get(repo)?.clone();
                 let provider = self
@@ -143,9 +144,15 @@ impl Backend {
                         BackendError::InvalidInput("No AI provider configured".to_owned())
                     })?;
                 let api_key = self.settings.provider_api_key(&provider);
-                let fix =
-                    crate::conflict_fix::propose(&info.path, &path, &provider, &api_key, cancel)
-                        .await?;
+                let fix = crate::conflict_fix::propose(
+                    &info.path,
+                    &path,
+                    &provider,
+                    &api_key,
+                    instructions.as_deref(),
+                    cancel,
+                )
+                .await?;
                 Ok(CommandResult::ConflictFixProposed { fix })
             }
             Command::ApplyConflictFix {

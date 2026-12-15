@@ -136,6 +136,7 @@ async fn proposes_and_applies_an_ai_conflict_fix() {
                 repo,
                 path: "README.md".to_owned(),
                 provider_id: None,
+                instructions: None,
             },
             &cancel,
         )

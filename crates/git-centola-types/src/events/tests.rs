@@ -81,6 +81,7 @@ fn sample_commands() -> Vec<Command> {
             repo: RepoId(1),
             path: "README.md".to_owned(),
             provider_id: None,
+            instructions: None,
         },
         Command::ApplyConflictFix {
             repo: RepoId(1),

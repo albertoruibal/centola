@@ -134,6 +134,7 @@ impl ConflictDialog {
                         actions.push(DialogAction::ProposeConflictFix {
                             path: self.resolver.path.clone(),
                             provider_id: None,
+                            instructions: None,
                         });
                     }
                     if ui.button("Close").clicked() {

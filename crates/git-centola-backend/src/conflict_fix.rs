@@ -11,11 +11,21 @@ use crate::exec::{run_git, run_git_checked};
 use crate::repo;
 
 const INPUT_BUDGET_RATIO: f64 = 0.6;
-const SYSTEM_PROMPT: &str = "You are a careful git merge-conflict resolver. \
+
+/// Default instructions for the model that resolves a conflict. The UI shows
+/// this text before the request so the user can edit it for one run.
+pub const CONFLICT_FIX_INSTRUCTIONS: &str = "You are a careful git merge-conflict resolver. \
 You are given the base revision and the two conflicting sides of a single file. \
 Produce a single merged file that preserves the intent of BOTH sides, resolving the conflict markers. \
 Prefer minimal, faithful edits; do not reformat or rewrite unrelated code. \
 Never include conflict markers (<<<<<<<, =======, >>>>>>>) in the result.";
+
+fn system_prompt(instructions: Option<&str>) -> &str {
+    instructions
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .unwrap_or(CONFLICT_FIX_INSTRUCTIONS)
+}
 
 fn stage(label: &str, content: Option<&str>) -> String {
     match content {
@@ -110,6 +120,7 @@ pub async fn propose(
     file_path: &str,
     provider: &StoredProvider,
     api_key: &str,
+    instructions: Option<&str>,
     cancel: &CancellationToken,
 ) -> Result<AiConflictFix, BackendError> {
     let path = path.as_ref();
@@ -149,7 +160,7 @@ pub async fn propose(
     let reply = crate::ai::chat_completion_text(
         provider,
         api_key,
-        SYSTEM_PROMPT,
+        system_prompt(instructions),
         &user,
         max_tokens,
         cancel,
@@ -238,6 +249,13 @@ mod tests {
             result: String::new(),
             binary: false,
         }
+    }
+
+    #[test]
+    fn conflict_instructions_fall_back_to_the_default() {
+        assert_eq!(system_prompt(None), CONFLICT_FIX_INSTRUCTIONS);
+        assert_eq!(system_prompt(Some("  ")), CONFLICT_FIX_INSTRUCTIONS);
+        assert_eq!(system_prompt(Some("  custom  ")), "custom");
     }
 
     #[test]

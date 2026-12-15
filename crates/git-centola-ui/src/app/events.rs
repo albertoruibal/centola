@@ -86,6 +86,7 @@ impl CentolaApp {
             } = &event
             {
                 self.set_ai_available(settings.ai.is_configured());
+                self.review_rule = settings.review.clone();
             }
             if let (
                 Event::CommandCompleted {
@@ -433,7 +434,7 @@ impl CentolaApp {
                 }
             }
             R::ReviewChanges { changes } => {
-                if let Some(PendingTarget::MergeRequestStart { tab, iid }) = target.as_ref() {
+                if let Some(PendingTarget::MergeRequestStart { tab, iid, rule }) = target.as_ref() {
                     let repo = self
                         .workspace
                         .tabs()
@@ -447,7 +448,7 @@ impl CentolaApp {
                                 repo,
                                 changes: Box::new(changes.clone()),
                                 provider_id: None,
-                                rule: None,
+                                rule: rule.clone(),
                             },
                             Some(PendingTarget::ReviewerStart {
                                 repo,

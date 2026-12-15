@@ -1,4 +1,5 @@
 use eframe::egui;
+use git_centola_backend::conflict_fix::CONFLICT_FIX_INSTRUCTIONS;
 use git_centola_types::AiConflictFix;
 
 use super::{DialogAction, header};
@@ -10,6 +11,7 @@ pub struct AiConflictDialog {
     pub path: String,
     pub fix: Option<AiConflictFix>,
     pub status: String,
+    pub instructions: String,
 }
 
 impl AiConflictDialog {
@@ -18,6 +20,12 @@ impl AiConflictDialog {
         self.path = path;
         self.fix = None;
         self.status = "Asking the model to merge…".to_owned();
+        self.instructions = CONFLICT_FIX_INSTRUCTIONS.to_owned();
+    }
+
+    pub fn start_with_instructions(&mut self, path: String, instructions: String) {
+        self.start(path);
+        self.instructions = instructions;
     }
 
     pub fn load(&mut self, fix: AiConflictFix) {
@@ -84,9 +92,8 @@ impl AiConflictDialog {
                     actions.push(DialogAction::ProposeConflictFix {
                         path: self.path.clone(),
                         provider_id: None,
+                        instructions: Some(self.instructions.clone()),
                     });
-                    self.status = "Asking the model to merge…".to_owned();
-                    self.fix = None;
                 }
                 if ui.button("Close").clicked() {
                     close = true;

@@ -139,6 +139,7 @@ impl CentolaApp {
             self.coder.open = false;
             self.reviewer.open = false;
             self.dialogs.ai_conflict.open = false;
+            self.dialogs.agent_prompt.open = false;
         }
     }
 }

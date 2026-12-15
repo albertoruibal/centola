@@ -8,7 +8,7 @@ use egui_dock::{AllowedSplits, DockArea, DockState, TabViewer};
 use git_centola_backend::{AppPaths, Backend, RepoWatcher, Settings, Theme, run_dispatcher};
 use git_centola_types::{
     Command, CommandEnvelope, CommandKind, ConflictResolution, Event, RefKind, RepoId, RequestId,
-    ResetMode, ReviewChanges, SessionKind, SettingsPatch, StashEntry, UiSettingsPatch,
+    ResetMode, ReviewChanges, ReviewRule, SessionKind, SettingsPatch, StashEntry, UiSettingsPatch,
     WorktreeInfo,
 };
 use tokio::runtime::Runtime;
@@ -23,7 +23,8 @@ use crate::agent::{
 };
 use crate::dates;
 use crate::dialogs::{
-    ConfirmIntent, DialogAction, Dialogs, NameMode, PromptIntent, WorktreeInputIntent,
+    AgentPromptIntent, ConfirmIntent, DialogAction, Dialogs, NameMode, PromptIntent,
+    WorktreeInputIntent,
 };
 use crate::host;
 use crate::icons::{self, Icon};
@@ -104,6 +105,7 @@ pub struct CentolaApp {
     toasts: Toasts,
     theme: Theme,
     ai_available: bool,
+    review_rule: ReviewRule,
     pending_theme: Option<Theme>,
     ui_state_path: PathBuf,
     last_notice: Option<String>,

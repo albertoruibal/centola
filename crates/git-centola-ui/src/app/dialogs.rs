@@ -1,4 +1,5 @@
 use super::*;
+use git_centola_backend::conflict_fix::CONFLICT_FIX_INSTRUCTIONS;
 
 impl CentolaApp {
     pub(in crate::app) fn open_settings(&mut self) {
@@ -217,18 +218,29 @@ impl CentolaApp {
                         self.send(Command::ResolveConflictSide { repo, path, side });
                     }
                 }
-                DialogAction::ProposeConflictFix { path, provider_id } => {
+                DialogAction::ProposeConflictFix {
+                    path,
+                    provider_id,
+                    instructions,
+                } => {
                     if !self.ai_available {
                         continue;
                     }
-                    self.dialogs.ai_conflict.start(path.clone());
-                    if let Some(repo) = repo {
-                        self.send(Command::ProposeConflictFix {
+                    let Some(repo) = repo else {
+                        continue;
+                    };
+                    let text = instructions.unwrap_or_else(|| CONFLICT_FIX_INSTRUCTIONS.to_owned());
+                    self.dialogs.agent_prompt.start(
+                        AgentPromptIntent::ConflictFix {
                             repo,
                             path,
                             provider_id,
-                        });
-                    }
+                        },
+                        "Fix merge conflict with AI",
+                        "Review the instructions before asking the model to merge.",
+                        "The conflict's BASE, OURS, and THEIRS contents are appended automatically.",
+                        text,
+                    );
                 }
                 DialogAction::ApplyConflictFix {
                     path,
@@ -303,17 +315,17 @@ impl CentolaApp {
                         continue;
                     }
                     if let Some(repo) = repo {
-                        self.dialogs.compare.open = false;
-                        self.reviewer.open = true;
-                        self.send_with(
-                            Command::StartCompareReview {
+                        let subtitle = format!("{base} → {head}");
+                        self.dialogs.agent_prompt.start(
+                            AgentPromptIntent::CompareReview {
                                 repo,
                                 base,
                                 head,
-                                provider_id: None,
-                                rule: None,
                             },
-                            Some(PendingTarget::ReviewerNewSession { repo }),
+                            "Start code review",
+                            subtitle,
+                            "Instructions for this review run only; other reviewer settings are unchanged.",
+                            self.review_rule.instructions.clone(),
                         );
                     }
                 }
@@ -416,6 +428,9 @@ impl CentolaApp {
                             });
                         }
                     }
+                }
+                DialogAction::AgentPrompt { intent, text } => {
+                    self.confirm_agent_prompt(intent, text);
                 }
                 DialogAction::SetTheme(theme) => {
                     self.theme = theme;

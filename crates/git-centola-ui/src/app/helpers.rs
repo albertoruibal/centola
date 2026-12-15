@@ -141,6 +141,7 @@ pub(super) enum PendingTarget {
     MergeRequestStart {
         tab: usize,
         iid: u64,
+        rule: Option<ReviewRule>,
     },
     ReviewerStart {
         repo: RepoId,

@@ -155,17 +155,13 @@ impl CentolaApp {
         if !self.ai_available {
             return;
         }
-        self.state.selected_commit = Some(id.clone());
-        self.detail_view = DetailView::Commit;
-        self.reviewer.open = true;
-        self.send_with(
-            Command::StartCommitReview {
-                repo,
-                hash: id,
-                provider_id: None,
-                rule: None,
-            },
-            Some(PendingTarget::ReviewerNewSession { repo }),
+        let subtitle = format!("Commit {id}");
+        self.dialogs.agent_prompt.start(
+            AgentPromptIntent::CommitReview { repo, hash: id },
+            "Start code review",
+            subtitle,
+            "Instructions for this review run only; other reviewer settings are unchanged.",
+            self.review_rule.instructions.clone(),
         );
     }
 

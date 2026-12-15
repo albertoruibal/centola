@@ -52,6 +52,7 @@ impl CentolaApp {
             toasts: Toasts::default(),
             theme: settings.ui.theme,
             ai_available,
+            review_rule: settings.review.clone(),
             pending_theme: None,
             ui_state_path,
             last_notice: None,

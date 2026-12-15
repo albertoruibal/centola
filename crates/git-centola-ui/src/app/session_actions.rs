@@ -87,16 +87,28 @@ impl CentolaApp {
             };
             let repo = self.coder.sessions[index].repo;
             let command = match action {
-                CoderAction::Start { mode, task } => Command::StartAgentJob {
-                    repo,
-                    mode,
-                    task,
-                    base_ref: None,
-                    provider_id: None,
-                    network_allowed: None,
-                    mount_git: None,
-                    test_command: None,
-                },
+                CoderAction::Start { mode, task } => {
+                    if let Some(agent) = self.coder.sessions[index].coder.as_mut() {
+                        agent.starting = false;
+                        agent.status.clear();
+                    }
+                    self.dialogs.agent_prompt.start(
+                        AgentPromptIntent::CoderStart {
+                            repo,
+                            key,
+                            mode,
+                            base_ref: None,
+                            network_allowed: None,
+                            mount_git: None,
+                            test_command: None,
+                        },
+                        "Start coding agent",
+                        "Review the task before starting",
+                        "The task is sent to the agent for this run.",
+                        task,
+                    );
+                    continue;
+                }
                 CoderAction::Poll(job_id) => Command::AgentStatus { repo, job_id },
                 CoderAction::LoadLog { job_id, index } => Command::AgentLog {
                     repo,
@@ -315,21 +327,23 @@ impl CentolaApp {
                 {
                     agent.mode = git_centola_types::AgentTaskMode::Build;
                     agent.task = task.clone();
-                    agent.starting = true;
-                    agent.status = "Starting fix from review comment…".to_owned();
+                    agent.starting = false;
+                    agent.status.clear();
                 }
-                self.send_with(
-                    Command::StartAgentJob {
+                self.dialogs.agent_prompt.start(
+                    AgentPromptIntent::CoderStart {
                         repo,
+                        key,
                         mode: git_centola_types::AgentTaskMode::Build,
-                        task,
                         base_ref,
-                        provider_id: None,
                         network_allowed: None,
                         mount_git: None,
                         test_command: None,
                     },
-                    Some(PendingTarget::CoderWindow { key }),
+                    "Start coding agent",
+                    "Fix from review comment",
+                    "The task is sent to the agent for this run.",
+                    task,
                 );
             }
         }
@@ -382,5 +396,107 @@ impl CentolaApp {
             self.workspace.close_coder_job(job_id);
         }
         self.persist_workspace();
+    }
+
+    /// Start the task whose initial prompt was confirmed in the editor.
+    pub(in crate::app) fn confirm_agent_prompt(&mut self, intent: AgentPromptIntent, text: String) {
+        if !self.ai_available {
+            return;
+        }
+        match intent {
+            AgentPromptIntent::CoderStart {
+                repo,
+                key,
+                mode,
+                base_ref,
+                network_allowed,
+                mount_git,
+                test_command,
+            } => {
+                let Some(index) = self.coder.index_of_key(key) else {
+                    return;
+                };
+                if let Some(agent) = self.coder.sessions[index].coder.as_mut() {
+                    agent.task = text.clone();
+                    agent.starting = true;
+                    agent.status = "Starting…".to_owned();
+                }
+                self.send_with(
+                    Command::StartAgentJob {
+                        repo,
+                        mode,
+                        task: text,
+                        base_ref,
+                        provider_id: None,
+                        network_allowed,
+                        mount_git,
+                        test_command,
+                    },
+                    Some(PendingTarget::CoderWindow { key }),
+                );
+            }
+            AgentPromptIntent::CommitReview { repo, hash } => {
+                self.state.selected_commit = Some(hash.clone());
+                self.detail_view = DetailView::Commit;
+                self.reviewer.open = true;
+                let rule = self.review_rule_with_instructions(text);
+                self.send_with(
+                    Command::StartCommitReview {
+                        repo,
+                        hash,
+                        provider_id: None,
+                        rule: Some(rule),
+                    },
+                    Some(PendingTarget::ReviewerNewSession { repo }),
+                );
+            }
+            AgentPromptIntent::CompareReview { repo, base, head } => {
+                self.dialogs.compare.open = false;
+                self.reviewer.open = true;
+                let rule = self.review_rule_with_instructions(text);
+                self.send_with(
+                    Command::StartCompareReview {
+                        repo,
+                        base,
+                        head,
+                        provider_id: None,
+                        rule: Some(rule),
+                    },
+                    Some(PendingTarget::ReviewerNewSession { repo }),
+                );
+            }
+            AgentPromptIntent::MergeRequestReview { repo, tab, iid } => {
+                let rule = self.review_rule_with_instructions(text);
+                self.send_with(
+                    Command::GetReviewChanges { repo, iid },
+                    Some(PendingTarget::MergeRequestStart {
+                        tab,
+                        iid,
+                        rule: Some(rule),
+                    }),
+                );
+            }
+            AgentPromptIntent::ConflictFix {
+                repo,
+                path,
+                provider_id,
+            } => {
+                self.dialogs
+                    .ai_conflict
+                    .start_with_instructions(path.clone(), text.clone());
+                self.send(Command::ProposeConflictFix {
+                    repo,
+                    path,
+                    provider_id,
+                    instructions: Some(text),
+                });
+            }
+        }
+    }
+
+    fn review_rule_with_instructions(&self, instructions: String) -> ReviewRule {
+        let mut rule = self.review_rule.clone();
+        rule.instructions = instructions;
+        rule
     }
 }

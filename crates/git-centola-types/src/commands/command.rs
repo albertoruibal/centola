@@ -90,6 +90,8 @@ pub enum Command {
         repo: RepoId,
         path: String,
         provider_id: Option<String>,
+        #[serde(default)]
+        instructions: Option<String>,
     },
     ApplyConflictFix {
         repo: RepoId,

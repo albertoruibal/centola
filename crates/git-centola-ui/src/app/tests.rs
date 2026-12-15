@@ -71,6 +71,7 @@ fn app_with_workspace(workspace: Workspace) -> (CentolaApp, mpsc::Receiver<Comma
         toasts: Toasts::default(),
         theme: Theme::default(),
         ai_available: true,
+        review_rule: ReviewRule::default(),
         pending_theme: None,
         ui_state_path: state_dir.path().join("ui-state.json"),
         last_notice: None,
@@ -517,7 +518,7 @@ fn background_repo_open_attaches_without_switching_the_active_repository() {
 }
 
 #[test]
-fn review_with_ai_opens_the_reviewer_and_starts_commit_review() {
+fn review_with_ai_opens_the_prompt_editor_before_starting() {
     let mut workspace = Workspace::default();
     workspace.open_path(PathBuf::from("/tmp/repo"));
     workspace.set_active(0);
@@ -535,17 +536,53 @@ fn review_with_ai_opens_the_reviewer_and_starts_commit_review() {
         &egui::Context::default(),
     );
 
+    assert!(app.dialogs.agent_prompt.open);
+    assert_eq!(
+        app.dialogs.agent_prompt.text, app.review_rule.instructions,
+        "the editor should be prefilled with the review instructions"
+    );
+    assert!(app.state.selected_commit.is_none());
+    assert!(!app.reviewer.open);
+    assert!(
+        commands.try_recv().is_err(),
+        "nothing starts before confirm"
+    );
+
+    let intent = app
+        .dialogs
+        .agent_prompt
+        .intent
+        .clone()
+        .expect("review prompt intent");
+    app.handle_dialog_actions(
+        &egui::Context::default(),
+        vec![DialogAction::AgentPrompt {
+            intent,
+            text: "Review only security issues".to_owned(),
+        }],
+    );
+
     assert_eq!(app.state.selected_commit.as_deref(), Some("abc123"));
     assert!(app.reviewer.open);
     assert!(!app.coder.open);
+    let command = commands.try_recv().expect("review command").command;
+    let Command::StartCommitReview {
+        repo: command_repo,
+        hash,
+        provider_id,
+        rule,
+    } = command
+    else {
+        panic!("expected a start commit review command");
+    };
+    assert_eq!(command_repo, repo.id);
+    assert_eq!(hash, "abc123");
+    assert_eq!(provider_id, None);
+    let rule = rule.expect("the edited rule should be sent");
+    assert_eq!(rule.instructions, "Review only security issues");
     assert_eq!(
-        commands.try_recv().expect("review command").command,
-        Command::StartCommitReview {
-            repo: repo.id,
-            hash: "abc123".to_owned(),
-            provider_id: None,
-            rule: None,
-        }
+        rule.severity_threshold, app.review_rule.severity_threshold,
+        "editing the prompt must preserve the other review settings"
     );
 }
 
@@ -644,6 +681,25 @@ fn disabling_ai_closes_both_windows_and_applies_to_the_app() {
     assert!(!app.coder.open);
     assert!(!app.reviewer.open);
     assert!(!app.dialogs.ai_conflict.open);
+}
+
+#[test]
+fn settings_updates_refresh_the_review_rule_used_for_prompts() {
+    let (mut app, _commands) = app_with_workspace(Workspace::default());
+    let mut settings = Settings::default();
+    settings.review.instructions = "new review instructions".to_owned();
+
+    app.event_tx
+        .try_send(Event::CommandCompleted {
+            request_id: RequestId(7),
+            result: git_centola_types::CommandResult::SettingsUpdated {
+                settings: settings.public(),
+            },
+        })
+        .expect("queue settings event");
+    app.drain_events(0.0, &egui::Context::default());
+
+    assert_eq!(app.review_rule.instructions, "new review instructions");
 }
 
 #[test]
@@ -1137,11 +1193,19 @@ fn merge_request_changes_start_a_review_and_add_an_agent_session() {
     app.state.repo = Some(repo.clone());
     app.workspace.tabs_mut()[0].repo = Some(repo.clone());
 
+    let rule = ReviewRule {
+        instructions: "custom merge request rule".to_owned(),
+        ..ReviewRule::default()
+    };
     let request_id = RequestId(41);
     app.pending.insert(
         request_id,
         PendingRequest {
-            target: Some(PendingTarget::MergeRequestStart { tab: 0, iid: 7 }),
+            target: Some(PendingTarget::MergeRequestStart {
+                tab: 0,
+                iid: 7,
+                rule: Some(rule.clone()),
+            }),
             repo: Some(repo.id),
             kind: CommandKind::GetReviewChanges,
             label: None,
@@ -1174,7 +1238,7 @@ fn merge_request_changes_start_a_review_and_add_an_agent_session() {
             repo: repo.id,
             changes: Box::new(changes),
             provider_id: None,
-            rule: None,
+            rule: Some(rule),
         }
     );
 
@@ -1193,6 +1257,159 @@ fn merge_request_changes_start_a_review_and_add_an_agent_session() {
     assert_eq!(app.reviewer.sessions.len(), 1);
     assert_eq!(app.reviewer.sessions[0].repo, repo.id);
     assert_eq!(app.reviewer.sessions[0].job_id(), Some("rev-1"));
+}
+
+#[test]
+fn merge_request_prompt_fetches_changes_with_the_edited_rule() {
+    let (mut app, mut commands) = app_with_workspace(Workspace::default());
+    let repo = RepoId(7);
+    app.handle_dialog_actions(
+        &egui::Context::default(),
+        vec![DialogAction::AgentPrompt {
+            intent: AgentPromptIntent::MergeRequestReview {
+                repo,
+                tab: 3,
+                iid: 9,
+            },
+            text: "focus on races".to_owned(),
+        }],
+    );
+
+    let envelope = commands.try_recv().expect("fetch changes");
+    assert_eq!(envelope.command, Command::GetReviewChanges { repo, iid: 9 });
+    let pending = app.pending.remove(&envelope.request_id).expect("pending");
+    let Some(PendingTarget::MergeRequestStart { tab, iid, rule }) = pending.target else {
+        panic!("expected a merge request start target");
+    };
+    assert_eq!((tab, iid), (3, 9));
+    assert_eq!(rule.expect("rule").instructions, "focus on races");
+}
+
+#[test]
+fn compare_review_action_opens_the_prompt_editor() {
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, mut commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+
+    app.handle_dialog_actions(
+        &egui::Context::default(),
+        vec![DialogAction::StartCompareReview {
+            base: "main".to_owned(),
+            head: "feature".to_owned(),
+        }],
+    );
+
+    assert!(app.dialogs.agent_prompt.open);
+    assert_eq!(app.dialogs.agent_prompt.text, app.review_rule.instructions);
+    assert!(
+        commands.try_recv().is_err(),
+        "nothing starts before confirm"
+    );
+}
+
+#[test]
+fn compare_prompt_starts_a_review_with_the_edited_rule() {
+    let (mut app, mut commands) = app_with_workspace(Workspace::default());
+    let repo = RepoId(7);
+    app.handle_dialog_actions(
+        &egui::Context::default(),
+        vec![DialogAction::AgentPrompt {
+            intent: AgentPromptIntent::CompareReview {
+                repo,
+                base: "main".to_owned(),
+                head: "feature".to_owned(),
+            },
+            text: "focus on tests".to_owned(),
+        }],
+    );
+
+    let command = commands.try_recv().expect("compare review").command;
+    let Command::StartCompareReview {
+        repo: command_repo,
+        base,
+        head,
+        rule,
+        ..
+    } = command
+    else {
+        panic!("expected a compare review command");
+    };
+    assert_eq!(command_repo, repo);
+    assert_eq!((base.as_str(), head.as_str()), ("main", "feature"));
+    assert_eq!(rule.expect("rule").instructions, "focus on tests");
+}
+
+#[test]
+fn conflict_fix_opens_the_prompt_editor_with_default_instructions() {
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, mut commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+
+    app.handle_dialog_actions(
+        &egui::Context::default(),
+        vec![DialogAction::ProposeConflictFix {
+            path: "src/lib.rs".to_owned(),
+            provider_id: None,
+            instructions: None,
+        }],
+    );
+
+    assert!(app.dialogs.agent_prompt.open);
+    assert_eq!(
+        app.dialogs.agent_prompt.text,
+        git_centola_backend::conflict_fix::CONFLICT_FIX_INSTRUCTIONS
+    );
+    assert!(commands.try_recv().is_err(), "nothing runs before confirm");
+
+    let intent = app
+        .dialogs
+        .agent_prompt
+        .intent
+        .clone()
+        .expect("conflict prompt intent");
+    app.handle_dialog_actions(
+        &egui::Context::default(),
+        vec![DialogAction::AgentPrompt {
+            intent,
+            text: "merge carefully".to_owned(),
+        }],
+    );
+
+    assert!(app.dialogs.ai_conflict.open);
+    let command = commands.try_recv().expect("conflict fix").command;
+    let Command::ProposeConflictFix {
+        path, instructions, ..
+    } = command
+    else {
+        panic!("expected a propose conflict fix command");
+    };
+    assert_eq!(path, "src/lib.rs");
+    assert_eq!(instructions.as_deref(), Some("merge carefully"));
+}
+
+#[test]
+fn conflict_menu_opens_the_prompt_editor() {
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, mut commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+
+    app.apply_actions(
+        vec![UiAction::ProposeConflictFix("src/lib.rs".to_owned())],
+        None,
+    );
+
+    assert!(app.dialogs.agent_prompt.open);
+    assert_eq!(
+        app.dialogs.agent_prompt.text,
+        git_centola_backend::conflict_fix::CONFLICT_FIX_INSTRUCTIONS
+    );
+    assert!(commands.try_recv().is_err());
 }
 
 #[test]
@@ -1218,7 +1435,7 @@ fn closing_a_running_review_tab_pauses_its_review() {
 }
 
 #[test]
-fn implementation_session_start_sends_start_agent_job() {
+fn implementation_session_start_opens_the_prompt_editor() {
     let (mut app, mut commands) = app_with_workspace(Workspace::default());
     let repo = RepoId(7);
     app.coder.add_coder_session(repo, None);
@@ -1240,12 +1457,34 @@ fn implementation_session_start_sends_start_agent_job() {
 
     assert!(app.coder.open);
     assert!(!app.reviewer.open);
+    assert!(app.dialogs.agent_prompt.open);
+    assert_eq!(app.dialogs.agent_prompt.text, "build it");
+    assert!(!app.coder.sessions[0].coder.as_ref().unwrap().starting);
+    assert!(
+        commands.try_recv().is_err(),
+        "nothing starts before confirm"
+    );
+
+    let intent = app
+        .dialogs
+        .agent_prompt
+        .intent
+        .clone()
+        .expect("coder prompt intent");
+    app.handle_dialog_actions(
+        &egui::Context::default(),
+        vec![DialogAction::AgentPrompt {
+            intent,
+            text: "build it carefully".to_owned(),
+        }],
+    );
+
     assert_eq!(
         commands.try_recv().expect("start command").command,
         Command::StartAgentJob {
             repo,
             mode: git_centola_types::AgentTaskMode::Build,
-            task: "build it".to_owned(),
+            task: "build it carefully".to_owned(),
             base_ref: None,
             provider_id: None,
             network_allowed: None,
@@ -1253,6 +1492,9 @@ fn implementation_session_start_sends_start_agent_job() {
             test_command: None,
         }
     );
+    let agent = app.coder.sessions[0].coder.as_ref().expect("agent");
+    assert_eq!(agent.task, "build it carefully");
+    assert!(agent.starting);
 }
 
 #[test]
@@ -1286,6 +1528,39 @@ fn fix_with_ai_launches_an_agent_session() {
         ReviewerAction::FixWithAi { comment },
     );
 
+    assert!(app.dialogs.agent_prompt.open);
+    let prompt = app.dialogs.agent_prompt.text.clone();
+    assert!(prompt.contains("Check this"));
+    assert!(
+        commands.try_recv().is_err(),
+        "nothing starts before confirm"
+    );
+
+    assert_eq!(app.reviewer.sessions.len(), 1);
+    assert_eq!(app.coder.sessions.len(), 1);
+    assert!(app.coder.open);
+    let agent = app.coder.sessions[0]
+        .coder
+        .as_ref()
+        .expect("implementation session");
+    assert_eq!(agent.mode, git_centola_types::AgentTaskMode::Build);
+    assert_eq!(agent.task, prompt);
+    assert!(!agent.starting);
+
+    let intent = app
+        .dialogs
+        .agent_prompt
+        .intent
+        .clone()
+        .expect("fix prompt intent");
+    app.handle_dialog_actions(
+        &egui::Context::default(),
+        vec![DialogAction::AgentPrompt {
+            intent,
+            text: "edited fix prompt".to_owned(),
+        }],
+    );
+
     let envelope = commands.try_recv().expect("start command");
     let Command::StartAgentJob {
         repo: command_repo,
@@ -1300,17 +1575,13 @@ fn fix_with_ai_launches_an_agent_session() {
     assert_eq!(command_repo, repo);
     assert_eq!(mode, git_centola_types::AgentTaskMode::Build);
     assert_eq!(base_ref, Some("b".repeat(40)));
-    assert!(task.contains("Check this"));
+    assert_eq!(task, "edited fix prompt");
 
-    assert_eq!(app.reviewer.sessions.len(), 1);
-    assert_eq!(app.coder.sessions.len(), 1);
-    assert!(app.coder.open);
     let agent = app.coder.sessions[0]
         .coder
         .as_ref()
         .expect("implementation session");
-    assert_eq!(agent.mode, git_centola_types::AgentTaskMode::Build);
-    assert_eq!(agent.task, task);
+    assert_eq!(agent.task, "edited fix prompt");
     assert!(agent.starting);
 }
 
