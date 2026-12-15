@@ -46,6 +46,7 @@ async fn runs_pauses_and_inspects_a_review_through_commands() {
 
     let home = tempfile::tempdir().expect("home");
     let mut backend = backend(home.path());
+    backend.set_review_sandbox_enabled(false);
     let cancel = CancellationToken::new();
     let repo = repo_id(
         backend

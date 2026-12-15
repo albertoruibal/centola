@@ -4,64 +4,122 @@ Centola runs two model-driven harnesses in `crates/git-centola-backend/src/agent
 
 | Harness | Window | Scope | Entry point |
 | --- | --- | --- | --- |
-| Reviewer | Centola Reviewer | Read-only review of a merge request, pull request, commit, or branch diff | `agent/reviewer/` |
+| Reviewer | Centola Reviewer | Review of a merge request, pull request, commit, or branch diff in a scratch worktree | `agent/reviewer/` |
 | Coder | Centola Coder | Task-driven edits in a scratch worktree, executed in a container | `agent/coder/` |
 
-Both harnesses share the OpenAI-compatible client (`ai.rs::chat_completion`),
-the provider registry, the prompt journal, the session store, and the loop
-guards in `engine/loop_utils.rs`. Each exposes a set of structured tools to the
-model; those tools are the harness "functions" listed below.
+Both harnesses share the worktree tool layer in `agent/harness/`
+(`HarnessToolContext`, `common_tool_definitions`, `execute_common`), the
+OpenAI-compatible client (`ai.rs::chat_completion`), the provider registry,
+the prompt journal, the session store, and the loop guards in
+`engine/loop_utils.rs`. Harness-specific tools are composed on top of the
+shared set (`agent/reviewer/tools.rs`, `agent/coder/tools/definitions.rs`).
+
+## Shared worktrees
+
+Each harness provisions a scratch git worktree outside the user's checkout
+(`agent/workspace.rs:79`):
+
+| Harness | Branch | Worktree directory | Base |
+| --- | --- | --- | --- |
+| Reviewer | `centola/review-<session-id>` | `<worktree root>/centola-review-<session-id>` | Reviewed head commit |
+| Coder | `centola/coder-<run-id>` | `<worktree root>/centola-coder-<run-id>` | Selected base ref |
+
+The worktree root comes from `agent.worktree_root` in settings (default: the
+system temp directory). All shared file, search, and git tools operate on the
+worktree, including uncommitted edits, and `bash` mounts the same worktree at
+`/workspace`.
+
+Reviewer worktree changes are scratch-only: the reviewer may write, edit, and
+run commands to verify behavior or reproduce an issue, but changes are never
+committed or merged into the user's checkout. The worktree is deleted when the
+review session is deleted or pruned. Reviewer edits persist across batches of
+one review session.
+
+The coder's artifact remains the commits made on its scratch branch; the human
+merges or discards it from the Coder window.
+
+## Shared tools
+
+These tools are exposed by both harnesses with identical arguments and
+semantics:
+
+| Function | Arguments | Purpose |
+| --- | --- | --- |
+| `list_files` | `pattern?` | List tracked and untracked worktree files, respecting `.gitignore`. |
+| `read_file` | `path`, `startLine?`, `endLine?` | Read a worktree file including uncommitted edits, optionally a 1-based line range. Missing paths return "did you mean" suggestions. |
+| `search_code` | `pattern`, `glob?`, `ignoreCase?`, `fixedStrings?`, `word?`, `context?`, `filesOnly?`, `maxResults?` | Search worktree contents including untracked files with `git grep --untracked`. |
+| `git_log` | `path?`, `max?` | Recent commits of the worktree branch (default 20). |
+| `show_commit` | `sha` | Show a commit's message, metadata, and changed files. |
+| `write_file` | `path`, `content` | Create or overwrite a worktree file. |
+| `edit_file` | `path`, `old_string`, `new_string`, `replace_all?` | Replace exact text. A unique match is required by default; `replace_all` replaces every occurrence. Errors report matching line numbers. |
+| `bash` | `command` | Run a command in the per-run sandbox container with a timeout, memory/CPU caps, and no network unless enabled. |
+
+All paths are worktree-relative and validated against traversal and symlink
+escapes (`agent/harness/paths.rs`). Tool output is clamped head-and-tail to the
+configured result budget.
+
+### Sandbox
+
+The coder starts a per-run sandbox (Docker, Apple container, or WSL container)
+from the configured Dockerfile. If the auto-selected container runtime cannot
+start, the coder may fall back to a structured-tools-only run. The reviewer
+requires the sandbox: if image build or sandbox startup fails, review startup
+fails with an actionable error and the scratch worktree is discarded. The
+reviewer sandbox is stopped on pause, cancel, failure, or completion and a new
+one is created on resume.
+
+Only the worktree is mounted at `/workspace`, plus a tmpfs `/tmp`; the host
+checkout is never edited in place. `agent.mount_git_in_container` mounts the
+repository's `.git` read-only for git-aware builds/tools. `agent.docker_network`
+enables network access when a session grants it.
 
 ## Reviewer harness
 
 The reviewer walks the changed files in one or more batches sized to the
-provider context (`agent/reviewer/run.rs:225`), then runs a tool loop per batch
-(`agent/reviewer/batch.rs:3`). It never edits the repository: findings are
-proposed comments that a human approves or rejects before posting to the forge.
+provider context (`agent/reviewer/run.rs`), then runs a tool loop per batch
+(`agent/reviewer/batch.rs:5`). Findings are proposed comments that a human
+approves or rejects before posting to the forge. The scratch worktree is
+checked out at the reviewed head before the model starts.
 
-### Tools
+### Reviewer-only tools
 
 | Function | Arguments | Purpose |
 | --- | --- | --- |
-| `list_files` | `pattern?`, `ref?` | List repository files at a ref with `git ls-tree`; `pattern` is a glob such as `src/**/*.ts`. |
-| `read_file` | `path`, `ref?`, `startLine?`, `endLine?` | Read a file at a ref with `git show`; line ranges are 1-based and inclusive. Missing paths return "did you mean" suggestions. |
-| `search_code` | `pattern`, `glob?`, `ref?`, `ignoreCase?`, `fixedStrings?`, `word?`, `context?`, `filesOnly?`, `maxResults?` | Search tracked file contents at a ref with `git grep`. |
-| `git_log` | `path?`, `ref?`, `max?` | Recent commit history, optionally limited to a path (default 20 commits). |
-| `show_commit` | `sha` | Show a commit's message, metadata, and changed files. |
 | `add_comment` | `filePath`, `body`, `severity?`, `newLine?`, `oldLine?`, plus `suggestion?` / `suggestionStartLine?` when suggestions are enabled | Propose one review comment. The file must be in the batch and a line must exist in the diff. A suggestion becomes a forge-native suggested change. |
 | `finish_batch` | none | End the current batch; the next batch starts if one remains. |
 
-Defaults: every read tool uses the reviewed ref unless `ref` is given.
-`add_comment` only proposes a comment; it does not post it.
+`add_comment` only proposes a comment; it does not post it. Reviewer
+definitions are in `agent/reviewer/tools.rs:10`; the comment tool is built on
+top of `common_tool_definitions()`.
 
 ### Loop behavior and guards
 
 - Tool calls are deduplicated; a repeated call gets a hint instead of a rerun.
 - A batch allows 40 rounds or 15 minutes of model time
   (`agent/reviewer/guards.rs:25`), then only `add_comment` and `finish_batch`
-  execute.
+  execute; every shared tool, including `write_file`, `edit_file`, and `bash`,
+  is refused in-process without running.
 - After 8 searches with no matches, further searches are refused.
 - After 4 reads of misspelled paths, typo variants of already-failed paths are
   refused; real paths from earlier suggestions remain readable.
 - A loop guard pauses the batch, after one wrap-up nudge, when rounds repeat or
-  cycle (`engine/loop_utils.rs:11`).
+  cycle (`engine/loop_utils.rs:72`).
 - `MAX_NUDGES = 2` limits prompts that ask the model to report or finish.
 - Sessions are checkpointed per batch, so a paused review resumes from the
-  saved batch instead of restarting.
+  saved batch instead of restarting. The stored session also records the
+  worktree and frozen sandbox settings so a backend restart can resume the
+  same scratch worktree.
 
 ## Coder harness
 
 The coder provisions a scratch git worktree on branch `centola/coder-<run>`
-(`agent/workspace.rs:19`) and runs a tool loop that ends with `finish`. The
-human then reviews the worktree diff and merges or discards it. Shell commands
-run in a per-run container (Docker, Apple container, or WSL container) with only
-the worktree mounted at `/workspace` plus a tmpfs `/tmp`; the host checkout is
-never edited in place. The default image is Debian slim with `git` and
-`ripgrep` installed.
+and runs a tool loop that ends with `finish` (`agent/coder/run.rs:8`). The
+human then reviews the worktree diff and merges or discards it. The default
+image is Debian slim with `git` and `ripgrep` installed.
 
 ### Task modes
 
-The pickers offer two task modes (`crates/git-centola-ui/src/agent/coder/mod.rs:888`):
+The pickers offer two task modes (`crates/git-centola-ui/src/agent/coder/mod.rs`):
 
 | Mode | Focus |
 | --- | --- |
@@ -70,33 +128,23 @@ The pickers offer two task modes (`crates/git-centola-ui/src/agent/coder/mod.rs:
 
 `Plan` restricts the model to `list_files`, `read_file`, `search_code`,
 `git_log`, `show_commit`, `todo_write`, `ask_user`, and `finish`
-(`agent/coder/loop_helpers.rs:110`).
+(`agent/coder/loop_helpers.rs`).
 
-### Tools
+### Coder-only tools
+
+The coder composes its catalogue from `common_tool_definitions()` plus:
 
 | Function | Arguments | Purpose |
 | --- | --- | --- |
-| `list_files` | `pattern?` | List tracked and untracked worktree files, respecting `.gitignore`. |
-| `read_file` | `path`, `startLine?`, `endLine?` | Read a worktree file including uncommitted edits, optionally a 1-based line range. |
-| `search_code` | `pattern`, `glob?`, `ignoreCase?`, `fixedStrings?`, `word?`, `context?`, `filesOnly?`, `maxResults?` | Search worktree contents including untracked files with `git grep --untracked`. |
-| `git_log` | `path?`, `max?` | Recent commits of the scratch worktree (default 20). |
-| `show_commit` | `sha` | Show a commit's message, metadata, and changed files. |
-| `write_file` | `path`, `content` | Create or overwrite a worktree file. |
-| `edit_file` | `path`, `old_string`, `new_string`, `replace_all?` | Replace exact text. A unique match is required by default; `replace_all` replaces every occurrence. Errors report matching line numbers. |
-| `bash` | `command` | Run a command in the sandbox with a timeout, memory/CPU caps, and no network unless enabled. Unavailable when no sandbox is active. |
 | `scratch_commit` | `message` | Stage all changes and commit on the scratch branch; returns the new SHA or "nothing to commit". |
 | `todo_write` | `items` (1-20 of `text`, `status`) | Replace the visible todo list; statuses are `pending`, `in_progress`, `done`. |
 | `ask_user` | `question`, `options` (2-5 of `label`, `description?`), `allow_free_text?` | Ask the human a single-choice question and park the run in `AwaitingInput` until answered. |
 | `finish` | `summary` | End the run. The harness snapshots dirty work into a commit, records the diff, and returns `Done` with the summary and commit list. |
 
-All paths are worktree-relative and validated against traversal and symlink
-escapes (`agent/coder/tools/paths.rs`). Tool output is clamped head-and-tail to
-the configured result budget.
-
 ### Lifecycle and state
 
 `AgentJobState` is `Running`, `AwaitingInput`, `Done`, `Paused`, `Cancelled`, or
-`Failed` (`git-centola-types/src/agent/coder/mod.rs:68`).
+`Failed` (`git-centola-types/src/agent/coder/mod.rs`).
 
 - `Pause` stops at the next checkpoint, keeping the worktree and budget.
 - `Resume` reloads the checkpoint (wire messages, step, spent model time,
@@ -105,7 +153,7 @@ the configured result budget.
 - `Cancel` keeps any commits made so far and reports them as `Cancelled`.
 - `MergeAgentResult` applies the scratch branch/diff; `DiscardAgent` drops it.
 
-Default limits (`agent/coder/mod.rs:40`):
+Default limits (`agent/coder/mod.rs`):
 
 | Limit | Default |
 | --- | --- |
@@ -124,9 +172,12 @@ rather than executed twice.
 
 | Function | Location | Role |
 | --- | --- | --- |
-| `chat_completion` | `ai.rs` | One streaming or non-streaming model call; returns content, reasoning, tool calls, usage, and finish reason. |
+| `chat_completion` | `ai/completion.rs:212` | One streaming or non-streaming model call; returns content, reasoning, tool calls, usage, and finish reason. |
+| `common_tool_definitions` | `agent/harness/definitions.rs:5` | Shared tool catalogue exposed to both harnesses. |
+| `execute_common` | `agent/harness/mod.rs:32` | Dispatch one shared worktree tool call; returns `None` for harness-specific tools. |
+| `provision_kind` | `agent/workspace.rs:79` | Create the scratch worktree and branch for the coder or reviewer. |
 | `prune_messages` | `engine/loop_utils.rs:180` | Condense older messages until they fit the context budget. |
-| `round_signature` / `repeats_cycle` | `engine/loop_utils.rs` | Detect repeated and alternating tool-call rounds. |
-| `truncate_head_tail` | `agent/tools.rs` | Clamp long tool results while keeping both ends. |
-| Session store | `agent/sessions.rs` | Persist review and coder sessions, transcripts, and prompt journals. |
+| `round_signature` / `repeats_cycle` | `engine/loop_utils.rs:72` | Detect repeated and alternating tool-call rounds. |
+| `truncate_head_tail` | `agent/tools.rs:180` | Clamp long tool results while keeping both ends. |
+| Session store | `agent/sessions.rs` | Persist review and coder sessions, transcripts, worktree metadata, and prompt journals. |
 | Model log | `agent/model_log.rs` | Shared prompt/response journal rendered by both harness windows. |

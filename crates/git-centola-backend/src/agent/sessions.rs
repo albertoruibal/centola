@@ -134,6 +134,14 @@ pub fn prune(dir: &Path, repo_path: &Path) {
             if is_agent_session(&session) && agent_resumable(&session) {
                 continue;
             }
+            if is_review_session(&session)
+                && let Some(worktree) = session.content.get("worktree").and_then(|value| {
+                    serde_json::from_value::<crate::agent::workspace::AgentWorkspace>(value.clone())
+                        .ok()
+                })
+            {
+                worktree.discard_blocking();
+            }
             delete(dir, &session.id);
         }
     }

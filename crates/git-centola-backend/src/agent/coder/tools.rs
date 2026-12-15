@@ -1,26 +1,9 @@
-use std::collections::HashSet;
-use std::path::{Path, PathBuf};
-
-use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
-use git_centola_types::{AgentOption, AgentTodo, AgentTodoStatus};
-
-use crate::agent::sandbox::Sandbox;
-use crate::agent::tools::{
-    ToolCall, ToolDefinition, glob_matches, missing_path_result, safe_repo_path, truncate_head_tail,
-};
-use crate::agent::workspace::AgentWorkspace;
-use crate::error::BackendError;
-use crate::exec::{run_git, run_git_checked};
+use git_centola_types::{AgentOption, AgentTodo};
 
 /// Everything a tool call needs from the running job.
-pub struct AgentToolContext<'a> {
-    pub workspace: &'a AgentWorkspace,
-    pub sandbox: Option<&'a Sandbox>,
-    pub exec_timeout_ms: u64,
-    pub tool_result_chars: usize,
-}
+pub type AgentToolContext<'a> = crate::agent::harness::HarnessToolContext<'a>;
 
 /// A request to ask the human a question; the job loop fills in the persisted
 /// ids when it parks.
@@ -40,16 +23,9 @@ pub enum AgentToolOutcome {
 }
 
 mod definitions;
-mod edit;
 mod execute;
-mod files;
-mod paths;
 #[cfg(test)]
 mod tests;
 
 pub use definitions::tool_definitions;
 pub use execute::execute;
-
-use edit::*;
-use files::*;
-use paths::*;

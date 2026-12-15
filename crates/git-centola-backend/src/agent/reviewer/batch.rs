@@ -1,11 +1,14 @@
 use super::*;
 
+use crate::agent::harness::{self, HarnessToolContext};
+
 pub(super) async fn run_batch(
     handle: &JobHandle,
     provider: &StoredProvider,
     api_key: &str,
     cancel: &CancellationToken,
     indices: Vec<usize>,
+    sandbox: Option<&Sandbox>,
 ) -> Result<(Vec<ReviewComment>, bool), BackendError> {
     let session = handle.snapshot();
     let changes = session.changes.clone();
@@ -41,9 +44,19 @@ pub(super) async fn run_batch(
         )));
     }
 
-    let context = ToolContext {
-        repo_path: session.repo_path.clone(),
-        head_ref: head_ref.clone(),
+    let Some(worktree) = session.worktree.clone() else {
+        return Err(BackendError::InvalidInput(
+            "The review worktree is missing — resume the review to recreate it.".to_owned(),
+        ));
+    };
+    let exec_timeout_ms = session
+        .sandbox
+        .as_ref()
+        .map_or(120_000, |config| config.exec_timeout_ms);
+    let context = HarnessToolContext {
+        workspace: &worktree,
+        sandbox,
+        exec_timeout_ms,
         tool_result_chars: tool_result_limit(provider),
     };
     let batch_index = session.job.batch_index.saturating_sub(1) as usize;
@@ -403,12 +416,7 @@ pub(super) async fn run_batch(
                     &call.args,
                     &mut batch_comments,
                 )
-            } else if limit_ask
-                && matches!(
-                    call.name.as_str(),
-                    "read_file" | "search_code" | "list_files" | "git_log" | "show_commit"
-                )
-            {
+            } else if limit_ask {
                 // Report-or-finish round: exploration is refused without
                 // running git, so the forced tool call can only report or
                 // finish. Deterministic, prune-survivable, nothing to argue
@@ -432,8 +440,9 @@ pub(super) async fn run_batch(
                 // messages may already be pruned).
                 typo_read_budget_output(&failed_reads)
             } else {
-                match execute_tool(&context, &call.name, &call.args, cancel).await {
-                    Ok(output) => output,
+                match harness::execute_common(&context, &call.name, &call.args, cancel).await {
+                    Ok(Some(output)) => output,
+                    Ok(None) => format!("(unknown tool: {})", call.name),
                     Err(BackendError::Cancelled) => return Err(BackendError::Cancelled),
                     Err(error) => format!("error: {error}"),
                 }

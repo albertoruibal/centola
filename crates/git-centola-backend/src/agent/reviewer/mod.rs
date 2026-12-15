@@ -5,20 +5,22 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use git_centola_types::{
-    ReviewChanges, ReviewComment, ReviewCommentStage, ReviewCommentStatus, ReviewFile, ReviewJob,
-    ReviewJobState, ReviewOutputKind, ReviewOutputSegment, ReviewPromptStep, ReviewRule,
-    ReviewSession, ReviewSessionView, ReviewTraceStep,
+    AgentSettings, ReviewChanges, ReviewComment, ReviewCommentStage, ReviewCommentStatus,
+    ReviewFile, ReviewJob, ReviewJobState, ReviewOutputKind, ReviewOutputSegment, ReviewPromptStep,
+    ReviewRule, ReviewSession, ReviewSessionView, ReviewTraceStep,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
 use crate::agent::reviewer::comments::comment_from_tool;
+use crate::agent::sandbox::{Sandbox, SandboxRuntime};
 use crate::agent::sessions::{now_ms, read, write};
 use crate::agent::tools::{
-    ChatMessage, MAX_TOKEN_DRIFT, ToolContext, estimate_tokens, execute_tool, matches_any_glob,
-    message_tokens, messages_tokens, summarize_result, tool_definitions,
+    ChatMessage, MAX_TOKEN_DRIFT, estimate_tokens, matches_any_glob, message_tokens,
+    messages_tokens, summarize_result,
 };
+use crate::agent::workspace::AgentWorkspace;
 use crate::ai::{ChatError, CompletionResult, CompletionUsage, chat_completion};
 use crate::config::StoredProvider;
 use crate::engine::loop_utils::{
@@ -35,6 +37,50 @@ pub struct BatchCheckpoint {
     pub batch_index: usize,
     pub messages: Vec<ChatMessage>,
     pub step: usize,
+}
+
+/// Frozen runtime settings for the reviewer's worktree and sandbox.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewSandboxConfig {
+    pub enabled: bool,
+    pub dockerfile: String,
+    pub runtime: SandboxRuntime,
+    pub network_allowed: bool,
+    pub mount_git: bool,
+    pub exec_timeout_ms: u64,
+    pub worktree_root: Option<PathBuf>,
+}
+
+impl ReviewSandboxConfig {
+    pub fn from_settings(settings: &AgentSettings, runtime: SandboxRuntime) -> Self {
+        Self {
+            enabled: true,
+            dockerfile: settings.dockerfile.clone(),
+            runtime,
+            network_allowed: settings.docker_network,
+            mount_git: settings.mount_git_in_container,
+            exec_timeout_ms: settings.exec_timeout_ms,
+            worktree_root: settings.worktree_root.clone(),
+        }
+    }
+
+    #[cfg(test)]
+    pub fn disabled(root: Option<PathBuf>) -> Self {
+        Self {
+            enabled: false,
+            dockerfile: String::new(),
+            runtime: SandboxRuntime::Docker,
+            network_allowed: false,
+            mount_git: false,
+            exec_timeout_ms: 120_000,
+            worktree_root: root,
+        }
+    }
+
+    pub fn worktree_root(&self) -> Option<&Path> {
+        self.worktree_root.as_deref()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -57,6 +103,10 @@ pub struct StoredReviewSession {
     pub batch_index: usize,
     #[serde(default)]
     pub checkpoint: Option<BatchCheckpoint>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<AgentWorkspace>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sandbox: Option<ReviewSandboxConfig>,
     pub job: ReviewJob,
 }
 
@@ -137,6 +187,7 @@ mod session;
 pub(crate) mod target;
 #[cfg(test)]
 mod tests;
+mod tools;
 
 pub use manager::ReviewManager;
 
@@ -146,5 +197,6 @@ use guards::*;
 use job::*;
 use run::*;
 use session::*;
+use tools::*;
 
 use crate::agent::model_log::*;

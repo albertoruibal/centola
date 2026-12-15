@@ -1,21 +1,48 @@
 use std::path::{Path, PathBuf};
 
+use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
 use crate::error::BackendError;
 use crate::exec::{run_git, run_git_checked};
 use crate::repo::FULL_DIFF_CONTEXT;
 
-const BRANCH_PREFIX: &str = "centola/coder-";
-const WORKTREE_PREFIX: &str = "centola-coder-";
+const CODER_BRANCH_PREFIX: &str = "centola/coder-";
+const CODER_WORKTREE_PREFIX: &str = "centola-coder-";
+const REVIEW_BRANCH_PREFIX: &str = "centola/review-";
+const REVIEW_WORKTREE_PREFIX: &str = "centola-review-";
 const DEFAULT_COMMIT_MESSAGE: &str = "centola agent: snapshot";
 const FALLBACK_AUTHOR_NAME: &str = "Centola Agent";
 const FALLBACK_AUTHOR_EMAIL: &str = "agent@local";
 
-/// A scratch git worktree the agent edits. The worktree lives outside the
-/// user's checkout on its own branch, so nothing touches the user's index or
-/// working tree until the human merges the result.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Which harness owns a scratch worktree; controls branch and directory names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WorkspaceKind {
+    Coder,
+    Reviewer,
+}
+
+impl WorkspaceKind {
+    fn branch_prefix(self) -> &'static str {
+        match self {
+            WorkspaceKind::Coder => CODER_BRANCH_PREFIX,
+            WorkspaceKind::Reviewer => REVIEW_BRANCH_PREFIX,
+        }
+    }
+
+    fn worktree_prefix(self) -> &'static str {
+        match self {
+            WorkspaceKind::Coder => CODER_WORKTREE_PREFIX,
+            WorkspaceKind::Reviewer => REVIEW_WORKTREE_PREFIX,
+        }
+    }
+}
+
+/// A scratch git worktree an agent harness edits. The worktree lives outside
+/// the user's checkout on its own branch, so nothing touches the user's index
+/// or working tree until the human merges or discards the result.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AgentWorkspace {
     pub root: PathBuf,
     pub repo: PathBuf,
@@ -37,12 +64,31 @@ impl AgentWorkspace {
         run_id: &str,
         configured_root: Option<&Path>,
     ) -> Result<Self, BackendError> {
+        Self::provision_kind(
+            repo,
+            base_ref,
+            run_id,
+            configured_root,
+            WorkspaceKind::Coder,
+        )
+        .await
+    }
+
+    /// Create the scratch worktree with the branch and directory prefix for
+    /// `kind`.
+    pub async fn provision_kind(
+        repo: &Path,
+        base_ref: &str,
+        run_id: &str,
+        configured_root: Option<&Path>,
+        kind: WorkspaceKind,
+    ) -> Result<Self, BackendError> {
         validate_run_id(run_id)?;
         validate_base_ref(base_ref)?;
 
         let cancel = CancellationToken::new();
-        let root = worktree_root_for(run_id, configured_root);
-        let branch = branch_name(run_id);
+        let root = worktree_root_for_kind(run_id, configured_root, kind);
+        let branch = branch_name_for(kind, run_id);
         let root_arg = path_arg(&root)?;
 
         // Resolve the base ref to a commit now and store the SHA: `HEAD`
@@ -212,6 +258,24 @@ impl AgentWorkspace {
             .collect())
     }
 
+    /// Synchronous best-effort variant used by session pruning, which runs on
+    /// non-async persistence paths.
+    pub fn discard_blocking(&self) {
+        if let Ok(root_arg) = path_arg(&self.root) {
+            let _ = std::process::Command::new("git")
+                .current_dir(&self.repo)
+                .args(worktree_remove_args(&root_arg))
+                .status();
+        }
+        if self.root.exists() {
+            let _ = std::fs::remove_dir_all(&self.root);
+        }
+        let _ = std::process::Command::new("git")
+            .current_dir(&self.repo)
+            .args(["branch", "-D", &self.branch])
+            .status();
+    }
+
     /// Remove the worktree and its branch. Best-effort: git failures are
     /// ignored, but a directory that cannot be removed is reported.
     pub async fn discard(self) -> Result<(), BackendError> {
@@ -266,18 +330,32 @@ fn worktree_remove_args(root_arg: &str) -> Vec<String> {
     ]
 }
 
-/// The scratch branch name for `run_id`.
+/// The scratch branch name for a coder `run_id`.
 pub fn branch_name(run_id: &str) -> String {
-    format!("{BRANCH_PREFIX}{run_id}")
+    branch_name_for(WorkspaceKind::Coder, run_id)
 }
 
-/// The full worktree path for `run_id` under the configured root (or the
+/// The scratch branch name for `run_id` under `kind`.
+pub fn branch_name_for(kind: WorkspaceKind, run_id: &str) -> String {
+    format!("{}{run_id}", kind.branch_prefix())
+}
+
+/// The full coder worktree path for `run_id` under the configured root (or the
 /// system temp directory).
 pub fn worktree_root_for(run_id: &str, configured_root: Option<&Path>) -> PathBuf {
+    worktree_root_for_kind(run_id, configured_root, WorkspaceKind::Coder)
+}
+
+/// The full worktree path for `run_id` under `kind`.
+pub fn worktree_root_for_kind(
+    run_id: &str,
+    configured_root: Option<&Path>,
+    kind: WorkspaceKind,
+) -> PathBuf {
     configured_root
         .map(Path::to_path_buf)
         .unwrap_or_else(std::env::temp_dir)
-        .join(format!("{WORKTREE_PREFIX}{run_id}"))
+        .join(format!("{}{run_id}", kind.worktree_prefix()))
 }
 
 pub(crate) fn validate_run_id(run_id: &str) -> Result<(), BackendError> {

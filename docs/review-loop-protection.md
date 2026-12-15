@@ -98,7 +98,7 @@ window:
 
 No-tool-call rounds get nudges (`MAX_NUDGES`, 2) that distinguish truncation
 (`finish_reason=length` gets a truncation-specific nudge) from repetition.
-A `read_file` that misses gets `git ls-tree`-backed path suggestions with
+A `read_file` that misses gets worktree-file-backed path suggestions with
 bounded Levenshtein scoring, so bare typo failures teach the model something.
 
 ## Hard ceilings — the last escape
@@ -119,8 +119,9 @@ Past either limit every remaining round is a **report-or-finish round**:
   replay on rev1a2618177971 showed this model family answers that ask with a
   prose summary while its findings sit unreported — `tool_choice: "required"`
   made the identical situation emit `add_comment` immediately);
-- `read_file`, `search_code`, `list_files`, `git_log`, and `show_commit` are
-  refused in-process without running git, so the forced call can only bank a
+- every shared worktree tool (`read_file`, `search_code`, `list_files`,
+  `git_log`, `show_commit`, `write_file`, `edit_file`, and `bash`) is refused
+  in-process without running it, so the forced call can only bank a
   finding or finish the batch;
 - prose answers burn a report attempt; after `MAX_CAPPED_ROUNDS` (3) the batch
   ends with whatever is banked — Done when findings exist, Paused otherwise,

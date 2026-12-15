@@ -1,4 +1,11 @@
+use std::collections::HashSet;
+
+use serde_json::Value;
+
 use super::*;
+use crate::agent::harness::{self, non_empty_string};
+use crate::agent::tools::{ToolCall, truncate_head_tail};
+use crate::error::BackendError;
 
 pub async fn execute(
     context: &AgentToolContext<'_>,
@@ -17,15 +24,11 @@ pub async fn execute(
         _ => {}
     }
 
+    if let Some(text) = harness::execute_common(context, &call.name, &call.args, cancel).await? {
+        return Ok(AgentToolOutcome::Result(text));
+    }
+
     let text = match call.name.as_str() {
-        "list_files" => list_files(context, &call.args, cancel).await?,
-        "read_file" => read_file(context, &call.args, cancel).await?,
-        "search_code" => search_code(context, &call.args, cancel).await?,
-        "git_log" => git_log(context, &call.args, cancel).await?,
-        "show_commit" => show_commit(context, &call.args, cancel).await?,
-        "write_file" => write_file(context, &call.args)?,
-        "edit_file" => edit_file(context, &call.args)?,
-        "bash" => bash(context, &call.args).await?,
         "scratch_commit" => {
             let message = non_empty_string(&call.args, "message")?;
             match context.workspace.commit_all(message).await? {
@@ -39,4 +42,81 @@ pub async fn execute(
         &text,
         context.tool_result_chars,
     )))
+}
+
+fn todo_write(args: &Value) -> Result<AgentToolOutcome, BackendError> {
+    let items = args
+        .get("items")
+        .and_then(Value::as_array)
+        .ok_or_else(|| BackendError::InvalidInput("missing items".to_owned()))?;
+    if items.is_empty() || items.len() > 20 {
+        return Err(BackendError::InvalidInput(
+            "todo_write needs 1..=20 items".to_owned(),
+        ));
+    }
+    let mut todos = Vec::with_capacity(items.len());
+    for item in items {
+        let text = non_empty_string(item, "text")?;
+        let status = match item.get("status").and_then(Value::as_str) {
+            Some("pending") => git_centola_types::AgentTodoStatus::Pending,
+            Some("in_progress") => git_centola_types::AgentTodoStatus::InProgress,
+            Some("done") => git_centola_types::AgentTodoStatus::Done,
+            Some(other) => {
+                return Err(BackendError::InvalidInput(format!(
+                    "unknown todo status {other:?}"
+                )));
+            }
+            None => {
+                return Err(BackendError::InvalidInput(
+                    "todo item is missing status".to_owned(),
+                ));
+            }
+        };
+        todos.push(git_centola_types::AgentTodo {
+            text: text.to_owned(),
+            status,
+        });
+    }
+    Ok(AgentToolOutcome::UpdateTodos(todos))
+}
+
+fn ask_user(args: &Value) -> Result<AgentToolOutcome, BackendError> {
+    let prompt = non_empty_string(args, "question")?;
+    let options = args
+        .get("options")
+        .and_then(Value::as_array)
+        .ok_or_else(|| BackendError::InvalidInput("missing options".to_owned()))?;
+    if !(2..=5).contains(&options.len()) {
+        return Err(BackendError::InvalidInput(
+            "ask_user needs 2..=5 options".to_owned(),
+        ));
+    }
+    let mut labels = HashSet::new();
+    let mut parsed = Vec::with_capacity(options.len());
+    for option in options {
+        let label = non_empty_string(option, "label")?;
+        if !labels.insert(label.to_owned()) {
+            return Err(BackendError::InvalidInput(format!(
+                "duplicate option label {label:?}"
+            )));
+        }
+        let description = option
+            .get("description")
+            .and_then(Value::as_str)
+            .filter(|description| !description.trim().is_empty())
+            .map(ToOwned::to_owned);
+        parsed.push(AgentOption {
+            label: label.to_owned(),
+            description,
+        });
+    }
+    let allow_free_text = args
+        .get("allow_free_text")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    Ok(AgentToolOutcome::AskUser(AskUserRequest {
+        prompt: prompt.to_owned(),
+        options: parsed,
+        allow_free_text,
+    }))
 }

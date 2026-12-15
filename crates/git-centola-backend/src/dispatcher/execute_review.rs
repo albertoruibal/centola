@@ -2,6 +2,7 @@ use super::*;
 
 use git_centola_types::SandboxBackend;
 
+use crate::agent::reviewer::ReviewSandboxConfig;
 use crate::agent::sandbox::{SandboxRuntime, resolve_runtime};
 
 impl Backend {
@@ -106,9 +107,19 @@ impl Backend {
                     // before starting, then fail with an actionable error if it is not.
                     let _ = crate::forge_client::ensure_refs(&info.path, &changes, cancel).await;
                 }
+                let sandbox =
+                    review_sandbox_config(&self.settings.agent, self.review_sandbox_enabled).await;
                 let job = self
                     .reviews
-                    .start(info.path, *changes, &provider, &api_key, Some(rule), cancel)
+                    .start(
+                        info.path,
+                        *changes,
+                        &provider,
+                        &api_key,
+                        Some(rule),
+                        sandbox,
+                        cancel,
+                    )
                     .await?;
                 Ok(CommandResult::ReviewStarted { job })
             }
@@ -135,6 +146,8 @@ impl Backend {
                 )
                 .await?;
                 let rule = resolve_review_rule(rule, &self.settings.review);
+                let sandbox =
+                    review_sandbox_config(&self.settings.agent, self.review_sandbox_enabled).await;
                 let job = self
                     .reviews
                     .start(
@@ -143,6 +156,7 @@ impl Backend {
                         &provider,
                         &api_key,
                         Some(rule),
+                        sandbox,
                         cancel,
                     )
                     .await?;
@@ -172,6 +186,8 @@ impl Backend {
                 )
                 .await?;
                 let rule = resolve_review_rule(rule, &self.settings.review);
+                let sandbox =
+                    review_sandbox_config(&self.settings.agent, self.review_sandbox_enabled).await;
                 let job = self
                     .reviews
                     .start(
@@ -180,6 +196,7 @@ impl Backend {
                         &provider,
                         &api_key,
                         Some(rule),
+                        sandbox,
                         cancel,
                     )
                     .await?;
@@ -329,14 +346,12 @@ impl Backend {
                 let api_key = self.settings.provider_api_key(&provider);
                 self.reviews
                     .set_comment_prefix(&job_id, &self.settings.review.comment_prefix);
+                let sandbox =
+                    review_sandbox_config(&self.settings.agent, self.review_sandbox_enabled).await;
                 let job = self
                     .reviews
-                    .resume(&info.path, &job_id, &provider, &api_key)
-                    .ok_or_else(|| {
-                        BackendError::InvalidInput(
-                            "No paused or errored review to resume".to_owned(),
-                        )
-                    })?;
+                    .resume(&info.path, &job_id, &provider, &api_key, sandbox)
+                    .await?;
                 Ok(CommandResult::ReviewResumed { job })
             }
             Command::ResumeReviewAtStep {
@@ -358,15 +373,19 @@ impl Backend {
                 let api_key = self.settings.provider_api_key(&provider);
                 self.reviews
                     .set_comment_prefix(&job_id, &self.settings.review.comment_prefix);
+                let sandbox =
+                    review_sandbox_config(&self.settings.agent, self.review_sandbox_enabled).await;
                 let job = self
                     .reviews
-                    .resume_at_step(&info.path, &job_id, index as usize, &provider, &api_key)
-                    .ok_or_else(|| {
-                        BackendError::Conflict(
-                            "Cannot resume from that step — the review is running, or the step log is unavailable"
-                                .to_owned(),
-                        )
-                    })?;
+                    .resume_at_step(
+                        &info.path,
+                        &job_id,
+                        index as usize,
+                        &provider,
+                        &api_key,
+                        sandbox,
+                    )
+                    .await?;
                 Ok(CommandResult::ReviewResumed { job })
             }
             Command::CancelReview { repo, job_id } => {
@@ -570,7 +589,7 @@ impl Backend {
                     .filter(|session| session.repo_path == info.path);
                 let deleted = match stored.as_ref().and_then(|session| session.kind()) {
                     Some(git_centola_types::SessionKind::Reviewer) => {
-                        self.reviews.delete(&info.path, &id)
+                        self.reviews.delete(&info.path, &id).await
                     }
                     Some(git_centola_types::SessionKind::Coder) => {
                         if self.agents.repo_of(&id).as_deref() == Some(info.path.as_path()) {
@@ -608,7 +627,7 @@ impl Backend {
             Command::DeleteReviewSession { repo, session_id } => {
                 let info = self.registry.get(repo)?.clone();
                 Ok(CommandResult::ReviewSessionDeleted {
-                    deleted: self.reviews.delete(&info.path, &session_id),
+                    deleted: self.reviews.delete(&info.path, &session_id).await,
                 })
             }
             Command::PostReviewComments {
@@ -678,4 +697,14 @@ impl Backend {
             _ => unreachable!("command routed to execute_review"),
         }
     }
+}
+
+async fn review_sandbox_config(
+    settings: &git_centola_types::AgentSettings,
+    enabled: bool,
+) -> ReviewSandboxConfig {
+    let runtime = resolve_runtime(settings.sandbox_backend).await;
+    let mut config = ReviewSandboxConfig::from_settings(settings, runtime);
+    config.enabled = enabled;
+    config
 }

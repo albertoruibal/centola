@@ -76,6 +76,10 @@ fn fixture() -> (tempfile::TempDir, PathBuf, ReviewChanges) {
     (directory, root, changes)
 }
 
+fn test_sandbox(root: &Path) -> ReviewSandboxConfig {
+    ReviewSandboxConfig::disabled(root.parent().map(Path::to_path_buf))
+}
+
 fn provider(base: &str) -> StoredProvider {
     StoredProvider {
         id: "p1".to_owned(),
@@ -304,6 +308,7 @@ async fn retries_when_the_stream_is_cut_off() {
             &provider,
             "",
             None,
+            test_sandbox(&root),
             &CancellationToken::new(),
         )
         .await
@@ -352,6 +357,7 @@ async fn nudges_about_truncation_when_finish_reason_is_length() {
             &provider,
             "",
             None,
+            test_sandbox(&root),
             &CancellationToken::new(),
         )
         .await
@@ -396,6 +402,7 @@ async fn pauses_on_an_alternating_tool_loop() {
             &provider,
             "",
             None,
+            test_sandbox(&root),
             &CancellationToken::new(),
         )
         .await
@@ -449,6 +456,7 @@ async fn pauses_on_a_wandering_tool_loop() {
             &provider,
             "",
             None,
+            test_sandbox(&root),
             &CancellationToken::new(),
         )
         .await
@@ -504,6 +512,7 @@ async fn finishes_after_a_wrapup_nudge_when_findings_are_in() {
             &provider,
             "",
             None,
+            test_sandbox(&root),
             &CancellationToken::new(),
         )
         .await
@@ -554,6 +563,7 @@ async fn still_pauses_a_loop_without_findings() {
             &provider,
             "",
             None,
+            test_sandbox(&root),
             &CancellationToken::new(),
         )
         .await
@@ -596,6 +606,7 @@ async fn wraps_up_after_the_round_cap_even_without_repeats() {
             &provider,
             "",
             None,
+            test_sandbox(&root),
             &CancellationToken::new(),
         )
         .await
@@ -675,6 +686,7 @@ async fn capped_prose_round_ends_with_banked_findings() {
             &provider,
             "",
             None,
+            test_sandbox(&root),
             &CancellationToken::new(),
         )
         .await
@@ -728,6 +740,7 @@ async fn capped_round_refuses_exploration_without_running_it() {
             &provider,
             "",
             None,
+            test_sandbox(&root),
             &CancellationToken::new(),
         )
         .await
@@ -796,6 +809,7 @@ async fn refuses_searches_after_the_no_match_budget() {
             &provider,
             "",
             None,
+            test_sandbox(&root),
             &CancellationToken::new(),
         )
         .await
@@ -860,6 +874,7 @@ async fn still_searches_when_the_results_are_hits() {
             &provider,
             "",
             None,
+            test_sandbox(&root),
             &CancellationToken::new(),
         )
         .await
@@ -913,6 +928,7 @@ async fn refuses_typo_reads_after_the_budget() {
             &provider,
             "",
             None,
+            test_sandbox(&root),
             &CancellationToken::new(),
         )
         .await
@@ -954,6 +970,7 @@ async fn runs_a_review_and_persists_the_session() {
             &provider,
             "",
             None,
+            test_sandbox(&root),
             &CancellationToken::new(),
         )
         .await
@@ -1016,7 +1033,7 @@ async fn runs_a_review_and_persists_the_session() {
     assert_eq!(view.job.comments[0].status, ReviewCommentStatus::Pending);
     assert!(view.job.comments[0].hidden);
 
-    assert!(manager.delete(&root, &id));
+    assert!(manager.delete(&root, &id).await);
     assert!(manager.list_sessions(&root).is_empty());
 }
 
@@ -1037,6 +1054,7 @@ async fn prepends_the_configured_prefix_to_generated_comments() {
             &provider,
             "",
             Some(rule),
+            test_sandbox(&root),
             &CancellationToken::new(),
         )
         .await
@@ -1065,6 +1083,7 @@ async fn live_settings_changes_update_the_comment_prefix() {
             &provider,
             "",
             None,
+            test_sandbox(&root),
             &CancellationToken::new(),
         )
         .await
@@ -1095,6 +1114,7 @@ async fn pauses_and_resumes_at_the_saved_checkpoint() {
             &provider,
             "",
             None,
+            test_sandbox(&root),
             &CancellationToken::new(),
         )
         .await
@@ -1118,7 +1138,8 @@ async fn pauses_and_resumes_at_the_saved_checkpoint() {
     // A fresh manager (as after an app restart) rebuilds the job from disk.
     let restarted = ReviewManager::new(sessions);
     let resumed = restarted
-        .resume(&root, &id, &provider, "")
+        .resume(&root, &id, &provider, "", test_sandbox(&root))
+        .await
         .expect("resume from disk");
     assert_eq!(resumed.state, ReviewJobState::Running);
     let done = wait_done(&restarted, &id).await;
@@ -1147,6 +1168,7 @@ async fn resumes_from_a_logged_step() {
             &provider,
             "",
             None,
+            test_sandbox(&root),
             &CancellationToken::new(),
         )
         .await
@@ -1158,7 +1180,8 @@ async fn resumes_from_a_logged_step() {
     assert_eq!(done.comments.len(), 1);
 
     let resumed = manager
-        .resume_at_step(&root, &id, 0, &provider, "")
+        .resume_at_step(&root, &id, 0, &provider, "", test_sandbox(&root))
+        .await
         .expect("resume from step");
     assert_eq!(resumed.state, ReviewJobState::Running);
     let done = wait_done(&manager, &id).await;
@@ -1188,6 +1211,7 @@ async fn trace_keeps_the_full_tool_result() {
             &provider,
             "",
             None,
+            test_sandbox(&root),
             &CancellationToken::new(),
         )
         .await
@@ -1243,6 +1267,8 @@ fn snapshots_the_stored_review_session() {
         batches: vec![vec![0]],
         batch_index: 0,
         checkpoint: None,
+        worktree: None,
+        sandbox: None,
         job: ReviewJob {
             id: "revtest".to_owned(),
             state: ReviewJobState::Paused,
@@ -1456,6 +1482,7 @@ async fn retries_after_context_overflow_and_shrinks_the_prompt() {
             &provider,
             "",
             None,
+            test_sandbox(&root),
             &CancellationToken::new(),
         )
         .await
@@ -1499,6 +1526,7 @@ async fn export_keeps_the_model_input_that_status_strips() {
             &provider,
             "",
             None,
+            test_sandbox(&root),
             &CancellationToken::new(),
         )
         .await
@@ -1518,5 +1546,115 @@ async fn export_keeps_the_model_input_that_status_strips() {
             .iter()
             .any(|prompt| !prompt.text.is_empty()),
         "export must include the model input text"
+    );
+}
+
+#[tokio::test]
+async fn reviewer_tools_operate_on_a_scratch_worktree() {
+    let (_directory, root, changes) = fixture();
+    let calls = sse_tool_calls(&[
+        (
+            "call_1",
+            "write_file",
+            r#"{"path":"scratch.txt","content":"hello\nworld\n"}"#,
+        ),
+        (
+            "call_2",
+            "edit_file",
+            r#"{"path":"scratch.txt","old_string":"world","new_string":"review"}"#,
+        ),
+        ("call_3", "finish_batch", "{}"),
+    ]);
+    let (base, _) = spawn_scripted_server(vec![calls]).await;
+    let manager = ReviewManager::new(root.join("sessions"));
+    let provider = provider(&base);
+    let job = manager
+        .start(
+            root.clone(),
+            changes,
+            &provider,
+            "",
+            None,
+            test_sandbox(&root),
+            &CancellationToken::new(),
+        )
+        .await
+        .expect("start");
+    let id = job.id.clone();
+    let done = wait_done(&manager, &id).await;
+    assert_eq!(done.state, ReviewJobState::Done, "{:?}", done.error);
+
+    let stored = crate::agent::sessions::read(&root.join("sessions"), &id).expect("stored");
+    let session = from_stored_session(&stored).expect("session");
+    let worktree = session.worktree.expect("review worktree");
+    assert_eq!(
+        std::fs::read_to_string(worktree.root.join("scratch.txt")).expect("scratch file"),
+        "hello\nreview\n"
+    );
+    assert!(
+        worktree.branch.starts_with("centola/review-"),
+        "branch was {}",
+        worktree.branch
+    );
+    assert!(
+        worktree
+            .root
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.starts_with("centola-review-")),
+        "worktree was {}",
+        worktree.root.display()
+    );
+    // The reviewed checkout is untouched.
+    assert!(!root.join("scratch.txt").exists());
+
+    let worktree_root = worktree.root.clone();
+    assert!(manager.delete(&root, &id).await);
+    assert!(
+        !worktree_root.exists(),
+        "deleting the session discards the worktree"
+    );
+}
+
+#[tokio::test]
+async fn required_sandbox_failure_discards_the_review_worktree() {
+    let (_directory, root, changes) = fixture();
+    let manager = ReviewManager::new(root.join("sessions"));
+    let provider = provider("http://127.0.0.1:1");
+    let parent = root.parent().expect("parent").to_path_buf();
+    let config = ReviewSandboxConfig {
+        enabled: true,
+        dockerfile: String::new(),
+        runtime: crate::agent::sandbox::SandboxRuntime::Docker,
+        network_allowed: false,
+        mount_git: false,
+        exec_timeout_ms: 120_000,
+        worktree_root: Some(parent.clone()),
+    };
+    let error = manager
+        .start(
+            root.clone(),
+            changes,
+            &provider,
+            "",
+            None,
+            config,
+            &CancellationToken::new(),
+        )
+        .await
+        .expect_err("required sandbox must fail the review");
+    assert!(error.to_string().contains("Dockerfile"), "{error}");
+    let leaked = std::fs::read_dir(&parent)
+        .expect("parent")
+        .filter_map(Result::ok)
+        .any(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with("centola-review-")
+        });
+    assert!(
+        !leaked,
+        "worktree must be discarded when sandbox start fails"
     );
 }

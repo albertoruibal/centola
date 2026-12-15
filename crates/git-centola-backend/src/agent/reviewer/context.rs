@@ -552,6 +552,10 @@ pub(super) fn build_system_prompt(
     lines.push(diffs);
     lines.push(String::new());
     lines.push(format!(
+        "A scratch worktree at {head_label} is checked out for your tools: the file, search, and git tools plus bash operate on that worktree. You may write or edit files and run commands there to verify behavior or reproduce an issue, but those changes are disposable and are not part of the review — never base a comment on your own edits, and never touch the user's checkout."
+    ));
+    lines.push(String::new());
+    lines.push(format!(
         "Before writing a comment, verify the fact against the repository at {head_label} — read the file and search related code, including files that are not part of the diff (callers, interfaces, tests, config). Only report an issue you can substantiate with a concrete file and line; if the code already handles the case, do not comment."
     ));
     lines.push(String::new());

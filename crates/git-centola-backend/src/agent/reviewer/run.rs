@@ -6,6 +6,30 @@ pub(super) async fn run_review(
     api_key: String,
     cancel: CancellationToken,
     generation: u64,
+    sandbox: Option<Sandbox>,
+) -> Result<(), BackendError> {
+    let result = run_review_loop(
+        handle,
+        provider,
+        api_key,
+        cancel,
+        generation,
+        sandbox.as_ref(),
+    )
+    .await;
+    if let Some(sandbox) = sandbox {
+        sandbox.stop();
+    }
+    result
+}
+
+async fn run_review_loop(
+    handle: Arc<JobHandle>,
+    provider: StoredProvider,
+    api_key: String,
+    cancel: CancellationToken,
+    generation: u64,
+    sandbox: Option<&Sandbox>,
 ) -> Result<(), BackendError> {
     if handle.generation() != generation {
         return Ok(());
@@ -34,7 +58,7 @@ pub(super) async fn run_review(
         if prepare_batch_checkpoint(&handle, index) {
             continue;
         }
-        let outcome = run_batch(&handle, &provider, &api_key, &cancel, indices).await?;
+        let outcome = run_batch(&handle, &provider, &api_key, &cancel, indices, sandbox).await?;
         if handle.generation() != generation
             || handle.cancelled.load(Ordering::SeqCst)
             || handle.paused.load(Ordering::SeqCst)

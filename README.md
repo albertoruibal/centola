@@ -59,8 +59,9 @@ Centola uses XDG-style paths on every platform.
   after they finish.
 - Logs: `$XDG_STATE_HOME/centola/log/` (default `~/.local/state/...`).
 - UI layout: `$XDG_STATE_HOME/centola/ui-state.json`.
-- AI coder sandbox: automatic selection among Docker, Apple container (macOS
-  26+ on Apple silicon, after `container system start`), and WSL containers
+- Agent sandbox (coder and reviewer bash): automatic selection among Docker,
+  Apple container (macOS 26+ on Apple silicon, after `container system
+  start`), and WSL containers
   (Windows 11 with WSL 2.9.3+). The runtime can be pinned in Settings → AI
   coder; Docker is preferred on Windows and WSL is used only when Docker is
   unavailable.

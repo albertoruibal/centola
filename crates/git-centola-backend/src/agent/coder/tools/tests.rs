@@ -1,8 +1,13 @@
 use std::fs;
+use std::path::Path;
 
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::*;
+use crate::agent::tools::ToolCall;
+use crate::agent::workspace::AgentWorkspace;
+use crate::error::BackendError;
+use crate::exec::run_git_checked;
 
 async fn fixture() -> (tempfile::TempDir, tempfile::TempDir, AgentWorkspace) {
     let repo = tempfile::tempdir().expect("repo");

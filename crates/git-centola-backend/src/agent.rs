@@ -1,4 +1,5 @@
 pub mod coder;
+pub mod harness;
 pub(crate) mod model_log;
 pub mod reviewer;
 pub mod sandbox;

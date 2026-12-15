@@ -36,6 +36,7 @@ pub struct Backend {
     reviews: crate::agent::reviewer::ReviewManager,
     agents: crate::agent::coder::AgentManager,
     next_agent_id: u64,
+    review_sandbox_enabled: bool,
 }
 
 impl Backend {
@@ -54,6 +55,7 @@ impl Backend {
             reviews: crate::agent::reviewer::ReviewManager::new(sessions_dir),
             agents,
             next_agent_id: 0,
+            review_sandbox_enabled: true,
         })
     }
 
@@ -63,6 +65,13 @@ impl Backend {
 
     pub fn settings(&self) -> &Settings {
         &self.settings
+    }
+
+    /// Test seam for environments without a container runtime; production
+    /// reviews require the reviewer sandbox.
+    #[doc(hidden)]
+    pub fn set_review_sandbox_enabled(&mut self, enabled: bool) {
+        self.review_sandbox_enabled = enabled;
     }
 
     pub fn activity(&self) -> &ActivityTracker {

@@ -1,4 +1,9 @@
-use super::*;
+use std::path::{Path, PathBuf};
+
+use serde_json::Value;
+
+use crate::agent::tools::safe_repo_path;
+use crate::error::BackendError;
 
 pub(super) fn resolve_existing(root: &Path, rel: &str) -> Result<(String, PathBuf), BackendError> {
     let rel = safe_repo_path(rel)?;
@@ -112,13 +117,13 @@ pub(super) fn write_no_follow(path: &Path, content: &str) -> std::io::Result<()>
     std::fs::write(path, content)
 }
 
-pub(super) fn string_field<'a>(args: &'a Value, key: &str) -> Result<&'a str, BackendError> {
+pub(crate) fn string_field<'a>(args: &'a Value, key: &str) -> Result<&'a str, BackendError> {
     args.get(key)
         .and_then(Value::as_str)
         .ok_or_else(|| BackendError::InvalidInput(format!("missing string field {key:?}")))
 }
 
-pub(super) fn non_empty_string<'a>(args: &'a Value, key: &str) -> Result<&'a str, BackendError> {
+pub(crate) fn non_empty_string<'a>(args: &'a Value, key: &str) -> Result<&'a str, BackendError> {
     string_field(args, key).and_then(|value| {
         if value.trim().is_empty() {
             Err(BackendError::InvalidInput(format!(
@@ -130,12 +135,12 @@ pub(super) fn non_empty_string<'a>(args: &'a Value, key: &str) -> Result<&'a str
     })
 }
 
-pub(super) fn usize_field(args: &Value, key: &str) -> Option<usize> {
+pub(crate) fn usize_field(args: &Value, key: &str) -> Option<usize> {
     args.get(key)
         .and_then(Value::as_u64)
         .map(|value| value as usize)
 }
 
-pub(super) fn bool_field(args: &Value, key: &str) -> bool {
+pub(crate) fn bool_field(args: &Value, key: &str) -> bool {
     args.get(key).and_then(Value::as_bool).unwrap_or(false)
 }

@@ -2,6 +2,9 @@ use std::fs;
 
 use super::*;
 
+use crate::agent::sandbox::{Sandbox, build_image};
+use crate::agent::workspace::{AgentWorkspace, WorkspaceKind};
+
 pub struct ReviewManager {
     jobs: Mutex<HashMap<String, Arc<JobHandle>>>,
     sessions_dir: PathBuf,
@@ -82,6 +85,7 @@ impl ReviewManager {
         Some(handle)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn start(
         &self,
         repo_path: PathBuf,
@@ -89,6 +93,7 @@ impl ReviewManager {
         provider: &StoredProvider,
         api_key: &str,
         rule: Option<ReviewRule>,
+        sandbox_config: ReviewSandboxConfig,
         cancel: &CancellationToken,
     ) -> Result<ReviewJob, BackendError> {
         if provider.model.trim().is_empty() {
@@ -100,6 +105,8 @@ impl ReviewManager {
         let id = self.new_session_id();
         let provider_id = (!provider.id.is_empty()).then(|| provider.id.clone());
         let review_rule = rule.unwrap_or_default();
+        let worktree =
+            provision_review_worktree(&repo_path, &changes, &id, &sandbox_config).await?;
         let session = StoredReviewSession {
             id: id.clone(),
             repo_path,
@@ -113,6 +120,8 @@ impl ReviewManager {
             batches: Vec::new(),
             batch_index: 0,
             checkpoint: None,
+            worktree: Some(worktree.clone()),
+            sandbox: Some(sandbox_config.clone()),
             job: ReviewJob {
                 id: id.clone(),
                 state: ReviewJobState::Running,
@@ -127,6 +136,13 @@ impl ReviewManager {
                 stalled_batch: None,
             },
         };
+        let sandbox = match start_review_sandbox(&session, &sandbox_config).await {
+            Ok(sandbox) => sandbox,
+            Err(error) => {
+                let _ = worktree.discard().await;
+                return Err(error);
+            }
+        };
         let handle = Arc::new(JobHandle::new(
             session,
             self.sessions_dir.clone(),
@@ -135,7 +151,7 @@ impl ReviewManager {
         ));
         self.insert(handle.clone());
         handle.persist();
-        spawn_run(handle, provider.clone(), api_key.to_owned());
+        spawn_run(handle, provider.clone(), api_key.to_owned(), sandbox);
         Ok(self.lean_job(&self.handle_for(&id).expect("job")))
     }
 
@@ -241,26 +257,52 @@ impl ReviewManager {
             .count()
     }
 
-    pub fn resume(
+    pub async fn resume(
         &self,
         repo_path: &Path,
         id: &str,
         provider: &StoredProvider,
         api_key: &str,
-    ) -> Option<ReviewJob> {
-        let handle = self.handle_for(id)?;
-        {
-            let session = handle.snapshot();
-            if session.repo_path != repo_path {
-                return None;
-            }
-            if !matches!(
-                session.job.state,
-                ReviewJobState::Paused | ReviewJobState::Error
-            ) {
-                return None;
-            }
+        sandbox_config: ReviewSandboxConfig,
+    ) -> Result<ReviewJob, BackendError> {
+        let handle = self
+            .handle_for(id)
+            .ok_or_else(|| BackendError::InvalidInput("Unknown review job".to_owned()))?;
+        let session = handle.snapshot();
+        if session.repo_path != repo_path {
+            return Err(BackendError::InvalidInput(
+                "No paused or errored review to resume".to_owned(),
+            ));
         }
+        if !matches!(
+            session.job.state,
+            ReviewJobState::Paused | ReviewJobState::Error
+        ) {
+            return Err(BackendError::InvalidInput(
+                "No paused or errored review to resume".to_owned(),
+            ));
+        }
+        let sandbox_config = session
+            .sandbox
+            .clone()
+            .unwrap_or_else(|| sandbox_config.clone());
+        let (worktree, provisioned) = ensure_review_worktree(&session, &sandbox_config).await?;
+        let sandbox = match start_review_sandbox_with_worktree(
+            &session.id,
+            &session.repo_path,
+            &worktree,
+            &sandbox_config,
+        )
+        .await
+        {
+            Ok(sandbox) => sandbox,
+            Err(error) => {
+                if provisioned {
+                    let _ = worktree.discard().await;
+                }
+                return Err(error);
+            }
+        };
         handle.bump_generation();
         handle.paused.store(false, Ordering::SeqCst);
         handle.cancelled.store(false, Ordering::SeqCst);
@@ -273,39 +315,84 @@ impl ReviewManager {
             record.job.state = ReviewJobState::Running;
             record.job.error = None;
             record.job.stalled_batch = None;
+            record.worktree = Some(worktree);
+            record.sandbox = Some(sandbox_config);
             if record.provider_id.is_none() && !provider.id.is_empty() {
                 record.provider_id = Some(provider.id.clone());
             }
         }
         handle.persist();
-        spawn_run(handle.clone(), provider.clone(), api_key.to_owned());
-        Some(self.lean_job(&handle))
+        spawn_run(
+            handle.clone(),
+            provider.clone(),
+            api_key.to_owned(),
+            sandbox,
+        );
+        Ok(self.lean_job(&handle))
     }
 
-    pub fn resume_at_step(
+    pub async fn resume_at_step(
         &self,
         repo_path: &Path,
         id: &str,
         index: usize,
         provider: &StoredProvider,
         api_key: &str,
-    ) -> Option<ReviewJob> {
-        let handle = self.handle_for(id)?;
+        sandbox_config: ReviewSandboxConfig,
+    ) -> Result<ReviewJob, BackendError> {
+        let handle = self
+            .handle_for(id)
+            .ok_or_else(|| BackendError::InvalidInput("Unknown review job".to_owned()))?;
+        let session = handle.snapshot();
+        if session.repo_path != repo_path {
+            return Err(BackendError::InvalidInput("Unknown review job".to_owned()));
+        }
+        if session.job.state == ReviewJobState::Running {
+            return Err(BackendError::Conflict(
+                "Cannot resume from that step — the review is running, or the step log is unavailable"
+                    .to_owned(),
+            ));
+        }
+        let prompt = session.job.prompts.get(index).cloned().ok_or_else(|| {
+            BackendError::Conflict(
+                "Cannot resume from that step — the review is running, or the step log is unavailable"
+                    .to_owned(),
+            )
+        })?;
+        let messages = messages_from_prompt(&prompt.text).ok_or_else(|| {
+            BackendError::Conflict(
+                "Cannot resume from that step — the review is running, or the step log is unavailable"
+                    .to_owned(),
+            )
+        })?;
+        let sandbox_config = session
+            .sandbox
+            .clone()
+            .unwrap_or_else(|| sandbox_config.clone());
+        let (worktree, provisioned) = ensure_review_worktree(&session, &sandbox_config).await?;
+        let sandbox = match start_review_sandbox_with_worktree(
+            &session.id,
+            &session.repo_path,
+            &worktree,
+            &sandbox_config,
+        )
+        .await
+        {
+            Ok(sandbox) => sandbox,
+            Err(error) => {
+                if provisioned {
+                    let _ = worktree.discard().await;
+                }
+                return Err(error);
+            }
+        };
+        let batch = prompt.batch_index as usize;
+        let step = prompt.step as usize;
         {
             let mut record = handle
                 .record
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if record.repo_path != repo_path {
-                return None;
-            }
-            if record.job.state == ReviewJobState::Running {
-                return None;
-            }
-            let prompt = record.job.prompts.get(index)?.clone();
-            let messages = messages_from_prompt(&prompt.text)?;
-            let batch = prompt.batch_index as usize;
-            let step = prompt.step as usize;
             record
                 .job
                 .prompts
@@ -324,14 +411,21 @@ impl ReviewManager {
             record.job.stalled_batch = None;
             record.job.batch_index = batch as u32;
             record.job.batch_step = step as u32;
+            record.worktree = Some(worktree);
+            record.sandbox = Some(sandbox_config);
         }
         handle.bump_generation();
         handle.paused.store(false, Ordering::SeqCst);
         handle.cancelled.store(false, Ordering::SeqCst);
         handle.replace_token();
         handle.persist();
-        spawn_run(handle.clone(), provider.clone(), api_key.to_owned());
-        Some(self.lean_job(&handle))
+        spawn_run(
+            handle.clone(),
+            provider.clone(),
+            api_key.to_owned(),
+            sandbox,
+        );
+        Ok(self.lean_job(&handle))
     }
 
     pub fn list_sessions(&self, repo_path: &Path) -> Vec<ReviewSession> {
@@ -448,7 +542,7 @@ impl ReviewManager {
         true
     }
 
-    pub fn delete(&self, repo_path: &Path, id: &str) -> bool {
+    pub async fn delete(&self, repo_path: &Path, id: &str) -> bool {
         if let Some(handle) = self.live(id) {
             let session = handle.snapshot();
             if session.repo_path != repo_path || session.job.state == ReviewJobState::Running {
@@ -464,10 +558,19 @@ impl ReviewManager {
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .remove(id);
+                if let Some(worktree) = session.worktree {
+                    let _ = worktree.discard().await;
+                }
             }
             return deleted;
         }
-        let deleted = read(&self.sessions_dir, id).is_some_and(|session| {
+        let stored = crate::agent::sessions::read(&self.sessions_dir, id);
+        let worktree = stored
+            .as_ref()
+            .filter(|session| session.repo_path == repo_path)
+            .and_then(from_stored_session)
+            .and_then(|session| session.worktree);
+        let deleted = stored.is_some_and(|session| {
             session.repo_path == repo_path && crate::agent::sessions::delete(&self.sessions_dir, id)
         });
         if deleted {
@@ -475,6 +578,9 @@ impl ReviewManager {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .remove(id);
+            if let Some(worktree) = worktree {
+                let _ = worktree.discard().await;
+            }
         }
         deleted
     }
@@ -565,11 +671,98 @@ fn review_session_state(state: ReviewJobState) -> git_centola_types::SessionStat
     }
 }
 
-pub(super) fn spawn_run(handle: Arc<JobHandle>, provider: StoredProvider, api_key: String) {
+async fn provision_review_worktree(
+    repo_path: &Path,
+    changes: &ReviewChanges,
+    id: &str,
+    config: &ReviewSandboxConfig,
+) -> Result<AgentWorkspace, BackendError> {
+    let head = changes.diff_refs.head_sha.trim();
+    if head.is_empty() {
+        return Err(BackendError::InvalidInput(
+            "The reviewed head commit is missing".to_owned(),
+        ));
+    }
+    AgentWorkspace::provision_kind(
+        repo_path,
+        head,
+        id,
+        config.worktree_root(),
+        WorkspaceKind::Reviewer,
+    )
+    .await
+}
+
+async fn ensure_review_worktree(
+    session: &StoredReviewSession,
+    config: &ReviewSandboxConfig,
+) -> Result<(AgentWorkspace, bool), BackendError> {
+    if let Some(worktree) = &session.worktree
+        && worktree.root.is_dir()
+    {
+        return Ok((worktree.clone(), false));
+    }
+    let worktree =
+        provision_review_worktree(&session.repo_path, &session.changes, &session.id, config)
+            .await?;
+    Ok((worktree, true))
+}
+
+async fn start_review_sandbox(
+    session: &StoredReviewSession,
+    config: &ReviewSandboxConfig,
+) -> Result<Option<Sandbox>, BackendError> {
+    let worktree = session.worktree.as_ref().ok_or_else(|| {
+        BackendError::InvalidInput(
+            "the review worktree is missing; resume to recreate it".to_owned(),
+        )
+    })?;
+    start_review_sandbox_with_worktree(&session.id, &session.repo_path, worktree, config).await
+}
+
+async fn start_review_sandbox_with_worktree(
+    id: &str,
+    repo_path: &Path,
+    worktree: &AgentWorkspace,
+    config: &ReviewSandboxConfig,
+) -> Result<Option<Sandbox>, BackendError> {
+    if !config.enabled {
+        return Ok(None);
+    }
+    let image = build_image(config.runtime, &config.dockerfile).await?;
+    let git_dir = repo_path.join(".git");
+    Sandbox::start(
+        config.runtime,
+        id,
+        &worktree.root,
+        &git_dir,
+        &image,
+        config.mount_git,
+        config.network_allowed,
+    )
+    .await
+    .map(Some)
+}
+
+pub(super) fn spawn_run(
+    handle: Arc<JobHandle>,
+    provider: StoredProvider,
+    api_key: String,
+    sandbox: Option<Sandbox>,
+) {
     let token = handle.token();
     let generation = handle.generation();
     tokio::spawn(async move {
-        if let Err(error) = run_review(handle.clone(), provider, api_key, token, generation).await {
+        if let Err(error) = run_review(
+            handle.clone(),
+            provider,
+            api_key,
+            token,
+            generation,
+            sandbox,
+        )
+        .await
+        {
             finish_with_error(&handle, error, generation);
         }
     });

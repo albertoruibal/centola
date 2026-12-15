@@ -1,7 +1,12 @@
+use std::path::Path;
+
+use serde_json::Value;
+use tokio_util::sync::CancellationToken;
+
 use super::*;
 
 pub(super) async fn list_files(
-    context: &AgentToolContext<'_>,
+    context: &HarnessToolContext<'_>,
     args: &Value,
     cancel: &CancellationToken,
 ) -> Result<String, BackendError> {
@@ -30,7 +35,7 @@ pub(super) async fn list_files(
 }
 
 pub(super) async fn read_file(
-    context: &AgentToolContext<'_>,
+    context: &HarnessToolContext<'_>,
     args: &Value,
     cancel: &CancellationToken,
 ) -> Result<String, BackendError> {
@@ -75,7 +80,7 @@ pub(super) async fn read_file(
 }
 
 pub(super) async fn search_code(
-    context: &AgentToolContext<'_>,
+    context: &HarnessToolContext<'_>,
     args: &Value,
     cancel: &CancellationToken,
 ) -> Result<String, BackendError> {
@@ -142,7 +147,7 @@ pub(super) async fn search_code(
 }
 
 pub(super) async fn git_log(
-    context: &AgentToolContext<'_>,
+    context: &HarnessToolContext<'_>,
     args: &Value,
     cancel: &CancellationToken,
 ) -> Result<String, BackendError> {
@@ -166,7 +171,7 @@ pub(super) async fn git_log(
 }
 
 pub(super) async fn show_commit(
-    context: &AgentToolContext<'_>,
+    context: &HarnessToolContext<'_>,
     args: &Value,
     cancel: &CancellationToken,
 ) -> Result<String, BackendError> {
