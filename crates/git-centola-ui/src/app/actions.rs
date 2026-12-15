@@ -102,11 +102,11 @@ impl CentolaApp {
                     self.send(Command::OpenRepo { path });
                 }
                 UiAction::LockWorktree(path) => {
-                    self.dialogs.worktree_input.start(
-                        WorktreeInputIntent::Lock { path },
+                    self.dialogs.prompt.start(
                         "Lock worktree",
                         "Reason (optional)",
                         "",
+                        PromptIntent::LockWorktree { path },
                     );
                 }
                 UiAction::UnlockWorktree(path) => {

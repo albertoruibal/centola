@@ -8,29 +8,25 @@ use crate::theme::{Palette, active_palette, control_font, medium_family, semibol
 
 pub fn primary_button(ui: &mut egui::Ui, text: impl Into<String>) -> Response {
     let palette = active_palette(ui);
-    ui.add(
-        egui::Button::new(
-            RichText::new(text.into())
-                .color(palette.on_accent())
-                .font(control_font()),
-        )
-        .fill(palette.accent)
-        .corner_radius(CornerRadius::same(6))
-        .min_size(vec2(0.0, 28.0)),
-    )
+    filled_button(ui, text, palette.on_accent(), palette.accent)
 }
 
 pub fn secondary_button(ui: &mut egui::Ui, text: impl Into<String>) -> Response {
     let palette = active_palette(ui);
+    filled_button(ui, text, palette.text, palette.control())
+}
+
+fn filled_button(
+    ui: &mut egui::Ui,
+    text: impl Into<String>,
+    color: Color32,
+    fill: Color32,
+) -> Response {
     ui.add(
-        egui::Button::new(
-            RichText::new(text.into())
-                .color(palette.text)
-                .font(control_font()),
-        )
-        .fill(palette.control())
-        .corner_radius(CornerRadius::same(6))
-        .min_size(vec2(0.0, 28.0)),
+        egui::Button::new(RichText::new(text.into()).color(color).font(control_font()))
+            .fill(fill)
+            .corner_radius(CornerRadius::same(6))
+            .min_size(vec2(0.0, 28.0)),
     )
 }
 
@@ -88,16 +84,7 @@ pub fn secondary_icon_button(
 
 pub fn danger_button(ui: &mut egui::Ui, text: impl Into<String>) -> Response {
     let palette = active_palette(ui);
-    ui.add(
-        egui::Button::new(
-            RichText::new(text.into())
-                .color(palette.on_danger())
-                .font(control_font()),
-        )
-        .fill(palette.danger)
-        .corner_radius(CornerRadius::same(6))
-        .min_size(vec2(0.0, 28.0)),
-    )
+    filled_button(ui, text, palette.on_danger(), palette.danger)
 }
 
 pub fn chip(ui: &mut egui::Ui, text: &str, color: Color32) -> Response {
@@ -170,6 +157,122 @@ pub fn tab_arrow_rects(
 fn strip_offset(content_width: f32, inner_width: f32, offset: f32) -> (f32, f32) {
     let max = (content_width - inner_width).max(0.0);
     (max, offset.clamp(0.0, max))
+}
+
+/// Whether any leaf tab bar in `dock` overflows and can fit the reserved
+/// arrow gutters. Returns `None` until a leaf has been laid out at least once.
+pub(crate) fn tab_wants_arrows<T>(
+    ui: &egui::Ui,
+    dock: &egui_dock::DockState<T>,
+    spacing: f32,
+    gutter: f32,
+    mut include: impl FnMut(&[T]) -> bool,
+    mut content_width: impl FnMut(&egui::Ui, &[T], f32) -> f32,
+) -> Option<bool> {
+    let mut seen = false;
+    let mut wants = false;
+    for node in dock.main_surface().iter() {
+        let egui_dock::Node::Leaf(leaf) = node else {
+            continue;
+        };
+        if leaf.tab_bar_hidden || leaf.rect.width() <= 0.0 || !include(&leaf.tabs) {
+            continue;
+        }
+        seen = true;
+        let content_width = content_width(ui, &leaf.tabs, spacing);
+        let full_width = leaf.rect.width() - 12.0;
+        let usable = leaf.rect.width() - 2.0 * gutter;
+        wants |= content_width > full_width + 0.5 && usable > 40.0;
+    }
+    seen.then_some(wants)
+}
+
+/// Paints the left/right overflow chevrons over the reserved gutters of every
+/// visible leaf tab bar in `dock`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn paint_tab_arrows<T>(
+    ui: &mut egui::Ui,
+    dock: &mut egui_dock::DockState<T>,
+    style: &egui_dock::Style,
+    reserve: bool,
+    gutter: f32,
+    id: impl Fn(usize) -> egui::Id,
+    left_tooltip: &str,
+    right_tooltip: &str,
+    mut include: impl FnMut(&[T]) -> bool,
+    mut content_width: impl FnMut(&egui::Ui, &[T], f32) -> f32,
+) {
+    let margin = style.tab_bar.inner_margin.left as f32;
+    let spacing = style.tab.spacing;
+    let bar_height = (style.tab_bar.height
+        - style.tab_bar.inner_margin.top as f32
+        - style.tab_bar.inner_margin.bottom as f32)
+        .max(0.0);
+    let bar_top = style.tab_bar.inner_margin.top as f32;
+    let mut any_wants = false;
+
+    for (position, node) in dock.main_surface_mut().iter_mut().enumerate() {
+        let egui_dock::Node::Leaf(leaf) = node else {
+            continue;
+        };
+        if leaf.tab_bar_hidden || leaf.rect.width() <= 0.0 || !include(&leaf.tabs) {
+            continue;
+        }
+        let content_width = content_width(ui, &leaf.tabs, spacing);
+        let full_width = (leaf.rect.width() - 12.0).max(0.0);
+        let usable = leaf.rect.width() - 2.0 * gutter;
+        let wants = content_width > full_width + 0.5 && usable > 40.0;
+        any_wants |= wants;
+        if content_width <= full_width + 0.5 {
+            leaf.scroll = 0.0;
+            continue;
+        }
+        if !reserve || !wants {
+            continue;
+        }
+
+        let (inner, left_rect, right_rect) = tab_arrow_rects(
+            leaf.rect,
+            margin,
+            TAB_SCROLL_ARROW_WIDTH,
+            leaf.rect.min.y + bar_top,
+            bar_height,
+        );
+        let available = inner.width().max(1.0);
+        let overflow = (content_width - available).max(0.0);
+        leaf.scroll = leaf.scroll.clamp(-overflow, 0.0);
+
+        let arrow = TAB_SCROLL_ARROW_WIDTH;
+        let step = (available * 0.8).max(arrow);
+        let id = id(position);
+        if tab_scroll_arrow(
+            ui,
+            id.with("left"),
+            left_rect,
+            Icon::ChevronLeft,
+            left_tooltip,
+            leaf.scroll < -0.5,
+        )
+        .clicked()
+        {
+            leaf.scroll = (leaf.scroll + step).min(0.0);
+        }
+        if tab_scroll_arrow(
+            ui,
+            id.with("right"),
+            right_rect,
+            Icon::ChevronRight,
+            right_tooltip,
+            leaf.scroll > -overflow + 0.5,
+        )
+        .clicked()
+        {
+            leaf.scroll = (leaf.scroll - step).max(-overflow);
+        }
+    }
+    if reserve != any_wants {
+        ui.ctx().request_repaint();
+    }
 }
 
 pub fn tab_scroll_arrow(

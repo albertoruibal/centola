@@ -1,4 +1,5 @@
 use super::*;
+use crate::LockExt;
 
 pub(super) type SummaryCache = Arc<Mutex<HashMap<String, (PathBuf, ReviewSession)>>>;
 
@@ -45,20 +46,14 @@ impl JobHandle {
     }
 
     pub(super) fn snapshot(&self) -> StoredReviewSession {
-        self.record
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone()
+        self.record.lock_or_recover().clone()
     }
 
     /// Read one field without cloning the full session. Reviews grow large, so
     /// the hot paths must not copy every prompt and tool result just to inspect
     /// a counter or a batch index.
     pub(super) fn with_record<T>(&self, read: impl FnOnce(&StoredReviewSession) -> T) -> T {
-        let record = self
-            .record
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let record = self.record.lock_or_recover();
         read(&record)
     }
 
@@ -98,19 +93,13 @@ impl JobHandle {
     }
 
     pub(super) fn summary(&self) -> (PathBuf, ReviewSession) {
-        let record = self
-            .record
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let record = self.record.lock_or_recover();
         (record.repo_path.clone(), public_session(&record))
     }
 
     pub(super) fn persist(&self) {
         let (stored, prompts, summary) = {
-            let mut record = self
-                .record
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut record = self.record.lock_or_recover();
             record.updated_at = now_ms();
             let summary = (record.repo_path.clone(), public_session(&record));
             // Prompt texts live in the journal, not the session file. Move them
@@ -132,10 +121,7 @@ impl JobHandle {
             if let Some(stored) = &stored {
                 let _ = write(&sessions_dir, stored);
             }
-            let mut journaled = self
-                .journaled
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut journaled = self.journaled.lock_or_recover();
             let mut journal_lines = self.journal_lines.load(Ordering::Relaxed);
             sync_prompt_journal(
                 &sessions_dir,
@@ -145,27 +131,18 @@ impl JobHandle {
                 &mut journal_lines,
             );
             self.journal_lines.store(journal_lines, Ordering::Relaxed);
-            summaries
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .insert(id, summary);
+            summaries.lock_or_recover().insert(id, summary);
         };
         run_blocking(write_all);
     }
 
     pub(super) fn token(&self) -> CancellationToken {
-        self.cancel
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone()
+        self.cancel.lock_or_recover().clone()
     }
 
     pub(super) fn replace_token(&self) -> CancellationToken {
         let token = CancellationToken::new();
-        *self
-            .cancel
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = token.clone();
+        *self.cancel.lock_or_recover() = token.clone();
         token
     }
 
@@ -187,11 +164,6 @@ impl JobHandle {
     }
 
     pub(super) fn running(&self) -> bool {
-        self.record
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .job
-            .state
-            == ReviewJobState::Running
+        self.record.lock_or_recover().job.state == ReviewJobState::Running
     }
 }

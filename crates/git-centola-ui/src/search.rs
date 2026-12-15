@@ -27,11 +27,14 @@ pub fn commit_matches(commit: &Commit, query: &str) -> bool {
 }
 
 pub fn branch_matches(name: &str, query: &str) -> bool {
-    let query = query.trim();
-    query.is_empty() || name.to_lowercase().contains(&query.to_lowercase())
+    name_matches(name, query)
 }
 
 pub fn tag_matches(name: &str, query: &str) -> bool {
+    name_matches(name, query)
+}
+
+fn name_matches(name: &str, query: &str) -> bool {
     let query = query.trim();
     query.is_empty() || name.to_lowercase().contains(&query.to_lowercase())
 }

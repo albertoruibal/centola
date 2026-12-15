@@ -144,85 +144,21 @@ impl CentolaApp {
         reserve: bool,
     ) {
         let style = crate::workspace::dock_style(ui, reserve);
-        let margin = style.tab_bar.inner_margin.left as f32;
-        let spacing = style.tab.spacing;
-        let bar_height = (style.tab_bar.height
-            - style.tab_bar.inner_margin.top as f32
-            - style.tab_bar.inner_margin.bottom as f32)
-            .max(0.0);
-        let bar_top = style.tab_bar.inner_margin.top as f32;
-        let gutter = crate::workspace::SIDEBAR_TAB_GUTTER as f32;
-        let mut any_wants = false;
-
-        for (position, node) in dock.main_surface_mut().iter_mut().enumerate() {
-            let egui_dock::Node::Leaf(leaf) = node else {
-                continue;
-            };
-            if leaf.tab_bar_hidden
-                || leaf.rect.width() <= 0.0
-                || !leaf
-                    .tabs
-                    .iter()
+        controls::paint_tab_arrows(
+            ui,
+            dock,
+            &style,
+            reserve,
+            crate::workspace::SIDEBAR_TAB_GUTTER as f32,
+            |position| egui::Id::unique(("sidebar-tabs", position)),
+            "Scroll sidebar tabs left",
+            "Scroll sidebar tabs right",
+            |tabs| {
+                tabs.iter()
                     .any(|tab| PanelKind::SIDEBAR_PANELS.contains(tab))
-            {
-                continue;
-            }
-
-            let content_width = sidebar_content_width(ui, &leaf.tabs, spacing);
-            let full_width = (leaf.rect.width() - 12.0).max(0.0);
-            let usable = leaf.rect.width() - 2.0 * gutter;
-            let wants = content_width > full_width + 0.5 && usable > 40.0;
-            any_wants |= wants;
-            if content_width <= full_width + 0.5 {
-                leaf.scroll = 0.0;
-                continue;
-            }
-            if !reserve || !wants {
-                continue;
-            }
-
-            let (inner, left_rect, right_rect) = controls::tab_arrow_rects(
-                leaf.rect,
-                margin,
-                controls::TAB_SCROLL_ARROW_WIDTH,
-                leaf.rect.min.y + bar_top,
-                bar_height,
-            );
-            let available = inner.width().max(1.0);
-            let overflow = (content_width - available).max(0.0);
-            leaf.scroll = leaf.scroll.clamp(-overflow, 0.0);
-
-            let arrow = controls::TAB_SCROLL_ARROW_WIDTH;
-            let step = (available * 0.8).max(arrow);
-            let id = egui::Id::unique(("sidebar-tabs", position));
-            if controls::tab_scroll_arrow(
-                ui,
-                id.with("left"),
-                left_rect,
-                Icon::ChevronLeft,
-                "Scroll sidebar tabs left",
-                leaf.scroll < -0.5,
-            )
-            .clicked()
-            {
-                leaf.scroll = (leaf.scroll + step).min(0.0);
-            }
-            if controls::tab_scroll_arrow(
-                ui,
-                id.with("right"),
-                right_rect,
-                Icon::ChevronRight,
-                "Scroll sidebar tabs right",
-                leaf.scroll > -overflow + 0.5,
-            )
-            .clicked()
-            {
-                leaf.scroll = (leaf.scroll - step).max(-overflow);
-            }
-        }
-        if reserve != any_wants {
-            ui.ctx().request_repaint();
-        }
+            },
+            sidebar_content_width,
+        );
     }
 
     pub(in crate::app) fn repo_tab_arrows(
@@ -232,78 +168,17 @@ impl CentolaApp {
         reserve: bool,
     ) {
         let style = repo_dock_style(ui, reserve);
-        let margin = style.tab_bar.inner_margin.left as f32;
-        let spacing = style.tab.spacing;
-        let bar_height = (style.tab_bar.height
-            - style.tab_bar.inner_margin.top as f32
-            - style.tab_bar.inner_margin.bottom as f32)
-            .max(0.0);
-        let bar_top = style.tab_bar.inner_margin.top as f32;
-        let gutter = crate::workspace::SIDEBAR_TAB_GUTTER as f32;
-        let mut any_wants = false;
-
-        for (position, node) in dock.main_surface_mut().iter_mut().enumerate() {
-            let egui_dock::Node::Leaf(leaf) = node else {
-                continue;
-            };
-            if leaf.tab_bar_hidden || leaf.rect.width() <= 0.0 {
-                continue;
-            }
-
-            let content_width = repo_content_width(ui, workspace, &leaf.tabs, spacing);
-            let full_width = (leaf.rect.width() - 12.0).max(0.0);
-            let usable = leaf.rect.width() - 2.0 * gutter;
-            let wants = content_width > full_width + 0.5 && usable > 40.0;
-            any_wants |= wants;
-            if content_width <= full_width + 0.5 {
-                leaf.scroll = 0.0;
-                continue;
-            }
-            if !reserve || !wants {
-                continue;
-            }
-
-            let (inner, left_rect, right_rect) = controls::tab_arrow_rects(
-                leaf.rect,
-                margin,
-                controls::TAB_SCROLL_ARROW_WIDTH,
-                leaf.rect.min.y + bar_top,
-                bar_height,
-            );
-            let available = inner.width().max(1.0);
-            let overflow = (content_width - available).max(0.0);
-            leaf.scroll = leaf.scroll.clamp(-overflow, 0.0);
-
-            let arrow = controls::TAB_SCROLL_ARROW_WIDTH;
-            let step = (available * 0.8).max(arrow);
-            let id = egui::Id::unique(("repo-tabs", position));
-            if controls::tab_scroll_arrow(
-                ui,
-                id.with("left"),
-                left_rect,
-                Icon::ChevronLeft,
-                "Scroll repo tabs left",
-                leaf.scroll < -0.5,
-            )
-            .clicked()
-            {
-                leaf.scroll = (leaf.scroll + step).min(0.0);
-            }
-            if controls::tab_scroll_arrow(
-                ui,
-                id.with("right"),
-                right_rect,
-                Icon::ChevronRight,
-                "Scroll repo tabs right",
-                leaf.scroll > -overflow + 0.5,
-            )
-            .clicked()
-            {
-                leaf.scroll = (leaf.scroll - step).max(-overflow);
-            }
-        }
-        if reserve != any_wants {
-            ui.ctx().request_repaint();
-        }
+        controls::paint_tab_arrows(
+            ui,
+            dock,
+            &style,
+            reserve,
+            crate::workspace::SIDEBAR_TAB_GUTTER as f32,
+            |position| egui::Id::unique(("repo-tabs", position)),
+            "Scroll repo tabs left",
+            "Scroll repo tabs right",
+            |_| true,
+            |ui, tabs, spacing| repo_content_width(ui, workspace, tabs, spacing),
+        );
     }
 }

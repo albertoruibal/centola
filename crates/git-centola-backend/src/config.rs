@@ -470,25 +470,23 @@ impl Settings {
     }
 
     pub fn provider_api_key(&self, provider: &StoredProvider) -> String {
-        std::env::var("CENTOLA_AI_API_KEY")
-            .ok()
-            .filter(|value| !value.trim().is_empty())
-            .unwrap_or_else(|| provider.api_key.clone())
+        env_override("CENTOLA_AI_API_KEY", &provider.api_key)
     }
 
     pub fn gitlab_token(&self) -> String {
-        std::env::var("CENTOLA_GITLAB_TOKEN")
-            .ok()
-            .filter(|value| !value.trim().is_empty())
-            .unwrap_or_else(|| self.gitlab.token.clone())
+        env_override("CENTOLA_GITLAB_TOKEN", &self.gitlab.token)
     }
 
     pub fn github_token(&self) -> String {
-        std::env::var("CENTOLA_GITHUB_TOKEN")
-            .ok()
-            .filter(|value| !value.trim().is_empty())
-            .unwrap_or_else(|| self.github.token.clone())
+        env_override("CENTOLA_GITHUB_TOKEN", &self.github.token)
     }
+}
+
+fn env_override(key: &str, stored: &str) -> String {
+    std::env::var(key)
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| stored.to_owned())
 }
 
 fn int_with_min(value: Option<u32>, fallback: u32, min: u32) -> u32 {

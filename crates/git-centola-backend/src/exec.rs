@@ -1,3 +1,4 @@
+use crate::LockExt;
 use std::path::Path;
 use std::process::{ExitStatus, Stdio};
 use std::sync::{Arc, Mutex};
@@ -176,9 +177,7 @@ where
             match reader.read(&mut chunk).await {
                 Ok(0) | Err(_) => break,
                 Ok(read) => {
-                    let mut guard = sink
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    let mut guard = sink.lock_or_recover();
                     if guard.len() < MAX_CAPTURE_BYTES {
                         guard.extend_from_slice(&chunk[..read]);
                     }
@@ -190,11 +189,7 @@ where
 }
 
 fn take_buffer(buffer: &Arc<Mutex<Vec<u8>>>) -> Vec<u8> {
-    std::mem::take(
-        &mut *buffer
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner),
-    )
+    std::mem::take(&mut *buffer.lock_or_recover())
 }
 
 #[cfg(unix)]

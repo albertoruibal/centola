@@ -1,3 +1,4 @@
+use crate::LockExt;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -27,10 +28,7 @@ pub struct ActivityGuard {
 
 impl ActivityTracker {
     pub fn begin(&self, command: impl Into<String>, user_initiated: bool) -> ActivityGuard {
-        let mut inner = self
-            .inner
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut inner = self.inner.lock_or_recover();
         inner.next_id += 1;
         let id = inner.next_id;
         let entry = ActivityEntry {
@@ -52,10 +50,7 @@ impl ActivityTracker {
     }
 
     pub fn snapshot(&self) -> ActivitySnapshot {
-        let inner = self
-            .inner
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let inner = self.inner.lock_or_recover();
         // Background reads should not bury the last user action, so prefer a
         // user-initiated command and fall back to any finished command.
         let last = inner
@@ -71,10 +66,7 @@ impl ActivityTracker {
     }
 
     fn finish(&self, id: u64, success: bool) {
-        let mut inner = self
-            .inner
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut inner = self.inner.lock_or_recover();
         let Some(mut entry) = inner.running.remove(&id) else {
             return;
         };

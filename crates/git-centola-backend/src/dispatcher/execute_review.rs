@@ -2,6 +2,7 @@ use super::*;
 
 use git_centola_types::SandboxBackend;
 
+use crate::StoredProvider;
 use crate::agent::reviewer::ReviewSandboxConfig;
 use crate::agent::sandbox::{SandboxRuntime, resolve_runtime};
 
@@ -91,16 +92,7 @@ impl Backend {
                 rule,
             } => {
                 let info = self.registry.get(repo)?.clone();
-                let provider = self
-                    .settings
-                    .resolve_provider(provider_id.as_deref())
-                    .cloned()
-                    .ok_or_else(|| {
-                        BackendError::InvalidInput(
-                            "No AI provider configured — add one in Settings".to_owned(),
-                        )
-                    })?;
-                let api_key = self.settings.provider_api_key(&provider);
+                let (provider, api_key) = self.resolve_ai_provider(provider_id.as_deref())?;
                 let rule = resolve_review_rule(rule, &self.settings.review);
                 if changes.commit.is_none() && changes.compare.is_none() {
                     // Match the request-review route: make the head commit available
@@ -130,16 +122,7 @@ impl Backend {
                 rule,
             } => {
                 let info = self.registry.get(repo)?.clone();
-                let provider = self
-                    .settings
-                    .resolve_provider(provider_id.as_deref())
-                    .cloned()
-                    .ok_or_else(|| {
-                        BackendError::InvalidInput(
-                            "No AI provider configured — add one in Settings".to_owned(),
-                        )
-                    })?;
-                let api_key = self.settings.provider_api_key(&provider);
+                let (provider, api_key) = self.resolve_ai_provider(provider_id.as_deref())?;
                 let (forge, _) = self.forge_target(&info.path, None, cancel).await?;
                 let changes = crate::agent::reviewer::target::review_changes_for_commit(
                     &info.path, &hash, forge, cancel,
@@ -170,16 +153,7 @@ impl Backend {
                 rule,
             } => {
                 let info = self.registry.get(repo)?.clone();
-                let provider = self
-                    .settings
-                    .resolve_provider(provider_id.as_deref())
-                    .cloned()
-                    .ok_or_else(|| {
-                        BackendError::InvalidInput(
-                            "No AI provider configured — add one in Settings".to_owned(),
-                        )
-                    })?;
-                let api_key = self.settings.provider_api_key(&provider);
+                let (provider, api_key) = self.resolve_ai_provider(provider_id.as_deref())?;
                 let (forge, _) = self.forge_target(&info.path, None, cancel).await?;
                 let changes = crate::agent::reviewer::target::review_changes_for_compare(
                     &info.path, &base, &head, false, forge, cancel,
@@ -213,16 +187,7 @@ impl Backend {
                 test_command,
             } => {
                 let info = self.registry.get(repo)?.clone();
-                let provider = self
-                    .settings
-                    .resolve_provider(provider_id.as_deref())
-                    .cloned()
-                    .ok_or_else(|| {
-                        BackendError::InvalidInput(
-                            "No AI provider configured — add one in Settings".to_owned(),
-                        )
-                    })?;
-                let api_key = self.settings.provider_api_key(&provider);
+                let (provider, api_key) = self.resolve_ai_provider(provider_id.as_deref())?;
                 let runtime = resolve_runtime(self.settings.agent.sandbox_backend).await;
                 self.next_agent_id = self.next_agent_id.wrapping_add(1);
                 let config = AgentRunConfig {
@@ -282,9 +247,7 @@ impl Backend {
             }
             Command::ReviewStatus { repo, job_id } => {
                 let info = self.registry.get(repo)?.clone();
-                if self.reviews.repo_of(&job_id).as_deref() != Some(info.path.as_path()) {
-                    return Err(BackendError::InvalidInput("Unknown review job".to_owned()));
-                }
+                self.ensure_review_job(&info.path, &job_id)?;
                 let job = self
                     .reviews
                     .status(&job_id)
@@ -297,9 +260,7 @@ impl Backend {
                 index,
             } => {
                 let info = self.registry.get(repo)?.clone();
-                if self.reviews.repo_of(&job_id).as_deref() != Some(info.path.as_path()) {
-                    return Err(BackendError::InvalidInput("Unknown review job".to_owned()));
-                }
+                self.ensure_review_job(&info.path, &job_id)?;
                 let prompt = self
                     .reviews
                     .log(&job_id, index as usize)
@@ -308,9 +269,7 @@ impl Backend {
             }
             Command::ExportReviewLog { repo, job_id, path } => {
                 let info = self.registry.get(repo)?.clone();
-                if self.reviews.repo_of(&job_id).as_deref() != Some(info.path.as_path()) {
-                    return Err(BackendError::InvalidInput("Unknown review job".to_owned()));
-                }
+                self.ensure_review_job(&info.path, &job_id)?;
                 let job = self
                     .reviews
                     .export(&job_id)
@@ -324,9 +283,7 @@ impl Backend {
             }
             Command::PauseReview { repo, job_id } => {
                 let info = self.registry.get(repo)?.clone();
-                if self.reviews.repo_of(&job_id).as_deref() != Some(info.path.as_path()) {
-                    return Err(BackendError::InvalidInput("Unknown review job".to_owned()));
-                }
+                self.ensure_review_job(&info.path, &job_id)?;
                 Ok(CommandResult::ReviewPaused {
                     paused: self.reviews.pause(&job_id),
                 })
@@ -334,16 +291,7 @@ impl Backend {
             Command::ResumeReview { repo, job_id } => {
                 let info = self.registry.get(repo)?.clone();
                 let saved = self.reviews.provider_id(&job_id).flatten();
-                let provider = self
-                    .settings
-                    .resolve_provider(saved.as_deref())
-                    .cloned()
-                    .ok_or_else(|| {
-                        BackendError::InvalidInput(
-                            "No AI provider configured — add one in Settings".to_owned(),
-                        )
-                    })?;
-                let api_key = self.settings.provider_api_key(&provider);
+                let (provider, api_key) = self.resolve_ai_provider(saved.as_deref())?;
                 self.reviews
                     .set_comment_prefix(&job_id, &self.settings.review.comment_prefix);
                 let sandbox =
@@ -361,16 +309,7 @@ impl Backend {
             } => {
                 let info = self.registry.get(repo)?.clone();
                 let saved = self.reviews.provider_id(&job_id).flatten();
-                let provider = self
-                    .settings
-                    .resolve_provider(saved.as_deref())
-                    .cloned()
-                    .ok_or_else(|| {
-                        BackendError::InvalidInput(
-                            "No AI provider configured — add one in Settings".to_owned(),
-                        )
-                    })?;
-                let api_key = self.settings.provider_api_key(&provider);
+                let (provider, api_key) = self.resolve_ai_provider(saved.as_deref())?;
                 self.reviews
                     .set_comment_prefix(&job_id, &self.settings.review.comment_prefix);
                 let sandbox =
@@ -390,18 +329,14 @@ impl Backend {
             }
             Command::CancelReview { repo, job_id } => {
                 let info = self.registry.get(repo)?.clone();
-                if self.reviews.repo_of(&job_id).as_deref() != Some(info.path.as_path()) {
-                    return Err(BackendError::InvalidInput("Unknown review job".to_owned()));
-                }
+                self.ensure_review_job(&info.path, &job_id)?;
                 Ok(CommandResult::ReviewCancelled {
                     cancelled: self.reviews.cancel(&job_id),
                 })
             }
             Command::AgentStatus { repo, job_id } => {
                 let info = self.registry.get(repo)?.clone();
-                if self.agents.repo_of(&job_id).as_deref() != Some(info.path.as_path()) {
-                    return Err(BackendError::InvalidInput("Unknown agent job".to_owned()));
-                }
+                self.ensure_agent_job(&info.path, &job_id)?;
                 let job = self
                     .agents
                     .status(&job_id)
@@ -414,9 +349,7 @@ impl Backend {
                 index,
             } => {
                 let info = self.registry.get(repo)?.clone();
-                if self.agents.repo_of(&job_id).as_deref() != Some(info.path.as_path()) {
-                    return Err(BackendError::InvalidInput("Unknown agent job".to_owned()));
-                }
+                self.ensure_agent_job(&info.path, &job_id)?;
                 let prompt = self
                     .agents
                     .log(&job_id, index as usize)
@@ -425,17 +358,13 @@ impl Backend {
             }
             Command::AgentDiff { repo, job_id } => {
                 let info = self.registry.get(repo)?.clone();
-                if self.agents.repo_of(&job_id).as_deref() != Some(info.path.as_path()) {
-                    return Err(BackendError::InvalidInput("Unknown agent job".to_owned()));
-                }
+                self.ensure_agent_job(&info.path, &job_id)?;
                 let patch = self.agents.diff(&job_id).await?;
                 Ok(CommandResult::AgentDiff { patch })
             }
             Command::AgentHistory { repo, job_id } => {
                 let info = self.registry.get(repo)?.clone();
-                if self.agents.repo_of(&job_id).as_deref() != Some(info.path.as_path()) {
-                    return Err(BackendError::InvalidInput("Unknown agent job".to_owned()));
-                }
+                self.ensure_agent_job(&info.path, &job_id)?;
                 Ok(CommandResult::AgentHistory {
                     job_id: job_id.clone(),
                     turns: self.agents.history(&job_id),
@@ -448,20 +377,9 @@ impl Backend {
                 mode,
             } => {
                 let info = self.registry.get(repo)?.clone();
-                if self.agents.repo_of(&job_id).as_deref() != Some(info.path.as_path()) {
-                    return Err(BackendError::InvalidInput("Unknown agent job".to_owned()));
-                }
+                self.ensure_agent_job(&info.path, &job_id)?;
                 let saved = self.agents.provider_id(&job_id);
-                let provider = self
-                    .settings
-                    .resolve_provider(saved.as_deref())
-                    .cloned()
-                    .ok_or_else(|| {
-                        BackendError::InvalidInput(
-                            "The agent's provider was deleted — start a new run".to_owned(),
-                        )
-                    })?;
-                let api_key = self.settings.provider_api_key(&provider);
+                let (provider, api_key) = self.resolve_agent_provider(saved.as_deref())?;
                 let job = self
                     .agents
                     .send_prompt(&job_id, prompt, mode, provider, api_key)
@@ -470,29 +388,16 @@ impl Backend {
             }
             Command::PauseAgent { repo, job_id } => {
                 let info = self.registry.get(repo)?.clone();
-                if self.agents.repo_of(&job_id).as_deref() != Some(info.path.as_path()) {
-                    return Err(BackendError::InvalidInput("Unknown agent job".to_owned()));
-                }
+                self.ensure_agent_job(&info.path, &job_id)?;
                 Ok(CommandResult::AgentPaused {
                     paused: self.agents.pause(&job_id),
                 })
             }
             Command::ResumeAgent { repo, job_id } => {
                 let info = self.registry.get(repo)?.clone();
-                if self.agents.repo_of(&job_id).as_deref() != Some(info.path.as_path()) {
-                    return Err(BackendError::InvalidInput("Unknown agent job".to_owned()));
-                }
+                self.ensure_agent_job(&info.path, &job_id)?;
                 let saved = self.agents.provider_id(&job_id);
-                let provider = self
-                    .settings
-                    .resolve_provider(saved.as_deref())
-                    .cloned()
-                    .ok_or_else(|| {
-                        BackendError::InvalidInput(
-                            "The agent's provider was deleted — start a new run".to_owned(),
-                        )
-                    })?;
-                let api_key = self.settings.provider_api_key(&provider);
+                let (provider, api_key) = self.resolve_agent_provider(saved.as_deref())?;
                 let job = self.agents.resume(&job_id, provider, api_key).await?;
                 Ok(CommandResult::AgentResumed { job })
             }
@@ -503,9 +408,7 @@ impl Backend {
                 answer,
             } => {
                 let info = self.registry.get(repo)?.clone();
-                if self.agents.repo_of(&job_id).as_deref() != Some(info.path.as_path()) {
-                    return Err(BackendError::InvalidInput("Unknown agent job".to_owned()));
-                }
+                self.ensure_agent_job(&info.path, &job_id)?;
                 match self.agents.pending_question(&job_id) {
                     Some(question) if question.id == question_id => {}
                     Some(_) => {
@@ -525,26 +428,20 @@ impl Backend {
             }
             Command::CancelAgent { repo, job_id } => {
                 let info = self.registry.get(repo)?.clone();
-                if self.agents.repo_of(&job_id).as_deref() != Some(info.path.as_path()) {
-                    return Err(BackendError::InvalidInput("Unknown agent job".to_owned()));
-                }
+                self.ensure_agent_job(&info.path, &job_id)?;
                 Ok(CommandResult::AgentCancelled {
                     cancelled: self.agents.cancel(&job_id),
                 })
             }
             Command::DiscardAgent { repo, job_id } => {
                 let info = self.registry.get(repo)?.clone();
-                if self.agents.repo_of(&job_id).as_deref() != Some(info.path.as_path()) {
-                    return Err(BackendError::InvalidInput("Unknown agent job".to_owned()));
-                }
+                self.ensure_agent_job(&info.path, &job_id)?;
                 self.agents.discard(&job_id).await?;
                 Ok(CommandResult::AgentDiscarded { discarded: true })
             }
             Command::MergeAgentResult { repo, job_id } => {
                 let info = self.registry.get(repo)?.clone();
-                if self.agents.repo_of(&job_id).as_deref() != Some(info.path.as_path()) {
-                    return Err(BackendError::InvalidInput("Unknown agent job".to_owned()));
-                }
+                self.ensure_agent_job(&info.path, &job_id)?;
                 let branch = self
                     .agents
                     .branch(&job_id)
@@ -696,6 +593,53 @@ impl Backend {
             }
             _ => unreachable!("command routed to execute_review"),
         }
+    }
+    fn resolve_ai_provider(
+        &self,
+        provider_id: Option<&str>,
+    ) -> Result<(StoredProvider, String), BackendError> {
+        let provider = self
+            .settings
+            .resolve_provider(provider_id)
+            .cloned()
+            .ok_or_else(|| {
+                BackendError::InvalidInput(
+                    "No AI provider configured — add one in Settings".to_owned(),
+                )
+            })?;
+        let api_key = self.settings.provider_api_key(&provider);
+        Ok((provider, api_key))
+    }
+
+    fn resolve_agent_provider(
+        &self,
+        provider_id: Option<&str>,
+    ) -> Result<(StoredProvider, String), BackendError> {
+        let provider = self
+            .settings
+            .resolve_provider(provider_id)
+            .cloned()
+            .ok_or_else(|| {
+                BackendError::InvalidInput(
+                    "The agent's provider was deleted — start a new run".to_owned(),
+                )
+            })?;
+        let api_key = self.settings.provider_api_key(&provider);
+        Ok((provider, api_key))
+    }
+
+    fn ensure_review_job(&self, repo_path: &Path, job_id: &str) -> Result<(), BackendError> {
+        if self.reviews.repo_of(job_id).as_deref() != Some(repo_path) {
+            return Err(BackendError::InvalidInput("Unknown review job".to_owned()));
+        }
+        Ok(())
+    }
+
+    fn ensure_agent_job(&self, repo_path: &Path, job_id: &str) -> Result<(), BackendError> {
+        if self.agents.repo_of(job_id).as_deref() != Some(repo_path) {
+            return Err(BackendError::InvalidInput("Unknown agent job".to_owned()));
+        }
+        Ok(())
     }
 }
 

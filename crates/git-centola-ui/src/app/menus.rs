@@ -191,11 +191,11 @@ impl CentolaApp {
             ui.close();
         }
         if ui.button("Move…").clicked() {
-            self.dialogs.worktree_input.start(
-                WorktreeInputIntent::Move { path: path.clone() },
+            self.dialogs.prompt.start(
                 "Move worktree",
                 "New path",
                 path.display().to_string(),
+                PromptIntent::MoveWorktree { path: path.clone() },
             );
             ui.close();
         }

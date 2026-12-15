@@ -1,4 +1,5 @@
 use super::*;
+use crate::LockExt;
 
 pub(super) fn chat_error(error: ChatError) -> BackendError {
     match error {
@@ -87,19 +88,13 @@ pub(super) fn record_prompt(
         nudges,
         segments: Vec::new(),
     };
-    let mut record = handle
-        .record
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut record = handle.record.lock_or_recover();
     record.job.prompts.push(entry);
     record.job.prompts.len() - 1
 }
 
 pub(super) fn remove_prompt(handle: &JobHandle, index: usize) {
-    let mut record = handle
-        .record
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut record = handle.record.lock_or_recover();
     if index < record.job.prompts.len() {
         record.job.prompts.remove(index);
     }
@@ -140,10 +135,7 @@ pub(super) fn record_usage(
             true,
         ),
     };
-    let mut record = handle
-        .record
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut record = handle.record.lock_or_recover();
     if let Some(entry) = record.job.prompts.get_mut(index) {
         entry.duration_ms = duration;
         entry.prompt_tokens = Some(prompt_tokens);
@@ -184,10 +176,7 @@ pub(super) fn adapt_context_budget(
     attempt: usize,
 ) {
     let estimate = messages_tokens(messages).max(1) as f64;
-    let mut record = handle
-        .record
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut record = handle.record.lock_or_recover();
     if let Some(prompt_tokens) = details.prompt_tokens
         && prompt_tokens > 0
     {

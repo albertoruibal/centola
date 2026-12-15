@@ -24,7 +24,6 @@ use crate::agent::{
 use crate::dates;
 use crate::dialogs::{
     AgentPromptIntent, ConfirmIntent, DialogAction, Dialogs, NameMode, PromptIntent,
-    WorktreeInputIntent,
 };
 use crate::host;
 use crate::icons::{self, Icon};

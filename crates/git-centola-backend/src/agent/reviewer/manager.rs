@@ -1,3 +1,4 @@
+use crate::LockExt;
 use std::fs;
 
 use super::*;
@@ -34,19 +35,12 @@ impl ReviewManager {
     }
 
     fn live(&self, id: &str) -> Option<Arc<JobHandle>> {
-        self.jobs
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .get(id)
-            .cloned()
+        self.jobs.lock_or_recover().get(id).cloned()
     }
 
     fn insert(&self, handle: Arc<JobHandle>) {
         let id = handle.snapshot().id;
-        let mut jobs = self
-            .jobs
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut jobs = self.jobs.lock_or_recover();
         jobs.insert(id, handle);
         if jobs.len() > MAX_LIVE_JOBS {
             let removable = jobs.iter().find_map(|(key, value)| {
@@ -72,8 +66,7 @@ impl ReviewManager {
         }
         let summary = public_session(&session);
         self.summaries
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .lock_or_recover()
             .insert(id.to_owned(), (session.repo_path.clone(), summary));
         let handle = Arc::new(JobHandle::new(
             session,
@@ -186,10 +179,7 @@ impl ReviewManager {
         }
         handle.bump_generation();
         {
-            let mut record = handle
-                .record
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut record = handle.record.lock_or_recover();
             record.job.state = ReviewJobState::Paused;
         }
         handle.stop(false);
@@ -206,10 +196,7 @@ impl ReviewManager {
         }
         handle.bump_generation();
         {
-            let mut record = handle
-                .record
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut record = handle.record.lock_or_recover();
             record.job.state = ReviewJobState::Cancelled;
             record.checkpoint = None;
         }
@@ -225,10 +212,7 @@ impl ReviewManager {
             return false;
         };
         let changed = {
-            let mut record = handle
-                .record
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut record = handle.record.lock_or_recover();
             if record.rule.comment_prefix == prefix {
                 false
             } else {
@@ -245,13 +229,7 @@ impl ReviewManager {
     /// Refresh the comment prefix for every live review so comments generated
     /// after Settings is saved use the new value.
     pub fn set_live_comment_prefix(&self, prefix: &str) -> usize {
-        let ids: Vec<String> = self
-            .jobs
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .keys()
-            .cloned()
-            .collect();
+        let ids: Vec<String> = self.jobs.lock_or_recover().keys().cloned().collect();
         ids.iter()
             .filter(|id| self.set_comment_prefix(id, prefix))
             .count()
@@ -308,10 +286,7 @@ impl ReviewManager {
         handle.cancelled.store(false, Ordering::SeqCst);
         handle.replace_token();
         {
-            let mut record = handle
-                .record
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut record = handle.record.lock_or_recover();
             record.job.state = ReviewJobState::Running;
             record.job.error = None;
             record.job.stalled_batch = None;
@@ -389,10 +364,7 @@ impl ReviewManager {
         let batch = prompt.batch_index as usize;
         let step = prompt.step as usize;
         {
-            let mut record = handle
-                .record
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut record = handle.record.lock_or_recover();
             record
                 .job
                 .prompts
@@ -439,12 +411,7 @@ impl ReviewManager {
                 let Some(id) = name.strip_suffix(".json") else {
                     continue;
                 };
-                let cached = self
-                    .summaries
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .get(id)
-                    .cloned();
+                let cached = self.summaries.lock_or_recover().get(id).cloned();
                 if let Some((cached_repo, session)) = cached {
                     if cached_repo == repo_path {
                         sessions.push(session);
@@ -458,13 +425,10 @@ impl ReviewManager {
                     continue;
                 };
                 let summary = public_session(&stored_session);
-                self.summaries
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .insert(
-                        id.to_owned(),
-                        (stored_session.repo_path.clone(), summary.clone()),
-                    );
+                self.summaries.lock_or_recover().insert(
+                    id.to_owned(),
+                    (stored_session.repo_path.clone(), summary.clone()),
+                );
                 if stored_session.repo_path == repo_path {
                     sessions.push(summary);
                 }
@@ -473,8 +437,7 @@ impl ReviewManager {
         let known: HashSet<String> = sessions.iter().map(|session| session.id.clone()).collect();
         let live: Vec<ReviewSession> = self
             .jobs
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .lock_or_recover()
             .values()
             .filter_map(|handle| {
                 let (repo, session) = handle.summary();
@@ -520,10 +483,7 @@ impl ReviewManager {
             return false;
         };
         {
-            let mut record = handle
-                .record
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut record = handle.record.lock_or_recover();
             if record.repo_path != repo_path {
                 return false;
             }
@@ -550,14 +510,8 @@ impl ReviewManager {
             }
             let deleted = crate::agent::sessions::delete(&self.sessions_dir, id);
             if deleted {
-                self.jobs
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .remove(id);
-                self.summaries
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .remove(id);
+                self.jobs.lock_or_recover().remove(id);
+                self.summaries.lock_or_recover().remove(id);
                 if let Some(worktree) = session.worktree {
                     let _ = worktree.discard().await;
                 }
@@ -574,10 +528,7 @@ impl ReviewManager {
             session.repo_path == repo_path && crate::agent::sessions::delete(&self.sessions_dir, id)
         });
         if deleted {
-            self.summaries
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .remove(id);
+            self.summaries.lock_or_recover().remove(id);
             if let Some(worktree) = worktree {
                 let _ = worktree.discard().await;
             }
@@ -593,21 +544,13 @@ impl ReviewManager {
     }
 
     pub fn shutdown(&self) {
-        for handle in self
-            .jobs
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .values()
-        {
+        for handle in self.jobs.lock_or_recover().values() {
             handle.token().cancel();
         }
     }
 
     fn lean_job(&self, handle: &Arc<JobHandle>) -> ReviewJob {
-        let record = handle
-            .record
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let record = handle.record.lock_or_recover();
         lean_job_ref(&record.job)
     }
 
@@ -615,11 +558,7 @@ impl ReviewManager {
         for index in 1.. {
             let id = format!("rev{:x}{:x}", now_ms(), index);
             if read(&self.sessions_dir, &id).is_none()
-                && !self
-                    .jobs
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .contains_key(&id)
+                && !self.jobs.lock_or_recover().contains_key(&id)
             {
                 return id;
             }

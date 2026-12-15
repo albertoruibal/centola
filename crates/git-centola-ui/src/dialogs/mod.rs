@@ -21,7 +21,6 @@ pub mod stash;
 pub mod submodule_log;
 pub mod sync;
 pub mod worktree;
-pub mod worktree_input;
 
 use std::path::PathBuf;
 
@@ -52,7 +51,6 @@ pub use stash::StashDialog;
 pub use submodule_log::SubmoduleLogDialog;
 pub use sync::SyncDialog;
 pub use worktree::WorktreeDialog;
-pub use worktree_input::{WorktreeInputDialog, WorktreeInputIntent};
 
 /// A user intent produced by a dialog. The app turns each into typed commands.
 #[derive(Debug, Clone)]
@@ -578,7 +576,6 @@ pub struct Dialogs {
     pub reset: ResetDialog,
     pub stash: StashDialog,
     pub worktree: WorktreeDialog,
-    pub worktree_input: WorktreeInputDialog,
     pub name: NameDialog,
     pub cherry_pick: CherryPickDialog,
     pub sync: SyncDialog,
@@ -607,7 +604,6 @@ impl Dialogs {
             || self.reset.open
             || self.stash.open
             || self.worktree.open
-            || self.worktree_input.open
             || self.name.open
             || self.cherry_pick.open
             || self.sync.open
@@ -707,7 +703,6 @@ impl Dialogs {
         actions.extend(self.reset.show(ctx));
         actions.extend(self.stash.show(ctx));
         actions.extend(self.worktree.show(ctx));
-        actions.extend(self.worktree_input.show(ctx));
         actions.extend(self.name.show(ctx));
         actions.extend(self.cherry_pick.show(ctx));
         actions.extend(self.sync.show(ctx));

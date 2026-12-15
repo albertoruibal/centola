@@ -1,3 +1,4 @@
+use crate::LockExt;
 use std::process::Command as ProcessCommand;
 use std::sync::atomic::AtomicUsize;
 use std::time::Duration;
@@ -174,10 +175,7 @@ async fn spawn_scripted_http_server(
             let read = socket.read(&mut buffer).await.unwrap_or(0);
             let request = String::from_utf8_lossy(&buffer[..read]).into_owned();
             if let Some((_, body)) = request.split_once("\r\n\r\n") {
-                captured
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .push(body.to_owned());
+                captured.lock_or_recover().push(body.to_owned());
             }
             let (status, content_type, body) = responses.get(index).cloned().unwrap_or((
                 200,
@@ -250,10 +248,7 @@ async fn spawn_flaky_stream_server() -> (String, Arc<Mutex<Vec<String>>>) {
                 let request = String::from_utf8_lossy(&buffer[..read]).into_owned();
                 let streaming = request.contains("\"stream\":true");
                 if let Some((_, request_body)) = request.split_once("\r\n\r\n") {
-                    captured
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .push(request_body.to_owned());
+                    captured.lock_or_recover().push(request_body.to_owned());
                 }
                 let (content_type, body, declared_len) = if streaming {
                     let full = sse_comments_and_finish();
@@ -318,9 +313,7 @@ async fn retries_when_the_stream_is_cut_off() {
 
     assert_eq!(done.state, ReviewJobState::Done, "{:?}", done.error);
     assert_eq!(done.comments.len(), 1);
-    let requests = requests
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let requests = requests.lock_or_recover();
     assert_eq!(
         requests.len(),
         2,
@@ -529,9 +522,7 @@ async fn finishes_after_a_wrapup_nudge_when_findings_are_in() {
     assert!(!done.comments.is_empty());
     // The wrap-up nudge rode in the last request before the scripted
     // server's default finish reply.
-    let requests = requests
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let requests = requests.lock_or_recover();
     assert!(
         requests
             .last()
@@ -1490,9 +1481,7 @@ async fn retries_after_context_overflow_and_shrinks_the_prompt() {
     let done = wait_done(&manager, &job.id).await;
     assert_eq!(done.state, ReviewJobState::Done, "{:?}", done.error);
 
-    let bodies = bodies
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let bodies = bodies.lock_or_recover();
     assert!(bodies.len() >= 2, "expected an overflow retry");
     let first = messages_from_prompt(&bodies[0]).expect("first request");
     let second = messages_from_prompt(&bodies[1]).expect("second request");

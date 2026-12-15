@@ -1,4 +1,5 @@
 use super::*;
+use crate::LockExt;
 
 use git_centola_types::{SessionKind, SessionState, SessionSummary};
 
@@ -128,8 +129,7 @@ impl AgentManager {
                 handle.persist();
             }
             self.handles
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .lock_or_recover()
                 .insert(config.job_id.clone(), Arc::new(handle));
         }
         Ok(())
@@ -150,33 +150,12 @@ impl AgentManager {
         .await?;
         // Freeze the resolved base commit, not a moving ref.
         config.base_ref = workspace.base_ref.clone();
-        let sandbox = if config.use_docker {
-            let image = match build_image(config.runtime, &config.dockerfile).await {
-                Ok(image) => image,
-                Err(error) => {
-                    let _ = workspace.clone().discard().await;
-                    return Err(error);
-                }
-            };
-            match Sandbox::start(
-                config.runtime,
-                &config.job_id,
-                &workspace.root,
-                &config.worktree_git_dir(),
-                &image,
-                config.mount_git,
-                config.network_allowed,
-            )
-            .await
-            {
-                Ok(sandbox) => Some(sandbox),
-                Err(error) => {
-                    let _ = workspace.clone().discard().await;
-                    return Err(error);
-                }
+        let sandbox = match start_agent_sandbox(&config, &workspace).await {
+            Ok(sandbox) => sandbox,
+            Err(error) => {
+                let _ = workspace.clone().discard().await;
+                return Err(error);
             }
-        } else {
-            None
         };
         let job = AgentJob {
             id: config.job_id.clone(),
@@ -204,8 +183,7 @@ impl AgentManager {
         handle.append_user_turn(handle.config().task, 0);
         handle.persist();
         self.handles
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .lock_or_recover()
             .insert(job.id.clone(), handle.clone());
         spawn_agent(handle, provider, api_key, sandbox, None);
         Ok(job)
@@ -219,8 +197,7 @@ impl AgentManager {
     ) -> Result<AgentJob, BackendError> {
         let handle = self
             .handles
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .lock_or_recover()
             .get(id)
             .cloned()
             .ok_or_else(|| BackendError::InvalidInput(format!("unknown agent job {id}")))?;
@@ -244,23 +221,7 @@ impl AgentManager {
             ));
         }
         let config = handle.config();
-        let sandbox = if config.use_docker {
-            let image = build_image(config.runtime, &config.dockerfile).await?;
-            Some(
-                Sandbox::start(
-                    config.runtime,
-                    &config.job_id,
-                    &handle.workspace().root,
-                    &config.worktree_git_dir(),
-                    &image,
-                    config.mount_git,
-                    config.network_allowed,
-                )
-                .await?,
-            )
-        } else {
-            None
-        };
+        let sandbox = start_agent_sandbox(&config, handle.workspace()).await?;
         handle.reset_for_resume();
         handle.set_state(AgentJobState::Running);
         spawn_agent(handle.clone(), provider, api_key, sandbox, Some(checkpoint));
@@ -315,23 +276,7 @@ impl AgentManager {
                     ));
                 }
                 let config = handle.config();
-                let sandbox = if config.use_docker {
-                    let image = build_image(config.runtime, &config.dockerfile).await?;
-                    Some(
-                        Sandbox::start(
-                            config.runtime,
-                            &config.job_id,
-                            &handle.workspace().root,
-                            &config.worktree_git_dir(),
-                            &image,
-                            config.mount_git,
-                            config.network_allowed,
-                        )
-                        .await?,
-                    )
-                } else {
-                    None
-                };
+                let sandbox = start_agent_sandbox(&config, handle.workspace()).await?;
                 if let Some(mode) = mode {
                     handle.set_mode(mode);
                 }
@@ -407,10 +352,7 @@ impl AgentManager {
                 "pause or cancel the agent before discarding it".to_owned(),
             ));
         }
-        self.handles
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .remove(id);
+        self.handles.lock_or_recover().remove(id);
         let result = handle.workspace().clone().discard().await;
         // The session file is the saved-list entry; remove it with the
         // worktree so a discarded job cannot be restored after a restart.
@@ -419,12 +361,7 @@ impl AgentManager {
     }
 
     pub fn ids(&self) -> Vec<String> {
-        self.handles
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .keys()
-            .cloned()
-            .collect()
+        self.handles.lock_or_recover().keys().cloned().collect()
     }
 
     pub fn repo_of(&self, id: &str) -> Option<PathBuf> {
@@ -451,13 +388,8 @@ impl AgentManager {
     }
 
     pub fn list_for_repo(&self, repo: &std::path::Path) -> Vec<AgentJob> {
-        let handles: Vec<Arc<AgentHandle>> = self
-            .handles
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .values()
-            .cloned()
-            .collect();
+        let handles: Vec<Arc<AgentHandle>> =
+            self.handles.lock_or_recover().values().cloned().collect();
         handles
             .into_iter()
             .filter(|handle| handle.repo == repo)
@@ -467,13 +399,8 @@ impl AgentManager {
 
     /// Build unified saved-session rows for the coding-agent harness.
     pub fn summaries_for_repo(&self, repo: &std::path::Path) -> Vec<SessionSummary> {
-        let handles: Vec<Arc<AgentHandle>> = self
-            .handles
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .values()
-            .cloned()
-            .collect();
+        let handles: Vec<Arc<AgentHandle>> =
+            self.handles.lock_or_recover().values().cloned().collect();
         handles
             .into_iter()
             .filter(|handle| handle.repo == repo)
@@ -498,11 +425,7 @@ impl AgentManager {
     }
 
     pub(super) fn handle(&self, id: &str) -> Option<Arc<AgentHandle>> {
-        self.handles
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .get(id)
-            .cloned()
+        self.handles.lock_or_recover().get(id).cloned()
     }
 }
 
@@ -632,7 +555,29 @@ fn agent_session_state(state: &AgentJobState) -> SessionState {
     }
 }
 
-pub(super) fn spawn_agent(
+pub(super) async fn start_agent_sandbox(
+    config: &AgentRunConfig,
+    workspace: &AgentWorkspace,
+) -> Result<Option<Sandbox>, BackendError> {
+    if !config.use_docker {
+        return Ok(None);
+    }
+    let image = build_image(config.runtime, &config.dockerfile).await?;
+    Ok(Some(
+        Sandbox::start(
+            config.runtime,
+            &config.job_id,
+            &workspace.root,
+            &config.worktree_git_dir(),
+            &image,
+            config.mount_git,
+            config.network_allowed,
+        )
+        .await?,
+    ))
+}
+
+fn spawn_agent(
     handle: Arc<AgentHandle>,
     provider: StoredProvider,
     api_key: String,

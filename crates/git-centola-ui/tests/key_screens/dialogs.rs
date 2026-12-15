@@ -275,20 +275,20 @@ fn prompt_dialog_focuses_its_value() {
 
 #[test]
 fn worktree_input_dialog_focuses_its_value() {
-    let mut dialog = WorktreeInputDialog::default();
+    let mut dialog = PromptDialog::default();
     dialog.start(
-        WorktreeInputIntent::Lock {
-            path: std::path::PathBuf::from("/tmp/worktree"),
-        },
         "Lock worktree",
         "Reason",
         "",
+        PromptIntent::LockWorktree {
+            path: std::path::PathBuf::from("/tmp/worktree"),
+        },
     );
     let mut harness = Harness::builder()
         .with_accessibility_check(false)
         .allow_missing_glyphs()
         .build_ui_state(
-            |ui, dialog: &mut WorktreeInputDialog| {
+            |ui, dialog: &mut PromptDialog| {
                 dialog.show(ui.ctx());
             },
             dialog,

@@ -1,3 +1,4 @@
+use crate::LockExt;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -68,9 +69,7 @@ pub fn write(dir: &Path, session: &StoredSession) -> Result<(), BackendError> {
     let temp_path = file.with_extension(format!("json.tmp.{}.{unique}", std::process::id()));
     let bytes = serde_json::to_vec_pretty(session)?;
     {
-        let _guard = WRITE_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _guard = WRITE_LOCK.lock_or_recover();
         fs::write(&temp_path, bytes)?;
         crate::paths::restrict_permissions(&temp_path, 0o600)?;
         fs::rename(&temp_path, &file)?;

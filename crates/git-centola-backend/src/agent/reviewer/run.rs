@@ -1,4 +1,5 @@
 use super::*;
+use crate::LockExt;
 
 pub(super) async fn run_review(
     handle: Arc<JobHandle>,
@@ -46,10 +47,7 @@ async fn run_review_loop(
             return Ok(());
         }
         let indices = {
-            let mut record = handle
-                .record
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut record = handle.record.lock_or_recover();
             record.job.batch_index = (index + 1) as u32;
             record.job.batch_step = 0;
             record.batches.get(index).cloned().unwrap_or_default()
@@ -66,10 +64,7 @@ async fn run_review_loop(
             return Ok(());
         }
         if !outcome.1 {
-            let mut record = handle
-                .record
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut record = handle.record.lock_or_recover();
             record.job.state = ReviewJobState::Paused;
             record.job.stalled_batch = Some(record.job.batch_index);
             record.job.error = None;
@@ -78,10 +73,7 @@ async fn run_review_loop(
             return Ok(());
         }
         {
-            let mut record = handle
-                .record
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut record = handle.record.lock_or_recover();
             record.checkpoint = None;
         }
         sync_comments(&handle, outcome.0, ReviewCommentStage::Parsed);
@@ -99,10 +91,7 @@ async fn run_review_loop(
         return Ok(());
     }
     {
-        let mut record = handle
-            .record
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut record = handle.record.lock_or_recover();
         record.job.state = ReviewJobState::Done;
         record.checkpoint = None;
     }
@@ -112,37 +101,25 @@ async fn run_review_loop(
 
 pub(super) fn prepare_batch_checkpoint(handle: &JobHandle, index: usize) -> bool {
     let current = {
-        let record = handle
-            .record
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let record = handle.record.lock_or_recover();
         record.checkpoint.clone()
     };
     if current.as_ref().is_some_and(|cp| cp.batch_index == index) {
         return false;
     }
     let finished = {
-        let record = handle
-            .record
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let record = handle.record.lock_or_recover();
         batch_has_finished(&record.job, index + 1)
     };
     if finished {
-        let mut record = handle
-            .record
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut record = handle.record.lock_or_recover();
         record.checkpoint = None;
         drop(record);
         handle.persist();
         return true;
     }
     let checkpoint = {
-        let mut record = handle
-            .record
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut record = handle.record.lock_or_recover();
         let checkpoint = checkpoint_from_logged_batch(&record.job, index + 1);
         if let Some(cp) = &checkpoint {
             record.job.prompts.retain(|prompt| {
@@ -192,10 +169,7 @@ pub(super) fn plan_review(handle: &JobHandle, provider: &StoredProvider) {
         .saturating_sub(tools_tokens(suggest_changes))
         .saturating_sub(SAFETY_MARGIN_TOKENS)
         .max(1024);
-    let mut record = handle
-        .record
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut record = handle.record.lock_or_recover();
     record.budget = if record.batches.is_empty() {
         configured_budget
     } else {

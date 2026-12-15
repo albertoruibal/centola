@@ -1,4 +1,5 @@
 use super::*;
+use crate::LockExt;
 
 pub(super) fn lean_job(job: ReviewJob) -> ReviewJob {
     lean_job_ref(&job)
@@ -140,10 +141,7 @@ pub(super) fn sync_comments(
     incoming: Vec<ReviewComment>,
     stage: ReviewCommentStage,
 ) -> Vec<ReviewComment> {
-    let mut record = handle
-        .record
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut record = handle.record.lock_or_recover();
     let existing = record.job.comments.clone();
     let mut next = existing.clone();
     let mut by_key: HashMap<String, usize> = existing
@@ -187,10 +185,7 @@ pub(super) fn finish_with_error(handle: &JobHandle, error: BackendError, generat
     let paused = handle.paused.load(Ordering::SeqCst);
     let cancelled = handle.cancelled.load(Ordering::SeqCst);
     {
-        let mut record = handle
-            .record
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut record = handle.record.lock_or_recover();
         if paused {
             record.job.state = ReviewJobState::Paused;
         } else if cancelled || matches!(error, BackendError::Cancelled) {

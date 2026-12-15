@@ -1,4 +1,5 @@
 use super::*;
+use crate::LockExt;
 
 #[derive(Debug)]
 pub(super) struct AgentRecord {
@@ -61,11 +62,12 @@ impl AgentHandle {
         }
     }
 
+    fn lock_record(&self) -> std::sync::MutexGuard<'_, AgentRecord> {
+        self.record.lock_or_recover()
+    }
+
     pub fn status(&self) -> AgentJob {
-        let record = self
-            .record
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let record = self.lock_record();
         let mut job = record.job.clone();
         job.prompt_count = record.prompts.len() as u32;
         job.history_count = record.history.len() as u32;
@@ -73,72 +75,34 @@ impl AgentHandle {
     }
 
     pub fn checkpoint(&self) -> Option<AgentCheckpoint> {
-        self.record
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .checkpoint
-            .clone()
+        self.lock_record().checkpoint.clone()
     }
 
     pub fn log(&self, index: usize) -> Option<AgentPromptStep> {
-        self.record
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .prompts
-            .get(index)
-            .cloned()
+        self.lock_record().prompts.get(index).cloned()
     }
 
     pub fn prompts(&self) -> Vec<AgentPromptStep> {
-        self.record
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .prompts
-            .clone()
+        self.lock_record().prompts.clone()
     }
 
     pub fn history(&self) -> Vec<AgentTurn> {
-        self.record
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .history
-            .clone()
+        self.lock_record().history.clone()
     }
 
     pub fn set_history(&self, history: Vec<AgentTurn>) {
-        self.record
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .history = history;
+        self.lock_record().history = history;
     }
 
     pub fn append_user_turn(&self, text: String, step: u32) {
-        let mut record = self
-            .record
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        record.history.push(AgentTurn {
-            role: AgentTurnRole::User,
-            text,
-            step,
-            at: sessions::now_ms(),
-        });
+        self.push_turn(AgentTurnRole::User, text, step);
     }
 
     pub fn append_assistant_turn(&self, text: String, step: u32) {
         if text.trim().is_empty() {
             return;
         }
-        let mut record = self
-            .record
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        record.history.push(AgentTurn {
-            role: AgentTurnRole::Assistant,
-            text,
-            step,
-            at: sessions::now_ms(),
-        });
+        self.push_turn(AgentTurnRole::Assistant, text, step);
     }
 
     pub fn append_question_turn(&self, question: &AgentQuestion, step: u32) {
@@ -154,28 +118,19 @@ impl AgentHandle {
                 }
             }
         }
-        let mut record = self
-            .record
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        record.history.push(AgentTurn {
-            role: AgentTurnRole::Question,
-            text,
-            step,
-            at: sessions::now_ms(),
-        });
+        self.push_turn(AgentTurnRole::Question, text, step);
     }
 
     pub fn append_answer_turn(&self, text: String, step: u32) {
         if text.trim().is_empty() {
             return;
         }
-        let mut record = self
-            .record
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        record.history.push(AgentTurn {
-            role: AgentTurnRole::Answer,
+        self.push_turn(AgentTurnRole::Answer, text, step);
+    }
+
+    fn push_turn(&self, role: AgentTurnRole, text: String, step: u32) {
+        self.lock_record().history.push(AgentTurn {
+            role,
             text,
             step,
             at: sessions::now_ms(),
@@ -183,36 +138,21 @@ impl AgentHandle {
     }
 
     pub fn enqueue_prompt(&self, prompt: String) {
-        self.record
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .pending_prompts
-            .push_back(prompt);
+        self.lock_record().pending_prompts.push_back(prompt);
     }
 
     pub fn drain_prompts(&self) -> Vec<String> {
-        let mut record = self
-            .record
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut record = self.lock_record();
         record.pending_prompts.drain(..).collect()
     }
 
     pub fn has_pending_prompts(&self) -> bool {
-        !self
-            .record
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .pending_prompts
-            .is_empty()
+        !self.lock_record().pending_prompts.is_empty()
     }
 
     pub fn set_mode(&self, mode: AgentTaskMode) {
         {
-            let mut record = self
-                .record
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut record = self.lock_record();
             record.config.mode = mode;
             record.job.mode = mode;
         }
@@ -220,26 +160,15 @@ impl AgentHandle {
     }
 
     pub fn set_pending_prompts(&self, prompts: Vec<String>) {
-        self.record
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .pending_prompts = prompts.into();
+        self.lock_record().pending_prompts = prompts.into();
     }
 
     pub fn messages(&self) -> Vec<ChatMessage> {
-        self.record
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .messages
-            .clone()
+        self.lock_record().messages.clone()
     }
 
     pub fn config(&self) -> AgentRunConfig {
-        self.record
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .config
-            .clone()
+        self.lock_record().config.clone()
     }
 
     pub fn workspace(&self) -> &AgentWorkspace {
@@ -256,10 +185,7 @@ impl AgentHandle {
 
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::SeqCst);
-        self.cancel
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .cancel();
+        self.cancel.lock_or_recover().cancel();
     }
 
     pub fn is_cancelled(&self) -> bool {
@@ -267,32 +193,21 @@ impl AgentHandle {
     }
 
     pub fn cancel_token(&self) -> CancellationToken {
-        self.cancel
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone()
+        self.cancel.lock_or_recover().clone()
     }
 
     pub fn reset_for_resume(&self) {
         self.paused.store(false, Ordering::SeqCst);
         self.cancelled.store(false, Ordering::SeqCst);
-        *self
-            .cancel
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = CancellationToken::new();
-        self.answer
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .take();
+        *self.cancel.lock_or_recover() = CancellationToken::new();
+        self.answer.lock_or_recover().take();
     }
 
     /// Deliver an answer to the pending question. Rejects options that are not
     /// in the question and empty/forbidden free text.
     pub fn answer(&self, answer: AgentAnswer) -> bool {
         let pending = self
-            .record
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .lock_record()
             .checkpoint
             .as_ref()
             .and_then(|checkpoint| checkpoint.pending_question.clone());
@@ -309,12 +224,7 @@ impl AgentHandle {
             (None, None) => return false,
             _ => {}
         }
-        let Some(sender) = self
-            .answer
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .take()
-        else {
+        let Some(sender) = self.answer.lock_or_recover().take() else {
             return false;
         };
         sender.send(answer).is_ok()
@@ -322,19 +232,13 @@ impl AgentHandle {
 
     pub(super) fn install_answer_channel(&self) -> oneshot::Receiver<AgentAnswer> {
         let (sender, receiver) = oneshot::channel();
-        *self
-            .answer
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(sender);
+        *self.answer.lock_or_recover() = Some(sender);
         receiver
     }
 
     pub(super) fn set_state(&self, state: AgentJobState) {
         {
-            let mut record = self
-                .record
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut record = self.lock_record();
             match &state {
                 AgentJobState::Done { summary, commits } => {
                     record.job.commits = commits.clone();
@@ -368,41 +272,25 @@ impl AgentHandle {
     }
 
     pub(super) fn set_todos(&self, todos: Vec<AgentTodo>) {
-        self.record
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .job
-            .todos = todos;
+        self.lock_record().job.todos = todos;
     }
 
     pub(super) fn set_checkpoint(&self, checkpoint: Option<AgentCheckpoint>) {
-        self.record
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .checkpoint = checkpoint;
+        self.lock_record().checkpoint = checkpoint;
     }
 
     pub(super) fn set_messages(&self, messages: Vec<ChatMessage>) {
-        self.record
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .messages = messages;
+        self.lock_record().messages = messages;
     }
 
     pub(super) fn set_artifact(&self, diff: &str) {
-        let mut record = self
-            .record
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut record = self.lock_record();
         record.job.diff_bytes = diff.len() as u64;
         record.job.diff_preview = truncate_head_tail(diff, DIFF_PREVIEW_CHARS);
     }
 
     pub(super) fn push_prompt(&self, prompt: AgentPromptStep) {
-        let mut record = self
-            .record
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut record = self.lock_record();
         record.job.llm_duration_ms = record
             .job
             .llm_duration_ms
@@ -413,10 +301,7 @@ impl AgentHandle {
     /// Seed the prompt log from a journal (or from a legacy inline list) after
     /// a restart, so the next persist continues append-only.
     pub(super) fn set_journal(&self, prompts: Vec<AgentPromptStep>, journal_lines: u64) {
-        let mut record = self
-            .record
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut record = self.lock_record();
         record.journaled = prompts.clone();
         record.journal_lines = journal_lines;
         record.job.llm_duration_ms = prompts
@@ -427,19 +312,11 @@ impl AgentHandle {
     }
 
     pub(super) fn push_trace(&self, trace: ReviewTraceStep) {
-        self.record
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .job
-            .trace
-            .push(trace);
+        self.lock_record().job.trace.push(trace);
     }
 
     pub(super) fn persist(&self) {
-        let mut record = self
-            .record
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut record = self.lock_record();
         // Prompt texts live in the shared journal, not the session file.
         let prompts = std::mem::take(&mut record.prompts);
         let mut content = serde_json::Map::new();

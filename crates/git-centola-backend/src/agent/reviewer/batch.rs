@@ -1,4 +1,5 @@
 use super::*;
+use crate::LockExt;
 
 use crate::agent::harness::{self, HarnessToolContext};
 
@@ -144,10 +145,7 @@ pub(super) async fn run_batch(
         }
         step += 1;
         {
-            let mut record = handle
-                .record
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut record = handle.record.lock_or_recover();
             record.job.batch_step = step as u32;
         }
 
@@ -181,10 +179,7 @@ pub(super) async fn run_batch(
                 )));
             }
             {
-                let mut record = handle
-                    .record
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                let mut record = handle.record.lock_or_recover();
                 record.checkpoint = Some(BatchCheckpoint {
                     batch_index,
                     messages: messages.clone(),
@@ -230,18 +225,14 @@ pub(super) async fn run_batch(
             let response = {
                 let mut content = |chunk: &str| {
                     push_segment(
-                        &mut segments
-                            .lock()
-                            .unwrap_or_else(std::sync::PoisonError::into_inner),
+                        &mut segments.lock_or_recover(),
                         ReviewOutputKind::Content,
                         chunk,
                     );
                 };
                 let mut reasoning = |chunk: &str| {
                     push_segment(
-                        &mut segments
-                            .lock()
-                            .unwrap_or_else(std::sync::PoisonError::into_inner),
+                        &mut segments.lock_or_recover(),
                         ReviewOutputKind::Reasoning,
                         chunk,
                     );
@@ -265,11 +256,7 @@ pub(super) async fn run_batch(
                         started,
                         &result_value,
                         &messages,
-                        std::mem::take(
-                            &mut *segments
-                                .lock()
-                                .unwrap_or_else(std::sync::PoisonError::into_inner),
-                        ),
+                        std::mem::take(&mut *segments.lock_or_recover()),
                     );
                     handle.persist();
                     result = Some(result_value);
@@ -470,10 +457,7 @@ pub(super) async fn run_batch(
                 duration_ms: now_duration_ms(started),
             };
             {
-                let mut record = handle
-                    .record
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                let mut record = handle.record.lock_or_recover();
                 record.job.trace.push(trace);
             }
             messages.push(ChatMessage {

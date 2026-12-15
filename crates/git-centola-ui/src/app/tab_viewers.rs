@@ -8,28 +8,17 @@ pub(super) fn sidebar_wants_arrows(
     spacing: f32,
     gutter: f32,
 ) -> Option<bool> {
-    let mut seen = false;
-    let mut wants = false;
-    for node in dock.main_surface().iter() {
-        let egui_dock::Node::Leaf(leaf) = node else {
-            continue;
-        };
-        if leaf.tab_bar_hidden
-            || leaf.rect.width() <= 0.0
-            || !leaf
-                .tabs
-                .iter()
+    controls::tab_wants_arrows(
+        ui,
+        dock,
+        spacing,
+        gutter,
+        |tabs| {
+            tabs.iter()
                 .any(|tab| PanelKind::SIDEBAR_PANELS.contains(tab))
-        {
-            continue;
-        }
-        seen = true;
-        let content_width = sidebar_content_width(ui, &leaf.tabs, spacing);
-        let full_width = leaf.rect.width() - 12.0;
-        let usable = leaf.rect.width() - 2.0 * gutter;
-        wants |= content_width > full_width + 0.5 && usable > 40.0;
-    }
-    seen.then_some(wants)
+        },
+        sidebar_content_width,
+    )
 }
 
 pub(super) fn sidebar_content_width(ui: &egui::Ui, tabs: &[PanelKind], spacing: f32) -> f32 {
@@ -58,22 +47,14 @@ pub(super) fn repo_wants_arrows(
     spacing: f32,
     gutter: f32,
 ) -> Option<bool> {
-    let mut seen = false;
-    let mut wants = false;
-    for node in dock.main_surface().iter() {
-        let egui_dock::Node::Leaf(leaf) = node else {
-            continue;
-        };
-        if leaf.tab_bar_hidden || leaf.rect.width() <= 0.0 {
-            continue;
-        }
-        seen = true;
-        let content_width = repo_content_width(ui, workspace, &leaf.tabs, spacing);
-        let full_width = leaf.rect.width() - 12.0;
-        let usable = leaf.rect.width() - 2.0 * gutter;
-        wants |= content_width > full_width + 0.5 && usable > 40.0;
-    }
-    seen.then_some(wants)
+    controls::tab_wants_arrows(
+        ui,
+        dock,
+        spacing,
+        gutter,
+        |_| true,
+        |ui, tabs, spacing| repo_content_width(ui, workspace, tabs, spacing),
+    )
 }
 
 pub(super) fn repo_content_width(

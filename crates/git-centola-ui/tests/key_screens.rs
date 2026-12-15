@@ -16,7 +16,7 @@ use git_centola_ui::dialogs::{
     AboutDialog, AgentPromptDialog, AgentPromptIntent, AiConflictDialog, CommitDialog,
     CommitMessageDialog, CompareDialog, ConfirmDialog, ConfirmIntent, ConflictDialog, DialogAction,
     DiffDialog, NameDialog, NameMode, PromptDialog, PromptIntent, ResetDialog, ReviewLogDialog,
-    SettingsDialog, StashDialog, WorktreeInputDialog, WorktreeInputIntent,
+    SettingsDialog, StashDialog,
 };
 use git_centola_ui::toasts::{ToastKind, Toasts};
 use serde_json::{Value, json};

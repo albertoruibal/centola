@@ -522,14 +522,7 @@ pub async fn stash_apply(
     selector: &str,
     cancel: &CancellationToken,
 ) -> Result<(), BackendError> {
-    validate_stash_selector(selector)?;
-    run_git_checked(
-        path,
-        &["stash".to_owned(), "apply".to_owned(), selector.to_owned()],
-        cancel,
-    )
-    .await?;
-    Ok(())
+    stash_action(path, "apply", selector, cancel).await
 }
 
 pub async fn stash_pop(
@@ -537,14 +530,7 @@ pub async fn stash_pop(
     selector: &str,
     cancel: &CancellationToken,
 ) -> Result<(), BackendError> {
-    validate_stash_selector(selector)?;
-    run_git_checked(
-        path,
-        &["stash".to_owned(), "pop".to_owned(), selector.to_owned()],
-        cancel,
-    )
-    .await?;
-    Ok(())
+    stash_action(path, "pop", selector, cancel).await
 }
 
 pub async fn stash_drop(
@@ -552,10 +538,19 @@ pub async fn stash_drop(
     selector: &str,
     cancel: &CancellationToken,
 ) -> Result<(), BackendError> {
+    stash_action(path, "drop", selector, cancel).await
+}
+
+async fn stash_action(
+    path: impl AsRef<Path>,
+    action: &str,
+    selector: &str,
+    cancel: &CancellationToken,
+) -> Result<(), BackendError> {
     validate_stash_selector(selector)?;
     run_git_checked(
         path,
-        &["stash".to_owned(), "drop".to_owned(), selector.to_owned()],
+        &["stash".to_owned(), action.to_owned(), selector.to_owned()],
         cancel,
     )
     .await?;
@@ -658,15 +653,7 @@ pub async fn cherry_pick(
     if record {
         args.push("-x".to_owned());
     }
-    if let Some(mainline) = mainline {
-        if mainline == 0 {
-            return Err(BackendError::InvalidInput(
-                "mainline must be a positive integer".to_owned(),
-            ));
-        }
-        args.push("-m".to_owned());
-        args.push(mainline.to_string());
-    }
+    push_mainline(&mut args, mainline)?;
     args.push(id.to_owned());
     run_git_checked(path, &args, cancel).await?;
     Ok(())
@@ -682,16 +669,22 @@ pub async fn revert(
     let path = path.as_ref();
     dirty_guard(path, "reverting", cancel).await?;
     let mut args = vec!["revert".to_owned(), "--no-edit".to_owned()];
-    if let Some(mainline) = mainline {
-        if mainline == 0 {
-            return Err(BackendError::InvalidInput(
-                "mainline must be a positive integer".to_owned(),
-            ));
-        }
-        args.push("-m".to_owned());
-        args.push(mainline.to_string());
-    }
+    push_mainline(&mut args, mainline)?;
     args.push(id.to_owned());
     run_git_checked(path, &args, cancel).await?;
+    Ok(())
+}
+
+fn push_mainline(args: &mut Vec<String>, mainline: Option<u32>) -> Result<(), BackendError> {
+    let Some(mainline) = mainline else {
+        return Ok(());
+    };
+    if mainline == 0 {
+        return Err(BackendError::InvalidInput(
+            "mainline must be a positive integer".to_owned(),
+        ));
+    }
+    args.push("-m".to_owned());
+    args.push(mainline.to_string());
     Ok(())
 }
