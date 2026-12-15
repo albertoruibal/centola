@@ -15,18 +15,36 @@ additions:
 - **This is an ADDITIONAL harness** — a second job type beside MR/commit
   review, reusing the review engine's proven parts, not a rewrite.
 - **Writes are allowed ONLY to repo files (the scratch worktree) or tmp.**
-- **Shell executes in a docker container**, never on the host.
+- **Shell executes in an isolated container**, never on the host.
 
 ## Goal
 
 A working agent job type in git-centola-backend: user gives a task, a
 Qwen4-35B-A3B loop edits a scratch git worktree via structured tools + a
-bash tool inside a per-run docker container, the agent can pause to ask the human a multiple-choice
-question, runs can be stopped and resumed (including after a backend
-restart), loop guards terminate pathologies, and the human reviews/merges or
-discards the resulting diff. The same job implements new functionality
-(feature work), not only fixes: task modes seed the workflow and the model
-can keep a visible todo list across multiple commits.
+bash tool inside a per-run container, the agent can pause to ask the human a
+multiple-choice question, runs can be stopped and resumed (including after a
+backend restart), loop guards terminate pathologies, and the human
+reviews/merges or discards the resulting diff. The same job implements new
+functionality (feature work), not only fixes: task modes seed the workflow
+and the model can keep a visible todo list across multiple commits.
+
+## Sandbox runtimes
+
+The sandbox adapter (`agent/sandbox.rs`) spawns one long-lived container per
+run through a selected CLI:
+
+| Runtime | Host | CLI | Hardening |
+| --- | --- | --- | --- |
+| Docker | Linux, macOS, Windows | `docker` | read-only rootfs, `--pids-limit`, user, memory/CPU caps |
+| Apple container | macOS 26+, Apple silicon | `container` | read-only rootfs, user, memory/CPU caps, `nproc` ulimit; no PID cgroup |
+| WSL container | Windows 11, WSL 2.9.3+ | `wslc` | memory/CPU caps, `nproc` ulimit; no read-only rootfs, PID cgroup, or explicit user |
+
+`AgentSettings.sandbox_backend` is `auto` by default. Auto prefers Docker,
+except on macOS where a ready Apple container runtime wins, and on Windows
+where WSL is tried only when Docker is absent. The resolved runtime is frozen
+in `AgentRunConfig.runtime` so resume uses the same backend. WSL bind sources
+use forward-slash Windows paths, and WSL memory/tmpfs sizes use uppercase
+units.
 
 ## Current context / assumptions
 
@@ -870,6 +888,8 @@ cargo fmt --all
 cargo clippy -p git-centola-backend --all-targets -- -D warnings
 cargo test -p git-centola-backend           # full suite (currently 179) must stay green
 cargo test -p git-centola-backend -- --ignored docker   # docker unit tests (names contain "docker")
+cargo test -p git-centola-backend -- --ignored apple    # macOS 26+ Apple silicon with the container service running
+cargo test -p git-centola-backend -- --ignored wsl      # Windows 11 + WSL 2.9.3 (wslc.exe)
 cargo test -p git-centola-ui                # kittest + insta snapshots
 ```
 
@@ -899,9 +919,11 @@ centola-model-log-*.json or .hermes/.
   in the UI start form; images with prewarmed caches are phase 2.
 - **First container start builds and pulls the image** (can be minutes). Mitigation:
   pull at job start with progress in the log; document in settings hint.
-- **docker dependency on the desktop app**: graceful Failed state with a
-  "docker daemon unreachable" reason; structured-tools-only fallback mode
-  T0-gated (no bash tool) is the degradation path.
+- **container dependency on the desktop app**: a missing or unhealthy
+  runtime produces a Failed state with the CLI's error. Automatic selection
+  keeps the existing structured-tools-only fallback (no bash tool) when Docker
+  is the resolved runtime; an explicitly pinned runtime fails instead of
+  silently running the agent on the host.
 - **Resource caps**: 2g/2cpu/512 pids may be tight for `cargo test`; bump
   constants if builds are OOM/pids-limited.
 - **Global agent settings vs per-repo toolchains**: `dockerfile` is
@@ -917,9 +939,11 @@ centola-model-log-*.json or .hermes/.
   commits from the summary while keeping them in the diff.
 - **Podman**: docker CLI-compatible mostly (`podman-docker` shim); not a
   target, note only.
-- **macOS/Windows hosts**: docker Desktop works but uid mapping and
-  `id -u` differ (mac runs a VM). v1 declares Linux-first; other hosts
-  get the no-bash graceful path.
+- **macOS/Windows hosts**: Docker Desktop, Apple container, and WSL
+  containers have different uid/path semantics. Apple container runs as the
+  host user; Windows sandboxes omit `--user` because Windows bind mounts have
+  no POSIX owner. WSL containers lack a read-only root filesystem. Validate
+  bind-mount ownership on each host before claiming parity.
 - **Watcher events**: the scratch worktree lives in `worktree_root` (not
   watched), but commits write `<repo>/.git/worktrees/<name>/...` inside the
   watched repo worktree/`.git`, so expect ordinary repo-refresh events;

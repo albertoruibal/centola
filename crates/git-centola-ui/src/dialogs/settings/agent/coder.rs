@@ -29,11 +29,31 @@ impl SettingsDialog {
     pub(in crate::dialogs::settings) fn show_coder(&mut self, ui: &mut egui::Ui) {
         hint(
             ui,
-            "The coding agent edits a scratch git worktree and runs shell commands in a Docker \
+            "The coding agent edits a scratch git worktree and runs shell commands in an isolated \
              container. Changes stay on a separate branch until you review and merge them.",
         );
         ui.add_space(4.0);
-        ui.label("Dockerfile");
+        field_row(ui, "Sandbox runtime", |ui| {
+            egui::ComboBox::from_id_salt("coder-sandbox-backend")
+                .selected_text(self.coder_sandbox_backend.label())
+                .show_ui(ui, |ui| {
+                    for backend in SandboxBackend::ALL {
+                        ui.selectable_value(
+                            &mut self.coder_sandbox_backend,
+                            backend,
+                            backend.label(),
+                        );
+                    }
+                });
+        });
+        hint(
+            ui,
+            "Automatic uses Apple container on macOS 26+, Docker when installed on Windows, and \
+             WSL containers only when Docker is unavailable. WSL containers need WSL 2.9.3+; \
+             Apple container needs macOS 26+ on Apple silicon and a running container service.",
+        );
+        ui.add_space(4.0);
+        ui.label("Containerfile (Dockerfile syntax)");
         ui.add(
             egui::TextEdit::multiline(&mut self.coder_dockerfile)
                 .desired_rows(10)
@@ -55,6 +75,11 @@ impl SettingsDialog {
             ui,
             "Built at job start with an empty build context. The image must provide bash and \
              timeout. Builds run on the host and need network access for package installs.",
+        );
+        hint(
+            ui,
+            "WSL containers do not support a read-only root filesystem, so that backend is \
+             slightly less hardened than Docker or Apple container.",
         );
         toggle_row_plain(
             ui,

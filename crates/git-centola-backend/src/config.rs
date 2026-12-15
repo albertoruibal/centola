@@ -332,6 +332,9 @@ impl Settings {
             if let Some(dockerfile) = agent.dockerfile {
                 self.agent.dockerfile = dockerfile;
             }
+            if let Some(sandbox_backend) = agent.sandbox_backend {
+                self.agent.sandbox_backend = sandbox_backend;
+            }
             if let Some(docker_network) = agent.docker_network {
                 self.agent.docker_network = docker_network;
             }
@@ -530,8 +533,8 @@ fn restrict_file_permissions(_path: &Path) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use git_centola_types::{
-        AiSettingsPatch, ForgePreference, GitHubPatch, ProviderPatch, ReviewSeverity,
-        UiSettingsPatch,
+        AgentSettingsPatch, AiSettingsPatch, ForgePreference, GitHubPatch, ProviderPatch,
+        ReviewSeverity, SandboxBackend, UiSettingsPatch,
     };
 
     use super::*;
@@ -563,6 +566,40 @@ mod tests {
         let loaded = Settings::load_from(&path).expect("load");
         assert!(!loaded.ai.enabled);
         assert!(!loaded.public().ai.enabled);
+    }
+
+    #[test]
+    fn sandbox_backend_defaults_and_round_trips() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let path = directory.path().join("config.json");
+        let mut settings = Settings::default();
+        assert_eq!(settings.agent.sandbox_backend, SandboxBackend::Auto);
+
+        settings.apply_patch(SettingsPatch {
+            agent: Some(AgentSettingsPatch {
+                sandbox_backend: Some(SandboxBackend::WslContainer),
+                ..AgentSettingsPatch::default()
+            }),
+            ..SettingsPatch::default()
+        });
+        settings.save_to(&path).expect("save");
+
+        let loaded = Settings::load_from(&path).expect("load");
+        assert_eq!(loaded.agent.sandbox_backend, SandboxBackend::WslContainer);
+    }
+
+    #[test]
+    fn settings_without_a_sandbox_backend_default_to_auto() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let path = directory.path().join("config.json");
+        fs::write(
+            &path,
+            br#"{"agent":{"dockerfile":"FROM debian:stable-slim"}}"#,
+        )
+        .expect("write");
+
+        let settings = Settings::load_from(&path).expect("load");
+        assert_eq!(settings.agent.sandbox_backend, SandboxBackend::Auto);
     }
 
     #[test]

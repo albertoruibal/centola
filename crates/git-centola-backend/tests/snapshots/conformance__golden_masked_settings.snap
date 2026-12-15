@@ -45,6 +45,7 @@ expression: settings
     },
     "agent": {
       "dockerfile": "FROM debian:stable-slim\n",
+      "sandbox_backend": "auto",
       "docker_network": false,
       "mount_git_in_container": false,
       "exec_timeout_ms": 120000,

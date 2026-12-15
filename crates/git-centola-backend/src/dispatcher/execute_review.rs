@@ -1,5 +1,9 @@
 use super::*;
 
+use git_centola_types::SandboxBackend;
+
+use crate::agent::sandbox::{SandboxRuntime, resolve_runtime};
+
 impl Backend {
     pub(super) async fn execute_review(
         &mut self,
@@ -202,6 +206,7 @@ impl Backend {
                         )
                     })?;
                 let api_key = self.settings.provider_api_key(&provider);
+                let runtime = resolve_runtime(self.settings.agent.sandbox_backend).await;
                 self.next_agent_id = self.next_agent_id.wrapping_add(1);
                 let config = AgentRunConfig {
                     job_id: format!(
@@ -218,6 +223,7 @@ impl Backend {
                     network_allowed: network_allowed.unwrap_or(self.settings.agent.docker_network),
                     mount_git: mount_git.unwrap_or(self.settings.agent.mount_git_in_container),
                     use_docker: true,
+                    runtime,
                     exec_timeout_ms: self.settings.agent.exec_timeout_ms,
                     tool_result_chars: provider.tool_result_chars as usize,
                     test_command,
@@ -232,6 +238,21 @@ impl Backend {
                 {
                     Ok(job) => job,
                     Err(error) => {
+                        let auto = self.settings.agent.sandbox_backend == SandboxBackend::Auto;
+                        if auto && cfg!(windows) && config.runtime == SandboxRuntime::Docker {
+                            let mut wsl = config.clone();
+                            wsl.runtime = SandboxRuntime::Wsl;
+                            if let Ok(job) = self
+                                .agents
+                                .start(wsl, provider.clone(), api_key.clone())
+                                .await
+                            {
+                                return Ok(CommandResult::AgentStarted { job });
+                            }
+                        }
+                        if !auto || config.runtime != SandboxRuntime::Docker {
+                            return Err(error);
+                        }
                         let mut fallback = config;
                         fallback.use_docker = false;
                         self.agents

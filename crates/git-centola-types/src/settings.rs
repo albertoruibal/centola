@@ -72,11 +72,40 @@ impl Default for CommitRule {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SandboxBackend {
+    #[default]
+    Auto,
+    Docker,
+    AppleContainer,
+    WslContainer,
+}
+
+impl SandboxBackend {
+    pub const ALL: [SandboxBackend; 4] = [
+        SandboxBackend::Auto,
+        SandboxBackend::Docker,
+        SandboxBackend::AppleContainer,
+        SandboxBackend::WslContainer,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            SandboxBackend::Auto => "Automatic",
+            SandboxBackend::Docker => "Docker",
+            SandboxBackend::AppleContainer => "Apple container",
+            SandboxBackend::WslContainer => "WSL container",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AgentSettings {
-    /// Dockerfile built at job start and used as the agent's shell image.
+    /// Containerfile built at job start and used as the agent's shell image.
     pub dockerfile: String,
+    pub sandbox_backend: SandboxBackend,
     pub docker_network: bool,
     pub mount_git_in_container: bool,
     pub exec_timeout_ms: u64,
@@ -92,6 +121,7 @@ impl Default for AgentSettings {
     fn default() -> Self {
         Self {
             dockerfile: DEFAULT_DOCKERFILE.to_owned(),
+            sandbox_backend: SandboxBackend::Auto,
             docker_network: false,
             mount_git_in_container: false,
             exec_timeout_ms: 120_000,
@@ -110,6 +140,8 @@ pub type PublicAgentSettings = AgentSettings;
 pub struct AgentSettingsPatch {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dockerfile: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sandbox_backend: Option<SandboxBackend>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub docker_network: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -2,7 +2,7 @@ use super::*;
 
 use git_centola_types::{SessionKind, SessionState, SessionSummary};
 
-use crate::agent::docker::build_image;
+use crate::agent::sandbox::{Sandbox, build_image};
 
 /// In-memory job registry beside `ReviewManager`. Persistence/resume after a
 /// backend restart is wired through `sessions.rs` in the next step.
@@ -151,14 +151,15 @@ impl AgentManager {
         // Freeze the resolved base commit, not a moving ref.
         config.base_ref = workspace.base_ref.clone();
         let sandbox = if config.use_docker {
-            let image = match build_image(&config.dockerfile).await {
+            let image = match build_image(config.runtime, &config.dockerfile).await {
                 Ok(image) => image,
                 Err(error) => {
                     let _ = workspace.clone().discard().await;
                     return Err(error);
                 }
             };
-            match DockerSandbox::start(
+            match Sandbox::start(
+                config.runtime,
                 &config.job_id,
                 &workspace.root,
                 &config.worktree_git_dir(),
@@ -244,9 +245,10 @@ impl AgentManager {
         }
         let config = handle.config();
         let sandbox = if config.use_docker {
-            let image = build_image(&config.dockerfile).await?;
+            let image = build_image(config.runtime, &config.dockerfile).await?;
             Some(
-                DockerSandbox::start(
+                Sandbox::start(
+                    config.runtime,
                     &config.job_id,
                     &handle.workspace().root,
                     &config.worktree_git_dir(),
@@ -314,9 +316,10 @@ impl AgentManager {
                 }
                 let config = handle.config();
                 let sandbox = if config.use_docker {
-                    let image = build_image(&config.dockerfile).await?;
+                    let image = build_image(config.runtime, &config.dockerfile).await?;
                     Some(
-                        DockerSandbox::start(
+                        Sandbox::start(
+                            config.runtime,
                             &config.job_id,
                             &handle.workspace().root,
                             &config.worktree_git_dir(),
@@ -633,7 +636,7 @@ pub(super) fn spawn_agent(
     handle: Arc<AgentHandle>,
     provider: StoredProvider,
     api_key: String,
-    sandbox: Option<DockerSandbox>,
+    sandbox: Option<Sandbox>,
     checkpoint: Option<AgentCheckpoint>,
 ) {
     let deps = AgentDeps {

@@ -34,7 +34,7 @@ pub async fn run_agent_job(deps: AgentDeps) -> AgentJobState {
 pub(super) async fn run_agent_loop(
     handle: &AgentHandle,
     workspace: &AgentWorkspace,
-    sandbox: Option<&DockerSandbox>,
+    sandbox: Option<&Sandbox>,
     config: &AgentRunConfig,
     provider: &StoredProvider,
     api_key: &str,

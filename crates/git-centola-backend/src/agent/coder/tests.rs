@@ -6,6 +6,8 @@ use tokio::time::timeout;
 
 use super::*;
 
+use crate::agent::sandbox::SandboxRuntime;
+
 struct Fixture {
     _repo: tempfile::TempDir,
     _parent: tempfile::TempDir,
@@ -121,6 +123,7 @@ async fn setup(
         network_allowed: false,
         mount_git: false,
         use_docker: false,
+        runtime: SandboxRuntime::Docker,
         exec_timeout_ms: 5_000,
         tool_result_chars: 4096,
         test_command: None,
@@ -869,7 +872,8 @@ async fn live_agent_smoke() {
     let workspace = AgentWorkspace::provision(repo.path(), "HEAD", "live", Some(&shared_root))
         .await
         .expect("workspace");
-    let sandbox = DockerSandbox::start(
+    let sandbox = Sandbox::start(
+        SandboxRuntime::Docker,
         "live",
         &workspace.root,
         &repo.path().join(".git"),
@@ -898,6 +902,7 @@ async fn live_agent_smoke() {
             network_allowed: false,
             mount_git: false,
             use_docker: true,
+            runtime: SandboxRuntime::Docker,
             exec_timeout_ms: 180_000,
             tool_result_chars: 8192,
             test_command: Some("cargo test".to_owned()),

@@ -3,26 +3,139 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
+
+use git_centola_types::SandboxBackend;
 
 use crate::agent::tools::truncate_head_tail;
 use crate::agent::workspace::validate_run_id;
 use crate::error::BackendError;
-use crate::exec::{GitOutput, run_docker};
+use crate::exec::{GitOutput, run_program};
 
 const CONTAINER_PREFIX: &str = "centola-coder-";
 const MEMORY_LIMIT: &str = "2g";
+const MEMORY_LIMIT_UPPER: &str = "2G";
 const CPU_LIMIT: &str = "2";
 const PIDS_LIMIT: &str = "512";
 const TMPFS_SIZE: &str = "512m";
+const TMPFS_SIZE_UPPER: &str = "512M";
 const BACKSTOP_SLACK_MS: u64 = 5_000;
+const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 const BUILT_IMAGE_PREFIX: &str = "centola-coder-build";
 const BUILT_IMAGE_HASH_BYTES: usize = 16;
 
-/// Build the Dockerfile into an image tagged by its content hash. The build
+/// The container runtime that backs the coding-agent sandbox.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SandboxRuntime {
+    #[default]
+    Docker,
+    Apple,
+    Wsl,
+}
+
+impl SandboxRuntime {
+    fn program(self) -> String {
+        match self {
+            SandboxRuntime::Docker => docker_program(),
+            SandboxRuntime::Apple => apple_container_program(),
+            SandboxRuntime::Wsl => wslc_program(),
+        }
+    }
+}
+
+/// GUI launches on macOS may not inherit the shell PATH that includes
+/// `/usr/local/bin`, so resolve the common install locations first.
+fn docker_program() -> String {
+    #[cfg(target_os = "macos")]
+    {
+        for installed in [
+            "/usr/local/bin/docker",
+            "/opt/homebrew/bin/docker",
+            "/Applications/Docker.app/Contents/Resources/bin/docker",
+        ] {
+            if Path::new(installed).is_file() {
+                return installed.to_owned();
+            }
+        }
+    }
+    "docker".to_owned()
+}
+
+fn apple_container_program() -> String {
+    #[cfg(target_os = "macos")]
+    {
+        for installed in ["/usr/local/bin/container", "/opt/homebrew/bin/container"] {
+            if Path::new(installed).is_file() {
+                return installed.to_owned();
+            }
+        }
+    }
+    "container".to_owned()
+}
+
+fn wslc_program() -> String {
+    #[cfg(windows)]
+    {
+        let installed = Path::new(r"C:\Program Files\WSL\wslc.exe");
+        if installed.is_file() {
+            return installed.to_string_lossy().into_owned();
+        }
+    }
+    "wslc".to_owned()
+}
+
+/// Resolve the configured backend, probing only for `Auto`.
+pub async fn resolve_runtime(backend: SandboxBackend) -> SandboxRuntime {
+    match backend {
+        SandboxBackend::Docker => SandboxRuntime::Docker,
+        SandboxBackend::AppleContainer => SandboxRuntime::Apple,
+        SandboxBackend::WslContainer => SandboxRuntime::Wsl,
+        SandboxBackend::Auto => auto_runtime().await,
+    }
+}
+
+async fn auto_runtime() -> SandboxRuntime {
+    if cfg!(target_os = "macos") {
+        let apple = apple_container_program();
+        if program_succeeds(&apple, &["--version"]).await
+            && (program_succeeds(&apple, &["system", "status"]).await
+                || !program_succeeds(&docker_program(), &["version"]).await)
+        {
+            return SandboxRuntime::Apple;
+        }
+        return SandboxRuntime::Docker;
+    }
+    if cfg!(windows) {
+        if program_succeeds(&docker_program(), &["version"]).await {
+            return SandboxRuntime::Docker;
+        }
+        if program_succeeds(&wslc_program(), &["version"]).await {
+            return SandboxRuntime::Wsl;
+        }
+        return SandboxRuntime::Docker;
+    }
+    SandboxRuntime::Docker
+}
+
+async fn program_succeeds(program: &str, args: &[&str]) -> bool {
+    let cancel = CancellationToken::new();
+    let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
+    let run = run_program(program, &args, Path::new("."), &cancel);
+    matches!(
+        tokio::time::timeout(PROBE_TIMEOUT, run).await,
+        Ok(Ok(output)) if output.status.success()
+    )
+}
+
+/// Build the Containerfile into an image tagged by its content hash. The build
 /// uses an empty context, so `COPY`/`ADD` are unavailable.
-pub async fn build_image(dockerfile: &str) -> Result<String, BackendError> {
+pub async fn build_image(
+    runtime: SandboxRuntime,
+    dockerfile: &str,
+) -> Result<String, BackendError> {
     if dockerfile.trim().is_empty() {
         return Err(BackendError::InvalidInput(
             "the Dockerfile is empty".to_owned(),
@@ -40,16 +153,28 @@ pub async fn build_image(dockerfile: &str) -> Result<String, BackendError> {
     std::fs::create_dir(&context)?;
     std::fs::write(&dockerfile_path, dockerfile)?;
 
-    let args = vec![
-        "build".to_owned(),
-        "--file".to_owned(),
-        path_arg(&dockerfile_path)?,
-        "--tag".to_owned(),
-        tag.clone(),
-        path_arg(&context)?,
-    ];
+    let dockerfile_arg = runtime_path(runtime, &dockerfile_path)?;
+    let context_arg = runtime_path(runtime, &context)?;
+    let args = match runtime {
+        SandboxRuntime::Wsl => vec![
+            "build".to_owned(),
+            "-t".to_owned(),
+            tag.clone(),
+            "-f".to_owned(),
+            dockerfile_arg,
+            context_arg,
+        ],
+        SandboxRuntime::Docker | SandboxRuntime::Apple => vec![
+            "build".to_owned(),
+            "--file".to_owned(),
+            dockerfile_arg,
+            "--tag".to_owned(),
+            tag.clone(),
+            context_arg,
+        ],
+    };
     let cancel = CancellationToken::new();
-    let output = run_docker(&args, &cancel).await?;
+    let output = run_container(runtime, &args, &cancel).await?;
     if !output.status.success() {
         return Err(BackendError::Upstream(format!(
             "failed to build the coder image from the Dockerfile: {}",
@@ -130,11 +255,12 @@ impl ExecOutput {
     }
 }
 
-/// The only place allowed to spawn containers. A sandbox is one long-lived
-/// container (`sleep infinity`) with the scratch worktree mounted at
-/// `/workspace`; each bash call is a separate `docker exec`.
+/// The only place allowed to spawn sandbox containers. A sandbox is one
+/// long-lived container (`sleep infinity`) with the scratch worktree mounted
+/// at `/workspace`; each bash call is a separate `exec`.
 #[derive(Debug)]
-pub struct DockerSandbox {
+pub struct Sandbox {
+    pub runtime: SandboxRuntime,
     pub container: String,
     pub worktree_root: PathBuf,
     pub git_dir: PathBuf,
@@ -144,8 +270,9 @@ pub struct DockerSandbox {
     dead: AtomicBool,
 }
 
-impl DockerSandbox {
+impl Sandbox {
     pub async fn start(
+        runtime: SandboxRuntime,
         run_id: &str,
         worktree_root: &Path,
         git_dir: &Path,
@@ -156,7 +283,7 @@ impl DockerSandbox {
         validate_run_id(run_id)?;
         if image.trim().is_empty() {
             return Err(BackendError::InvalidInput(
-                "the docker image is empty".to_owned(),
+                "the container image is empty".to_owned(),
             ));
         }
         if !worktree_root.is_dir() {
@@ -172,8 +299,8 @@ impl DockerSandbox {
             )));
         }
 
-        let (uid, gid) = uid_gid()?;
         let sandbox = Self {
+            runtime,
             container: format!("{CONTAINER_PREFIX}{run_id}"),
             worktree_root: worktree_root.to_path_buf(),
             git_dir: git_dir.to_path_buf(),
@@ -184,13 +311,11 @@ impl DockerSandbox {
         };
 
         let cancel = CancellationToken::new();
-        let _ = run_docker(
-            &["rm".to_owned(), "-f".to_owned(), sandbox.container.clone()],
-            &cancel,
-        )
-        .await;
-        let args = sandbox.run_args(uid, gid)?;
-        run_docker(&args, &cancel).await?.ensure_success()?;
+        let _ = run_container(runtime, &remove_args(runtime, &sandbox.container), &cancel).await;
+        let args = sandbox.run_args(container_user()?)?;
+        run_container(runtime, &args, &cancel)
+            .await?
+            .ensure_success()?;
 
         if let Err(error) = sandbox.preflight().await {
             sandbox.kill();
@@ -230,14 +355,16 @@ impl DockerSandbox {
 
         let cancel = CancellationToken::new();
         let backstop = Duration::from_millis(exec_timeout_ms.saturating_add(BACKSTOP_SLACK_MS));
-        let output = match tokio::time::timeout(backstop, run_docker(&args, &cancel)).await {
-            Ok(Ok(output)) => output,
-            Ok(Err(error)) => return Err(error),
-            Err(_) => {
-                self.kill();
-                return Ok(ExecOutput::timeout(seconds, true));
-            }
-        };
+        let output =
+            match tokio::time::timeout(backstop, run_container(self.runtime, &args, &cancel)).await
+            {
+                Ok(Ok(output)) => output,
+                Ok(Err(error)) => return Err(error),
+                Err(_) => {
+                    self.kill();
+                    return Ok(ExecOutput::timeout(seconds, true));
+                }
+            };
 
         let code = output.status.code();
         let timed_out = matches!(code, Some(124 | 137));
@@ -258,44 +385,57 @@ impl DockerSandbox {
 
     fn kill(&self) {
         self.dead.store(true, Ordering::Relaxed);
-        let _ = Command::new("docker")
-            .args(["rm", "-f", &self.container])
+        let _ = Command::new(self.runtime.program())
+            .args(remove_args(self.runtime, &self.container))
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status();
     }
 
-    fn run_args(&self, uid: u32, gid: u32) -> Result<Vec<String>, BackendError> {
-        let worktree = path_arg(&self.worktree_root)?;
+    fn run_args(&self, user: Option<(u32, u32)>) -> Result<Vec<String>, BackendError> {
+        let worktree = runtime_path(self.runtime, &self.worktree_root)?;
         let mut args: Vec<String> = vec![
             "run".to_owned(),
             "--rm".to_owned(),
             "-d".to_owned(),
             "--name".to_owned(),
             self.container.clone(),
-            "--user".to_owned(),
-            format!("{uid}:{gid}"),
+        ];
+        if let Some((uid, gid)) = user {
+            args.extend(["--user".to_owned(), format!("{uid}:{gid}")]);
+        }
+        args.extend([
             "-e".to_owned(),
             "HOME=/tmp".to_owned(),
             "-e".to_owned(),
             "GIT_OPTIONAL_LOCKS=0".to_owned(),
-        ];
+        ]);
         if !self.network_allowed {
             args.extend(["--network".to_owned(), "none".to_owned()]);
         }
-        args.extend([
-            "--read-only".to_owned(),
-            "--memory".to_owned(),
-            MEMORY_LIMIT.to_owned(),
-            "--cpus".to_owned(),
-            CPU_LIMIT.to_owned(),
-            "--pids-limit".to_owned(),
-            PIDS_LIMIT.to_owned(),
-            "-v".to_owned(),
-            format!("{worktree}:/workspace"),
-        ]);
+        if self.runtime == SandboxRuntime::Docker {
+            args.push("--read-only".to_owned());
+        }
+        match self.runtime {
+            SandboxRuntime::Docker => {
+                args.extend(["--memory".to_owned(), MEMORY_LIMIT.to_owned()]);
+            }
+            SandboxRuntime::Apple | SandboxRuntime::Wsl => {
+                args.extend(["--memory".to_owned(), MEMORY_LIMIT_UPPER.to_owned()]);
+            }
+        }
+        args.extend(["--cpus".to_owned(), CPU_LIMIT.to_owned()]);
+        if self.runtime == SandboxRuntime::Docker {
+            args.extend(["--pids-limit".to_owned(), PIDS_LIMIT.to_owned()]);
+        } else {
+            args.extend([
+                "--ulimit".to_owned(),
+                format!("nproc={PIDS_LIMIT}:{PIDS_LIMIT}"),
+            ]);
+        }
+        args.extend(["-v".to_owned(), format!("{worktree}:/workspace")]);
         if self.mount_git {
-            let git_dir = path_arg(&self.git_dir)?;
+            let git_dir = runtime_path(self.runtime, &self.git_dir)?;
             args.extend([
                 "-e".to_owned(),
                 "GIT_CONFIG_GLOBAL=/dev/null".to_owned(),
@@ -305,9 +445,17 @@ impl DockerSandbox {
                 format!("{git_dir}:{git_dir}:ro"),
             ]);
         }
+        match self.runtime {
+            SandboxRuntime::Docker => args.extend([
+                "--mount".to_owned(),
+                format!("type=tmpfs,destination=/tmp,tmpfs-size={TMPFS_SIZE}"),
+            ]),
+            SandboxRuntime::Apple | SandboxRuntime::Wsl => args.extend([
+                "--tmpfs".to_owned(),
+                format!("/tmp:size={TMPFS_SIZE_UPPER}"),
+            ]),
+        }
         args.extend([
-            "--mount".to_owned(),
-            format!("type=tmpfs,destination=/tmp,tmpfs-size={TMPFS_SIZE}"),
             "--workdir".to_owned(),
             "/workspace".to_owned(),
             self.image.clone(),
@@ -326,7 +474,7 @@ impl DockerSandbox {
             "-lc".to_owned(),
             "timeout 1 true".to_owned(),
         ];
-        let output = run_docker(&args, &cancel).await?;
+        let output = run_container(self.runtime, &args, &cancel).await?;
         if !output.status.success() {
             return Err(BackendError::Upstream(format!(
                 "image {} cannot run bash/timeout: {}",
@@ -342,7 +490,7 @@ impl DockerSandbox {
                 "git".to_owned(),
                 "--version".to_owned(),
             ];
-            let output = run_docker(&args, &cancel).await?;
+            let output = run_container(self.runtime, &args, &cancel).await?;
             if !output.status.success() {
                 return Err(BackendError::Upstream(format!(
                     "image {} lacks git but mount_git is enabled: {}",
@@ -353,6 +501,26 @@ impl DockerSandbox {
         }
         Ok(())
     }
+}
+
+fn remove_args(runtime: SandboxRuntime, container: &str) -> Vec<String> {
+    match runtime {
+        SandboxRuntime::Docker => vec!["rm".to_owned(), "-f".to_owned(), container.to_owned()],
+        SandboxRuntime::Apple => vec![
+            "delete".to_owned(),
+            "--force".to_owned(),
+            container.to_owned(),
+        ],
+        SandboxRuntime::Wsl => vec!["rm".to_owned(), "-f".to_owned(), container.to_owned()],
+    }
+}
+
+async fn run_container(
+    runtime: SandboxRuntime,
+    args: &[String],
+    cancel: &CancellationToken,
+) -> Result<GitOutput, BackendError> {
+    run_program(&runtime.program(), args, Path::new("."), cancel).await
 }
 
 fn first_line(output: &GitOutput) -> String {
@@ -366,6 +534,19 @@ fn first_line(output: &GitOutput) -> String {
         .to_owned()
 }
 
+fn runtime_path(runtime: SandboxRuntime, path: &Path) -> Result<String, BackendError> {
+    let path = path_arg(path)?;
+    Ok(match runtime {
+        SandboxRuntime::Wsl => normalize_path_separators(&path),
+        SandboxRuntime::Docker | SandboxRuntime::Apple => path,
+    })
+}
+
+/// `wslc` treats backslashes as escapes, so bind sources use forward slashes.
+fn normalize_path_separators(path: &str) -> String {
+    path.replace('\\', "/")
+}
+
 fn path_arg(path: &Path) -> Result<String, BackendError> {
     path.to_str().map(ToOwned::to_owned).ok_or_else(|| {
         BackendError::InvalidInput(format!("path is not valid UTF-8: {}", path.display()))
@@ -373,15 +554,22 @@ fn path_arg(path: &Path) -> Result<String, BackendError> {
 }
 
 #[cfg(unix)]
-fn uid_gid() -> Result<(u32, u32), BackendError> {
+fn container_user() -> Result<Option<(u32, u32)>, BackendError> {
     // SAFETY: getuid/getgid have no preconditions and cannot fail.
-    unsafe { Ok((libc::getuid(), libc::getgid())) }
+    unsafe { Ok(Some((libc::getuid(), libc::getgid()))) }
 }
 
-#[cfg(not(unix))]
-fn uid_gid() -> Result<(u32, u32), BackendError> {
+#[cfg(windows)]
+fn container_user() -> Result<Option<(u32, u32)>, BackendError> {
+    // Windows bind mounts have no POSIX owner; let the runtime pick its
+    // default user rather than guessing a UID that may not be able to write.
+    Ok(None)
+}
+
+#[cfg(not(any(unix, windows)))]
+fn container_user() -> Result<Option<(u32, u32)>, BackendError> {
     Err(BackendError::InvalidInput(
-        "the docker sandbox needs a Unix host (uid/gid mapping)".to_owned(),
+        "the container sandbox needs a Unix or Windows host".to_owned(),
     ))
 }
 
@@ -398,6 +586,19 @@ mod tests {
 
     fn git_image() -> Option<String> {
         std::env::var("CENTOLA_TEST_DOCKER_GIT_IMAGE").ok()
+    }
+
+    fn sandbox(runtime: SandboxRuntime) -> Sandbox {
+        Sandbox {
+            runtime,
+            container: "centola-coder-test".to_owned(),
+            worktree_root: PathBuf::from("/tmp/work tree"),
+            git_dir: PathBuf::from("/tmp/work tree/.git"),
+            mount_git: false,
+            image: "debian:stable-slim".to_owned(),
+            network_allowed: false,
+            dead: AtomicBool::new(false),
+        }
     }
 
     /// A root the docker daemon can see. `/tmp` is not shared with a daemon
@@ -434,10 +635,73 @@ mod tests {
     #[ignore = "requires docker"]
     async fn docker_echo_ok() {
         let root = temp_root("centola-docker-echo-");
-        let sandbox =
-            DockerSandbox::start("echo-ok", root.path(), root.path(), &image(), false, false)
-                .await
-                .expect("sandbox");
+        let sandbox = Sandbox::start(
+            SandboxRuntime::Docker,
+            "echo-ok",
+            root.path(),
+            root.path(),
+            &image(),
+            false,
+            false,
+        )
+        .await
+        .expect("sandbox");
+        let output = sandbox.exec("echo hi", 5_000, 1_000).await.expect("exec");
+        sandbox.stop();
+        assert!(output.success(), "{}", output.render());
+        assert!(output.stdout.contains("hi"));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    #[ignore = "requires a running Apple container service"]
+    async fn apple_container_echo_ok() {
+        if !program_succeeds(&apple_container_program(), &["system", "status"]).await {
+            eprintln!("skipping: run `container system start` first");
+            return;
+        }
+        let image = std::env::var("CENTOLA_TEST_APPLE_CONTAINER_IMAGE")
+            .unwrap_or_else(|_| "debian:stable-slim".to_owned());
+        let root = temp_root("centola-apple-echo-");
+        let sandbox = Sandbox::start(
+            SandboxRuntime::Apple,
+            "apple-echo",
+            root.path(),
+            root.path(),
+            &image,
+            false,
+            false,
+        )
+        .await
+        .expect("sandbox");
+        let output = sandbox.exec("echo hi", 5_000, 1_000).await.expect("exec");
+        sandbox.stop();
+        assert!(output.success(), "{}", output.render());
+        assert!(output.stdout.contains("hi"));
+    }
+
+    #[cfg(target_os = "windows")]
+    #[tokio::test]
+    #[ignore = "requires WSL containers (wslc)"]
+    async fn wsl_container_echo_ok() {
+        if !program_succeeds(&wslc_program(), &["version"]).await {
+            eprintln!("skipping: install WSL 2.9.3+ to get wslc.exe");
+            return;
+        }
+        let image = std::env::var("CENTOLA_TEST_WSLC_IMAGE")
+            .unwrap_or_else(|_| "debian:stable-slim".to_owned());
+        let root = temp_root("centola-wsl-echo-");
+        let sandbox = Sandbox::start(
+            SandboxRuntime::Wsl,
+            "wsl-echo",
+            root.path(),
+            root.path(),
+            &image,
+            false,
+            false,
+        )
+        .await
+        .expect("sandbox");
         let output = sandbox.exec("echo hi", 5_000, 1_000).await.expect("exec");
         sandbox.stop();
         assert!(output.success(), "{}", output.render());
@@ -448,7 +712,8 @@ mod tests {
     #[ignore = "requires docker"]
     async fn docker_write_workspace_and_tmp() {
         let root = temp_root("centola-docker-write-");
-        let sandbox = DockerSandbox::start(
+        let sandbox = Sandbox::start(
+            SandboxRuntime::Docker,
             "write-files",
             root.path(),
             root.path(),
@@ -491,7 +756,8 @@ mod tests {
         fs::write(outside.path().join("sentinel.txt"), "secret").expect("sentinel");
         let sentinel = outside.path().join("sentinel.txt");
 
-        let sandbox = DockerSandbox::start(
+        let sandbox = Sandbox::start(
+            SandboxRuntime::Docker,
             "isolation",
             root.path(),
             root.path(),
@@ -527,7 +793,8 @@ mod tests {
     #[ignore = "requires docker"]
     async fn docker_git_unmounted() {
         let root = temp_root("centola-docker-nogit-");
-        let sandbox = DockerSandbox::start(
+        let sandbox = Sandbox::start(
+            SandboxRuntime::Docker,
             "git-unmounted",
             root.path(),
             root.path(),
@@ -559,7 +826,8 @@ mod tests {
             .expect("workspace");
         let git_dir = repo.join(".git");
 
-        let sandbox = DockerSandbox::start(
+        let sandbox = Sandbox::start(
+            SandboxRuntime::Docker,
             "git-readonly",
             &worktree.root,
             &git_dir,
@@ -593,7 +861,8 @@ mod tests {
     #[ignore = "requires docker"]
     async fn docker_network_off() {
         let root = temp_root("centola-docker-net-");
-        let sandbox = DockerSandbox::start(
+        let sandbox = Sandbox::start(
+            SandboxRuntime::Docker,
             "network-off",
             root.path(),
             root.path(),
@@ -615,10 +884,17 @@ mod tests {
     #[ignore = "requires docker"]
     async fn docker_timeout_keeps_container() {
         let root = temp_root("centola-docker-timeout-");
-        let sandbox =
-            DockerSandbox::start("timeout", root.path(), root.path(), &image(), false, false)
-                .await
-                .expect("sandbox");
+        let sandbox = Sandbox::start(
+            SandboxRuntime::Docker,
+            "timeout",
+            root.path(),
+            root.path(),
+            &image(),
+            false,
+            false,
+        )
+        .await
+        .expect("sandbox");
 
         let output = sandbox.exec("sleep 10", 500, 1_000).await.expect("timeout");
         assert!(output.timed_out, "{}", output.render());
@@ -640,7 +916,94 @@ mod tests {
 
     #[tokio::test]
     async fn empty_dockerfile_is_rejected() {
-        let error = build_image("  \n").await.expect_err("empty Dockerfile");
+        let error = build_image(SandboxRuntime::Docker, "  \n")
+            .await
+            .expect_err("empty Dockerfile");
         assert!(error.to_string().contains("Dockerfile is empty"));
+    }
+
+    #[test]
+    fn docker_args_keep_full_hardening() {
+        let args = sandbox(SandboxRuntime::Docker)
+            .run_args(Some((1000, 1000)))
+            .expect("args");
+        assert!(args.contains(&"--read-only".to_owned()));
+        assert!(args.contains(&"--pids-limit".to_owned()));
+        assert!(args.contains(&"--user".to_owned()));
+        assert!(args.contains(&"2g".to_owned()));
+        assert!(
+            args.iter().any(|arg| arg.contains("tmpfs-size=512m")),
+            "{args:?}"
+        );
+    }
+
+    #[test]
+    fn apple_args_drop_docker_only_flags() {
+        let args = sandbox(SandboxRuntime::Apple)
+            .run_args(Some((501, 20)))
+            .expect("args");
+        assert!(!args.contains(&"--read-only".to_owned()));
+        assert!(!args.contains(&"--pids-limit".to_owned()));
+        assert!(args.contains(&"--ulimit".to_owned()));
+        assert!(args.contains(&"2G".to_owned()));
+        assert!(args.contains(&"/tmp:size=512M".to_owned()));
+    }
+
+    #[test]
+    fn wsl_args_normalize_windows_paths() {
+        let mut sandbox = sandbox(SandboxRuntime::Wsl);
+        sandbox.worktree_root = PathBuf::from(r"C:\work tree");
+        let args = sandbox.run_args(None).expect("args");
+        assert!(!args.contains(&"--read-only".to_owned()));
+        assert!(args.contains(&"C:/work tree:/workspace".to_owned()));
+        assert!(args.contains(&"2G".to_owned()));
+        assert!(args.contains(&"/tmp:size=512M".to_owned()));
+    }
+
+    #[test]
+    fn path_normalization_matches_wslc() {
+        assert_eq!(
+            normalize_path_separators(r"C:\Users\agent\worktree"),
+            "C:/Users/agent/worktree"
+        );
+    }
+
+    #[test]
+    fn runtimes_use_expected_programs() {
+        assert!(SandboxRuntime::Docker.program().ends_with("docker"));
+        assert!(SandboxRuntime::Apple.program().ends_with("container"));
+        assert!(SandboxRuntime::Wsl.program().ends_with("wslc"));
+    }
+
+    #[test]
+    fn remove_args_match_each_runtime_cli() {
+        assert_eq!(
+            remove_args(SandboxRuntime::Docker, "centola-coder-x"),
+            vec!["rm", "-f", "centola-coder-x"]
+        );
+        assert_eq!(
+            remove_args(SandboxRuntime::Apple, "centola-coder-x"),
+            vec!["delete", "--force", "centola-coder-x"]
+        );
+        assert_eq!(
+            remove_args(SandboxRuntime::Wsl, "centola-coder-x"),
+            vec!["rm", "-f", "centola-coder-x"]
+        );
+    }
+
+    #[tokio::test]
+    async fn explicit_backends_resolve_without_probing() {
+        assert_eq!(
+            resolve_runtime(SandboxBackend::Docker).await,
+            SandboxRuntime::Docker
+        );
+        assert_eq!(
+            resolve_runtime(SandboxBackend::AppleContainer).await,
+            SandboxRuntime::Apple
+        );
+        assert_eq!(
+            resolve_runtime(SandboxBackend::WslContainer).await,
+            SandboxRuntime::Wsl
+        );
     }
 }

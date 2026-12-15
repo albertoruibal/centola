@@ -6,7 +6,7 @@ use tokio_util::sync::CancellationToken;
 
 use git_centola_types::{AgentOption, AgentTodo, AgentTodoStatus};
 
-use crate::agent::docker::DockerSandbox;
+use crate::agent::sandbox::Sandbox;
 use crate::agent::tools::{
     ToolCall, ToolDefinition, glob_matches, missing_path_result, safe_repo_path, truncate_head_tail,
 };
@@ -17,7 +17,7 @@ use crate::exec::{run_git, run_git_checked};
 /// Everything a tool call needs from the running job.
 pub struct AgentToolContext<'a> {
     pub workspace: &'a AgentWorkspace,
-    pub sandbox: Option<&'a DockerSandbox>,
+    pub sandbox: Option<&'a Sandbox>,
     pub exec_timeout_ms: u64,
     pub tool_result_chars: usize,
 }

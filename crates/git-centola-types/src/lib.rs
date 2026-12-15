@@ -30,5 +30,5 @@ pub use settings::{
     DEFAULT_DOCKERFILE, DiffView, ForgeInfo, ForgeKind, ForgePreference, GitHubPatch, GitLabPatch,
     ProviderPatch, PublicAgentSettings, PublicAiSettings, PublicGitHub, PublicGitLab,
     PublicProvider, PublicSettings, PublicUiSettings, ReviewRule, ReviewRulePatch, ReviewSeverity,
-    SettingsPatch, Theme, UiSettingsPatch,
+    SandboxBackend, SettingsPatch, Theme, UiSettingsPatch,
 };

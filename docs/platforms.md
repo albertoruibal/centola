@@ -26,6 +26,23 @@ The fallback requires GTK 3 development headers. Packaging builds should
 smoke-test that a portal (or the compiled fallback) is present before
 declaring the desktop entry usable.
 
+## AI coder sandbox
+
+The coder's shell runs in a container, never on the host. The sandbox runtime
+is selected automatically unless pinned in Settings:
+
+- **Docker** on Linux, macOS, and Windows when a working daemon is available.
+- **Apple container** on macOS 26+ Apple silicon when the `container` CLI is
+  installed and `container system start` has been run.
+- **WSL container** (`wslc.exe`) on Windows 11 with WSL 2.9.3+, used only when
+  Docker is unavailable on Windows.
+
+Docker keeps the full hardening set (read-only root filesystem, PID limit,
+capability defaults). Apple container drops `--pids-limit` in favour of a
+`nproc` ulimit. WSL containers have no read-only root filesystem, so that
+backend is slightly less hardened; it also requires Windows drive paths for
+bind mounts.
+
 ## Host behavior
 
 - One instance per user session; a second launch exits without opening a

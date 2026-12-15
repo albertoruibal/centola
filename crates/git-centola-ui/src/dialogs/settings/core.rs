@@ -34,6 +34,7 @@ impl SettingsDialog {
         self.include_history = commit.include_history;
         self.max_diff_chars = commit.max_diff_chars;
         self.coder_dockerfile = settings.agent.dockerfile;
+        self.coder_sandbox_backend = settings.agent.sandbox_backend;
         self.coder_docker_network = settings.agent.docker_network;
         self.coder_mount_git = settings.agent.mount_git_in_container;
         self.coder_exec_timeout_ms = settings.agent.exec_timeout_ms;
@@ -155,6 +156,7 @@ impl SettingsDialog {
             }),
             agent: Some(AgentSettingsPatch {
                 dockerfile: Some(self.coder_dockerfile.clone()),
+                sandbox_backend: Some(self.coder_sandbox_backend),
                 docker_network: Some(self.coder_docker_network),
                 mount_git_in_container: Some(self.coder_mount_git),
                 exec_timeout_ms: Some(self.coder_exec_timeout_ms),

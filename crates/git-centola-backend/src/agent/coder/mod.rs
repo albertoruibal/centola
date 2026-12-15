@@ -18,7 +18,7 @@ use git_centola_types::{
 use crate::agent::coder::tools::{
     AgentToolContext, AgentToolOutcome, AskUserRequest, tool_definitions,
 };
-use crate::agent::docker::DockerSandbox;
+use crate::agent::sandbox::{Sandbox, SandboxRuntime};
 use crate::agent::sessions;
 use crate::agent::tools::{ChatMessage, estimate_tokens, summarize_result, truncate_head_tail};
 use crate::agent::workspace::AgentWorkspace;
@@ -74,6 +74,8 @@ pub struct AgentRunConfig {
     pub network_allowed: bool,
     pub mount_git: bool,
     pub use_docker: bool,
+    #[serde(default)]
+    pub runtime: SandboxRuntime,
     pub exec_timeout_ms: u64,
     pub tool_result_chars: usize,
     pub test_command: Option<String>,
@@ -93,7 +95,7 @@ pub struct AgentDeps {
     pub provider: StoredProvider,
     pub api_key: String,
     pub workspace: AgentWorkspace,
-    pub sandbox: Option<DockerSandbox>,
+    pub sandbox: Option<Sandbox>,
     pub checkpoint: Option<AgentCheckpoint>,
     pub handle: Arc<AgentHandle>,
 }

@@ -45,15 +45,6 @@ pub async fn run_git(
     run_program("git", args, cwd.as_ref(), cancel).await
 }
 
-/// Run the docker CLI. Arguments are passed verbatim (no shell); callers use
-/// absolute paths so the current directory does not matter.
-pub async fn run_docker(
-    args: &[String],
-    cancel: &CancellationToken,
-) -> Result<GitOutput, BackendError> {
-    run_program("docker", args, Path::new("."), cancel).await
-}
-
 pub async fn run_git_with_env(
     cwd: impl AsRef<Path>,
     args: &[String],
