@@ -439,15 +439,18 @@ schemas like `review_tools::tool_definitions`; all outputs clamped):
 
 ```rust
 let s = std::fs::read_to_string(&abs_path)?;
-let n = s.matches(old_string).count();
+let matches = s.match_indices(old_string).collect::<Vec<_>>();
+let n = matches.len();
 if n == 0 {
     return Ok(format!("old_string not found in {path}. Read the file again (exact bytes)."));
 }
-if n > 1 {
-    return Ok(format!("old_string matches {n} times; include more surrounding context to make it unique."));
+if n > 1 && !replace_all {
+    return Ok(format!("old_string matches {n} times; include more surrounding context to make it unique, \
+                       or set replace_all=true to replace every occurrence."));
 }
-std::fs::write(&abs_path, s.replacen(old_string, new_string, 1))?;
-Ok(format!("{path}: applied edit ({} -> {} bytes)", old_string.len(), new_string.len()))
+let replaced = if replace_all { n } else { 1 };
+std::fs::write(&abs_path, s.replacen(old_string, new_string, replaced))?;
+Ok(format!("{path}: applied edit ({replaced} occurrence(s); {} -> {} bytes)", old_string.len(), new_string.len()))
 ```
 
 Head+tail clamp: add `truncate_head_tail(text, max)` (e.g. first 60% / last
@@ -524,8 +527,8 @@ pub struct AgentCheckpoint {
 // run_agent_job takes AgentDeps { checkpoint: Option<AgentCheckpoint>, .. }
 // so resume is the same loop with a restored checkpoint.
 pub struct AgentLimits {
-    max_rounds: u32,          // 40
-    max_llm_ms: u64,          // 15 min
+    max_rounds: u32,          // 512
+    max_llm_ms: u64,          // 3600 min
     max_capped_rounds: u32,   // 3
     max_empty_searches: u32,  // 8
     max_typo_reads: u32,      // 4
@@ -813,7 +816,7 @@ through `bash`.
   Paused/Failed show "discard worktree".
 - UI (git-centola-ui, egui): agent tasks live in the Centola Coder window,
   one tab per job; the repo sidebar "Agent" panel was removed. A draft tab
-  shows the task mode selector (Fix/Feature/Tests/Refactor) + task
+  shows the task mode selector (Build/Plan) + task
   multiline input → start; live log (reuse the review model log widget,
   generalized to a shared prompt-step shape or fed by `AgentPromptStep`); a
   **Stop (Pause) /
@@ -863,8 +866,8 @@ enabled), review engine untouched and green.
 
 Add three more live smokes:
 
-1. **Feature mode**: scratch repo with an existing small function and its
-   test; task mode `Feature`, task "add a `--dry-run` flag to the CLI";
+1. **Build mode**: scratch repo with an existing small function and its
+   test; task mode `Build`, task "add a `--dry-run` flag to the CLI";
    confirm the model writes a todo list, edits code + tests, runs the test
    command through bash, makes 1+ commits, and finishes with a summary.
    `cargo test` green host-side; diff shows both code and test changes.
@@ -995,8 +998,8 @@ centola-model-log-*.json or .hermes/.
   `provider_id` (and the same model/profile); if it was deleted or the
   context window shrank, fail with an actionable error instead of silently
   switching models.
-- **Feature mode is a prompt, not a guarantee**: it asks the model to plan,
-  test, and make logical commits, but the 40-round/15-min caps and human
+- **Build mode is a prompt, not a guarantee**: it asks the model to plan,
+  test, and make logical commits, but the 512-round/3600-min caps and human
   diff review remain the real guardrails. Multi-commit runs merge as a
   whole (ff-only), so the human reviews the base..HEAD artifact, not each
   scratch commit.

@@ -818,7 +818,7 @@ mod tests {
         let job = AgentJob {
             id: "agent-1".to_owned(),
             title: String::new(),
-            mode: git_centola_types::AgentTaskMode::Fix,
+            mode: git_centola_types::AgentTaskMode::Build,
             state: AgentJobState::Done {
                 summary: "done".to_owned(),
                 commits: Vec::new(),
@@ -861,7 +861,7 @@ mod tests {
         let job = AgentJob {
             id: "agent-1".to_owned(),
             title: String::new(),
-            mode: git_centola_types::AgentTaskMode::Fix,
+            mode: git_centola_types::AgentTaskMode::Build,
             state: AgentJobState::Running,
             todos: Vec::new(),
             commits: Vec::new(),

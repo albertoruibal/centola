@@ -188,7 +188,55 @@ async fn edit_requires_a_unique_match() {
     )
     .await
     .expect("edit");
-    assert!(matches!(outcome, AgentToolOutcome::Result(text) if text.contains("matches 2 times")));
+    assert!(
+        matches!(outcome, AgentToolOutcome::Result(text) if text.contains("matches 2 times at lines 1, 2")
+            && text.contains("replace_all=true"))
+    );
+    assert_eq!(
+        fs::read_to_string(workspace.root.join("dup.txt")).expect("file"),
+        "aa\naa\n"
+    );
+
+    workspace.discard().await.expect("discard");
+}
+
+#[tokio::test]
+async fn edit_can_replace_every_occurrence() {
+    let (_repo, _parent, workspace) = fixture().await;
+    let context = AgentToolContext {
+        workspace: &workspace,
+        sandbox: None,
+        exec_timeout_ms: 120_000,
+        tool_result_chars: 10_000,
+    };
+
+    run(
+        &context,
+        "write_file",
+        json!({ "path": "dup.txt", "content": "aa\naa\n" }),
+    )
+    .await
+    .expect("write");
+
+    let outcome = run(
+        &context,
+        "edit_file",
+        json!({
+            "path": "dup.txt",
+            "old_string": "aa",
+            "new_string": "bb",
+            "replace_all": true
+        }),
+    )
+    .await
+    .expect("edit");
+    assert!(
+        matches!(outcome, AgentToolOutcome::Result(text) if text.contains("applied edit (2 occurrences at lines 1, 2"))
+    );
+    assert_eq!(
+        fs::read_to_string(workspace.root.join("dup.txt")).expect("file"),
+        "bb\nbb\n"
+    );
 
     workspace.discard().await.expect("discard");
 }

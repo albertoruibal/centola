@@ -84,13 +84,18 @@ pub fn tool_definitions() -> Vec<ToolDefinition> {
         ),
         tool(
             "edit_file",
-            "Replace one exact occurrence of old_string with new_string in a worktree file.",
+            "Replace exact text in a worktree file. By default old_string must match exactly once; \
+             set replace_all to replace every occurrence.",
             json!({
                 "type": "object",
                 "properties": {
                     "path": { "type": "string" },
                     "old_string": { "type": "string" },
-                    "new_string": { "type": "string" }
+                    "new_string": { "type": "string" },
+                    "replace_all": {
+                        "type": "boolean",
+                        "description": "Replace every exact occurrence instead of requiring a unique match."
+                    }
                 },
                 "required": ["path", "old_string", "new_string"]
             }),

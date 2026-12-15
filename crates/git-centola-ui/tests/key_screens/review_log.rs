@@ -124,7 +124,7 @@ fn agent_model_log_opens_in_its_own_window_without_download() {
     let job = AgentJob {
         id: "agent-1".to_owned(),
         title: String::new(),
-        mode: AgentTaskMode::Fix,
+        mode: AgentTaskMode::Build,
         state: AgentJobState::Running,
         todos: Vec::new(),
         commits: Vec::new(),

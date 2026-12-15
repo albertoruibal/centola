@@ -201,7 +201,7 @@ async fn writes_edit_and_finishes() {
     let (fixture, task) = setup(
         responses,
         "add src/a.rs",
-        AgentTaskMode::Fix,
+        AgentTaskMode::Build,
         AgentLimits::default(),
     )
     .await;
@@ -233,7 +233,7 @@ async fn journals_prompts_and_restores_them_after_restart() {
     let (fixture, task) = setup(
         responses,
         "finish quickly",
-        AgentTaskMode::Fix,
+        AgentTaskMode::Build,
         AgentLimits::default(),
     )
     .await;
@@ -266,7 +266,7 @@ async fn discard_removes_the_saved_agent_session_and_journal() {
     let (fixture, task) = setup(
         responses,
         "finish quickly",
-        AgentTaskMode::Fix,
+        AgentTaskMode::Build,
         AgentLimits::default(),
     )
     .await;
@@ -294,7 +294,7 @@ async fn finish_snapshots_dirty_edits() {
     let (fixture, task) = setup(
         responses,
         "write dirty.txt",
-        AgentTaskMode::Fix,
+        AgentTaskMode::Build,
         AgentLimits::default(),
     )
     .await;
@@ -356,11 +356,6 @@ fn plan_mode_exposes_only_read_only_tools() {
     for forbidden in ["write_file", "edit_file", "bash", "scratch_commit"] {
         assert!(!plan.iter().any(|name| name == forbidden), "{plan:?}");
     }
-    assert!(
-        names(AgentTaskMode::Fix)
-            .iter()
-            .any(|name| name == "write_file")
-    );
     let build = names(AgentTaskMode::Build);
     for expected in ["write_file", "edit_file", "bash", "scratch_commit"] {
         assert!(build.iter().any(|name| name == expected), "{build:?}");
@@ -412,7 +407,7 @@ async fn ask_user_pauses_and_resumes() {
     let (fixture, task) = setup(
         responses,
         "ambiguous task",
-        AgentTaskMode::Fix,
+        AgentTaskMode::Build,
         AgentLimits::default(),
     )
     .await;
@@ -472,7 +467,7 @@ async fn cap_round_refuses_everything_but_finish() {
         max_rounds: 1,
         ..AgentLimits::default()
     };
-    let (fixture, task) = setup(responses, "do work", AgentTaskMode::Fix, limits).await;
+    let (fixture, task) = setup(responses, "do work", AgentTaskMode::Build, limits).await;
 
     let state = wait_done(task).await;
     assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
@@ -500,7 +495,7 @@ async fn repeat_signature_pauses() {
     let (fixture, task) = setup(
         responses,
         "keep reading",
-        AgentTaskMode::Fix,
+        AgentTaskMode::Build,
         AgentLimits::default(),
     )
     .await;
@@ -547,7 +542,7 @@ async fn feature_mode_plans_commits_and_finishes() {
     let (fixture, task) = setup(
         responses,
         "add a and b",
-        AgentTaskMode::Feature,
+        AgentTaskMode::Build,
         AgentLimits::default(),
     )
     .await;
@@ -584,7 +579,7 @@ async fn finish_marks_remaining_todos_done() {
     let (fixture, task) = setup(
         responses,
         "do work",
-        AgentTaskMode::Feature,
+        AgentTaskMode::Build,
         AgentLimits::default(),
     )
     .await;
@@ -647,7 +642,7 @@ async fn plan_follow_up_can_switch_to_implementation_mode() {
         .send_prompt(
             "job",
             "implement it".to_owned(),
-            Some(AgentTaskMode::Feature),
+            Some(AgentTaskMode::Build),
             provider,
             String::new(),
         )
@@ -658,7 +653,7 @@ async fn plan_follow_up_can_switch_to_implementation_mode() {
         loop {
             if let Some(job) = manager.status("job")
                 && matches!(job.state, AgentJobState::Done { .. })
-                && job.mode == AgentTaskMode::Feature
+                && job.mode == AgentTaskMode::Build
             {
                 break;
             }
@@ -679,7 +674,7 @@ async fn follow_up_after_done_continues_and_keeps_history() {
     let (fixture, task) = setup(
         responses,
         "first task",
-        AgentTaskMode::Fix,
+        AgentTaskMode::Build,
         AgentLimits::default(),
     )
     .await;
@@ -741,7 +736,7 @@ async fn follow_up_rejected_for_cancelled_job() {
     let (fixture, task) = setup(
         responses,
         "cancel me",
-        AgentTaskMode::Fix,
+        AgentTaskMode::Build,
         AgentLimits::default(),
     )
     .await;
@@ -775,7 +770,7 @@ async fn agent_prompt_output_is_journaled_for_the_model_log() {
     let (fixture, task) = setup(
         responses,
         "show output",
-        AgentTaskMode::Fix,
+        AgentTaskMode::Build,
         AgentLimits::default(),
     )
     .await;
@@ -802,7 +797,7 @@ async fn resume_after_restart_finishes() {
     let (fixture, task) = setup(
         responses,
         "keep reading",
-        AgentTaskMode::Fix,
+        AgentTaskMode::Build,
         AgentLimits::default(),
     )
     .await;
@@ -895,7 +890,7 @@ async fn live_agent_smoke() {
             job_id: "live".to_owned(),
             repo: repo.path().to_path_buf(),
             base_ref: "HEAD".to_owned(),
-            mode: AgentTaskMode::Fix,
+            mode: AgentTaskMode::Build,
             task: "The test in this repository fails. Find the bug, fix it so `cargo test` passes, commit the change with a clear message, and call finish.".to_owned(),
             worktree_root: Some(shared_root.clone()),
             dockerfile: "FROM rust:1-slim\n".to_owned(),
@@ -914,7 +909,7 @@ async fn live_agent_smoke() {
     let job = AgentJob {
         id: "live".to_owned(),
         title: String::new(),
-        mode: AgentTaskMode::Fix,
+        mode: AgentTaskMode::Build,
         state: AgentJobState::Running,
         todos: Vec::new(),
         commits: Vec::new(),

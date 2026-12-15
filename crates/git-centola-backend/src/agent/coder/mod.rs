@@ -49,8 +49,8 @@ pub struct AgentLimits {
 impl Default for AgentLimits {
     fn default() -> Self {
         Self {
-            max_rounds: 40,
-            max_llm_ms: 15 * 60 * 1000,
+            max_rounds: 512,
+            max_llm_ms: 3600 * 60 * 1000,
             max_capped_rounds: 3,
             max_empty_searches: 8,
             max_typo_reads: 4,

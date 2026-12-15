@@ -883,17 +883,11 @@ fn repo_label(
         .unwrap_or_else(|| format!("Repository {}", repo.0))
 }
 
-/// Modes offered by the pickers. The other presets remain accepted for
-/// sessions and commands created before Build existed.
 const MODE_CHOICES: [AgentTaskMode; 2] = [AgentTaskMode::Build, AgentTaskMode::Plan];
 
 fn mode_label(mode: AgentTaskMode) -> &'static str {
     match mode {
-        AgentTaskMode::Fix => "Fix",
         AgentTaskMode::Plan => "Plan",
-        AgentTaskMode::Feature => "Feature",
-        AgentTaskMode::Tests => "Tests",
-        AgentTaskMode::Refactor => "Refactor",
         AgentTaskMode::Build => "Build",
     }
 }
@@ -916,7 +910,7 @@ mod tests {
         AgentJob {
             id: id.to_owned(),
             title: title.to_owned(),
-            mode: AgentTaskMode::Fix,
+            mode: AgentTaskMode::Build,
             state,
             todos: Vec::new(),
             commits: Vec::new(),

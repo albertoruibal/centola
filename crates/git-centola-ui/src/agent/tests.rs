@@ -67,7 +67,7 @@ fn agent_job(id: &str) -> AgentJob {
     AgentJob {
         id: id.to_owned(),
         title: String::new(),
-        mode: git_centola_types::AgentTaskMode::Feature,
+        mode: git_centola_types::AgentTaskMode::Build,
         state: git_centola_types::AgentJobState::Running,
         todos: Vec::new(),
         commits: Vec::new(),

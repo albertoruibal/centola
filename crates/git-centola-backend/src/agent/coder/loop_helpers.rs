@@ -19,20 +19,8 @@ pub(super) fn fresh_messages(config: &AgentRunConfig) -> Vec<ChatMessage> {
 
 pub(super) fn system_prompt(config: &AgentRunConfig) -> String {
     let mode = match config.mode {
-        AgentTaskMode::Fix => {
-            "Fix mode: diagnose the defect, make the smallest faithful repair, run the relevant check, and commit."
-        }
         AgentTaskMode::Plan => {
             "Plan mode: this run is read-only. Do not modify, create, or delete files, run shell commands, or commit. Inspect the repository and call finish with a concrete implementation plan: the affected files and symbols, the intended approach, risks, and the checks that should be run."
-        }
-        AgentTaskMode::Feature => {
-            "Feature mode: follow existing repo patterns, keep a todo_write plan, add or update tests, run the test command, and commit in logical steps."
-        }
-        AgentTaskMode::Tests => {
-            "Tests mode: add or repair tests; prove them red/green where practical."
-        }
-        AgentTaskMode::Refactor => {
-            "Refactor mode: preserve behavior, then run the existing test suite."
         }
         AgentTaskMode::Build => {
             "Build mode: treat this as one end-to-end change. Diagnose any defect, implement the feature following existing repo patterns, keep a todo_write plan, add or update tests, refactor where it reduces risk while preserving behavior, run the project check, and commit in logical steps."

@@ -449,7 +449,7 @@ fn sample_commands() -> Vec<Command> {
         },
         Command::StartAgentJob {
             repo: RepoId(1),
-            mode: crate::agent::AgentTaskMode::Fix,
+            mode: crate::agent::AgentTaskMode::Build,
             task: "fix it".to_owned(),
             base_ref: None,
             provider_id: None,

@@ -7,7 +7,7 @@ fn agent_job(id: &str, state: AgentJobState) -> AgentJob {
     AgentJob {
         id: id.to_owned(),
         title: String::new(),
-        mode: AgentTaskMode::Fix,
+        mode: AgentTaskMode::Build,
         state,
         todos: Vec::new(),
         commits: Vec::new(),

@@ -473,7 +473,7 @@ mod tests {
             "updatedAt": 1,
             "agent": {
                 "id": "agent-1",
-                "mode": "fix",
+                "mode": "build",
                 "state": { "done": { "summary": "fixed", "commits": [] } },
                 "resumable": false,
                 "promptCount": prompt_count,
