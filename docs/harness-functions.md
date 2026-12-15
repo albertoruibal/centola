@@ -56,7 +56,8 @@ The coder provisions a scratch git worktree on branch `centola/coder-<run>`
 human then reviews the worktree diff and merges or discards it. Shell commands
 run in a per-run container (Docker, Apple container, or WSL container) with only
 the worktree mounted at `/workspace` plus a tmpfs `/tmp`; the host checkout is
-never edited in place.
+never edited in place. The default image is Debian slim with `git` and
+`ripgrep` installed.
 
 ### Task modes
 

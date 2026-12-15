@@ -44,7 +44,7 @@ expression: settings
       "max_diff_chars": 12000
     },
     "agent": {
-      "dockerfile": "FROM debian:stable-slim\n",
+      "dockerfile": "FROM debian:stable-slim\nRUN apt-get update && apt-get install -y --no-install-recommends \\\n    ca-certificates git ripgrep \\\n && rm -rf /var/lib/apt/lists/*\n",
       "sandbox_backend": "auto",
       "docker_network": false,
       "mount_git_in_container": false,

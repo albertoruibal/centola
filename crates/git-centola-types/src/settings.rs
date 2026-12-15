@@ -114,8 +114,13 @@ pub struct AgentSettings {
     pub worktree_root: Option<PathBuf>,
 }
 
-/// Minimal image with the `bash` and `timeout` the sandbox preflights.
-pub const DEFAULT_DOCKERFILE: &str = "FROM debian:stable-slim\n";
+/// Default image with the `bash` and `timeout` the sandbox preflights, plus
+/// `git` for read-only repository access and `rg` for in-container search.
+pub const DEFAULT_DOCKERFILE: &str = r#"FROM debian:stable-slim
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates git ripgrep \
+ && rm -rf /var/lib/apt/lists/*
+"#;
 
 impl Default for AgentSettings {
     fn default() -> Self {
@@ -488,6 +493,12 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn default_coder_image_installs_git_and_ripgrep() {
+        assert!(DEFAULT_DOCKERFILE.starts_with("FROM debian:stable-slim\n"));
+        assert!(DEFAULT_DOCKERFILE.contains("git ripgrep"));
+    }
 
     #[test]
     fn default_patch_round_trip_is_a_no_op() {

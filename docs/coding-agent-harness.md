@@ -741,7 +741,7 @@ Tests (scripted SSE server harness from review_jobs tests:
 `config.rs`: keep ONE provider store (`StoredProvider`). Add a new
 **global** `AgentSettings` beside the other settings structs (not a second
 provider copy): `dockerfile` default `DEFAULT_DOCKERFILE`
-(`FROM debian:stable-slim`); `docker_network:
+(Debian slim with `git` and `ripgrep`); `docker_network:
 bool` default false (the per-run `StartAgentJob.network_allowed` overrides
 it); `mount_git_in_container: bool` default **false** (per-run override
 too; enables the read-only `.git` mount and its credential-exposure
