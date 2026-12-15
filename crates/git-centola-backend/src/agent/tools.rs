@@ -132,7 +132,7 @@ pub(crate) fn normalize_path(path: &str) -> String {
 
 /// Levenshtein distance, `None` when it provably exceeds `limit`.
 /// Row-windowed: outside the window means distance > limit.
-fn bounded_levenshtein(a: &str, b: &str, limit: usize) -> Option<usize> {
+pub(crate) fn bounded_levenshtein(a: &str, b: &str, limit: usize) -> Option<usize> {
     let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
     if a.len().abs_diff(b.len()) > limit {
         return None;

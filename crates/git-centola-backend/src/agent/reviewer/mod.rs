@@ -29,7 +29,6 @@ use crate::engine::loop_utils::{
     to_wire,
 };
 use crate::error::BackendError;
-use crate::exec::run_git;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -161,19 +160,22 @@ pub fn review_job_repo(sessions_dir: &Path, id: &str) -> Option<PathBuf> {
     read(sessions_dir, id).map(|session| session.repo_path)
 }
 
-/// A small read-only helper used by tests and the status bar.
-pub async fn head_available(repo_path: &Path, head: &str) -> bool {
-    let output = run_git(
-        repo_path,
-        &[
-            "cat-file".to_owned(),
-            "-e".to_owned(),
-            format!("{head}^{{commit}}"),
-        ],
-        &CancellationToken::new(),
-    )
-    .await;
-    output.is_ok_and(|output| output.status.success())
+pub(super) fn missing_head_error(changes: &ReviewChanges) -> BackendError {
+    let target = if let Some(commit) = &changes.commit {
+        format!("commit {}", commit.short_hash)
+    } else if let Some(compare) = &changes.compare {
+        format!("comparison head {}", compare.head_ref)
+    } else {
+        format!("{} head commit", crate::forge::forge_label(changes.forge).0)
+    };
+    let action = if changes.commit.is_some() {
+        "start the review again from the commit."
+    } else if changes.compare.is_some() {
+        "run the comparison again after the ref is available locally."
+    } else {
+        "use \"Checkout branch\" to fetch it, then start the review again."
+    };
+    BackendError::InvalidInput(format!("The {target} is not available locally — {action}"))
 }
 
 mod batch;

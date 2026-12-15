@@ -118,6 +118,16 @@ pub(super) fn validate_commit_id(id: &str) -> Result<(), BackendError> {
     }
 }
 
+pub fn parse_hunk_header(line: &str) -> Option<(u32, u32)> {
+    let rest = line.strip_prefix("@@ -")?;
+    let (old, rest) = rest.split_once(' ')?;
+    let rest = rest.strip_prefix('+')?;
+    let (new, _) = rest.split_once(' ')?;
+    let old = old.split(',').next()?.parse().ok()?;
+    let new = new.split(',').next()?.parse().ok()?;
+    Some((old, new))
+}
+
 pub fn parse_numstat(output: &str) -> Vec<ChangedFile> {
     let mut files = Vec::new();
     let mut tokens = output.split('\0').filter(|token| !token.is_empty());

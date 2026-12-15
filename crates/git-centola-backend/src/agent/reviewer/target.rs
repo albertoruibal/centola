@@ -10,6 +10,7 @@ use tokio_util::sync::CancellationToken;
 use crate::error::BackendError;
 use crate::exec::{run_git, run_git_checked};
 use crate::repo::{FULL_DIFF_CONTEXT, validate_ref_name};
+use git_centola_types::time::civil_from_days;
 
 const FULL_SHA_RE_LEN: usize = 40;
 
@@ -66,32 +67,6 @@ fn parse_name_status(output: &str) -> Vec<(char, String, Option<String>)> {
     entries
 }
 
-fn parse_numstat(output: &str) -> Vec<bool> {
-    let tokens: Vec<&str> = output.split('\0').collect();
-    let mut entries = Vec::new();
-    let mut index = 0;
-    while index < tokens.len() {
-        let token = tokens[index];
-        index += 1;
-        if token.is_empty() {
-            continue;
-        }
-        let mut fields = token.splitn(3, '\t');
-        let Some(additions) = fields.next() else {
-            continue;
-        };
-        let Some(deletions) = fields.next() else {
-            continue;
-        };
-        let path = fields.next().unwrap_or_default();
-        if path.is_empty() {
-            index += 2;
-        }
-        entries.push(additions == "-" && deletions == "-");
-    }
-    entries
-}
-
 fn parse_raw_modes(output: &str) -> HashMap<String, String> {
     let tokens: Vec<&str> = output.split('\0').collect();
     let mut modes = HashMap::new();
@@ -120,7 +95,10 @@ fn parse_raw_modes(output: &str) -> HashMap<String, String> {
 
 fn zip_files(name_status: &str, numstat: &str, raw: &str) -> Vec<CommitFile> {
     let names = parse_name_status(name_status);
-    let stats = parse_numstat(numstat);
+    let stats: Vec<bool> = crate::repo::parse_numstat(numstat)
+        .into_iter()
+        .map(|file| file.binary)
+        .collect();
     let modes = parse_raw_modes(raw);
     names
         .into_iter()
@@ -644,19 +622,6 @@ fn format_timestamp(secs: i64) -> String {
         (remainder % 3600) / 60,
         remainder % 60
     )
-}
-
-fn civil_from_days(days: i64) -> (i64, u32, u32) {
-    let z = days + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    (if m <= 2 { y + 1 } else { y }, m as u32, d as u32)
 }
 
 #[cfg(test)]

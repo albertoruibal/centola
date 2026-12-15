@@ -213,7 +213,7 @@ impl Settings {
         let temp_path = path.with_extension(format!("json.tmp.{}", std::process::id()));
         let bytes = serde_json::to_vec_pretty(self)?;
         fs::write(&temp_path, bytes)?;
-        restrict_file_permissions(&temp_path)?;
+        crate::paths::restrict_permissions(&temp_path, 0o600)?;
 
         if let Err(error) = fs::rename(&temp_path, path) {
             if error.kind() == io::ErrorKind::AlreadyExists {
@@ -255,10 +255,11 @@ impl Settings {
                     .collect();
                 let mut next: Vec<StoredProvider> = Vec::new();
                 for incoming in providers {
-                    let id = incoming
-                        .id
-                        .filter(|id| !id.is_empty())
-                        .unwrap_or_else(|| new_provider_id(&next));
+                    let id = incoming.id.filter(|id| !id.is_empty()).unwrap_or_else(|| {
+                        git_centola_types::settings::next_provider_id(
+                            next.iter().map(|provider| provider.id.as_str()),
+                        )
+                    });
                     let previous = existing.get(&id).cloned().unwrap_or_default();
                     next.push(StoredProvider {
                         id,
@@ -490,17 +491,6 @@ impl Settings {
     }
 }
 
-fn new_provider_id(existing: &[StoredProvider]) -> String {
-    let mut index = existing.len() + 1;
-    while existing
-        .iter()
-        .any(|provider| provider.id == format!("p{index}"))
-    {
-        index += 1;
-    }
-    format!("p{index}")
-}
-
 fn int_with_min(value: Option<u32>, fallback: u32, min: u32) -> u32 {
     match value {
         Some(value) if value >= min => value,
@@ -517,17 +507,6 @@ where
     F: FnMut(&str) -> Option<String>,
 {
     env(key).filter(|value| !value.trim().is_empty())
-}
-
-#[cfg(unix)]
-fn restrict_file_permissions(path: &Path) -> io::Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o600))
-}
-
-#[cfg(not(unix))]
-fn restrict_file_permissions(_path: &Path) -> io::Result<()> {
-    Ok(())
 }
 
 #[cfg(test)]

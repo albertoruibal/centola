@@ -244,6 +244,7 @@ mod style;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use persist::same_path;
 pub use style::{
     REPO_TAB_SPACING, SIDEBAR_TAB_GUTTER, SIDEBAR_TAB_SPACING, default_dock, dock_style,
     repo_dock_style,

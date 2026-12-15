@@ -181,7 +181,7 @@ impl CentolaApp {
                 continue;
             }
 
-            let (inner, left_rect, right_rect) = sidebar_arrow_rects(
+            let (inner, left_rect, right_rect) = controls::tab_arrow_rects(
                 leaf.rect,
                 margin,
                 controls::TAB_SCROLL_ARROW_WIDTH,
@@ -263,7 +263,7 @@ impl CentolaApp {
                 continue;
             }
 
-            let (inner, left_rect, right_rect) = sidebar_arrow_rects(
+            let (inner, left_rect, right_rect) = controls::tab_arrow_rects(
                 leaf.rect,
                 margin,
                 controls::TAB_SCROLL_ARROW_WIDTH,

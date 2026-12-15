@@ -1,3 +1,5 @@
+use git_centola_backend::repo::parse_hunk_header;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LineKind {
     Meta,
@@ -35,16 +37,6 @@ pub(super) fn is_git_header(line: &str) -> bool {
         || line.starts_with("index ")
         || line.starts_with("--- ")
         || line.starts_with("+++ ")
-}
-
-pub(super) fn parse_hunk_header(line: &str) -> Option<(u32, u32)> {
-    let rest = line.strip_prefix("@@ -")?;
-    let mut parts = rest.split(' ');
-    let old = parts.next()?;
-    let new = parts.next()?.strip_prefix('+')?;
-    let old_start = old.split(',').next()?.parse().ok()?;
-    let new_start = new.split(',').next()?.parse().ok()?;
-    Some((old_start, new_start))
 }
 
 pub fn parse_patch(patch: &str) -> Vec<DiffSection> {

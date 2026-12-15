@@ -33,10 +33,6 @@ impl GraphInteraction {
     pub fn reset(&mut self) {
         *self = Self::default();
     }
-
-    pub fn zoom_percent(&self) -> u32 {
-        (self.zoom * 100.0).round() as u32
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

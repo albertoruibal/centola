@@ -1,13 +1,5 @@
 use super::*;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ConflictOutcome {
-    Save { path: String, content: String },
-    UseSide { path: String, side: ConflictSide },
-    AiFix { path: String },
-    Close,
-}
-
 #[derive(Debug, Clone, Default)]
 pub struct ConflictResolver {
     pub open: bool,
@@ -227,11 +219,7 @@ impl ConflictResolver {
         }
     }
 
-    pub fn show_body(
-        &mut self,
-        ui: &mut egui::Ui,
-        operation: Option<OperationKind>,
-    ) -> Option<ConflictOutcome> {
+    pub fn show_body(&mut self, ui: &mut egui::Ui, operation: Option<OperationKind>) {
         if self.result != self.computed_result {
             // The Result pane is editable; adopt any manual edits as the new
             // baseline before handling picks, so earlier fixes are not lost.
@@ -563,6 +551,5 @@ impl ConflictResolver {
                 (top_actual, editor_actual, editor_max_actual),
             );
         });
-        None
     }
 }

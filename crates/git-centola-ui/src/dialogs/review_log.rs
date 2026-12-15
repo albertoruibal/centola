@@ -4,7 +4,7 @@ use git_centola_types::{
 };
 
 use super::review_step::{ReviewStepContent, ReviewStepDialog};
-use super::{DialogAction, header_body};
+use super::{DialogAction, header_body, tokens_per_second};
 use crate::agent::format_duration_ms;
 
 #[derive(Debug, Default)]
@@ -655,13 +655,6 @@ fn total_duration_ms(job: &ReviewJob) -> u64 {
         .map(|prompt| prompt.duration_ms)
         .chain(job.trace.iter().map(|trace| trace.duration_ms))
         .fold(0u64, u64::saturating_add)
-}
-
-fn tokens_per_second(tokens: u64, duration_ms: u64) -> Option<f64> {
-    if tokens == 0 || duration_ms == 0 {
-        return None;
-    }
-    Some(tokens as f64 / (duration_ms as f64 / 1000.0))
 }
 
 /// Draw the function name with the argument that identifies the call beside it,

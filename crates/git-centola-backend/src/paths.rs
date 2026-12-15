@@ -76,7 +76,7 @@ impl AppPaths {
             self.log_dir(),
         ] {
             fs::create_dir_all(&directory)?;
-            restrict_permissions(&directory)?;
+            restrict_permissions(&directory, 0o700)?;
         }
         Ok(())
     }
@@ -92,15 +92,18 @@ where
         .filter(|path| path.is_absolute())
 }
 
-#[cfg(unix)]
-fn restrict_permissions(path: &Path) -> io::Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o700))
-}
-
-#[cfg(not(unix))]
-fn restrict_permissions(_path: &Path) -> io::Result<()> {
-    Ok(())
+/// Restrict a created file or directory to an explicit Unix mode; a no-op elsewhere.
+pub(crate) fn restrict_permissions(path: &Path, mode: u32) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(mode))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (path, mode);
+        Ok(())
+    }
 }
 
 #[cfg(test)]

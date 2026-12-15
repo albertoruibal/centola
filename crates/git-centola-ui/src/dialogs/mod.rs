@@ -362,6 +362,94 @@ impl DialogMaximize {
     }
 }
 
+/// Layout state for the shared resizable-dialog window shell.
+pub(super) struct ModalMeta {
+    pub maximized: bool,
+    suppress_outside_click: bool,
+    rect_just_changed: bool,
+}
+
+/// Prepares the backdrop and managed window used by the resizable diff dialogs:
+/// shared sizing, maximize state, and first-frame outside-click suppression.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn begin_modal_window(
+    ctx: &egui::Context,
+    id: &'static str,
+    default_size: egui::Vec2,
+    min_size: egui::Vec2,
+    movable: bool,
+    maximize: &mut DialogMaximize,
+    just_opened: &mut bool,
+    opened_frame: &mut Option<u64>,
+) -> (egui::Window<'static>, ModalMeta) {
+    let frame = ctx.cumulative_frame_nr();
+    if *just_opened {
+        *just_opened = false;
+        *opened_frame = Some(frame);
+    }
+    let suppress_outside_click = *opened_frame == Some(frame);
+    let backdrop = egui::Id::unique(format!("{id}-backdrop"));
+    egui::Modal::new(backdrop)
+        .area(egui::Modal::default_area(backdrop).order(egui::Order::Middle))
+        .frame(egui::Frame::NONE)
+        .show(ctx, |_| {});
+    let content = ctx.content_rect();
+    let available = content.size() * 0.9;
+    let default_size = egui::vec2(default_size.x.min(available.x), available.y).max(min_size);
+    maximize.toggle_on_title_double_click(ctx);
+    let force_rect = maximize.take_force_rect();
+    let rect_just_changed = force_rect.is_some();
+    let maximized = maximize.is_maximized();
+    let mut window = egui::Window::new(id)
+        .id(egui::Id::unique(id))
+        .title_bar(false)
+        .collapsible(false)
+        .movable(movable && !maximized)
+        .resizable(!maximized)
+        .order(egui::Order::Foreground)
+        .default_pos(content.center() - default_size * 0.5)
+        .default_size(default_size)
+        .min_size(min_size);
+    if let Some(rect) = force_rect {
+        window = window.fixed_rect(rect).constrain(false);
+    }
+    (
+        window,
+        ModalMeta {
+            maximized,
+            suppress_outside_click,
+            rect_just_changed,
+        },
+    )
+}
+
+/// Observes the window rect and reports whether close, outside click, or Escape
+/// ended the modal this frame.
+pub(super) fn finish_modal_window(
+    ctx: &egui::Context,
+    meta: &ModalMeta,
+    maximize: &mut DialogMaximize,
+    window_rect: Option<egui::Rect>,
+    close: bool,
+) -> bool {
+    if let Some(rect) = window_rect {
+        maximize.observe_rect(rect);
+    }
+    let resize_margin = ctx.global_style().visuals.resize_corner_size;
+    let clicked_outside = !meta.suppress_outside_click
+        && !meta.rect_just_changed
+        && window_rect.is_some_and(|window_rect| {
+            let rect = window_rect.expand(resize_margin);
+            ctx.input(|input| input.pointer.any_click())
+                && ctx
+                    .input(|input| input.pointer.interact_pos())
+                    .is_some_and(|pos| !rect.contains(pos))
+        });
+    let escape = !egui::Popup::is_any_open(ctx)
+        && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+    close || clicked_outside || escape
+}
+
 /// Like [`header`], but without the close button, for dialogs that place it
 /// elsewhere (such as over a logo).
 pub fn header_title(ui: &mut egui::Ui, title: &str, subtitle: &str) {
@@ -388,6 +476,13 @@ fn header_title_styled(ui: &mut egui::Ui, title: &str, subtitle: &str, body_subt
             ui.label(subtitle);
         }
     });
+}
+
+pub(super) fn tokens_per_second(tokens: u64, duration_ms: u64) -> Option<f64> {
+    if tokens == 0 || duration_ms == 0 {
+        return None;
+    }
+    Some(tokens as f64 / (duration_ms as f64 / 1000.0))
 }
 
 /// Draws one footer row with an optional status message pinned to the left and

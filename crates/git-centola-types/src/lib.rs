@@ -4,6 +4,7 @@ pub mod events;
 pub mod models;
 pub mod sessions;
 pub mod settings;
+pub mod time;
 
 pub use agent::reviewer::{
     CompareMode, DiffRefs, ReviewChanges, ReviewComment, ReviewCommentStage, ReviewCommentStatus,
@@ -32,3 +33,7 @@ pub use settings::{
     PublicProvider, PublicSettings, PublicUiSettings, ReviewRule, ReviewRulePatch, ReviewSeverity,
     SandboxBackend, SettingsPatch, Theme, UiSettingsPatch,
 };
+
+pub(crate) fn is_false(value: &bool) -> bool {
+    !*value
+}

@@ -51,21 +51,6 @@ impl Palette {
             .gamma_multiply(if self.dark { 0.12 } else { 0.08 })
     }
 
-    pub fn success_soft(&self) -> Color32 {
-        self.success
-            .gamma_multiply(if self.dark { 0.18 } else { 0.12 })
-    }
-
-    pub fn warning_soft(&self) -> Color32 {
-        self.warning
-            .gamma_multiply(if self.dark { 0.18 } else { 0.12 })
-    }
-
-    pub fn danger_soft(&self) -> Color32 {
-        self.danger
-            .gamma_multiply(if self.dark { 0.18 } else { 0.12 })
-    }
-
     pub fn on_accent(&self) -> Color32 {
         if self.dark {
             Color32::from_rgb(10, 12, 16)

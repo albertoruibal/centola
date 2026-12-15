@@ -256,15 +256,6 @@ impl AgentWindowState {
         changed
     }
 
-    /// Remove a session selected by its stable key.
-    pub fn remove_session_by_key(&mut self, key: AgentKey) -> bool {
-        let Some(index) = self.index_of_key(key) else {
-            return false;
-        };
-        self.remove_session(index);
-        true
-    }
-
     /// Insert a restored session without opening the agent window.
     pub fn insert_session_at(&mut self, position: usize, mut session: AgentSession) -> AgentKey {
         let key = self.alloc_key();
@@ -829,7 +820,7 @@ pub(super) fn agent_tab_arrows(
             continue;
         }
 
-        let (inner, left_rect, right_rect) = agent_arrow_rects(
+        let (inner, left_rect, right_rect) = crate::widgets::controls::tab_arrow_rects(
             leaf.rect,
             margin,
             crate::widgets::controls::TAB_SCROLL_ARROW_WIDTH,
@@ -871,31 +862,6 @@ pub(super) fn agent_tab_arrows(
     if reserve != any_wants {
         ui.ctx().request_repaint();
     }
-}
-
-/// Inner tab-bar rect plus the two arrow rects, which sit in the reserved
-/// gutters outside the inner rect so they never cover a tab.
-pub(super) fn agent_arrow_rects(
-    leaf: egui::Rect,
-    gutter: f32,
-    arrow: f32,
-    top: f32,
-    height: f32,
-) -> (egui::Rect, egui::Rect, egui::Rect) {
-    let inner = egui::Rect::from_min_max(
-        egui::pos2(leaf.min.x + gutter, top),
-        egui::pos2(leaf.max.x - gutter, top + height),
-    );
-    let offset = ((gutter - arrow) / 2.0).max(0.0);
-    let left = egui::Rect::from_min_size(
-        egui::pos2(leaf.min.x + offset, top),
-        egui::vec2(arrow, height),
-    );
-    let right = egui::Rect::from_min_size(
-        egui::pos2(leaf.max.x - gutter + offset, top),
-        egui::vec2(arrow, height),
-    );
-    (inner, left, right)
 }
 
 /// Dock styling for the tabs inside a session dialog: the tab bar and tab

@@ -1,7 +1,7 @@
 use eframe::egui;
 use git_centola_types::{ReviewOutputKind, ReviewOutputSegment, ReviewPromptStep, ReviewTraceStep};
 
-use super::header;
+use super::{header, tokens_per_second};
 use crate::widgets::code_editor::{show_readonly, show_readonly_wrapped};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -304,13 +304,6 @@ fn trace_subtitle(
         subtitle.push_str(&format!(" · {} ms", trace.duration_ms));
     }
     subtitle
-}
-
-fn tokens_per_second(tokens: u64, duration_ms: u64) -> Option<f64> {
-    if tokens == 0 || duration_ms == 0 {
-        return None;
-    }
-    Some(tokens as f64 / (duration_ms as f64 / 1000.0))
 }
 
 #[cfg(test)]

@@ -1,5 +1,4 @@
 use std::fs;
-use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -61,7 +60,7 @@ pub fn write(dir: &Path, session: &StoredSession) -> Result<(), BackendError> {
         )));
     }
     fs::create_dir_all(dir)?;
-    restrict_dir(dir)?;
+    crate::paths::restrict_permissions(dir, 0o700)?;
 
     static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
     static WRITE_LOCK: Mutex<()> = Mutex::new(());
@@ -73,7 +72,7 @@ pub fn write(dir: &Path, session: &StoredSession) -> Result<(), BackendError> {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         fs::write(&temp_path, bytes)?;
-        restrict_file(&temp_path)?;
+        crate::paths::restrict_permissions(&temp_path, 0o600)?;
         fs::rename(&temp_path, &file)?;
     }
     prune(dir, &session.repo_path);
@@ -187,28 +186,6 @@ pub fn now_ms() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|duration| duration.as_millis().min(u128::from(u64::MAX)) as u64)
         .unwrap_or_default()
-}
-
-#[cfg(unix)]
-pub(crate) fn restrict_file(path: &Path) -> io::Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o600))
-}
-
-#[cfg(not(unix))]
-pub(crate) fn restrict_file(_path: &Path) -> io::Result<()> {
-    Ok(())
-}
-
-#[cfg(unix)]
-fn restrict_dir(path: &Path) -> io::Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o700))
-}
-
-#[cfg(not(unix))]
-fn restrict_dir(_path: &Path) -> io::Result<()> {
-    Ok(())
 }
 
 #[cfg(test)]

@@ -21,15 +21,6 @@ pub(crate) const MAX_SIGNATURE_OCCURRENCES: usize = 3;
 const REPEAT_OVERLAP: f64 = 0.6;
 const REPEAT_WINDOW_CHARS: usize = 4000;
 
-/// Per-loop wording for guards and nudges, so the agent can name its own
-/// tools (`finish`/`write_file`) without forking the shared mechanics.
-#[derive(Debug, Clone, Copy)]
-pub struct LoopVocabulary {
-    pub finish_tool: &'static str,
-    pub read_tools: &'static [&'static str],
-    pub write_tools: &'static [&'static str],
-}
-
 pub(crate) fn shingles(text: &str) -> HashSet<String> {
     let sliced = if text.chars().count() > REPEAT_WINDOW_CHARS {
         text.chars()

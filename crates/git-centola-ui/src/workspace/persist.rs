@@ -229,15 +229,6 @@ impl Workspace {
         }
     }
 
-    pub fn reveal_panel(&mut self, index: usize, panel: PanelKind) {
-        let Some(tab) = self.tabs.get_mut(index) else {
-            return;
-        };
-        if let Some((node, tab_index)) = tab.dock.main_surface().find_tab(&panel) {
-            let _ = tab.dock.main_surface_mut().set_active_tab(node, tab_index);
-        }
-    }
-
     pub fn open_repo(&mut self, repo: RepoInfo) -> usize {
         let index = self
             .tabs
@@ -333,7 +324,7 @@ impl Workspace {
     }
 }
 
-pub(super) fn same_path(left: &Path, right: &Path) -> bool {
+pub(crate) fn same_path(left: &Path, right: &Path) -> bool {
     if left == right {
         return true;
     }

@@ -100,31 +100,6 @@ pub(super) fn repo_content_width(
     width
 }
 
-/// Inner tab-bar rect plus the two arrow rects, which sit in the reserved
-/// gutters outside the inner rect so they never cover a tab.
-pub(super) fn sidebar_arrow_rects(
-    leaf: egui::Rect,
-    gutter: f32,
-    arrow: f32,
-    top: f32,
-    height: f32,
-) -> (egui::Rect, egui::Rect, egui::Rect) {
-    let inner = egui::Rect::from_min_max(
-        egui::pos2(leaf.min.x + gutter, top),
-        egui::pos2(leaf.max.x - gutter, top + height),
-    );
-    let offset = ((gutter - arrow) / 2.0).max(0.0);
-    let left = egui::Rect::from_min_size(
-        egui::pos2(leaf.min.x + offset, top),
-        egui::vec2(arrow, height),
-    );
-    let right = egui::Rect::from_min_size(
-        egui::pos2(leaf.max.x - gutter + offset, top),
-        egui::vec2(arrow, height),
-    );
-    (inner, left, right)
-}
-
 pub(super) struct RepoDockViewer<'a> {
     pub(super) app: &'a mut CentolaApp,
     pub(super) tab_index: usize,

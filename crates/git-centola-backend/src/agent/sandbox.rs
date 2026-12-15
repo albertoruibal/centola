@@ -10,7 +10,7 @@ use tokio_util::sync::CancellationToken;
 use git_centola_types::SandboxBackend;
 
 use crate::agent::tools::truncate_head_tail;
-use crate::agent::workspace::validate_run_id;
+use crate::agent::workspace::{path_arg, validate_run_id};
 use crate::error::BackendError;
 use crate::exec::{GitOutput, run_program};
 
@@ -545,12 +545,6 @@ fn runtime_path(runtime: SandboxRuntime, path: &Path) -> Result<String, BackendE
 /// `wslc` treats backslashes as escapes, so bind sources use forward slashes.
 fn normalize_path_separators(path: &str) -> String {
     path.replace('\\', "/")
-}
-
-fn path_arg(path: &Path) -> Result<String, BackendError> {
-    path.to_str().map(ToOwned::to_owned).ok_or_else(|| {
-        BackendError::InvalidInput(format!("path is not valid UTF-8: {}", path.display()))
-    })
 }
 
 #[cfg(unix)]

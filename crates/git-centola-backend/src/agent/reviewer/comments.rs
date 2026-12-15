@@ -5,6 +5,7 @@ use git_centola_types::{ReviewComment, ReviewCommentStage, ReviewCommentStatus, 
 use serde_json::Value;
 
 use crate::agent::tools::matches_any_glob;
+use crate::repo::parse_hunk_header;
 
 #[derive(Debug, Default, Clone)]
 struct LineAnchors {
@@ -35,16 +36,6 @@ impl AnchorSet {
     fn get(&self, path: &str) -> Option<&LineAnchors> {
         self.files.get(path)
     }
-}
-
-fn parse_hunk_header(line: &str) -> Option<(u32, u32)> {
-    let rest = line.strip_prefix("@@ -")?;
-    let (old, rest) = rest.split_once(' ')?;
-    let rest = rest.strip_prefix('+')?;
-    let (new, _) = rest.split_once(' ')?;
-    let old = old.split(',').next()?.parse().ok()?;
-    let new = new.split(',').next()?.parse().ok()?;
-    Some((old, new))
 }
 
 fn anchors_for_diff(diff: &str) -> LineAnchors {

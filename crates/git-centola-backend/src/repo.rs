@@ -61,8 +61,8 @@ pub use operations::{
     operation_state, rebase, skip_operation,
 };
 pub use parse::{
-    parse_log, parse_numstat, parse_refs, parse_remotes, parse_stashes, parse_status,
-    parse_submodules, parse_worktrees,
+    parse_hunk_header, parse_log, parse_numstat, parse_refs, parse_remotes, parse_stashes,
+    parse_status, parse_submodules, parse_worktrees,
 };
 pub use refs::{refs, stage_paths, stashes, unstage_paths};
 pub use remotes::{remote_status, remotes, test_remote};

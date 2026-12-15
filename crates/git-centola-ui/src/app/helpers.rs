@@ -8,15 +8,7 @@ pub(super) fn session_matches_window(kind: SessionKind, window: AgentWindowKind)
     )
 }
 
-pub(super) fn same_path(left: &std::path::Path, right: &std::path::Path) -> bool {
-    if left == right {
-        return true;
-    }
-    match (left.canonicalize(), right.canonicalize()) {
-        (Ok(left), Ok(right)) => left == right,
-        _ => false,
-    }
-}
+pub(super) use crate::workspace::same_path;
 
 pub(super) fn pending_action_label(command: &Command) -> Option<String> {
     let kind = command.kind();

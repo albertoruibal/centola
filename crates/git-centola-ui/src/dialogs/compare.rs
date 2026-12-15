@@ -47,40 +47,19 @@ impl CompareDialog {
             return Vec::new();
         }
         let mut actions = Vec::new();
-        let frame = ctx.cumulative_frame_nr();
-        if self.just_opened {
-            self.just_opened = false;
-            self.opened_frame = Some(frame);
-        }
-        let suppress_outside_click = self.opened_frame == Some(frame);
+        let (window, meta) = super::begin_modal_window(
+            ctx,
+            "compare-dialog",
+            DEFAULT_SIZE,
+            MIN_SIZE,
+            false,
+            &mut self.maximize,
+            &mut self.just_opened,
+            &mut self.opened_frame,
+        );
         let mut close = false;
-        let backdrop = egui::Id::unique("compare-dialog-backdrop");
-        egui::Modal::new(backdrop)
-            .area(egui::Modal::default_area(backdrop).order(egui::Order::Middle))
-            .frame(egui::Frame::NONE)
-            .show(ctx, |_| {});
-        let content = ctx.content_rect();
-        let available = content.size() * 0.9;
-        let default_size = egui::vec2(DEFAULT_SIZE.x.min(available.x), available.y).max(MIN_SIZE);
-        self.maximize.toggle_on_title_double_click(ctx);
-        let force_rect = self.maximize.take_force_rect();
-        let rect_just_changed = force_rect.is_some();
-        let maximized = self.maximize.is_maximized();
-        let mut window = egui::Window::new("compare-dialog")
-            .id(egui::Id::unique("compare-dialog"))
-            .title_bar(false)
-            .collapsible(false)
-            .movable(false)
-            .resizable(!maximized)
-            .order(egui::Order::Foreground)
-            .default_pos(content.center() - default_size * 0.5)
-            .default_size(default_size)
-            .min_size(MIN_SIZE);
-        if let Some(rect) = force_rect {
-            window = window.fixed_rect(rect).constrain(false);
-        }
         let window = window.show(ctx, |ui| {
-            if maximized {
+            if meta.maximized {
                 let size = ui.available_size();
                 ui.set_min_size(size);
             }
@@ -143,22 +122,13 @@ impl CompareDialog {
                 }
             });
         });
-        if let Some(window) = &window {
-            self.maximize.observe_rect(window.response.rect);
-        }
-        let resize_margin = ctx.global_style().visuals.resize_corner_size;
-        let clicked_outside = !suppress_outside_click
-            && !rect_just_changed
-            && window.is_some_and(|window| {
-                let rect = window.response.rect.expand(resize_margin);
-                ctx.input(|input| input.pointer.any_click())
-                    && ctx
-                        .input(|input| input.pointer.interact_pos())
-                        .is_some_and(|pos| !rect.contains(pos))
-            });
-        let escape = !egui::Popup::is_any_open(ctx)
-            && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
-        if close || clicked_outside || escape {
+        if super::finish_modal_window(
+            ctx,
+            &meta,
+            &mut self.maximize,
+            window.as_ref().map(|window| window.response.rect),
+            close,
+        ) {
             self.open = false;
         }
         actions

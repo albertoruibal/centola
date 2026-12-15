@@ -20,7 +20,7 @@ mod view;
 
 pub use display::{BlockRow, BlockSelection, DisplayRow, IndexedLine};
 pub use parse::{ConflictBlock, ConflictSide, parse_conflict_blocks, splice_conflict};
-pub use resolver::{ConflictOutcome, ConflictResolver};
+pub use resolver::ConflictResolver;
 pub use splice::splice_selected;
 
 use display::*;

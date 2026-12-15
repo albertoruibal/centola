@@ -66,14 +66,9 @@ pub(super) fn from_k(value: f64, fallback: u32) -> u32 {
 }
 
 pub(super) fn new_provider_id(existing: &[ProviderDraft]) -> String {
-    let mut index = existing.len() + 1;
-    while existing
-        .iter()
-        .any(|provider| provider.id == format!("p{index}"))
-    {
-        index += 1;
-    }
-    format!("p{index}")
+    git_centola_types::settings::next_provider_id(
+        existing.iter().map(|provider| provider.id.as_str()),
+    )
 }
 
 pub(super) fn hint(ui: &mut egui::Ui, text: &str) {

@@ -1,3 +1,4 @@
+use crate::is_false;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Deserializer, Serialize};
@@ -24,8 +25,17 @@ pub struct ReviewRule {
     pub suggest_changes: bool,
 }
 
-fn is_false(value: &bool) -> bool {
-    !*value
+/// Allocate the next free `pN` provider id.
+pub fn next_provider_id<'a>(existing: impl IntoIterator<Item = &'a str>) -> String {
+    let ids: Vec<&str> = existing.into_iter().collect();
+    let mut index = ids.len() + 1;
+    loop {
+        let candidate = format!("p{index}");
+        if !ids.contains(&candidate.as_str()) {
+            return candidate;
+        }
+        index += 1;
+    }
 }
 
 impl Default for ReviewRule {

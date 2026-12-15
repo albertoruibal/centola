@@ -641,23 +641,7 @@ impl ReviewManager {
         if available {
             return Ok(());
         }
-        let target = if let Some(commit) = &changes.commit {
-            format!("commit {}", commit.short_hash)
-        } else if let Some(compare) = &changes.compare {
-            format!("comparison head {}", compare.head_ref)
-        } else {
-            format!("{} head commit", crate::forge::forge_label(changes.forge).0)
-        };
-        let action = if changes.commit.is_some() {
-            "start the review again from the commit."
-        } else if changes.compare.is_some() {
-            "run the comparison again after the ref is available locally."
-        } else {
-            "use \"Checkout branch\" to fetch it, then start the review again."
-        };
-        Err(BackendError::InvalidInput(format!(
-            "The {target} is not available locally — {action}"
-        )))
+        Err(super::missing_head_error(changes))
     }
 }
 

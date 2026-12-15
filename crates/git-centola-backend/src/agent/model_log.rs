@@ -6,8 +6,6 @@ use git_centola_types::{ReviewPromptStep, StoredSession};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::agent::sessions::restrict_file;
-
 /// Prompt journal operations are append-only; updates are expressed as a new
 /// `set` for the same index and truncations as a `truncate` record.
 ///
@@ -68,7 +66,7 @@ pub(crate) fn append_prompt_ops(
     fs::create_dir_all(sessions_dir)?;
     let path = prompt_journal_path(sessions_dir, id);
     let mut file = OpenOptions::new().create(true).append(true).open(&path)?;
-    restrict_file(&path)?;
+    crate::paths::restrict_permissions(&path, 0o600)?;
     for op in ops {
         let line = serde_json::to_string(op).map_err(std::io::Error::other)?;
         writeln!(file, "{line}")?;
@@ -93,7 +91,7 @@ pub(crate) fn rewrite_prompt_journal(
         data.push('\n');
     }
     fs::write(&temp, data)?;
-    restrict_file(&temp)?;
+    crate::paths::restrict_permissions(&temp, 0o600)?;
     fs::rename(&temp, &path)?;
     Ok(())
 }

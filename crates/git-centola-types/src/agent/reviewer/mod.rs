@@ -1,3 +1,4 @@
+use crate::is_false;
 use serde::{Deserialize, Serialize};
 
 use crate::settings::{ForgeKind, ReviewSeverity};
@@ -125,10 +126,6 @@ pub struct ReviewComment {
     pub hidden: bool,
     pub discussion_id: Option<String>,
     pub error: Option<String>,
-}
-
-fn is_false(value: &bool) -> bool {
-    !*value
 }
 
 impl ReviewComment {

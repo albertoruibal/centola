@@ -380,7 +380,7 @@ fn validate_base_ref(base_ref: &str) -> Result<(), BackendError> {
     Ok(())
 }
 
-fn path_arg(path: &Path) -> Result<String, BackendError> {
+pub(crate) fn path_arg(path: &Path) -> Result<String, BackendError> {
     path.to_str().map(ToOwned::to_owned).ok_or_else(|| {
         BackendError::InvalidInput(format!("path is not valid UTF-8: {}", path.display()))
     })

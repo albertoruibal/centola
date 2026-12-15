@@ -75,7 +75,7 @@ pub(super) fn is_close_path_typos(target: &str, candidate: &str) -> bool {
     if a == b {
         return true;
     }
-    bounded_levenshtein(&a, &b, 4).is_some()
+    crate::agent::tools::bounded_levenshtein(&a, &b, 4).is_some()
 }
 
 /// True when `candidate` was offered as a "did you mean" alternative for some
@@ -86,32 +86,6 @@ pub(super) fn was_suggested(candidate: &str, failed_paths: &[(String, String)]) 
     failed_paths
         .iter()
         .any(|(_, result)| result.contains(candidate))
-}
-
-/// Bounded Levenshtein copy (shared with `path_suggestions`): `None` when the
-/// distance provably exceeds `limit`.
-pub(super) fn bounded_levenshtein(a: &str, b: &str, limit: usize) -> Option<usize> {
-    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
-    if a.len().abs_diff(b.len()) > limit {
-        return None;
-    }
-    let mut previous: Vec<usize> = (0..=b.len()).collect();
-    for (i, a_char) in a.iter().enumerate() {
-        let mut current = vec![i + 1];
-        for (j, b_char) in b.iter().enumerate() {
-            let cost = usize::from(a_char != b_char);
-            current.push(
-                (previous[j] + cost)
-                    .min(previous[j + 1] + 1)
-                    .min(current[j] + 1),
-            );
-        }
-        if *current.iter().min().unwrap_or(&usize::MAX) > limit {
-            return None;
-        }
-        previous = current;
-    }
-    Some(*previous.last().unwrap_or(&usize::MAX))
 }
 
 /// Tool result for a `read_file` call refused by the typo-read budget:

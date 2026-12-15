@@ -48,18 +48,3 @@ pub async fn execute_common(
     };
     Ok(Some(truncate_head_tail(&text, context.tool_result_chars)))
 }
-
-/// Whether `name` is one of the shared worktree tools.
-pub fn is_common_tool(name: &str) -> bool {
-    matches!(
-        name,
-        "list_files"
-            | "read_file"
-            | "search_code"
-            | "git_log"
-            | "show_commit"
-            | "write_file"
-            | "edit_file"
-            | "bash"
-    )
-}

@@ -1,12 +1,12 @@
 use super::*;
 
-pub(super) async fn request(
+pub(super) async fn send_raw(
     account: &ForgeAccount,
-    method: Method,
+    method: &Method,
     path: &str,
     body: Option<&Value>,
     cancel: &CancellationToken,
-) -> Result<Value, BackendError> {
+) -> Result<(u16, String), BackendError> {
     let client = crate::http::forge_client()?;
     let url = format!("{}{}", account.base_url, path);
     let mut request = client.request(method.clone(), &url);
@@ -38,16 +38,26 @@ pub(super) async fn request(
             )));
         }
     };
-
-    let status = response.status();
+    let status = response.status().as_u16();
     let text = response.text().await?;
-    if !status.is_success() {
+    Ok((status, text))
+}
+
+pub(super) async fn request(
+    account: &ForgeAccount,
+    method: Method,
+    path: &str,
+    body: Option<&Value>,
+    cancel: &CancellationToken,
+) -> Result<Value, BackendError> {
+    let (status, text) = send_raw(account, &method, path, body, cancel).await?;
+    if !(200..300).contains(&status) {
         return Err(BackendError::Upstream(format!(
             "{} {} {} → {}: {}",
             account.label(),
             method.as_str(),
             path,
-            status.as_u16(),
+            status,
             upstream_message(&text)
         )));
     }
