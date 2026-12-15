@@ -190,9 +190,22 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
+      # Only generate notes when the release is first created. On updates the
+      # action appends generated notes to the existing body, which duplicated
+      # the "Full Changelog" line when a release already existed.
+      - name: Check whether the release already exists
+        id: existing_release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "generate=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "generate=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: softprops/action-gh-release@v2
         with:
-          generate_release_notes: true
+          generate_release_notes: ${{ steps.existing_release.outputs.generate == 'true' }}
           files: |
             artifacts/**/*.dmg
             artifacts/**/*.zip
