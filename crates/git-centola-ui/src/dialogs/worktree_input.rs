@@ -18,6 +18,7 @@ pub struct WorktreeInputDialog {
     pub value: String,
     pub status: String,
     pub intent: Option<WorktreeInputIntent>,
+    focus_on_open: bool,
 }
 
 impl WorktreeInputDialog {
@@ -34,6 +35,7 @@ impl WorktreeInputDialog {
         self.value = value.into();
         self.status.clear();
         self.intent = Some(intent);
+        self.focus_on_open = true;
     }
 
     pub fn show(&mut self, ctx: &egui::Context) -> Vec<DialogAction> {
@@ -46,7 +48,9 @@ impl WorktreeInputDialog {
             ui.set_width(440.0);
             close = header(ui, &self.title, "Worktree");
             ui.label(&self.label);
-            ui.add(egui::TextEdit::singleline(&mut self.value).desired_width(f32::INFINITY));
+            let response =
+                ui.add(egui::TextEdit::singleline(&mut self.value).desired_width(f32::INFINITY));
+            super::focus_on_open(&response, &mut self.focus_on_open);
             let enabled = !self.value.trim().is_empty();
             if let Some(confirmed) = super::footer_status(ui, &self.status, "Cancel", "OK", enabled)
             {

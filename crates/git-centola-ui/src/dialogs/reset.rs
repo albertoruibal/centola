@@ -9,6 +9,7 @@ pub struct ResetDialog {
     pub target: String,
     pub mode: ResetMode,
     pub status: String,
+    focus_on_open: bool,
 }
 
 impl Default for ResetDialog {
@@ -18,6 +19,7 @@ impl Default for ResetDialog {
             target: String::new(),
             mode: ResetMode::Mixed,
             status: String::new(),
+            focus_on_open: false,
         }
     }
 }
@@ -28,6 +30,7 @@ impl ResetDialog {
         self.target = target;
         self.mode = ResetMode::Mixed;
         self.status.clear();
+        self.focus_on_open = true;
     }
 
     pub fn show(&mut self, ctx: &egui::Context) -> Vec<DialogAction> {
@@ -41,7 +44,8 @@ impl ResetDialog {
             close = header(ui, "Reset branch", "Move the current branch to a commit.");
             ui.horizontal(|ui| {
                 ui.label("Target");
-                ui.text_edit_singleline(&mut self.target);
+                let response = ui.text_edit_singleline(&mut self.target);
+                super::focus_on_open(&response, &mut self.focus_on_open);
             });
             ui.add_space(8.0);
             ui.radio_value(

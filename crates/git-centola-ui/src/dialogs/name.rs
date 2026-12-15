@@ -31,6 +31,7 @@ pub struct NameDialog {
     pub reference: String,
     pub name: String,
     pub status: String,
+    focus_on_open: bool,
 }
 
 impl Default for NameDialog {
@@ -41,6 +42,7 @@ impl Default for NameDialog {
             reference: String::new(),
             name: String::new(),
             status: String::new(),
+            focus_on_open: false,
         }
     }
 }
@@ -52,6 +54,7 @@ impl NameDialog {
         self.reference = reference;
         self.name.clear();
         self.status.clear();
+        self.focus_on_open = true;
     }
 
     pub fn show(&mut self, ctx: &egui::Context) -> Vec<DialogAction> {
@@ -73,6 +76,7 @@ impl NameDialog {
                         NameMode::Tag => "v1.0.0",
                     }),
             );
+            super::focus_on_open(&response, &mut self.focus_on_open);
             let enter =
                 response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
             let enabled = !self.name.trim().is_empty();

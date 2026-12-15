@@ -10,6 +10,7 @@ pub struct CommitMessageDialog {
     pub message: String,
     pub status: String,
     loading: bool,
+    focus_on_open: bool,
 }
 
 impl CommitMessageDialog {
@@ -20,6 +21,7 @@ impl CommitMessageDialog {
         self.message.clear();
         self.status = "Loading message…".to_owned();
         self.loading = true;
+        self.focus_on_open = true;
     }
 
     pub fn load(&mut self, id: String, message: String) {
@@ -72,12 +74,13 @@ impl CommitMessageDialog {
                 ),
             );
             ui.label("Commit message");
-            ui.add(
+            let response = ui.add(
                 egui::TextEdit::multiline(&mut self.message)
                     .desired_rows(8)
                     .desired_width(f32::INFINITY)
                     .hint_text("What changed?"),
             );
+            super::focus_on_open(&response, &mut self.focus_on_open);
             let enabled = !self.loading && !self.message.trim().is_empty();
             if let Some(confirmed) = footer_status(ui, &self.status, "Cancel", "Save", enabled) {
                 if confirmed {

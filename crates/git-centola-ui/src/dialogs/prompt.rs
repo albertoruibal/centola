@@ -20,6 +20,7 @@ pub struct PromptDialog {
     pub value: String,
     pub status: String,
     pub intent: Option<PromptIntent>,
+    focus_on_open: bool,
 }
 
 impl PromptDialog {
@@ -36,6 +37,7 @@ impl PromptDialog {
         self.value = value.into();
         self.status.clear();
         self.intent = Some(intent);
+        self.focus_on_open = true;
     }
 
     pub fn show(&mut self, ctx: &egui::Context) -> Vec<DialogAction> {
@@ -50,6 +52,7 @@ impl PromptDialog {
             ui.label(&self.label);
             let response =
                 ui.add(egui::TextEdit::singleline(&mut self.value).desired_width(f32::INFINITY));
+            super::focus_on_open(&response, &mut self.focus_on_open);
             let enter =
                 response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
             let enabled = !self.value.trim().is_empty();

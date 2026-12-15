@@ -1,4 +1,5 @@
 use super::*;
+use crate::common::assert_role_focused;
 
 #[test]
 fn compare_dialog_emits_a_compare_review_action() {
@@ -175,4 +176,102 @@ fn diff_dialog_survives_the_click_that_opens_it() {
     harness.step();
 
     assert!(harness.state().open);
+}
+
+#[test]
+fn prompt_dialog_focuses_its_value() {
+    let mut dialog = PromptDialog::default();
+    dialog.start(
+        "Rename branch",
+        "New name",
+        "main",
+        PromptIntent::RenameBranch {
+            name: "main".to_owned(),
+        },
+    );
+    let mut harness = Harness::builder()
+        .with_accessibility_check(false)
+        .allow_missing_glyphs()
+        .build_ui_state(
+            |ui, dialog: &mut PromptDialog| {
+                dialog.show(ui.ctx());
+            },
+            dialog,
+        );
+    harness.run();
+
+    assert_role_focused(&harness, egui::accesskit::Role::TextInput);
+}
+
+#[test]
+fn worktree_input_dialog_focuses_its_value() {
+    let mut dialog = WorktreeInputDialog::default();
+    dialog.start(
+        WorktreeInputIntent::Lock {
+            path: std::path::PathBuf::from("/tmp/worktree"),
+        },
+        "Lock worktree",
+        "Reason",
+        "",
+    );
+    let mut harness = Harness::builder()
+        .with_accessibility_check(false)
+        .allow_missing_glyphs()
+        .build_ui_state(
+            |ui, dialog: &mut WorktreeInputDialog| {
+                dialog.show(ui.ctx());
+            },
+            dialog,
+        );
+    harness.run();
+
+    assert_role_focused(&harness, egui::accesskit::Role::TextInput);
+}
+
+#[test]
+fn stash_dialog_focuses_its_message() {
+    let mut dialog = StashDialog::default();
+    dialog.start();
+    let mut harness = Harness::builder().allow_missing_glyphs().build_ui_state(
+        |ui, dialog: &mut StashDialog| {
+            dialog.show(ui.ctx());
+        },
+        dialog,
+    );
+    harness.run();
+
+    assert_role_focused(&harness, egui::accesskit::Role::TextInput);
+}
+
+#[test]
+fn reset_dialog_focuses_its_target() {
+    let mut dialog = ResetDialog::default();
+    dialog.start("0123456789abcdef".to_owned());
+    let mut harness = Harness::builder()
+        .with_accessibility_check(false)
+        .allow_missing_glyphs()
+        .build_ui_state(
+            |ui, dialog: &mut ResetDialog| {
+                dialog.show(ui.ctx());
+            },
+            dialog,
+        );
+    harness.run();
+
+    assert_role_focused(&harness, egui::accesskit::Role::TextInput);
+}
+
+#[test]
+fn commit_message_dialog_focuses_its_message() {
+    let mut dialog = CommitMessageDialog::default();
+    dialog.start("abc".to_owned(), "abc1234".to_owned());
+    let mut harness = Harness::builder().allow_missing_glyphs().build_ui_state(
+        |ui, dialog: &mut CommitMessageDialog| {
+            dialog.show(ui.ctx());
+        },
+        dialog,
+    );
+    harness.run();
+
+    assert_role_focused(&harness, egui::accesskit::Role::MultilineTextInput);
 }

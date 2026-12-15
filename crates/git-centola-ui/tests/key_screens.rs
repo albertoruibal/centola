@@ -13,8 +13,10 @@ use git_centola_ui::agent::coder::{CoderAction, CoderState};
 use git_centola_ui::agent::{MergeRequestAction, MergeRequestsState};
 use git_centola_ui::dialogs::review_step::{ReviewStepContent, ReviewStepDialog};
 use git_centola_ui::dialogs::{
-    AboutDialog, CommitDialog, CompareDialog, ConfirmDialog, ConfirmIntent, ConflictDialog,
-    DialogAction, DiffDialog, NameDialog, NameMode, ReviewLogDialog, SettingsDialog,
+    AboutDialog, CommitDialog, CommitMessageDialog, CompareDialog, ConfirmDialog, ConfirmIntent,
+    ConflictDialog, DialogAction, DiffDialog, NameDialog, NameMode, PromptDialog, PromptIntent,
+    ResetDialog, ReviewLogDialog, SettingsDialog, StashDialog, WorktreeInputDialog,
+    WorktreeInputIntent,
 };
 use git_centola_ui::toasts::{ToastKind, Toasts};
 use serde_json::{Value, json};

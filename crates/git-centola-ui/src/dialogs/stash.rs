@@ -7,6 +7,7 @@ pub struct StashDialog {
     pub open: bool,
     pub message: String,
     pub include_untracked: bool,
+    focus_on_open: bool,
 }
 
 impl StashDialog {
@@ -14,6 +15,7 @@ impl StashDialog {
         self.open = true;
         self.message.clear();
         self.include_untracked = false;
+        self.focus_on_open = true;
     }
 
     pub fn show(&mut self, ctx: &egui::Context) -> Vec<DialogAction> {
@@ -30,11 +32,12 @@ impl StashDialog {
                 "Saves uncommitted changes and restores the working tree.",
             );
             ui.label("Message");
-            ui.add(
+            let response = ui.add(
                 egui::TextEdit::singleline(&mut self.message)
                     .hint_text("Optional stash message")
                     .desired_width(f32::INFINITY),
             );
+            super::focus_on_open(&response, &mut self.focus_on_open);
             ui.checkbox(&mut self.include_untracked, "Include untracked files (-u)");
             if let Some(confirmed) = footer(ui, "Cancel", "Stash", true) {
                 if confirmed {

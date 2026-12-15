@@ -24,3 +24,14 @@ pub(crate) fn snapshot_tree<State>(harness: &Harness<'_, State>, name: &str) {
     let tree = accessibility_tree(&harness.root());
     insta::assert_json_snapshot!(name, tree);
 }
+
+pub(crate) fn assert_role_focused<State>(
+    harness: &Harness<'_, State>,
+    role: egui::accesskit::Role,
+) {
+    let node = harness.get_by_role(role);
+    assert!(
+        node.is_focused(),
+        "expected a {role:?} widget to have keyboard focus"
+    );
+}

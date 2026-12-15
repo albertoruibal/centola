@@ -194,6 +194,14 @@ pub fn show_modal<T>(
     })
 }
 
+/// Focuses a dialog's primary text field the first time it is shown after the
+/// dialog opens.
+pub fn focus_on_open(response: &egui::Response, pending: &mut bool) {
+    if std::mem::take(pending) {
+        response.request_focus();
+    }
+}
+
 /// Byte-safe truncation for hashes and refs.
 pub fn short(value: &str, max: usize) -> String {
     value.chars().take(max).collect()
