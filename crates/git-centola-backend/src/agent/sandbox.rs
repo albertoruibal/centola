@@ -962,11 +962,18 @@ mod tests {
         );
     }
 
+    fn program_name(program: &str) -> &str {
+        Path::new(program)
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .unwrap_or(program)
+    }
+
     #[test]
     fn runtimes_use_expected_programs() {
-        assert!(SandboxRuntime::Docker.program().ends_with("docker"));
-        assert!(SandboxRuntime::Apple.program().ends_with("container"));
-        assert!(SandboxRuntime::Wsl.program().ends_with("wslc"));
+        assert_eq!(program_name(&SandboxRuntime::Docker.program()), "docker");
+        assert_eq!(program_name(&SandboxRuntime::Apple.program()), "container");
+        assert_eq!(program_name(&SandboxRuntime::Wsl.program()), "wslc");
     }
 
     #[test]
