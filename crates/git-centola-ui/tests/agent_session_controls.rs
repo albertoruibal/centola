@@ -7,8 +7,8 @@ use git_centola_types::{
 };
 use git_centola_ui::agent::coder::CoderAction;
 use git_centola_ui::agent::{
-    AgentKey, AgentSession, AgentWindowResponse, AgentWindowState, ReviewStartTarget,
-    ReviewerAction, ReviewerPanelTab,
+    AgentKey, AgentSession, AgentWindowKind, AgentWindowResponse, AgentWindowState,
+    ReviewStartTarget, ReviewerAction, ReviewerPanelTab,
 };
 use git_centola_ui::widgets::diff::DiffViewer;
 
@@ -454,13 +454,12 @@ fn saved_sessions_dialog_opens_and_deletes_rows() {
 }
 
 #[test]
-fn plus_icon_opens_the_saved_sessions_dialog() {
+fn history_icon_opens_the_saved_sessions_dialog() {
     let mut harness = saved_sessions_harness(false);
     harness.run_steps(2);
     assert!(!harness.state().0.saved_open);
+    assert!(harness.query_by_label("New session").is_none());
 
-    harness.get_by_label("Session menu").click();
-    harness.run_steps(2);
     harness.get_by_label("Restore previous session").click();
     harness.run_steps(2);
     assert!(harness.state().0.saved_open);
@@ -468,7 +467,7 @@ fn plus_icon_opens_the_saved_sessions_dialog() {
 }
 
 #[test]
-fn the_dock_add_button_opens_the_saved_sessions_dialog() {
+fn dock_history_icon_opens_the_saved_sessions_dialog() {
     let mut window = AgentWindowState::default();
     window.add_session(AgentSession::with_job(
         RepoId(1),
@@ -490,8 +489,6 @@ fn the_dock_add_button_opens_the_saved_sessions_dialog() {
     harness.run_steps(2);
     assert!(!harness.state().0.saved_open);
 
-    harness.get_by_label("Session menu").click();
-    harness.run_steps(2);
     harness.get_by_label("Restore previous session").click();
     harness.run_steps(2);
     assert!(harness.state().0.saved_open);
@@ -499,7 +496,7 @@ fn the_dock_add_button_opens_the_saved_sessions_dialog() {
 }
 
 #[test]
-fn dock_new_session_menu_adds_an_implementation_session() {
+fn dock_new_session_icon_adds_an_implementation_session() {
     let mut window = AgentWindowState::coder();
     window.add_session(AgentSession::with_job(
         RepoId(1),
@@ -518,12 +515,15 @@ fn dock_new_session_menu_adds_an_implementation_session() {
         );
     harness.run_steps(2);
 
-    harness.get_by_label("Session menu").click();
-    harness.run_steps(2);
-    let item = harness.get_by_label("New session").rect();
+    let new_session = harness.get_by_label("New session").rect();
+    let tab = harness
+        .query_all_by_role(egui::accesskit::Role::Tab)
+        .next()
+        .expect("session tab")
+        .rect();
     assert!(
-        item.width() > 150.0,
-        "menu item should fill the menu width: {item:?}"
+        new_session.left() >= tab.right(),
+        "new session icon should sit to the right of the tabs: icon={new_session:?} tab={tab:?}"
     );
     harness.get_by_label("New session").click();
     harness.run_steps(2);
@@ -531,6 +531,55 @@ fn dock_new_session_menu_adds_an_implementation_session() {
     assert_eq!(window.sessions.len(), 2);
     assert!(window.sessions[1].is_implementation());
     assert_eq!(window.active, Some(1));
+}
+
+#[test]
+fn session_action_icons_match_the_window_kind() {
+    for (kind, has_new_session) in [
+        (AgentWindowKind::Coder, true),
+        (AgentWindowKind::Reviewer, false),
+    ] {
+        let mut window = match kind {
+            AgentWindowKind::Coder => AgentWindowState::coder(),
+            AgentWindowKind::Reviewer => AgentWindowState::reviewer(),
+        };
+        window.add_session(AgentSession::with_job(
+            RepoId(1),
+            changes(),
+            job(ReviewJobState::Done),
+        ));
+        let mut harness = Harness::builder()
+            .with_size([1000.0, 700.0])
+            .allow_missing_glyphs()
+            .with_accessibility_check(false)
+            .build_ui_state(
+                |ui, state: &mut (AgentWindowState, DiffViewer)| {
+                    let _ = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+                },
+                (window, DiffViewer::default()),
+            );
+        harness.run_steps(2);
+
+        let tab = harness
+            .query_all_by_role(egui::accesskit::Role::Tab)
+            .next()
+            .expect("session tab")
+            .rect();
+        let restore = harness.get_by_label("Restore previous session").rect();
+        assert!(
+            restore.left() >= tab.right(),
+            "{kind:?} restore icon should sit to the right of the tabs: icon={restore:?} tab={tab:?}"
+        );
+        let new_session = harness.query_by_label("New session");
+        assert_eq!(new_session.is_some(), has_new_session, "{kind:?}");
+        if let Some(new_session) = new_session {
+            let new_session = new_session.rect();
+            assert!(
+                new_session.right() <= restore.left(),
+                "{kind:?} icons should be ordered new session then restore: new={new_session:?} restore={restore:?}"
+            );
+        }
+    }
 }
 
 fn agent_job(id: &str, state: AgentJobState) -> AgentJob {
@@ -554,7 +603,7 @@ fn agent_job(id: &str, state: AgentJobState) -> AgentJob {
 }
 
 #[test]
-fn new_session_menu_adds_an_implementation_session() {
+fn new_session_icon_adds_an_implementation_session() {
     let mut window = AgentWindowState::coder();
     window.open = true;
     let mut harness = Harness::builder()
@@ -569,13 +618,6 @@ fn new_session_menu_adds_an_implementation_session() {
         );
     harness.run_steps(2);
 
-    harness.get_by_label("Session menu").click();
-    harness.run_steps(2);
-    let item = harness.get_by_label("New session").rect();
-    assert!(
-        item.width() > 150.0,
-        "menu item should fill the menu width: {item:?}"
-    );
     harness.get_by_label("New session").click();
     harness.run_steps(2);
 
@@ -627,8 +669,6 @@ fn implementation_session_start_emits_a_coder_action() {
         );
     harness.run_steps(2);
 
-    harness.get_by_label("Session menu").click();
-    harness.run_steps(2);
     harness.get_by_label("New session").click();
     harness.run_steps(2);
 

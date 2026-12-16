@@ -473,13 +473,26 @@ fn removing_a_session_also_removes_its_dock_tab() {
 fn the_agent_dock_uses_the_dialog_background() {
     egui::__run_test_ui(|ui| {
         let palette = crate::theme::active_palette(ui);
-        let style = agent_dock_style(ui, false);
+        let style = agent_dock_style(ui, false, AgentWindowKind::Reviewer);
         assert_eq!(style.tab_bar.bg_fill, palette.overlay);
         assert_eq!(style.tab.tab_body.bg_fill, palette.overlay);
         assert_eq!(style.tab.inactive.bg_fill, palette.overlay);
         assert_eq!(style.tab_bar.inner_margin.left, 0);
-        let reserved = agent_dock_style(ui, true);
+        assert_eq!(
+            style.tab_bar.inner_margin.right,
+            8 + agent_action_bar_width(AgentWindowKind::Reviewer) as i8
+        );
+        let coder = agent_dock_style(ui, false, AgentWindowKind::Coder);
+        assert_eq!(
+            coder.tab_bar.inner_margin.right,
+            8 + agent_action_bar_width(AgentWindowKind::Coder) as i8
+        );
+        let reserved = agent_dock_style(ui, true, AgentWindowKind::Reviewer);
         assert_eq!(reserved.tab_bar.inner_margin.left, AGENT_TAB_GUTTER as i8);
+        assert_eq!(
+            reserved.tab_bar.inner_margin.right,
+            AGENT_TAB_GUTTER as i8 + agent_action_bar_width(AgentWindowKind::Reviewer) as i8
+        );
     });
 }
 

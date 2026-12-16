@@ -17,22 +17,37 @@ use crate::widgets::diff::{
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum SessionMenuAction {
+enum SessionAction {
     NewSession,
     RestorePrevious,
 }
 
-/// Shared contents of a session window's add-button menu.
-fn session_menu(ui: &mut egui::Ui, kind: AgentWindowKind) -> Option<SessionMenuAction> {
+pub(super) const AGENT_ACTION_BUTTON_SIZE: f32 = 24.0;
+pub(super) const AGENT_ACTION_GAP: f32 = 4.0;
+pub(super) const AGENT_ACTION_EDGE_PADDING: f32 = 4.0;
+
+pub(super) fn agent_action_bar_width(kind: AgentWindowKind) -> f32 {
+    let count = if kind.allows_new_session() { 2.0 } else { 1.0 };
+    count * AGENT_ACTION_BUTTON_SIZE + (count - 1.0) * AGENT_ACTION_GAP
+}
+
+/// Shared session action icon buttons with hover text.
+fn session_icon_buttons(ui: &mut egui::Ui, kind: AgentWindowKind) -> Option<SessionAction> {
     let mut action = None;
-    if kind.allows_new_session() && ui.button("New session").clicked() {
-        action = Some(SessionMenuAction::NewSession);
+    if kind.allows_new_session()
+        && crate::icons::compact_button(ui, crate::icons::Icon::Plus, "New session", true).clicked()
+    {
+        action = Some(SessionAction::NewSession);
     }
-    if ui.button("Restore previous session").clicked() {
-        action = Some(SessionMenuAction::RestorePrevious);
-    }
-    if action.is_some() {
-        ui.close();
+    if crate::icons::compact_button(
+        ui,
+        crate::icons::Icon::History,
+        "Restore previous session",
+        true,
+    )
+    .clicked()
+    {
+        action = Some(SessionAction::RestorePrevious);
     }
     action
 }

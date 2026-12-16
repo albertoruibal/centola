@@ -385,23 +385,24 @@ impl AgentWindowState {
         ui: &mut egui::Ui,
         diff: &mut DiffViewer,
         response: &mut AgentWindowResponse,
-    ) -> Option<SessionMenuAction> {
+    ) -> Option<SessionAction> {
+        let kind = self.kind;
+        let action_bar_width = agent_action_bar_width(kind);
         let reserve = agent_wants_arrows(
             ui,
             &self.dock,
             &self.sessions,
             AGENT_TAB_SPACING,
             AGENT_TAB_GUTTER,
+            action_bar_width,
         )
         .unwrap_or(false);
         let mut dock = std::mem::replace(&mut self.dock, DockState::new(Vec::new()));
-        dock.translations.accessibility.add_button = "Session menu".to_owned();
         let order_before: Vec<AgentKey> = dock.main_surface().tabs().copied().collect();
         let active_before = self.active;
         let palette = *theme::active_palette(ui);
         let repos = self.open_repo_entries();
-        let kind = self.kind;
-        let (open_saved, new_session, actions, coding_actions) = {
+        let (actions, coding_actions) = {
             let mut viewer = AgentDockViewer {
                 kind,
                 sessions: &mut self.sessions,
@@ -411,15 +412,13 @@ impl AgentWindowState {
                 coding_actions: Vec::new(),
                 palette,
                 repos: &repos,
-                open_saved: false,
-                new_session: false,
             };
             DockArea::new(&mut dock)
                 .id(egui::Id::unique(("agent-session-dock", kind.id_prefix())))
-                .style(agent_dock_style(ui, reserve))
+                .style(agent_dock_style(ui, reserve, kind))
                 .allowed_splits(AllowedSplits::None)
-                .show_add_buttons(true)
-                .show_add_popup(true)
+                .show_add_buttons(false)
+                .show_add_popup(false)
                 .show_close_buttons(true)
                 .show_leaf_close_all_buttons(false)
                 .show_leaf_collapse_buttons(false)
@@ -427,14 +426,20 @@ impl AgentWindowState {
                 .tab_context_menus(false)
                 .show_inside(ui, &mut viewer);
             (
-                viewer.open_saved,
-                viewer.new_session,
                 std::mem::take(&mut viewer.actions),
                 std::mem::take(&mut viewer.coding_actions),
             )
         };
         self.dock = dock;
-        agent_tab_arrows(ui, &mut self.dock, &self.sessions, reserve, kind);
+        agent_tab_arrows(
+            ui,
+            &mut self.dock,
+            &self.sessions,
+            reserve,
+            kind,
+            action_bar_width,
+        );
+        let action = agent_action_buttons(ui, &self.dock, kind, reserve);
         let order_after = self.session_order();
         let removed: Vec<AgentKey> = order_before
             .iter()
@@ -447,13 +452,7 @@ impl AgentWindowState {
         }
         response.session_actions.extend(actions);
         response.coding_actions.extend(coding_actions);
-        if new_session {
-            Some(SessionMenuAction::NewSession)
-        } else if open_saved {
-            Some(SessionMenuAction::RestorePrevious)
-        } else {
-            None
-        }
+        action
     }
 
     pub fn show(
@@ -642,26 +641,18 @@ impl AgentWindowState {
                 });
             let menu_action = if self.sessions.is_empty() {
                 ui.weak(kind.empty_message());
-                let response = crate::icons::compact_button(
-                    ui,
-                    crate::icons::Icon::Plus,
-                    "Session menu",
-                    true,
-                );
                 let mut action = None;
-                egui::Popup::menu(&response)
-                    .style(crate::theme::menu_style)
-                    .show(|ui| {
-                        ui.set_min_width(theme::MENU_WIDTH);
-                        action = session_menu(ui, kind);
-                    });
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = AGENT_ACTION_GAP;
+                    action = session_icon_buttons(ui, kind);
+                });
                 ui.set_min_height(ui.available_height());
                 action
             } else {
                 self.show_session_dock(ui, diff, &mut response)
             };
             match menu_action {
-                Some(SessionMenuAction::NewSession) if kind.allows_new_session() => {
+                Some(SessionAction::NewSession) if kind.allows_new_session() => {
                     let repo = active_repo
                         .or(self.saved_repo)
                         .or_else(|| self.open_repos.first().map(|repo| repo.id));
@@ -671,8 +662,8 @@ impl AgentWindowState {
                         self.notice = "Open a repository first.".to_owned();
                     }
                 }
-                Some(SessionMenuAction::NewSession) => {}
-                Some(SessionMenuAction::RestorePrevious) => {
+                Some(SessionAction::NewSession) => {}
+                Some(SessionAction::RestorePrevious) => {
                     self.saved_open = true;
                     self.saved_generation = self.saved_generation.wrapping_add(1);
                     if let Some(repo) = active_repo {
@@ -733,12 +724,14 @@ pub(super) fn agent_wants_arrows(
     sessions: &[AgentSession],
     spacing: f32,
     gutter: f32,
+    right_inset: f32,
 ) -> Option<bool> {
     crate::widgets::controls::tab_wants_arrows(
         ui,
         dock,
         spacing,
         gutter,
+        right_inset,
         |_| true,
         |ui, tabs, spacing| agent_content_width(ui, sessions, tabs, spacing),
     )
@@ -779,14 +772,16 @@ pub(super) fn agent_tab_arrows(
     sessions: &[AgentSession],
     reserve: bool,
     kind: AgentWindowKind,
+    right_inset: f32,
 ) {
-    let style = agent_dock_style(ui, reserve);
+    let style = agent_dock_style(ui, reserve, kind);
     crate::widgets::controls::paint_tab_arrows(
         ui,
         dock,
         &style,
         reserve,
         AGENT_TAB_GUTTER,
+        right_inset,
         |position| egui::Id::unique(("agent-tabs", kind.id_prefix(), position)),
         "Scroll agent tabs left",
         "Scroll agent tabs right",
@@ -795,16 +790,65 @@ pub(super) fn agent_tab_arrows(
     );
 }
 
+fn agent_action_buttons(
+    ui: &mut egui::Ui,
+    dock: &DockState<AgentKey>,
+    kind: AgentWindowKind,
+    reserve: bool,
+) -> Option<SessionAction> {
+    let style = agent_dock_style(ui, reserve, kind);
+    let bar_top = style.tab_bar.inner_margin.top as f32;
+    let bar_height = (style.tab_bar.height
+        - style.tab_bar.inner_margin.top as f32
+        - style.tab_bar.inner_margin.bottom as f32)
+        .max(0.0);
+    let width = agent_action_bar_width(kind);
+    let mut action = None;
+    for (position, node) in dock.main_surface().iter().enumerate() {
+        let egui_dock::Node::Leaf(leaf) = node else {
+            continue;
+        };
+        if leaf.tab_bar_hidden || leaf.rect.width() <= 0.0 {
+            continue;
+        }
+        let top = leaf.rect.min.y + bar_top;
+        let rect = egui::Rect::from_min_max(
+            egui::pos2(leaf.rect.max.x - AGENT_ACTION_EDGE_PADDING - width, top),
+            egui::pos2(
+                leaf.rect.max.x - AGENT_ACTION_EDGE_PADDING,
+                top + bar_height,
+            ),
+        );
+        let mut child = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(rect)
+                .layout(egui::Layout::left_to_right(egui::Align::Center))
+                .id_salt(("agent-session-actions", kind.id_prefix(), position)),
+        );
+        child.spacing_mut().item_spacing = egui::vec2(AGENT_ACTION_GAP, 0.0);
+        if let Some(clicked) = session_icon_buttons(&mut child, kind) {
+            action = Some(clicked);
+        }
+    }
+    action
+}
+
 /// Dock styling for the tabs inside a session dialog: the tab bar and tab
 /// bodies use the dialog background so the dock does not punch a canvas-colored
 /// hole through the window.
-pub(super) fn agent_dock_style(ui: &egui::Ui, reserve_tab_arrows: bool) -> egui_dock::Style {
-    crate::workspace::dialog_dock_style(
+pub(super) fn agent_dock_style(
+    ui: &egui::Ui,
+    reserve_tab_arrows: bool,
+    kind: AgentWindowKind,
+) -> egui_dock::Style {
+    let mut style = crate::workspace::dialog_dock_style(
         ui,
         reserve_tab_arrows,
         AGENT_TAB_GUTTER as i8,
         AGENT_TAB_SPACING,
-    )
+    );
+    style.tab_bar.inner_margin.right += agent_action_bar_width(kind).ceil() as i8;
+    style
 }
 
 pub(super) struct AgentDockViewer<'a> {
@@ -816,8 +860,6 @@ pub(super) struct AgentDockViewer<'a> {
     coding_actions: Vec<(AgentKey, CoderAction)>,
     palette: theme::Palette,
     repos: &'a [(RepoId, String)],
-    open_saved: bool,
-    new_session: bool,
 }
 
 impl TabViewer for AgentDockViewer<'_> {
@@ -876,19 +918,6 @@ impl TabViewer for AgentDockViewer<'_> {
 
     fn is_closeable(&self, _tab: &Self::Tab) -> bool {
         true
-    }
-
-    fn add_popup(&mut self, ui: &mut egui::Ui, _path: egui_dock::NodePath) {
-        crate::theme::menu_style(ui.style_mut());
-        ui.set_min_width(theme::MENU_WIDTH);
-        ui.with_layout(egui::Layout::top_down_justified(egui::Align::Min), |ui| {
-            ui.set_min_width(theme::MENU_WIDTH);
-            match session_menu(ui, self.kind) {
-                Some(SessionMenuAction::NewSession) => self.new_session = true,
-                Some(SessionMenuAction::RestorePrevious) => self.open_saved = true,
-                None => {}
-            }
-        });
     }
 
     fn allowed_in_windows(&self, _tab: &mut Self::Tab) -> bool {
