@@ -324,11 +324,7 @@ impl ConflictResolver {
                     .display
                     .iter()
                     .position(|row| row.block == Some(block) && !is_context_row(&row.row))
-                    .or_else(|| {
-                        self.display
-                            .iter()
-                            .position(|row| row.block == Some(block))
-                    })
+                    .or_else(|| self.display.iter().position(|row| row.block == Some(block)))
                 {
                     let row_height = source_row_height(ui, &font);
                     let target = (row as f32 * row_height - pane_height * 0.5)

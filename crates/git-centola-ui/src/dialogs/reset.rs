@@ -48,21 +48,13 @@ impl ResetDialog {
                 super::focus_on_open(&response, &mut self.focus_on_open);
             });
             ui.add_space(8.0);
-            ui.radio_value(
-                &mut self.mode,
-                ResetMode::Soft,
-                "Soft: keep changes staged",
-            );
+            ui.radio_value(&mut self.mode, ResetMode::Soft, "Soft: keep changes staged");
             ui.radio_value(
                 &mut self.mode,
                 ResetMode::Mixed,
                 "Mixed: keep changes unstaged",
             );
-            ui.radio_value(
-                &mut self.mode,
-                ResetMode::Hard,
-                "Hard: discard all changes",
-            );
+            ui.radio_value(&mut self.mode, ResetMode::Hard, "Hard: discard all changes");
             if self.mode == ResetMode::Hard {
                 egui::Frame::new()
                     .fill(
