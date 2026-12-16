@@ -94,6 +94,8 @@ pub async fn pull(
     let path = path.as_ref();
     let mut outcome = CheckoutOutcome::default();
 
+    fetch_all(path, cancel).await?;
+
     if !status(path, cancel).await?.clean {
         run_git_checked(
             path,

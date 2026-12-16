@@ -735,3 +735,86 @@ async fn reads_submodule_history() {
     assert_eq!(commits[0].summary, "Library v2");
     assert_eq!(commits[1].summary, "Library v1");
 }
+
+#[tokio::test]
+async fn pull_updates_other_remote_branch_heads() {
+    let remote = tempfile::tempdir().expect("remote");
+    git(remote.path(), &["init", "--bare", "--initial-branch=main"]);
+
+    let fixture = Fixture::new();
+    fixture.write("README.md", "base\n");
+    git(&fixture.root, &["add", "README.md"]);
+    git(&fixture.root, &["commit", "-m", "Base"]);
+    git(&fixture.root, &["branch", "feature"]);
+    git(
+        &fixture.root,
+        &[
+            "remote",
+            "add",
+            "origin",
+            &remote.path().display().to_string(),
+        ],
+    );
+    git(&fixture.root, &["push", "-u", "origin", "main"]);
+    git(&fixture.root, &["push", "origin", "feature"]);
+
+    let second = tempfile::tempdir().expect("second");
+    let second_path = second.path().join("clone");
+    let output = ProcessCommand::new("git")
+        .args([
+            "clone",
+            &remote.path().display().to_string(),
+            &second_path.display().to_string(),
+        ])
+        .output()
+        .expect("clone");
+    assert!(
+        output.status.success(),
+        "clone failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    git(&second_path, &["config", "user.name", "Centola Fixture"]);
+    git(
+        &second_path,
+        &["config", "user.email", "fixture@example.com"],
+    );
+    git(&second_path, &["checkout", "feature"]);
+    fs::write(second_path.join("feature.txt"), "updated\n").expect("write");
+    git(&second_path, &["add", "feature.txt"]);
+    git(&second_path, &["commit", "-m", "Advance feature"]);
+    let feature_head = rev(&second_path, "HEAD");
+    git(&second_path, &["push", "origin", "feature"]);
+
+    let home = tempfile::tempdir().expect("home");
+    let mut backend = backend(home.path());
+    let cancel = CancellationToken::new();
+    let repo = repo_id(
+        backend
+            .execute(
+                Command::OpenRepo {
+                    path: fixture.root.clone(),
+                },
+                &cancel,
+            )
+            .await
+            .expect("open"),
+    );
+
+    backend
+        .execute(
+            Command::Pull {
+                repo,
+                remote: "origin".to_owned(),
+                branch: "main".to_owned(),
+            },
+            &cancel,
+        )
+        .await
+        .expect("pull");
+
+    assert_eq!(
+        rev(&fixture.root, "refs/remotes/origin/feature"),
+        feature_head,
+        "pull must update the heads of other remote branches"
+    );
+}
