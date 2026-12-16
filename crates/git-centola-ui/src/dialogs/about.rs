@@ -38,7 +38,11 @@ impl AboutDialog {
                 "A native local git GUI with AI agents.",
             );
             ui.add_space(6.0);
-            ui.label(format!("Version {}", env!("CARGO_PKG_VERSION")));
+            ui.label(format!(
+                "Version {} · Build date {}",
+                env!("CARGO_PKG_VERSION"),
+                env!("CENTOLA_BUILD_DATE")
+            ));
             ui.add_space(4.0);
             ui.strong("Features");
             for item in [

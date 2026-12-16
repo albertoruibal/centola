@@ -1,5 +1,6 @@
 ---
-source: crates/git-centola-ui/tests/key_screens/common.rs
+source: crates/git-centola-ui/tests/key_screens/about_confirm.rs
+assertion_line: 54
 expression: tree
 ---
 {
@@ -64,11 +65,11 @@ expression: tree
                   "children": [
                     {
                       "role": "TextRun",
-                      "value": "Version 0.6.0"
+                      "value": "Version 0.6.0 · Build date <DATE>"
                     }
                   ],
                   "role": "Label",
-                  "value": "Version 0.6.0"
+                  "value": "Version 0.6.0 · Build date <DATE>"
                 },
                 {
                   "children": [

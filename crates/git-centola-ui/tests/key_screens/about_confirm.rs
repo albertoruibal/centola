@@ -1,6 +1,39 @@
 use super::*;
 use crate::common::snapshot_tree;
 
+fn redact_build_date(value: &mut Value) {
+    match value {
+        Value::Object(map) => {
+            if let Some(Value::String(text)) = map.get_mut("value")
+                && let Some((prefix, date)) = text.rsplit_once("Build date ")
+                && is_date(date)
+            {
+                *text = format!("{prefix}Build date <DATE>");
+            }
+            for child in map.values_mut() {
+                redact_build_date(child);
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                redact_build_date(item);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn is_date(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    bytes.len() == 10
+        && bytes[4] == b'-'
+        && bytes[7] == b'-'
+        && bytes
+            .iter()
+            .enumerate()
+            .all(|(index, byte)| index == 4 || index == 7 || byte.is_ascii_digit())
+}
+
 #[test]
 fn snapshots_the_about_screen() {
     let mut dialog = AboutDialog::default();
@@ -16,7 +49,9 @@ fn snapshots_the_about_screen() {
         );
     harness.run();
 
-    snapshot_tree(&harness, "about_dialog");
+    let mut tree = super::common::accessibility_tree(&harness.root());
+    redact_build_date(&mut tree);
+    insta::assert_json_snapshot!("about_dialog", tree);
     harness.get_by_label("Close").click();
     harness.run();
     assert!(!harness.state().open);
