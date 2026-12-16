@@ -1,5 +1,6 @@
 ---
 source: crates/git-centola-backend/tests/conformance.rs
+assertion_line: 271
 expression: settings
 ---
 {
@@ -20,7 +21,8 @@ expression: settings
           "has_key": true,
           "context_window": 8192,
           "max_tokens": 1024,
-          "tool_result_chars": 2048
+          "tool_result_chars": 2048,
+          "sanitize_samplers": true
         }
       ],
       "active_provider_id": "p1"

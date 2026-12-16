@@ -13,6 +13,7 @@ pub struct ProviderDraft {
     pub unlimited_tokens: bool,
     pub tool_result_chars: u32,
     pub unlimited_chars: bool,
+    pub sanitize_samplers: bool,
 }
 
 impl From<&PublicProvider> for ProviderDraft {
@@ -29,6 +30,7 @@ impl From<&PublicProvider> for ProviderDraft {
             unlimited_tokens: provider.max_tokens == 0,
             tool_result_chars: provider.tool_result_chars,
             unlimited_chars: provider.tool_result_chars == 0,
+            sanitize_samplers: provider.sanitize_samplers,
         }
     }
 }
@@ -47,6 +49,7 @@ impl Default for ProviderDraft {
             unlimited_tokens: false,
             tool_result_chars: 2048,
             unlimited_chars: false,
+            sanitize_samplers: true,
         }
     }
 }

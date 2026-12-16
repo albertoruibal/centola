@@ -7,6 +7,142 @@ use serde_json::Value;
 use crate::agent::tools::matches_any_glob;
 use crate::repo::parse_hunk_header;
 
+/// Full-path sanity floor for rescuing through a unique basename match:
+/// truncations and basename-only emissions score far below 0.65 (a
+/// basename-only echo of a long path can sit near 0.4), so the floor only
+/// vetoes absurd rescues, not the corpus shapes.
+const RESCUE_MIN_FULL: f64 = 0.35;
+/// Basename similarity (or containment) for a changed file to count as the
+/// intended target of a mistyped `filePath`.
+const RESCUE_NAME_RATIO: f64 = 0.8;
+
+/// Longest Common Subsequence length between two char sequences, rolling row.
+fn lcs_len(a: &[char], b: &[char]) -> usize {
+    let mut previous: Vec<usize> = vec![0; b.len() + 1];
+    let mut current: Vec<usize> = vec![0; b.len() + 1];
+    for &ca in a {
+        for (j, &cb) in b.iter().enumerate() {
+            current[j + 1] = if ca == cb {
+                previous[j] + 1
+            } else {
+                previous[j + 1].max(current[j])
+            };
+        }
+        std::mem::swap(&mut previous, &mut current);
+    }
+    previous[b.len()]
+}
+
+/// `2 * LCS / (len_a + len_b)` over lowercase paths, the ratio the rescue
+/// thresholds are calibrated against (`.` is kept: these are copy echoes, and
+/// folding `.` away skews mangled extensions).
+fn lcs_ratio(a: &str, b: &str) -> f64 {
+    let a: Vec<char> = a.to_lowercase().chars().collect();
+    let b: Vec<char> = b.to_lowercase().chars().collect();
+    if a.is_empty() || b.is_empty() {
+        return 0.0;
+    }
+    2.0 * lcs_len(&a, &b) as f64 / (a.len() + b.len()) as f64
+}
+
+/// Lowercased path with `:` folded to `/` — the normalization the rescue
+/// thresholds are calibrated against.
+fn rescue_norm(path: &str) -> String {
+    path.to_lowercase().replace(':', "/")
+}
+
+/// Last non-empty `/`-segment of a path (`ScriptController.java`).
+fn base_name(path: &str) -> &str {
+    path.rsplit('/')
+        .find(|segment| !segment.is_empty())
+        .unwrap_or(path)
+}
+
+/// True when the two basenames plausibly name the same file: containment in
+/// either direction or LCS ratio >= `RESCUE_NAME_RATIO` (min length 5 keeps
+/// single-letter segments from matching everything).
+fn base_names_match(emitted_base: &str, candidate_base: &str) -> bool {
+    if emitted_base.chars().count() < 5 || candidate_base.chars().count() < 5 {
+        return false;
+    }
+    let (a, b) = (rescue_norm(emitted_base), rescue_norm(candidate_base));
+    a.contains(&b) || b.contains(&a) || lcs_ratio(&a, &b) >= RESCUE_NAME_RATIO
+}
+
+/// Attempt to rescue a garbled `add_comment` filePath against the changed
+/// files. The rev1a27e0fc62e1 incident rejected every `add_comment` (6/6)
+/// because the model's path copies arrived scrambled — exact-match-only
+/// validation turned a sampler artifact into a review with zero comments.
+/// When exactly ONE changed file matches the basename (containment or LCS
+/// at or above `RESCUE_NAME_RATIO`) and the full-path ratio clears
+/// `RESCUE_MIN_FULL`, the comment is anchored to that file instead of
+/// rejected. Several matches, or none, keep the rejection but say why.
+struct PathRescue {
+    repaired: Option<String>,
+    note: String,
+}
+
+fn rescue_changed_path(emitted: &str, files: &[ReviewFile]) -> PathRescue {
+    let emitted_base = base_name(emitted);
+    let mut matches: Vec<(&str, f64)> = Vec::new();
+    let mut all_scored: Vec<(&str, f64)> = Vec::new();
+    let mut seen: HashSet<&str> = HashSet::new();
+    for file in files {
+        for candidate in [&file.new_path, &file.old_path] {
+            if candidate.is_empty() || !seen.insert(candidate) {
+                continue;
+            }
+            let ratio = lcs_ratio(&rescue_norm(emitted), &rescue_norm(candidate));
+            all_scored.push((candidate, ratio));
+            if base_names_match(emitted_base, base_name(candidate)) {
+                matches.push((candidate, ratio));
+            }
+        }
+    }
+    if matches.len() == 1 {
+        let (candidate, ratio) = matches[0];
+        if ratio >= RESCUE_MIN_FULL {
+            return PathRescue {
+                repaired: Some(candidate.to_owned()),
+                note: format!(
+                    "; filePath repaired from \"{emitted}\" — copy the path exactly as listed under Changed files"
+                ),
+            };
+        }
+    }
+    if matches.len() > 1 {
+        let mut names: Vec<String> = matches
+            .iter()
+            .map(|(candidate, _)| (*candidate).to_owned())
+            .collect();
+        names.truncate(3);
+        return PathRescue {
+            repaired: None,
+            note: format!(
+                "; \"{emitted}\" could name more than one changed file ({}): copy the path exactly",
+                names.join(", ")
+            ),
+        };
+    }
+    // No basename match (or below the sanity floor): nearest changed files
+    // for the rejection hint.
+    all_scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+    let near: Vec<String> = all_scored
+        .into_iter()
+        .take(3)
+        .map(|(candidate, _)| (*candidate).to_owned())
+        .collect();
+    let note = if near.is_empty() {
+        String::new()
+    } else {
+        format!(" (did you mean: {}?)", near.join(", "))
+    };
+    PathRescue {
+        repaired: None,
+        note,
+    }
+}
+
 #[derive(Debug, Default, Clone)]
 struct LineAnchors {
     new_lines: HashSet<u32>,
@@ -139,12 +275,25 @@ pub fn comment_from_tool(
         .flat_map(|file| [file.new_path.as_str(), file.old_path.as_str()])
         .filter(|path| !path.is_empty())
         .collect();
-    if !known.is_empty() && !known.contains(file_path) {
-        return ToolComment {
-            comment: None,
-            hint: Some(format!("{file_path} is not a changed file")),
-        };
-    }
+    let mut hints: Vec<String> = Vec::new();
+    let file_path = if known.contains(file_path) {
+        file_path.to_owned()
+    } else {
+        let rescue = rescue_changed_path(file_path, files);
+        match rescue.repaired {
+            Some(repaired) => {
+                hints.push(rescue.note.trim_start_matches("; ").to_owned());
+                repaired
+            }
+            None => {
+                return ToolComment {
+                    comment: None,
+                    hint: Some(format!("{file_path} is not a changed file{}", rescue.note)),
+                };
+            }
+        }
+    };
+    let file_path = file_path.as_str();
     if matches_any_glob(file_path, &rule.ignore_globs) {
         return ToolComment {
             comment: None,
@@ -165,7 +314,6 @@ pub fn comment_from_tool(
 
     let anchors = AnchorSet::from_files(files);
     let file_anchors = anchors.get(file_path);
-    let mut hints = Vec::new();
     let mut new_line = positive_line(raw.get("newLine"));
     let mut old_line = positive_line(raw.get("oldLine"));
     if let Some(file_anchors) = file_anchors {
@@ -514,6 +662,93 @@ mod tests {
             comment_from_tool(&comment, &excluded, &files, "c")
                 .comment
                 .is_none()
+        );
+    }
+
+    #[test]
+    fn rescues_a_single_basename_match_of_a_garbled_path() {
+        // rev1a27e0fc62e1 shape: the copy echoed `ScriptApiController.java`
+        // as `scriptApicontroller.Java` inside a mangled directory chain.
+        let mut files = vec![file(
+            "backend/src/main/javascirptApi/criptApiControllerJa.a\n",
+        )];
+        files[0].old_path =
+            "backend/src/main/java/space/alen/mcs/scriptApi/ScriptApiController.java".to_owned();
+        files[0].new_path = files[0].old_path.clone();
+        let raw = serde_json::json!({
+            "filePath": "backend/src/main/javascirptApi/criptApiControllerJa.a",
+            "body": "x",
+            "severity": "warning"
+        });
+        let result = comment_from_tool(&raw, &rule(), &files, "c");
+        let comment = result
+            .comment
+            .expect("single basename match must be rescued");
+        assert_eq!(
+            comment.file_path,
+            "backend/src/main/java/space/alen/mcs/scriptApi/ScriptApiController.java"
+        );
+        let hint = result.hint.expect("repair must be explained to the model");
+        assert!(
+            hint.contains("repaired"),
+            "hint should say the path was repaired: {hint}"
+        );
+    }
+
+    #[test]
+    fn refuses_an_ambiguous_garbled_path_with_a_disambiguation_hint() {
+        let mut first = file("@@ -1 +1 @@\n-a\n+b\n");
+        first.old_path =
+            "runner/src/main/java/space/alen/mcs/runner/ScriptInterpreter.java".to_owned();
+        first.new_path = first.old_path.clone();
+        let mut second = file("@@ -1 +1 @@\n-a\n+b\n");
+        second.old_path =
+            "runner/src/test/java/space/alen/mcs/runner/ScriptInterpreterTest.java".to_owned();
+        second.new_path = second.old_path.clone();
+        // rev1a27e0fc62e1 replay shape: a truncated basename with no
+        // extension containment-matches BOTH sibling files.
+        let raw = serde_json::json!({
+            "filePath": "runner/src/test/java/space/alen/mcs/runner/ScriptInterpreter",
+            "body": "x",
+            "severity": "warning"
+        });
+        let result = comment_from_tool(&raw, &rule(), &[first, second], "c");
+        assert!(
+            result.comment.is_none(),
+            "ambiguous paths must not be anchored"
+        );
+        let hint = result.hint.expect("ambiguity must be explained");
+        assert!(
+            hint.contains("more than one changed file"),
+            "hint should disambiguate: {hint}"
+        );
+        assert!(
+            hint.contains("ScriptInterpreterTest.java"),
+            "hint should list the candidates: {hint}"
+        );
+    }
+
+    #[test]
+    fn refuses_an_unrescuable_path_with_nearest_changed_files() {
+        let files = vec![file("@@ -1 +1 @@\n-a\n+b\n")];
+        let raw = serde_json::json!({
+            "filePath": "backend/src/main/java/",
+            "body": "x",
+            "severity": "warning"
+        });
+        let result = comment_from_tool(&raw, &rule(), &files, "c");
+        assert!(
+            result.comment.is_none(),
+            "no basename match must be refused"
+        );
+        let hint = result.hint.expect("rejection should carry nearest paths");
+        assert!(
+            hint.starts_with("backend/src/main/java/ is not a changed file"),
+            "keep the stable refusal prefix: {hint}"
+        );
+        assert!(
+            hint.contains("did you mean") || hint.contains("src/a.rs"),
+            "hint should suggest the closest changed file: {hint}"
         );
     }
 }

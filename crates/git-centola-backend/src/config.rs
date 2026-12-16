@@ -55,6 +55,22 @@ pub struct StoredProvider {
     pub context_window: u32,
     pub max_tokens: u32,
     pub tool_result_chars: u32,
+    /// Strip the server's repetition-penalty samplers on every request
+    /// (`repeat_penalty: 1.0`, `dry_multiplier: 0.0`). Reviews are copy-heavy:
+    /// paths and identifiers from the prompt are echoed into tool arguments,
+    /// and penalty samplers mutate those echoes (rev1a27e0fc62e1: a
+    /// `read_file`/`add_comment` path came out as `SceApiSrvce`/`sav.en.mcs`
+    /// garbage, stalling the review with zero comments). llama.cpp binds both
+    /// fields per request (verified against the running server), so this
+    /// disables the mutations for agentic workloads while the server-side
+    /// defaults stay available to other clients. Providers that reject the
+    /// fields are handled by the retry in ai::http.
+    #[serde(default = "default_sampler_sanitize")]
+    pub sanitize_samplers: bool,
+}
+
+fn default_sampler_sanitize() -> bool {
+    true
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -90,6 +106,7 @@ impl Default for StoredProvider {
             context_window: 8192,
             max_tokens: 1024,
             tool_result_chars: 2048,
+            sanitize_samplers: true,
         }
     }
 }
@@ -125,6 +142,7 @@ impl std::fmt::Debug for StoredProvider {
             .field("context_window", &self.context_window)
             .field("max_tokens", &self.max_tokens)
             .field("tool_result_chars", &self.tool_result_chars)
+            .field("sanitize_samplers", &self.sanitize_samplers)
             .finish()
     }
 }
@@ -278,6 +296,9 @@ impl Settings {
                         tool_result_chars: incoming
                             .tool_result_chars
                             .unwrap_or(previous.tool_result_chars),
+                        sanitize_samplers: incoming
+                            .sanitize_samplers
+                            .unwrap_or(previous.sanitize_samplers),
                     });
                 }
                 self.ai.providers = next;
@@ -426,6 +447,7 @@ impl Settings {
                         context_window: provider.context_window,
                         max_tokens: provider.max_tokens,
                         tool_result_chars: provider.tool_result_chars,
+                        sanitize_samplers: provider.sanitize_samplers,
                     })
                     .collect(),
                 active_provider_id: self.ai.active_provider_id.clone(),

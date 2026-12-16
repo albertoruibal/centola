@@ -182,6 +182,11 @@ impl SettingsDialog {
                             provider.tool_result_chars = from_k(chars_k, 2048);
                         }
                     });
+                    toggle_row_plain(
+                        ui,
+                        "Neutralize repetition samplers",
+                        &mut provider.sanitize_samplers,
+                    );
                 });
             });
         }
@@ -229,6 +234,13 @@ impl SettingsDialog {
              filled, which is how reviews stall. Result \
              chars (K) limits how much of each tool output (file reads, git log) reaches the \
              model — 4 K is a good trade-off; Unlimited is capped at a quarter of the context.",
+        );
+        hint(
+            ui,
+            "Neutralize repetition samplers sends repeat_penalty 1.0 and dry_multiplier 0.0 with \
+             every request so the server's anti-repetition samplers cannot mangle copied file \
+             paths in tool calls (seen as reviews where every comment was rejected because the \
+             path came out scrambled). Turn off only if your provider rejects the extra fields.",
         );
     }
 }

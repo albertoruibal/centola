@@ -50,6 +50,7 @@ fn provider_drafts_preserve_unlimited_zero_values() {
         context_window: 8192,
         max_tokens: 0,
         tool_result_chars: 0,
+        sanitize_samplers: true,
     };
     let mut dialog = SettingsDialog::default();
     dialog.loaded = true;

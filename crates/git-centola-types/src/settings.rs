@@ -277,6 +277,8 @@ pub struct PublicProvider {
     pub context_window: u32,
     pub max_tokens: u32,
     pub tool_result_chars: u32,
+    /// Strip the server's repetition-penalty samplers on every AI request.
+    pub sanitize_samplers: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -417,7 +419,7 @@ pub struct AiSettingsPatch {
     pub active_provider_id: Option<Option<String>>,
 }
 
-#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ProviderPatch {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -437,6 +439,8 @@ pub struct ProviderPatch {
     pub max_tokens: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tool_result_chars: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sanitize_samplers: Option<bool>,
 }
 
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -540,6 +544,7 @@ mod tests {
             context_window: 8192,
             max_tokens: 1024,
             tool_result_chars: 2048,
+            sanitize_samplers: true,
         }
     }
 

@@ -121,6 +121,7 @@ impl SettingsDialog {
                 } else {
                     provider.tool_result_chars
                 }),
+                sanitize_samplers: Some(provider.sanitize_samplers),
             })
             .collect();
         Box::new(SettingsPatch {
