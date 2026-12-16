@@ -172,6 +172,73 @@ async fn continues_a_conflicting_rebase_after_resolution() {
 }
 
 #[tokio::test]
+async fn continues_a_conflicting_rebase_with_comment_like_message() {
+    let fixture = Fixture::new();
+    fixture.write("README.md", "base\n");
+    git(&fixture.root, &["add", "README.md"]);
+    git(&fixture.root, &["commit", "-m", "Base"]);
+    git(&fixture.root, &["branch", "feature"]);
+    git(&fixture.root, &["checkout", "feature"]);
+    fixture.write("README.md", "feature\n");
+    git(&fixture.root, &["commit", "-am", "#123 Feature"]);
+    git(&fixture.root, &["checkout", "main"]);
+    fixture.write("README.md", "main\n");
+    git(&fixture.root, &["commit", "-am", "Main"]);
+    git(&fixture.root, &["checkout", "feature"]);
+
+    let home = tempfile::tempdir().expect("home");
+    let mut backend = backend(home.path());
+    let cancel = CancellationToken::new();
+    let repo = repo_id(
+        backend
+            .execute(
+                Command::OpenRepo {
+                    path: fixture.root.clone(),
+                },
+                &cancel,
+            )
+            .await
+            .expect("open"),
+    );
+
+    backend
+        .execute(
+            Command::Rebase {
+                repo,
+                upstream: "main".to_owned(),
+            },
+            &cancel,
+        )
+        .await
+        .expect_err("rebase must conflict");
+
+    backend
+        .execute(
+            Command::ResolveConflict {
+                repo,
+                path: "README.md".to_owned(),
+                content: "resolved\n".to_owned(),
+            },
+            &cancel,
+        )
+        .await
+        .expect("resolve");
+    backend
+        .execute(Command::ContinueOperation { repo }, &cancel)
+        .await
+        .expect("continue");
+
+    let CommandResult::Log { commits } = backend
+        .execute(Command::Log { repo, limit: 10 }, &cancel)
+        .await
+        .expect("log")
+    else {
+        panic!("expected log");
+    };
+    assert_eq!(commits[0].summary, "#123 Feature");
+}
+
+#[tokio::test]
 async fn interactive_rebase_keeps_message_files_while_paused() {
     let fixture = Fixture::new();
     fixture.write("a.txt", "base\n");

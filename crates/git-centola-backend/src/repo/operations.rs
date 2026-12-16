@@ -463,17 +463,21 @@ async fn continue_or_skip(
     action: &str,
     cancel: &CancellationToken,
 ) -> Result<(), BackendError> {
-    run_git_checked(
+    run_git_with_env(
         path,
         &[
             "-c".to_owned(),
             "core.editor=true".to_owned(),
+            "-c".to_owned(),
+            "commit.cleanup=whitespace".to_owned(),
             operation_command(operation).to_owned(),
             action.to_owned(),
         ],
+        &[("GIT_EDITOR", "true")],
         cancel,
     )
-    .await?;
+    .await?
+    .ensure_success()?;
     if operation == OperationKind::Rebase {
         // Re-open discovery to clear interactive-rebase message files once the
         // rebase has actually finished.
