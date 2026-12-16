@@ -20,26 +20,22 @@ pub(super) fn fresh_messages(config: &AgentRunConfig) -> Vec<ChatMessage> {
 pub(super) fn system_prompt(config: &AgentRunConfig) -> String {
     let mode = match config.mode {
         AgentTaskMode::Plan => {
-            "Plan mode: this run is read-only. Do not modify, create, or delete files, run shell commands, or commit. Inspect the repository and call finish with a concrete implementation plan: the affected files and symbols, the intended approach, risks, and the checks that should be run."
+            "Plan mode: investigate the repository and produce an implementation plan. You may run shell commands, including builds and tests, in the writable scratch worktree; commands may modify that scratch worktree, but do not commit. The write_file, edit_file, and scratch_commit tools are unavailable, and finish does not commit. Call finish with a concrete implementation plan: the affected files and symbols, the intended approach, risks, and the checks that should be run."
         }
         AgentTaskMode::Build => {
             "Build mode: treat this as one end-to-end change. Diagnose any defect, implement the feature following existing repo patterns, keep a todo_write plan, add or update tests, refactor where it reduces risk while preserving behavior, run the project check, and commit in logical steps."
         }
     };
-    let test = if config.mode == AgentTaskMode::Plan {
-        String::new()
-    } else {
-        config
-            .test_command
-            .as_deref()
-            .filter(|command| !command.trim().is_empty())
-            .map(|command| {
-                format!(
-                    "The project's test command is `{command}`; run it through bash when relevant. "
-                )
-            })
-            .unwrap_or_default()
-    };
+    let test = config
+        .test_command
+        .as_deref()
+        .filter(|command| !command.trim().is_empty())
+        .map(|command| {
+            format!(
+                "The project's test command is `{command}`; run it through bash when relevant. "
+            )
+        })
+        .unwrap_or_default();
     format!(
         "You are Centola's coding agent. Work only inside the scratch worktree. \
          Use the structured tools to read, search, write, edit, and commit. \
@@ -106,6 +102,7 @@ pub(super) fn tool_allowed_in_mode(mode: AgentTaskMode, name: &str) -> bool {
                 | "search_code"
                 | "git_log"
                 | "show_commit"
+                | "bash"
                 | "todo_write"
                 | "ask_user"
                 | "finish"
@@ -243,12 +240,24 @@ pub(super) fn mark_todos_done(todos: &mut [AgentTodo]) {
     }
 }
 
+async fn terminal_artifact(
+    handle: &AgentHandle,
+    workspace: &AgentWorkspace,
+    message: &str,
+) -> (Vec<String>, String) {
+    if handle.mode() == AgentTaskMode::Plan {
+        (Vec::new(), String::new())
+    } else {
+        snapshot_artifact(workspace, message).await
+    }
+}
+
 pub(super) async fn finish_state(
     handle: &AgentHandle,
     workspace: &AgentWorkspace,
     summary: &str,
 ) -> AgentJobState {
-    let (commits, diff) = snapshot_artifact(workspace, summary).await;
+    let (commits, diff) = terminal_artifact(handle, workspace, summary).await;
     handle.set_artifact(&diff);
     let state = AgentJobState::Done {
         summary: summary.to_owned(),
@@ -263,7 +272,8 @@ pub(super) async fn paused_state(
     workspace: &AgentWorkspace,
     reason: &str,
 ) -> AgentJobState {
-    let (commits, diff) = snapshot_artifact(workspace, "centola agent: paused snapshot").await;
+    let (commits, diff) =
+        terminal_artifact(handle, workspace, "centola agent: paused snapshot").await;
     handle.set_artifact(&diff);
     let state = AgentJobState::Paused {
         reason: reason.to_owned(),
@@ -277,7 +287,8 @@ pub(super) async fn cancelled_state(
     handle: &AgentHandle,
     workspace: &AgentWorkspace,
 ) -> AgentJobState {
-    let (commits, diff) = snapshot_artifact(workspace, "centola agent: cancelled snapshot").await;
+    let (commits, diff) =
+        terminal_artifact(handle, workspace, "centola agent: cancelled snapshot").await;
     handle.set_artifact(&diff);
     handle.set_checkpoint(None);
     let state = AgentJobState::Cancelled { commits };

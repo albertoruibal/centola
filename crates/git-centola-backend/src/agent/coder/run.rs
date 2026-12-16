@@ -289,7 +289,7 @@ pub(super) async fn run_agent_loop(
                 "(round limit: only finish is executable — call finish with a summary of the work.)"
                     .to_owned()
             } else if !tool_allowed_in_mode(config.mode, &call.name) {
-                "(this run is read-only: write, bash, and commit tools are unavailable; inspect the repository and call finish with a plan.)"
+                "(this run does not allow file writes or commits; inspect the repository, use bash or the structured tools, and call finish with a plan.)"
                     .to_owned()
             } else if call.name == "search_code"
                 && (empty_searches as u32) >= limits.max_empty_searches

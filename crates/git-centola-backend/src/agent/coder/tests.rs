@@ -90,6 +90,16 @@ async fn setup(
     mode: AgentTaskMode,
     limits: AgentLimits,
 ) -> (Fixture, tokio::task::JoinHandle<AgentJobState>) {
+    setup_seeded(responses, task, mode, limits, |_| {}).await
+}
+
+async fn setup_seeded(
+    responses: Vec<Value>,
+    task: &str,
+    mode: AgentTaskMode,
+    limits: AgentLimits,
+    seed: impl FnOnce(&AgentWorkspace),
+) -> (Fixture, tokio::task::JoinHandle<AgentJobState>) {
     let repo = tempfile::tempdir().expect("repo");
     git(repo.path(), &["init", "-q"]).await;
     git(repo.path(), &["config", "user.email", "test@example.com"]).await;
@@ -102,6 +112,7 @@ async fn setup(
     let workspace = AgentWorkspace::provision(repo.path(), "HEAD", "job", Some(parent.path()))
         .await
         .expect("workspace");
+    seed(&workspace);
 
     let base_url = scripted_server(responses).await;
     let provider = StoredProvider {
@@ -333,7 +344,7 @@ async fn finish_snapshots_dirty_edits() {
 }
 
 #[test]
-fn plan_mode_exposes_only_read_only_tools() {
+fn plan_mode_exposes_inspection_and_shell_tools() {
     let names = |mode| {
         native_tools(mode)
             .into_iter()
@@ -347,13 +358,14 @@ fn plan_mode_exposes_only_read_only_tools() {
         "search_code",
         "git_log",
         "show_commit",
+        "bash",
         "todo_write",
         "ask_user",
         "finish",
     ] {
         assert!(plan.iter().any(|name| name == expected), "{plan:?}");
     }
-    for forbidden in ["write_file", "edit_file", "bash", "scratch_commit"] {
+    for forbidden in ["write_file", "edit_file", "scratch_commit"] {
         assert!(!plan.iter().any(|name| name == forbidden), "{plan:?}");
     }
     let build = names(AgentTaskMode::Build);
@@ -385,11 +397,49 @@ async fn plan_mode_refuses_writes_and_finishes() {
     assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
     assert!(!fixture.workspace.root.join("plan.txt").exists());
     let trace = fixture.handle.status().trace;
-    for step in trace.iter().filter(|step| step.tool != "finish") {
-        assert!(step.result_summary.contains("read-only"), "{trace:?}");
-    }
+    let write = trace
+        .iter()
+        .find(|step| step.tool == "write_file")
+        .expect("write_file trace");
+    assert!(
+        write.result_summary.contains("does not allow file writes"),
+        "{trace:?}"
+    );
+    let bash = trace
+        .iter()
+        .find(|step| step.tool == "bash")
+        .expect("bash trace");
+    assert!(!bash.result_summary.contains("does not allow"), "{trace:?}");
     let diff = fixture.workspace.diff().await.expect("diff");
     assert!(diff.is_empty(), "{diff}");
+}
+
+#[tokio::test]
+async fn plan_mode_finish_leaves_dirty_worktree_uncommitted() {
+    let responses = vec![finish_response("plan")];
+    let (fixture, task) = setup_seeded(
+        responses,
+        "plan a change",
+        AgentTaskMode::Plan,
+        AgentLimits::default(),
+        |workspace| {
+            fs::write(workspace.root.join("dirty.txt"), "dirty\n").expect("dirty file");
+        },
+    )
+    .await;
+    let state = wait_done(task).await;
+    assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
+    assert_eq!(fixture.handle.status().commits, Vec::<String>::new());
+    assert!(
+        fixture
+            .workspace
+            .commits()
+            .await
+            .expect("commits")
+            .is_empty()
+    );
+    assert!(fixture.workspace.diff().await.expect("diff").is_empty());
+    assert!(fixture.workspace.root.join("dirty.txt").exists());
 }
 
 #[tokio::test]

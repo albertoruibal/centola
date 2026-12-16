@@ -125,10 +125,10 @@ The pickers offer two task modes (`crates/git-centola-ui/src/agent/coder/mod.rs`
 | Mode | Focus |
 | --- | --- |
 | `Build` | Default: one end-to-end change combining diagnosis, implementation, tests, and logical commits. |
-| `Plan` | Read-only: no writes, shell, or commits. Finish with an implementation plan. |
+| `Plan` | Investigation and planning: bash, including builds and tests, is allowed in the writable scratch worktree, but file-edit and commit tools are unavailable and finish does not commit. Finish with an implementation plan. |
 
 `Plan` restricts the model to `list_files`, `read_file`, `search_code`,
-`git_log`, `show_commit`, `todo_write`, `ask_user`, and `finish`
+`git_log`, `show_commit`, `bash`, `todo_write`, `ask_user`, and `finish`
 (`agent/coder/loop_helpers.rs`).
 
 ### Coder-only tools

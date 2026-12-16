@@ -171,6 +171,10 @@ impl AgentHandle {
         self.lock_record().config.clone()
     }
 
+    pub fn mode(&self) -> AgentTaskMode {
+        self.lock_record().config.mode
+    }
+
     pub fn workspace(&self) -> &AgentWorkspace {
         &self.workspace
     }
