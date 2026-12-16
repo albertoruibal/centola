@@ -13,6 +13,7 @@ pub(super) fn sidebar_wants_arrows(
         dock,
         spacing,
         gutter,
+        0.0,
         |tabs| {
             tabs.iter()
                 .any(|tab| PanelKind::SIDEBAR_PANELS.contains(tab))
@@ -52,6 +53,7 @@ pub(super) fn repo_wants_arrows(
         dock,
         spacing,
         gutter,
+        0.0,
         |_| true,
         |ui, tabs, spacing| repo_content_width(ui, workspace, tabs, spacing),
     )

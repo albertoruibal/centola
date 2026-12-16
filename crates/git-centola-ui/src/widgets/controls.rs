@@ -139,17 +139,21 @@ pub const TAB_SCROLL_ARROW_WIDTH: f32 = 22.0;
 pub fn tab_arrow_rects(
     leaf: Rect,
     gutter: f32,
+    right_inset: f32,
     arrow: f32,
     top: f32,
     height: f32,
 ) -> (Rect, Rect, Rect) {
     let inner = Rect::from_min_max(
         pos2(leaf.min.x + gutter, top),
-        pos2(leaf.max.x - gutter, top + height),
+        pos2(leaf.max.x - gutter - right_inset, top + height),
     );
     let offset = ((gutter - arrow) / 2.0).max(0.0);
     let left = Rect::from_min_size(pos2(leaf.min.x + offset, top), vec2(arrow, height));
-    let right = Rect::from_min_size(pos2(leaf.max.x - gutter + offset, top), vec2(arrow, height));
+    let right = Rect::from_min_size(
+        pos2(leaf.max.x - gutter - right_inset + offset, top),
+        vec2(arrow, height),
+    );
     (inner, left, right)
 }
 
@@ -166,6 +170,7 @@ pub(crate) fn tab_wants_arrows<T>(
     dock: &egui_dock::DockState<T>,
     spacing: f32,
     gutter: f32,
+    right_inset: f32,
     mut include: impl FnMut(&[T]) -> bool,
     mut content_width: impl FnMut(&egui::Ui, &[T], f32) -> f32,
 ) -> Option<bool> {
@@ -180,8 +185,8 @@ pub(crate) fn tab_wants_arrows<T>(
         }
         seen = true;
         let content_width = content_width(ui, &leaf.tabs, spacing);
-        let full_width = leaf.rect.width() - 12.0;
-        let usable = leaf.rect.width() - 2.0 * gutter;
+        let full_width = leaf.rect.width() - 12.0 - right_inset;
+        let usable = leaf.rect.width() - 2.0 * gutter - right_inset;
         wants |= content_width > full_width + 0.5 && usable > 40.0;
     }
     seen.then_some(wants)
@@ -196,6 +201,7 @@ pub(crate) fn paint_tab_arrows<T>(
     style: &egui_dock::Style,
     reserve: bool,
     gutter: f32,
+    right_inset: f32,
     id: impl Fn(usize) -> egui::Id,
     left_tooltip: &str,
     right_tooltip: &str,
@@ -219,8 +225,8 @@ pub(crate) fn paint_tab_arrows<T>(
             continue;
         }
         let content_width = content_width(ui, &leaf.tabs, spacing);
-        let full_width = (leaf.rect.width() - 12.0).max(0.0);
-        let usable = leaf.rect.width() - 2.0 * gutter;
+        let full_width = (leaf.rect.width() - 12.0 - right_inset).max(0.0);
+        let usable = leaf.rect.width() - 2.0 * gutter - right_inset;
         let wants = content_width > full_width + 0.5 && usable > 40.0;
         any_wants |= wants;
         if content_width <= full_width + 0.5 {
@@ -234,6 +240,7 @@ pub(crate) fn paint_tab_arrows<T>(
         let (inner, left_rect, right_rect) = tab_arrow_rects(
             leaf.rect,
             margin,
+            right_inset,
             TAB_SCROLL_ARROW_WIDTH,
             leaf.rect.min.y + bar_top,
             bar_height,

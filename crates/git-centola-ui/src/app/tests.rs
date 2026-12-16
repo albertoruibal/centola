@@ -2658,7 +2658,7 @@ fn sidebar_tab_rect(app: &CentolaApp) -> Option<egui::Rect> {
 #[test]
 fn sidebar_arrows_sit_outside_the_tab_area() {
     let leaf = egui::Rect::from_min_size(egui::pos2(10.0, 20.0), egui::vec2(300.0, 200.0));
-    let (inner, left, right) = controls::tab_arrow_rects(leaf, 30.0, 22.0, 23.0, 30.0);
+    let (inner, left, right) = controls::tab_arrow_rects(leaf, 30.0, 0.0, 22.0, 23.0, 30.0);
 
     assert!(left.right() <= inner.left(), "left arrow overlaps the tabs");
     assert!(
