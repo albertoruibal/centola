@@ -89,7 +89,7 @@ async fn scan_config_file(
         return Ok(());
     }
 
-    let file_arg = path_arg(&canonical)?;
+    let file_arg = config_path_arg(&canonical)?;
     let args = vec![
         "config".to_owned(),
         "--file".to_owned(),
@@ -266,6 +266,20 @@ fn redact_userinfo(text: &str) -> String {
     result
 }
 
+fn config_path_arg(path: &Path) -> Result<String, BackendError> {
+    Ok(strip_verbatim_prefix(path_arg(path)?))
+}
+
+fn strip_verbatim_prefix(text: String) -> String {
+    if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{rest}")
+    } else if let Some(rest) = text.strip_prefix(r"\\?\") {
+        rest.to_owned()
+    } else {
+        text
+    }
+}
+
 fn display_config_path(git_dir: &Path, file: &Path) -> String {
     file.strip_prefix(git_dir)
         .unwrap_or(file)
@@ -288,6 +302,22 @@ mod tests {
 
     fn git_dir() -> tempfile::TempDir {
         tempfile::tempdir().expect("git dir")
+    }
+
+    #[test]
+    fn strips_windows_verbatim_prefix_before_passing_paths_to_git() {
+        assert_eq!(
+            strip_verbatim_prefix(r"\\?\C:\repo\.git\config".to_owned()),
+            r"C:\repo\.git\config"
+        );
+        assert_eq!(
+            strip_verbatim_prefix(r"\\?\UNC\server\share\config".to_owned()),
+            r"\\server\share\config"
+        );
+        assert_eq!(
+            strip_verbatim_prefix("/tmp/repo/.git/config".to_owned()),
+            "/tmp/repo/.git/config"
+        );
     }
 
     #[tokio::test]
