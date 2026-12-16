@@ -387,7 +387,26 @@ impl AgentSession {
         use crate::widgets::controls;
 
         let mut actions = Vec::new();
-        if self.is_implementation() || self.pending_review.is_some() {
+        if self.is_implementation() {
+            return actions;
+        }
+        if self.pending_review.is_some() {
+            let label = if self.review_starting {
+                "Starting…"
+            } else {
+                "Start review"
+            };
+            if ui
+                .add_enabled(
+                    !self.review_starting && !self.review_prompt.trim().is_empty(),
+                    egui::Button::new(label),
+                )
+                .clicked()
+            {
+                actions.push(ReviewerAction::Start {
+                    prompt: self.review_prompt.trim().to_owned(),
+                });
+            }
             return actions;
         }
         let is_merge_request = self.is_merge_request();
@@ -682,7 +701,7 @@ impl AgentSession {
         );
         match self.panel {
             ReviewerPanelTab::Conversation => {
-                self.show_conversation(ui, pending_review.is_some(), &mut actions);
+                self.show_conversation(ui, pending_review.is_some());
             }
             ReviewerPanelTab::Diff => {
                 if pending_review.is_some() {
@@ -753,12 +772,7 @@ impl AgentSession {
         actions
     }
 
-    fn show_conversation(
-        &mut self,
-        ui: &mut egui::Ui,
-        pending: bool,
-        actions: &mut Vec<ReviewerAction>,
-    ) {
+    fn show_conversation(&mut self, ui: &mut egui::Ui, pending: bool) {
         if pending {
             ui.weak(
                 "Instructions for this review run only; other reviewer settings are unchanged.",
@@ -772,24 +786,6 @@ impl AgentSession {
                     .hint_text("Describe what the reviewer should focus on"),
             );
             ui.add_space(4.0);
-            let label = if self.review_starting {
-                "Starting…"
-            } else {
-                "Start review"
-            };
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui
-                    .add_enabled(
-                        !self.review_starting && !self.review_prompt.trim().is_empty(),
-                        egui::Button::new(label).min_size(egui::vec2(0.0, 30.0)),
-                    )
-                    .clicked()
-                {
-                    actions.push(ReviewerAction::Start {
-                        prompt: self.review_prompt.trim().to_owned(),
-                    });
-                }
-            });
             if !self.status.is_empty() {
                 ui.add_space(4.0);
                 ui.weak(&self.status);

@@ -677,6 +677,16 @@ fn pending_review_prompt_lives_in_the_conversation_tab() {
     assert!(harness.query_by_label("Diff").is_some());
     assert!(harness.query_by_label("Comments").is_some());
 
+    let window = harness
+        .ctx
+        .memory(|memory| memory.area_rect(egui::Id::unique(("centola-session-window", "reviewer"))))
+        .expect("reviewer window");
+    let start = harness.get_by_label("Start review").rect();
+    assert!(
+        start.center().y > window.center().y && start.right() > window.center().x,
+        "Start review should sit in the bottom-right footer: window={window:?} start={start:?}"
+    );
+
     harness.get_by_label("Start review").click();
     harness.run_steps(2);
     assert!(matches!(
