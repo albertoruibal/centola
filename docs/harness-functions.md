@@ -115,7 +115,8 @@ top of `common_tool_definitions()`.
 The coder provisions a scratch git worktree on branch `centola/coder-<run>`
 and runs a tool loop that ends with `finish` (`agent/coder/run.rs:8`). The
 human then reviews the worktree diff and merges or discards it. The default
-image is Debian slim with `git` and `ripgrep` installed.
+image is Debian slim with `git`, `ripgrep` (`rg`), `sed`, `diffutils`, `patch`,
+`jq`, `python3`, `file`, `procps`, `shellcheck`, and `yamllint` installed.
 
 ### Task modes
 

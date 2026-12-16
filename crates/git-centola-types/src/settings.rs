@@ -125,10 +125,12 @@ pub struct AgentSettings {
 }
 
 /// Default image with the `bash` and `timeout` the sandbox preflights, plus
-/// `git` for read-only repository access and `rg` for in-container search.
+/// common review and text tools (`git`, `rg`, `sed`, `diffutils`, `patch`,
+/// `jq`, `python3`, `file`, `procps`, `shellcheck`, `yamllint`).
 pub const DEFAULT_DOCKERFILE: &str = r#"FROM debian:stable-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates git ripgrep \
+    ca-certificates diffutils file git jq patch procps python3 \
+    ripgrep sed shellcheck yamllint \
  && rm -rf /var/lib/apt/lists/*
 "#;
 
@@ -509,9 +511,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn default_coder_image_installs_git_and_ripgrep() {
+    fn default_coder_image_installs_review_tools() {
         assert!(DEFAULT_DOCKERFILE.starts_with("FROM debian:stable-slim\n"));
-        assert!(DEFAULT_DOCKERFILE.contains("git ripgrep"));
+        for tool in [
+            "diffutils",
+            "file",
+            "git",
+            "jq",
+            "patch",
+            "procps",
+            "python3",
+            "ripgrep",
+            "sed",
+            "shellcheck",
+            "yamllint",
+        ] {
+            assert!(DEFAULT_DOCKERFILE.contains(tool), "missing {tool}");
+        }
     }
 
     #[test]

@@ -3,7 +3,8 @@ use super::super::*;
 const DOCKERFILE_EXAMPLE: &str = r#"FROM debian:stable-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    bash ca-certificates curl git procps ripgrep \
+    bash ca-certificates curl diffutils file git jq patch procps python3 \
+    ripgrep sed shellcheck yamllint \
  && rm -rf /var/lib/apt/lists/*
 
 # Rust toolchain (uncomment to install via rustup)

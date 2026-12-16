@@ -46,7 +46,7 @@ expression: settings
       "max_diff_chars": 12000
     },
     "agent": {
-      "dockerfile": "FROM debian:stable-slim\nRUN apt-get update && apt-get install -y --no-install-recommends \\\n    ca-certificates git ripgrep \\\n && rm -rf /var/lib/apt/lists/*\n",
+      "dockerfile": "FROM debian:stable-slim\nRUN apt-get update && apt-get install -y --no-install-recommends \\\n    ca-certificates diffutils file git jq patch procps python3 \\\n    ripgrep sed shellcheck yamllint \\\n && rm -rf /var/lib/apt/lists/*\n",
       "sandbox_backend": "auto",
       "docker_network": false,
       "mount_git_in_container": false,
