@@ -200,6 +200,41 @@ impl CentolaApp {
         false
     }
 
+    fn fail_pending_review(&mut self, key: Option<AgentKey>, message: &str) {
+        let Some(index) = key.and_then(|key| self.reviewer.index_of_key(key)) else {
+            return;
+        };
+        self.reviewer.sessions[index].review_starting = false;
+        self.reviewer.sessions[index].status = message.to_owned();
+        self.reviewer.set_active_index(index);
+        self.reviewer.open = true;
+    }
+
+    fn apply_review_started(
+        &mut self,
+        repo: RepoId,
+        key: Option<AgentKey>,
+        changes: ReviewChanges,
+        job: git_centola_types::ReviewJob,
+    ) {
+        let path = self.repo_path_for(repo);
+        if let Some(index) = key.and_then(|key| self.reviewer.index_of_key(key)) {
+            if let Some(path) = path {
+                self.reviewer.sessions[index].repo_path = path;
+            }
+            self.reviewer.sessions[index].finish_review_start(changes, job);
+            self.reviewer.set_active_index(index);
+            self.reviewer.open = true;
+        } else {
+            let mut session = AgentSession::with_job(repo, changes, job);
+            if let Some(path) = path {
+                session.repo_path = path;
+            }
+            self.reviewer.add_session(session);
+        }
+        self.persist_workspace();
+    }
+
     pub(in crate::app) fn route_review_failure(
         &mut self,
         message: &str,
@@ -209,15 +244,25 @@ impl CentolaApp {
             return;
         };
         match target {
-            PendingTarget::MergeRequests { tab } | PendingTarget::MergeRequestStart { tab, .. } => {
+            PendingTarget::MergeRequests { tab } => {
                 if let Some(tab) = self.workspace.tabs_mut().get_mut(tab) {
                     tab.merge_requests.loading = false;
                     tab.merge_requests.sessions_loading = false;
                     tab.merge_requests.status = message.to_owned();
                 }
             }
-            PendingTarget::ReviewerStart { .. } | PendingTarget::ReviewerNewSession { .. } => {
+            PendingTarget::MergeRequestStart { tab, key, .. } => {
+                if let Some(tab) = self.workspace.tabs_mut().get_mut(tab) {
+                    tab.merge_requests.loading = false;
+                    tab.merge_requests.sessions_loading = false;
+                    tab.merge_requests.status = message.to_owned();
+                }
+                self.fail_pending_review(key, message);
+            }
+            PendingTarget::ReviewerStart { key, .. }
+            | PendingTarget::ReviewerNewSession { key, .. } => {
                 self.reviewer.open = true;
+                self.fail_pending_review(key, message);
             }
             PendingTarget::CoderWindow { key } => {
                 if let Some(index) = self.coder.index_of_key(key)
@@ -329,27 +374,17 @@ impl CentolaApp {
 
         match result {
             R::ReviewStarted { job } => {
-                if let Some(PendingTarget::ReviewerStart { repo, changes }) = target.as_ref() {
-                    let mut session = AgentSession::with_job(*repo, *changes.clone(), job.clone());
-                    if let Some(path) = self.repo_path_for(*repo) {
-                        session.repo_path = path;
-                    }
-                    self.reviewer.add_session(session);
-                    self.persist_workspace();
+                if let Some(PendingTarget::ReviewerStart { repo, changes, key }) = target.as_ref() {
+                    self.apply_review_started(*repo, *key, *changes.clone(), job.clone());
                 }
             }
             R::ReviewStartedWithChanges { job, changes } => {
-                if let Some(PendingTarget::ReviewerNewSession { repo }) = target.as_ref() {
-                    let mut session = AgentSession::with_job(*repo, changes.clone(), job.clone());
-                    if let Some(path) = self.repo_path_for(*repo) {
-                        session.repo_path = path;
-                    }
-                    self.reviewer.add_session(session);
-                    self.persist_workspace();
+                if let Some(PendingTarget::ReviewerNewSession { repo, key }) = target.as_ref() {
+                    self.apply_review_started(*repo, *key, changes.clone(), job.clone());
                 }
             }
             R::ReviewSessionLoaded { view } => match target.as_ref() {
-                Some(PendingTarget::ReviewerNewSession { repo }) => {
+                Some(PendingTarget::ReviewerNewSession { repo, .. }) => {
                     let mut session = AgentSession::from_view(*repo, view.clone());
                     if let Some(path) = self.repo_path_for(*repo) {
                         session.repo_path = path;
@@ -434,7 +469,13 @@ impl CentolaApp {
                 }
             }
             R::ReviewChanges { changes } => {
-                if let Some(PendingTarget::MergeRequestStart { tab, iid, rule }) = target.as_ref() {
+                if let Some(PendingTarget::MergeRequestStart {
+                    tab,
+                    iid,
+                    rule,
+                    key,
+                }) = target.as_ref()
+                {
                     let repo = self
                         .workspace
                         .tabs()
@@ -453,6 +494,7 @@ impl CentolaApp {
                             Some(PendingTarget::ReviewerStart {
                                 repo,
                                 changes: Box::new(changes.clone()),
+                                key: *key,
                             }),
                         );
                     }

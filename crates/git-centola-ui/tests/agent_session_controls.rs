@@ -7,7 +7,8 @@ use git_centola_types::{
 };
 use git_centola_ui::agent::coder::CoderAction;
 use git_centola_ui::agent::{
-    AgentKey, AgentSession, AgentWindowResponse, AgentWindowState, ReviewerAction, ReviewerPanelTab,
+    AgentKey, AgentSession, AgentWindowResponse, AgentWindowState, ReviewStartTarget,
+    ReviewerAction, ReviewerPanelTab,
 };
 use git_centola_ui::widgets::diff::DiffViewer;
 
@@ -51,6 +52,7 @@ fn changes() -> ReviewChanges {
 fn job(state: ReviewJobState) -> ReviewJob {
     ReviewJob {
         id: "session-1".to_owned(),
+        instructions: String::new(),
         state,
         batch_index: 0,
         batch_total: 1,
@@ -643,6 +645,44 @@ fn implementation_session_start_emits_a_coder_action() {
         action,
         CoderAction::Start { task, .. } if task == "implement the thing"
     )));
+}
+
+#[test]
+fn pending_review_prompt_lives_in_the_conversation_tab() {
+    let mut window = AgentWindowState::default();
+    window.add_session(AgentSession::new_pending_review(
+        RepoId(1),
+        ReviewStartTarget::Commit {
+            hash: "abc123456789".to_owned(),
+        },
+        "focus on security".to_owned(),
+    ));
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (AgentWindowState, DiffViewer, Vec<(usize, ReviewerAction)>)| {
+                let response = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+                state.2.extend(response.session_actions);
+            },
+            (window, DiffViewer::default(), Vec::new()),
+        );
+    harness.run_steps(3);
+
+    let session = &harness.state().0.sessions[0];
+    assert_eq!(session.panel, ReviewerPanelTab::Conversation);
+    assert_eq!(session.review_prompt, "focus on security");
+    assert!(harness.query_by_label("Conversation").is_some());
+    assert!(harness.query_by_label("Diff").is_some());
+    assert!(harness.query_by_label("Comments").is_some());
+
+    harness.get_by_label("Start review").click();
+    harness.run_steps(2);
+    assert!(matches!(
+        harness.state().2.as_slice(),
+        [(0, ReviewerAction::Start { prompt })] if prompt == "focus on security"
+    ));
 }
 
 #[test]

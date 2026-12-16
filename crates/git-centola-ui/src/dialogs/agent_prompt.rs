@@ -17,20 +17,6 @@ pub enum AgentPromptIntent {
         mount_git: Option<bool>,
         test_command: Option<String>,
     },
-    CommitReview {
-        repo: RepoId,
-        hash: String,
-    },
-    CompareReview {
-        repo: RepoId,
-        base: String,
-        head: String,
-    },
-    MergeRequestReview {
-        repo: RepoId,
-        tab: usize,
-        iid: u64,
-    },
     ConflictFix {
         repo: RepoId,
         path: String,
@@ -38,7 +24,7 @@ pub enum AgentPromptIntent {
     },
 }
 
-/// Edits the initial prompt of a coder or reviewer task before it is sent.
+/// Edits the initial prompt of a coder task or conflict fix before it is sent.
 #[derive(Debug, Default)]
 pub struct AgentPromptDialog {
     pub open: bool,
@@ -69,12 +55,7 @@ impl AgentPromptDialog {
     }
 
     fn confirm_label(&self) -> &'static str {
-        match &self.intent {
-            Some(AgentPromptIntent::CoderStart { .. } | AgentPromptIntent::ConflictFix { .. }) => {
-                "Start"
-            }
-            _ => "Start review",
-        }
+        "Start"
     }
 
     pub fn show(&mut self, ctx: &egui::Context) -> Vec<DialogAction> {
@@ -131,16 +112,17 @@ mod tests {
 
     #[test]
     fn start_populates_the_editor() {
-        let dialog = dialog(AgentPromptIntent::CommitReview {
+        let dialog = dialog(AgentPromptIntent::ConflictFix {
             repo: RepoId(1),
-            hash: "abc".to_owned(),
+            path: "src/lib.rs".to_owned(),
+            provider_id: None,
         });
         assert!(dialog.open);
         assert_eq!(dialog.title, "Title");
         assert_eq!(dialog.subtitle, "Subtitle");
         assert_eq!(dialog.hint, "Hint");
         assert_eq!(dialog.text, "Prompt text");
-        assert_eq!(dialog.confirm_label(), "Start review");
+        assert_eq!(dialog.confirm_label(), "Start");
     }
 
     #[test]

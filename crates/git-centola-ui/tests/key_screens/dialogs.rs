@@ -74,12 +74,13 @@ fn compare_dialog_emits_a_compare_review_action() {
 fn agent_prompt_dialog_edits_and_submits_the_initial_prompt() {
     let mut dialog = AgentPromptDialog::default();
     dialog.start(
-        AgentPromptIntent::CommitReview {
+        AgentPromptIntent::ConflictFix {
             repo: RepoId(1),
-            hash: "abc".to_owned(),
+            path: "src/lib.rs".to_owned(),
+            provider_id: None,
         },
-        "Start code review",
-        "Commit abc",
+        "Fix merge conflict with AI",
+        "src/lib.rs",
         "Instructions for this run only.",
         "default instructions",
     );
@@ -96,7 +97,7 @@ fn agent_prompt_dialog_edits_and_submits_the_initial_prompt() {
 
     harness.state_mut().0.text = "edited instructions".to_owned();
     harness.run();
-    harness.get_by_label("Start review").click();
+    harness.get_by_label("Start").click();
     harness.run();
 
     assert!(matches!(

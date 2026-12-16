@@ -9,6 +9,7 @@ pub(super) fn lean_job_ref(job: &ReviewJob) -> ReviewJob {
     let last = job.prompts.len().saturating_sub(1);
     ReviewJob {
         id: job.id.clone(),
+        instructions: job.instructions.clone(),
         state: job.state,
         batch_index: job.batch_index,
         batch_total: job.batch_total,

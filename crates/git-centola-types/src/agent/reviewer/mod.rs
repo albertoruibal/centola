@@ -232,6 +232,9 @@ pub enum ReviewJobState {
 #[serde(rename_all = "camelCase")]
 pub struct ReviewJob {
     pub id: String,
+    /// Initial instructions sent when the review started.
+    #[serde(default)]
+    pub instructions: String,
     pub state: ReviewJobState,
     pub batch_index: u32,
     pub batch_total: u32,

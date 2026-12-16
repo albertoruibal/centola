@@ -98,6 +98,7 @@ impl ReviewManager {
         let id = self.new_session_id();
         let provider_id = (!provider.id.is_empty()).then(|| provider.id.clone());
         let review_rule = rule.unwrap_or_default();
+        let instructions = review_rule.instructions.clone();
         let worktree =
             provision_review_worktree(&repo_path, &changes, &id, &sandbox_config).await?;
         let session = StoredReviewSession {
@@ -117,6 +118,7 @@ impl ReviewManager {
             sandbox: Some(sandbox_config.clone()),
             job: ReviewJob {
                 id: id.clone(),
+                instructions,
                 state: ReviewJobState::Running,
                 batch_index: 0,
                 batch_total: 1,

@@ -50,6 +50,7 @@ fn changes(iid: u64) -> ReviewChanges {
 fn job(id: &str) -> ReviewJob {
     ReviewJob {
         id: id.to_owned(),
+        instructions: String::new(),
         state: ReviewJobState::Done,
         batch_index: 0,
         batch_total: 1,

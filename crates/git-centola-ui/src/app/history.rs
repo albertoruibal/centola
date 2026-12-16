@@ -155,12 +155,9 @@ impl CentolaApp {
         if !self.ai_available {
             return;
         }
-        let subtitle = format!("Commit {id}");
-        self.dialogs.agent_prompt.start(
-            AgentPromptIntent::CommitReview { repo, hash: id },
-            "Start code review",
-            subtitle,
-            "Instructions for this review run only; other reviewer settings are unchanged.",
+        self.open_review_prompt(
+            repo,
+            ReviewStartTarget::Commit { hash: id },
             self.review_rule.instructions.clone(),
         );
     }

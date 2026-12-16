@@ -585,6 +585,7 @@ fn agent_log_job(job: &AgentJob, mut prompts: Vec<ReviewPromptStep>) -> ReviewJo
     let llm_duration_ms = prompt_duration_ms(&prompts);
     ReviewJob {
         id: job.id.clone(),
+        instructions: String::new(),
         state: agent_review_state(&job.state),
         batch_index: 1,
         batch_total: 1,
@@ -793,6 +794,7 @@ mod tests {
     fn job(id: &str) -> ReviewJob {
         ReviewJob {
             id: id.to_owned(),
+            instructions: String::new(),
             state: ReviewJobState::Error,
             batch_index: 1,
             batch_total: 1,

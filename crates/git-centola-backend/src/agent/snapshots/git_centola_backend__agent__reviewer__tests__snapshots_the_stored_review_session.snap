@@ -1,5 +1,6 @@
 ---
 source: crates/git-centola-backend/src/agent/reviewer/tests.rs
+assertion_line: 1294
 expression: stored
 ---
 {
@@ -67,6 +68,7 @@ expression: stored
     ],
     "error": null,
     "id": "revtest",
+    "instructions": "",
     "llmDurationMs": 0,
     "prompts": [],
     "stalledBatch": null,

@@ -4,6 +4,7 @@ use crate::review_step::review_prompt;
 fn review_job(state: ReviewJobState) -> ReviewJob {
     ReviewJob {
         id: "job-1".to_owned(),
+        instructions: String::new(),
         state,
         batch_index: 1,
         batch_total: 1,

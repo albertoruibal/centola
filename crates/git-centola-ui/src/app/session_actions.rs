@@ -175,7 +175,7 @@ impl CentolaApp {
                         repo,
                         session_id: session.id,
                     },
-                    Some(PendingTarget::ReviewerNewSession { repo }),
+                    Some(PendingTarget::ReviewerNewSession { repo, key: None }),
                 );
             }
             SessionKind::Coder => {
@@ -224,6 +224,19 @@ impl CentolaApp {
         }
     }
 
+    pub(in crate::app) fn open_review_prompt(
+        &mut self,
+        repo: RepoId,
+        target: ReviewStartTarget,
+        prompt: String,
+    ) {
+        let mut session = AgentSession::new_pending_review(repo, target, prompt);
+        if let Some(path) = self.repo_path_for(repo) {
+            session.repo_path = path;
+        }
+        self.reviewer.add_session(session);
+    }
+
     pub(in crate::app) fn handle_reviewer_action(
         &mut self,
         ctx: &egui::Context,
@@ -244,6 +257,72 @@ impl CentolaApp {
             .clone()
             .map(|session_id| PendingTarget::ReviewerSession { session_id });
         match action {
+            ReviewerAction::Start { prompt } => {
+                if !self.ai_available {
+                    return;
+                }
+                let Some(session) = self.reviewer.sessions.get_mut(index) else {
+                    return;
+                };
+                let Some(start_target) = session.pending_review.clone() else {
+                    return;
+                };
+                if session.review_starting {
+                    return;
+                }
+                let key = session.id;
+                session.review_starting = true;
+                session.review_prompt = prompt.clone();
+                session.status = "Starting…".to_owned();
+                let rule = self.review_rule_with_instructions(prompt);
+                match start_target {
+                    ReviewStartTarget::Commit { hash } => {
+                        self.state.selected_commit = Some(hash.clone());
+                        self.detail_view = DetailView::Commit;
+                        self.reviewer.open = true;
+                        self.send_with(
+                            Command::StartCommitReview {
+                                repo,
+                                hash,
+                                provider_id: None,
+                                rule: Some(rule),
+                            },
+                            Some(PendingTarget::ReviewerNewSession {
+                                repo,
+                                key: Some(key),
+                            }),
+                        );
+                    }
+                    ReviewStartTarget::Compare { base, head } => {
+                        self.dialogs.compare.open = false;
+                        self.reviewer.open = true;
+                        self.send_with(
+                            Command::StartCompareReview {
+                                repo,
+                                base,
+                                head,
+                                provider_id: None,
+                                rule: Some(rule),
+                            },
+                            Some(PendingTarget::ReviewerNewSession {
+                                repo,
+                                key: Some(key),
+                            }),
+                        );
+                    }
+                    ReviewStartTarget::MergeRequest { tab, iid } => {
+                        self.send_with(
+                            Command::GetReviewChanges { repo, iid },
+                            Some(PendingTarget::MergeRequestStart {
+                                tab,
+                                iid,
+                                rule: Some(rule),
+                                key: Some(key),
+                            }),
+                        );
+                    }
+                }
+            }
             ReviewerAction::OpenLog(job) => {
                 self.dialogs.review_log.start_for_repo(repo, Some(*job));
             }
@@ -430,47 +509,6 @@ impl CentolaApp {
                         test_command,
                     },
                     Some(PendingTarget::CoderWindow { key }),
-                );
-            }
-            AgentPromptIntent::CommitReview { repo, hash } => {
-                self.state.selected_commit = Some(hash.clone());
-                self.detail_view = DetailView::Commit;
-                self.reviewer.open = true;
-                let rule = self.review_rule_with_instructions(text);
-                self.send_with(
-                    Command::StartCommitReview {
-                        repo,
-                        hash,
-                        provider_id: None,
-                        rule: Some(rule),
-                    },
-                    Some(PendingTarget::ReviewerNewSession { repo }),
-                );
-            }
-            AgentPromptIntent::CompareReview { repo, base, head } => {
-                self.dialogs.compare.open = false;
-                self.reviewer.open = true;
-                let rule = self.review_rule_with_instructions(text);
-                self.send_with(
-                    Command::StartCompareReview {
-                        repo,
-                        base,
-                        head,
-                        provider_id: None,
-                        rule: Some(rule),
-                    },
-                    Some(PendingTarget::ReviewerNewSession { repo }),
-                );
-            }
-            AgentPromptIntent::MergeRequestReview { repo, tab, iid } => {
-                let rule = self.review_rule_with_instructions(text);
-                self.send_with(
-                    Command::GetReviewChanges { repo, iid },
-                    Some(PendingTarget::MergeRequestStart {
-                        tab,
-                        iid,
-                        rule: Some(rule),
-                    }),
                 );
             }
             AgentPromptIntent::ConflictFix {

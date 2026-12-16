@@ -1262,6 +1262,7 @@ fn snapshots_the_stored_review_session() {
         sandbox: None,
         job: ReviewJob {
             id: "revtest".to_owned(),
+            instructions: String::new(),
             state: ReviewJobState::Paused,
             batch_index: 1,
             batch_total: 1,

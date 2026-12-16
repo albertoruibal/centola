@@ -63,15 +63,12 @@ impl CentolaApp {
                     if !self.ai_available {
                         continue;
                     }
-                    self.dialogs.agent_prompt.start(
-                        AgentPromptIntent::MergeRequestReview {
-                            repo,
+                    self.open_review_prompt(
+                        repo,
+                        ReviewStartTarget::MergeRequest {
                             tab: tab_index,
                             iid,
                         },
-                        "Start code review",
-                        format!("Merge request #{iid}"),
-                        "Instructions for this review run only; other reviewer settings are unchanged.",
                         self.review_rule.instructions.clone(),
                     );
                 }

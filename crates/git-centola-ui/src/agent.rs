@@ -109,8 +109,8 @@ pub use agent_session::AgentSession;
 pub use agent_window::{AgentWindowKind, AgentWindowResponse, AgentWindowState};
 pub use coder::{CoderAction, CoderPanel, CoderState};
 pub use reviewer::{
-    MergeRequestAction, MergeRequestsState, ReviewerAction, ReviewerPanelTab, show_changes,
-    show_file_changes,
+    MergeRequestAction, MergeRequestsState, ReviewStartTarget, ReviewerAction, ReviewerPanelTab,
+    show_changes, show_file_changes,
 };
 
 pub(crate) use agent_window::{TABLE_SPACING, format_duration_ms};

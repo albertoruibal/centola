@@ -135,13 +135,16 @@ pub(super) enum PendingTarget {
         tab: usize,
         iid: u64,
         rule: Option<ReviewRule>,
+        key: Option<AgentKey>,
     },
     ReviewerStart {
         repo: RepoId,
         changes: Box<ReviewChanges>,
+        key: Option<AgentKey>,
     },
     ReviewerNewSession {
         repo: RepoId,
+        key: Option<AgentKey>,
     },
     CoderWindow {
         key: AgentKey,

@@ -315,16 +315,9 @@ impl CentolaApp {
                         continue;
                     }
                     if let Some(repo) = repo {
-                        let subtitle = format!("{base} → {head}");
-                        self.dialogs.agent_prompt.start(
-                            AgentPromptIntent::CompareReview {
-                                repo,
-                                base,
-                                head,
-                            },
-                            "Start code review",
-                            subtitle,
-                            "Instructions for this review run only; other reviewer settings are unchanged.",
+                        self.open_review_prompt(
+                            repo,
+                            ReviewStartTarget::Compare { base, head },
                             self.review_rule.instructions.clone(),
                         );
                     }

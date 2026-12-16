@@ -13,10 +13,17 @@ pub struct AgentSession {
     pub show_hidden_comments: bool,
     pub pending_save: bool,
     pub status: String,
+    /// Editable initial prompt for a pending review, or the prompt a started
+    /// review was launched with.
+    pub review_prompt: String,
+    /// Set while a review is being composed in the Conversation tab.
+    pub pending_review: Option<ReviewStartTarget>,
+    pub review_starting: bool,
 }
 
 impl AgentSession {
     pub fn with_job(repo: RepoId, changes: ReviewChanges, job: ReviewJob) -> Self {
+        let review_prompt = job.instructions.clone();
         Self {
             id: AgentKey::default(),
             repo,
@@ -29,10 +36,14 @@ impl AgentSession {
             show_hidden_comments: false,
             pending_save: false,
             status: String::new(),
+            review_prompt,
+            pending_review: None,
+            review_starting: false,
         }
     }
 
     pub fn from_view(repo: RepoId, view: ReviewSessionView) -> Self {
+        let review_prompt = view.job.instructions.clone();
         Self {
             id: AgentKey::default(),
             repo,
@@ -45,7 +56,43 @@ impl AgentSession {
             show_hidden_comments: false,
             pending_save: false,
             status: format!("loaded session {}", view.session.id),
+            review_prompt,
+            pending_review: None,
+            review_starting: false,
         }
+    }
+
+    /// A new review draft waiting for its initial prompt in the Conversation
+    /// tab.
+    pub fn new_pending_review(repo: RepoId, target: ReviewStartTarget, prompt: String) -> Self {
+        Self {
+            id: AgentKey::default(),
+            repo,
+            repo_path: PathBuf::new(),
+            changes: placeholder_changes(),
+            job: None,
+            coder: None,
+            selected_file: 0,
+            panel: ReviewerPanelTab::Conversation,
+            show_hidden_comments: false,
+            pending_save: false,
+            status: String::new(),
+            review_prompt: prompt,
+            pending_review: Some(target),
+            review_starting: false,
+        }
+    }
+
+    pub fn finish_review_start(&mut self, changes: ReviewChanges, job: ReviewJob) {
+        if !job.instructions.trim().is_empty() {
+            self.review_prompt = job.instructions.clone();
+        }
+        self.changes = changes;
+        self.job = Some(job);
+        self.pending_review = None;
+        self.review_starting = false;
+        self.status.clear();
+        self.selected_file = 0;
     }
 
     /// A new implementation session: a coding-agent task form waiting for input.
@@ -64,6 +111,9 @@ impl AgentSession {
             show_hidden_comments: false,
             pending_save: false,
             status: String::new(),
+            review_prompt: String::new(),
+            pending_review: None,
+            review_starting: false,
         }
     }
 
@@ -87,6 +137,9 @@ impl AgentSession {
             show_hidden_comments: false,
             pending_save: false,
             status: String::new(),
+            review_prompt: String::new(),
+            pending_review: None,
+            review_starting: false,
         }
     }
 
@@ -174,7 +227,9 @@ impl AgentSession {
 
     /// Whether this session has work in progress (review or implementation).
     pub fn is_busy(&self) -> bool {
-        self.running_job_id().is_some() || self.coder.as_ref().is_some_and(CoderState::is_busy)
+        self.review_starting
+            || self.running_job_id().is_some()
+            || self.coder.as_ref().is_some_and(CoderState::is_busy)
     }
 
     pub fn is_implementation(&self) -> bool {
@@ -182,7 +237,9 @@ impl AgentSession {
     }
 
     pub fn is_merge_request(&self) -> bool {
-        self.changes.commit.is_none() && self.changes.compare.is_none()
+        self.pending_review.is_none()
+            && self.changes.commit.is_none()
+            && self.changes.compare.is_none()
     }
 
     pub fn tab_author(&self) -> &str {
@@ -196,6 +253,9 @@ impl AgentSession {
     pub fn tab_label(&self) -> String {
         if let Some(agent) = &self.coder {
             return agent.tab_label();
+        }
+        if let Some(target) = &self.pending_review {
+            return target.label();
         }
         if let Some(compare) = &self.changes.compare {
             format!("{} → {}", compare.base_ref, compare.head_ref)
@@ -327,7 +387,7 @@ impl AgentSession {
         use crate::widgets::controls;
 
         let mut actions = Vec::new();
-        if self.is_implementation() {
+        if self.is_implementation() || self.pending_review.is_some() {
             return actions;
         }
         let is_merge_request = self.is_merge_request();
@@ -517,6 +577,7 @@ impl AgentSession {
         if self.is_implementation() {
             return actions;
         }
+        let pending_review = self.pending_review.clone();
         ui.add_space(8.0);
         let is_merge_request = self.is_merge_request();
 
@@ -525,6 +586,12 @@ impl AgentSession {
         egui::Sides::new().shrink_left().truncate().show(
             ui,
             |ui| {
+                if let Some(target) = &pending_review {
+                    ui.add(
+                        egui::Label::new(egui::RichText::new(target.label()).strong()).truncate(),
+                    );
+                    return;
+                }
                 let (description, strong) = if let Some(compare) = &self.changes.compare {
                     (
                         format!(
@@ -568,6 +635,9 @@ impl AgentSession {
                 ui.add(egui::Label::new(description).truncate());
             },
             |ui| {
+                if pending_review.is_some() {
+                    return;
+                }
                 if let Some(job) = &self.job
                     && let Some(batch) = job.stalled_batch
                 {
@@ -611,16 +681,23 @@ impl AgentSession {
             self.job_id().unwrap_or("pending").to_owned()
         );
         match self.panel {
+            ReviewerPanelTab::Conversation => {
+                self.show_conversation(ui, pending_review.is_some(), &mut actions);
+            }
             ReviewerPanelTab::Diff => {
-                let diff_height = (panel_height - ui.spacing().item_spacing.y).max(160.0);
-                show_changes(
-                    ui,
-                    &self.changes,
-                    &mut self.selected_file,
-                    diff,
-                    diff_height,
-                    "agent-files",
-                );
+                if pending_review.is_some() {
+                    ui.weak("Start the review to load the diff.");
+                } else {
+                    let diff_height = (panel_height - ui.spacing().item_spacing.y).max(160.0);
+                    show_changes(
+                        ui,
+                        &self.changes,
+                        &mut self.selected_file,
+                        diff,
+                        diff_height,
+                        "agent-files",
+                    );
+                }
             }
             ReviewerPanelTab::Comments => {
                 let mut outgoing = Vec::new();
@@ -674,5 +751,82 @@ impl AgentSession {
         }
 
         actions
+    }
+
+    fn show_conversation(
+        &mut self,
+        ui: &mut egui::Ui,
+        pending: bool,
+        actions: &mut Vec<ReviewerAction>,
+    ) {
+        if pending {
+            ui.weak(
+                "Instructions for this review run only; other reviewer settings are unchanged.",
+            );
+            ui.add_space(4.0);
+            ui.add_enabled(
+                !self.review_starting,
+                egui::TextEdit::multiline(&mut self.review_prompt)
+                    .desired_rows(8)
+                    .desired_width(f32::INFINITY)
+                    .hint_text("Describe what the reviewer should focus on"),
+            );
+            ui.add_space(4.0);
+            let label = if self.review_starting {
+                "Starting…"
+            } else {
+                "Start review"
+            };
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui
+                    .add_enabled(
+                        !self.review_starting && !self.review_prompt.trim().is_empty(),
+                        egui::Button::new(label).min_size(egui::vec2(0.0, 30.0)),
+                    )
+                    .clicked()
+                {
+                    actions.push(ReviewerAction::Start {
+                        prompt: self.review_prompt.trim().to_owned(),
+                    });
+                }
+            });
+            if !self.status.is_empty() {
+                ui.add_space(4.0);
+                ui.weak(&self.status);
+            }
+            return;
+        }
+
+        let prompt = if self.review_prompt.trim().is_empty() {
+            self.job
+                .as_ref()
+                .map(|job| job.instructions.clone())
+                .unwrap_or_default()
+        } else {
+            self.review_prompt.clone()
+        };
+        if !prompt.trim().is_empty() {
+            ui.label(egui::RichText::new("You").strong());
+            ui.add(egui::Label::new(&prompt).wrap());
+            ui.add_space(6.0);
+        }
+        if let Some(job) = &self.job {
+            ui.label(egui::RichText::new("Reviewer").strong());
+            let message = match &job.state {
+                ReviewJobState::Running => "Reviewing the changes…".to_owned(),
+                ReviewJobState::Paused => "Review paused.".to_owned(),
+                ReviewJobState::Done => {
+                    format!("Review finished with {} comment(s).", job.comments.len())
+                }
+                ReviewJobState::Error => job
+                    .error
+                    .clone()
+                    .unwrap_or_else(|| "Review failed.".to_owned()),
+                ReviewJobState::Cancelled => "Review cancelled.".to_owned(),
+            };
+            ui.add(egui::Label::new(message).wrap());
+        } else if prompt.trim().is_empty() {
+            ui.weak("No review prompt available.");
+        }
     }
 }

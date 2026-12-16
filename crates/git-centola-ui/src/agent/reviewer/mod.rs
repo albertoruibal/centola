@@ -17,12 +17,38 @@ pub(crate) use merge_requests::review_state_label;
 pub enum ReviewerPanelTab {
     #[default]
     Diff,
+    Conversation,
     Comments,
+}
+
+/// Where a pending review should start once its prompt is confirmed in the
+/// Conversation tab.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReviewStartTarget {
+    Commit { hash: String },
+    Compare { base: String, head: String },
+    MergeRequest { tab: usize, iid: u64 },
+}
+
+impl ReviewStartTarget {
+    pub fn label(&self) -> String {
+        match self {
+            Self::Commit { hash } => {
+                let short: String = hash.chars().take(8).collect();
+                format!("Commit {short}")
+            }
+            Self::Compare { base, head } => format!("{base} → {head}"),
+            Self::MergeRequest { iid, .. } => format!("Merge request #{iid}"),
+        }
+    }
 }
 
 /// Actions emitted by a reviewer session.
 #[derive(Debug, Clone)]
 pub enum ReviewerAction {
+    Start {
+        prompt: String,
+    },
     Pause(String),
     Resume(String),
     SaveComments {
