@@ -67,6 +67,9 @@ impl ConflictResolver {
         self.editor_scroll_max = 0.0;
         self.pending_scroll_block = None;
         self.recompute();
+        if !self.blocks.is_empty() {
+            self.pending_scroll_block = Some(0);
+        }
     }
 
     /// Re-parse the marker blocks from `original` and rebuild the panes and
@@ -317,7 +320,16 @@ impl ConflictResolver {
             && has_panes
         {
             if self.top_scroll_max > 0.0 {
-                if let Some(row) = self.display.iter().position(|row| row.block == Some(block)) {
+                if let Some(row) = self
+                    .display
+                    .iter()
+                    .position(|row| row.block == Some(block) && !is_context_row(&row.row))
+                    .or_else(|| {
+                        self.display
+                            .iter()
+                            .position(|row| row.block == Some(block))
+                    })
+                {
                     let row_height = source_row_height(ui, &font);
                     let target = (row as f32 * row_height - pane_height * 0.5)
                         .clamp(0.0, self.top_scroll_max);
