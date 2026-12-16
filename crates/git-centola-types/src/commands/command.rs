@@ -396,7 +396,6 @@ pub enum Command {
         base_ref: Option<String>,
         provider_id: Option<String>,
         network_allowed: Option<bool>,
-        mount_git: Option<bool>,
         test_command: Option<String>,
     },
     ReviewStatus {

@@ -662,7 +662,6 @@ async fn start_review_sandbox_with_worktree(
         &worktree.root,
         &git_dir,
         &image,
-        config.mount_git,
         config.network_allowed,
     )
     .await

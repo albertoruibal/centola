@@ -1530,7 +1530,6 @@ fn implementation_session_start_does_not_reopen_the_prompt_editor() {
             base_ref: None,
             provider_id: None,
             network_allowed: None,
-            mount_git: None,
             test_command: None,
         }
     );

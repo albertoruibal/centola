@@ -27,7 +27,7 @@ Each harness provisions a scratch git worktree outside the user's checkout
 The worktree root comes from `agent.worktree_root` in settings (default: the
 system temp directory). All shared file, search, and git tools operate on the
 worktree, including uncommitted edits, and `bash` mounts the same worktree at
-`/workspace`.
+`/workspace` plus the repository's `.git` read-only.
 
 Reviewer worktree changes are scratch-only: the reviewer may write, edit, and
 run commands to verify behavior or reproduce an issue, but changes are never
@@ -52,7 +52,7 @@ semantics:
 | `show_commit` | `sha` | Show a commit's message, metadata, and changed files. |
 | `write_file` | `path`, `content` | Create or overwrite a worktree file. |
 | `edit_file` | `path`, `old_string`, `new_string`, `replace_all?` | Replace exact text. A unique match is required by default; `replace_all` replaces every occurrence. Errors report matching line numbers. |
-| `bash` | `command` | Run a command in the per-run sandbox container with a timeout, memory/CPU caps, and no network unless enabled. |
+| `bash` | `command` | Run a command in the per-run sandbox container with a timeout, memory/CPU caps, no network unless enabled, and read-only git. |
 
 All paths are worktree-relative and validated against traversal and symlink
 escapes (`agent/harness/paths.rs`). Tool output is clamped head-and-tail to the
@@ -69,9 +69,10 @@ reviewer sandbox is stopped on pause, cancel, failure, or completion and a new
 one is created on resume.
 
 Only the worktree is mounted at `/workspace`, plus a tmpfs `/tmp`; the host
-checkout is never edited in place. `agent.mount_git_in_container` mounts the
-repository's `.git` read-only for git-aware builds/tools. `agent.docker_network`
-enables network access when a session grants it.
+checkout is never edited in place. The repository's `.git` is always mounted
+read-only at its host path for git-aware builds/tools, so the image must
+include `git`. `agent.docker_network` enables network access when a session
+grants it.
 
 ## Reviewer harness
 

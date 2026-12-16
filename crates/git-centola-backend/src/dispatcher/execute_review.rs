@@ -183,7 +183,6 @@ impl Backend {
                 base_ref,
                 provider_id,
                 network_allowed,
-                mount_git,
                 test_command,
             } => {
                 let info = self.registry.get(repo)?.clone();
@@ -203,7 +202,6 @@ impl Backend {
                     worktree_root: self.settings.agent.worktree_root.clone(),
                     dockerfile: self.settings.agent.dockerfile.clone(),
                     network_allowed: network_allowed.unwrap_or(self.settings.agent.docker_network),
-                    mount_git: mount_git.unwrap_or(self.settings.agent.mount_git_in_container),
                     use_docker: true,
                     runtime,
                     exec_timeout_ms: self.settings.agent.exec_timeout_ms,

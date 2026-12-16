@@ -46,7 +46,6 @@ pub struct ReviewSandboxConfig {
     pub dockerfile: String,
     pub runtime: SandboxRuntime,
     pub network_allowed: bool,
-    pub mount_git: bool,
     pub exec_timeout_ms: u64,
     pub worktree_root: Option<PathBuf>,
 }
@@ -58,7 +57,6 @@ impl ReviewSandboxConfig {
             dockerfile: settings.dockerfile.clone(),
             runtime,
             network_allowed: settings.docker_network,
-            mount_git: settings.mount_git_in_container,
             exec_timeout_ms: settings.exec_timeout_ms,
             worktree_root: settings.worktree_root.clone(),
         }
@@ -71,7 +69,6 @@ impl ReviewSandboxConfig {
             dockerfile: String::new(),
             runtime: SandboxRuntime::Docker,
             network_allowed: false,
-            mount_git: false,
             exec_timeout_ms: 120_000,
             worktree_root: root,
         }

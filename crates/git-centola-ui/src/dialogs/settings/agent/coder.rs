@@ -74,8 +74,8 @@ impl SettingsDialog {
         });
         hint(
             ui,
-            "Built at job start with an empty build context. The image must provide bash and \
-             timeout. Builds run on the host and need network access for package installs.",
+            "Built at job start with an empty build context. The image must provide bash, \
+             timeout, and git. Builds run on the host and need network access for package installs.",
         );
         hint(
             ui,
@@ -91,12 +91,6 @@ impl SettingsDialog {
             ui,
             "Off by default. Enable when the task needs to fetch dependencies; the model can then \
              reach the network.",
-        );
-        toggle_row_plain(ui, "Mount .git read-only", &mut self.coder_mount_git);
-        hint(
-            ui,
-            "Lets bash run read-only git commands. This exposes .git/config (which may contain \
-             tokens) to the container. Off by default.",
         );
         field_row(ui, "Shell timeout (seconds)", |ui| {
             ui.add(egui::DragValue::new(&mut self.coder_exec_timeout_ms).range(1..=3600));

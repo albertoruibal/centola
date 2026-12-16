@@ -106,7 +106,6 @@ impl CentolaApp {
                                 base_ref,
                                 provider_id: None,
                                 network_allowed: None,
-                                mount_git: None,
                                 test_command: None,
                             },
                             Some(PendingTarget::CoderWindow { key }),

@@ -1617,7 +1617,6 @@ async fn required_sandbox_failure_discards_the_review_worktree() {
         dockerfile: String::new(),
         runtime: crate::agent::sandbox::SandboxRuntime::Docker,
         network_allowed: false,
-        mount_git: false,
         exec_timeout_ms: 120_000,
         worktree_root: Some(parent.clone()),
     };

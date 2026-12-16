@@ -360,9 +360,6 @@ impl Settings {
             if let Some(docker_network) = agent.docker_network {
                 self.agent.docker_network = docker_network;
             }
-            if let Some(mount_git) = agent.mount_git_in_container {
-                self.agent.mount_git_in_container = mount_git;
-            }
             if let Some(exec_timeout_ms) = agent.exec_timeout_ms {
                 self.agent.exec_timeout_ms = exec_timeout_ms;
             }

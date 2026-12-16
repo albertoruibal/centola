@@ -570,7 +570,6 @@ pub(super) async fn start_agent_sandbox(
             &workspace.root,
             &config.worktree_git_dir(),
             &image,
-            config.mount_git,
             config.network_allowed,
         )
         .await?,

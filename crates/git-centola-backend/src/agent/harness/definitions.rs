@@ -105,8 +105,8 @@ pub fn common_tool_definitions() -> Vec<ToolDefinition> {
         tool(
             "bash",
             "Run a command inside the per-run sandbox container. Only /workspace (the repo) and /tmp exist. \
-             git is unavailable by default (if this run enabled it, git is read-only — use the harness's commit tool, \
-             not git commit). Network is disabled unless the session granted it. Do not install anything unless asked.",
+             git is available read-only (use the harness's commit tool, not git commit). \
+             Network is disabled unless the session granted it. Do not install anything unless asked.",
             json!({
                 "type": "object",
                 "properties": { "command": { "type": "string" } },

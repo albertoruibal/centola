@@ -132,7 +132,6 @@ async fn setup_seeded(
         worktree_root: Some(parent.path().to_path_buf()),
         dockerfile: String::new(),
         network_allowed: false,
-        mount_git: false,
         use_docker: false,
         runtime: SandboxRuntime::Docker,
         exec_timeout_ms: 5_000,
@@ -924,7 +923,6 @@ async fn live_agent_smoke() {
         &repo.path().join(".git"),
         "rust:1-slim",
         false,
-        false,
     )
     .await
     .expect("sandbox");
@@ -945,8 +943,7 @@ async fn live_agent_smoke() {
             worktree_root: Some(shared_root.clone()),
             dockerfile: "FROM rust:1-slim\n".to_owned(),
             network_allowed: false,
-            mount_git: false,
-            use_docker: true,
+                use_docker: true,
             runtime: SandboxRuntime::Docker,
             exec_timeout_ms: 180_000,
             tool_result_chars: 8192,

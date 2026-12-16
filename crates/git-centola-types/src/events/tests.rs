@@ -454,7 +454,6 @@ fn sample_commands() -> Vec<Command> {
             base_ref: None,
             provider_id: None,
             network_allowed: None,
-            mount_git: None,
             test_command: None,
         },
         Command::AgentStatus {

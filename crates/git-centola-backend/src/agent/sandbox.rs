@@ -264,7 +264,6 @@ pub struct Sandbox {
     pub container: String,
     pub worktree_root: PathBuf,
     pub git_dir: PathBuf,
-    pub mount_git: bool,
     pub image: String,
     pub network_allowed: bool,
     dead: AtomicBool,
@@ -277,7 +276,6 @@ impl Sandbox {
         worktree_root: &Path,
         git_dir: &Path,
         image: &str,
-        mount_git: bool,
         network_allowed: bool,
     ) -> Result<Self, BackendError> {
         validate_run_id(run_id)?;
@@ -292,7 +290,7 @@ impl Sandbox {
                 worktree_root.display()
             )));
         }
-        if mount_git && !git_dir.exists() {
+        if !git_dir.exists() {
             return Err(BackendError::InvalidInput(format!(
                 "git dir is missing: {}",
                 git_dir.display()
@@ -304,7 +302,6 @@ impl Sandbox {
             container: format!("{CONTAINER_PREFIX}{run_id}"),
             worktree_root: worktree_root.to_path_buf(),
             git_dir: git_dir.to_path_buf(),
-            mount_git,
             image: image.to_owned(),
             network_allowed,
             dead: AtomicBool::new(false),
@@ -434,17 +431,15 @@ impl Sandbox {
             ]);
         }
         args.extend(["-v".to_owned(), format!("{worktree}:/workspace")]);
-        if self.mount_git {
-            let git_dir = runtime_path(self.runtime, &self.git_dir)?;
-            args.extend([
-                "-e".to_owned(),
-                "GIT_CONFIG_GLOBAL=/dev/null".to_owned(),
-                "-e".to_owned(),
-                "GIT_CONFIG_NOSYSTEM=1".to_owned(),
-                "-v".to_owned(),
-                format!("{git_dir}:{git_dir}:ro"),
-            ]);
-        }
+        let git_dir = runtime_path(self.runtime, &self.git_dir)?;
+        args.extend([
+            "-e".to_owned(),
+            "GIT_CONFIG_GLOBAL=/dev/null".to_owned(),
+            "-e".to_owned(),
+            "GIT_CONFIG_NOSYSTEM=1".to_owned(),
+            "-v".to_owned(),
+            format!("{git_dir}:{git_dir}:ro"),
+        ]);
         match self.runtime {
             SandboxRuntime::Docker => args.extend([
                 "--mount".to_owned(),
@@ -483,21 +478,19 @@ impl Sandbox {
             )));
         }
 
-        if self.mount_git {
-            let args = vec![
-                "exec".to_owned(),
-                self.container.clone(),
-                "git".to_owned(),
-                "--version".to_owned(),
-            ];
-            let output = run_container(self.runtime, &args, &cancel).await?;
-            if !output.status.success() {
-                return Err(BackendError::Upstream(format!(
-                    "image {} lacks git but mount_git is enabled: {}",
-                    self.image,
-                    first_line(&output)
-                )));
-            }
+        let args = vec![
+            "exec".to_owned(),
+            self.container.clone(),
+            "git".to_owned(),
+            "--version".to_owned(),
+        ];
+        let output = run_container(self.runtime, &args, &cancel).await?;
+        if !output.status.success() {
+            return Err(BackendError::Upstream(format!(
+                "image {} lacks git required for the read-only .git mount: {}",
+                self.image,
+                first_line(&output)
+            )));
         }
         Ok(())
     }
@@ -588,7 +581,6 @@ mod tests {
             container: "centola-coder-test".to_owned(),
             worktree_root: PathBuf::from("/tmp/work tree"),
             git_dir: PathBuf::from("/tmp/work tree/.git"),
-            mount_git: false,
             image: "debian:stable-slim".to_owned(),
             network_allowed: false,
             dead: AtomicBool::new(false),
@@ -636,7 +628,6 @@ mod tests {
             root.path(),
             &image(),
             false,
-            false,
         )
         .await
         .expect("sandbox");
@@ -663,7 +654,6 @@ mod tests {
             root.path(),
             root.path(),
             &image,
-            false,
             false,
         )
         .await
@@ -692,7 +682,6 @@ mod tests {
             root.path(),
             &image,
             false,
-            false,
         )
         .await
         .expect("sandbox");
@@ -712,7 +701,6 @@ mod tests {
             root.path(),
             root.path(),
             &image(),
-            false,
             false,
         )
         .await
@@ -757,7 +745,6 @@ mod tests {
             root.path(),
             &image(),
             false,
-            false,
         )
         .await
         .expect("sandbox");
@@ -784,29 +771,6 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore = "requires docker"]
-    async fn docker_git_unmounted() {
-        let root = temp_root("centola-docker-nogit-");
-        let sandbox = Sandbox::start(
-            SandboxRuntime::Docker,
-            "git-unmounted",
-            root.path(),
-            root.path(),
-            &image(),
-            false,
-            false,
-        )
-        .await
-        .expect("sandbox");
-        let output = sandbox
-            .exec("git -C /workspace status", 5_000, 1_000)
-            .await
-            .expect("git status");
-        sandbox.stop();
-        assert!(!output.success(), "git must be unavailable by default");
-    }
-
-    #[tokio::test]
     #[ignore = "requires docker and CENTOLA_TEST_DOCKER_GIT_IMAGE"]
     async fn docker_git_readonly() {
         let Some(image) = git_image() else {
@@ -826,7 +790,6 @@ mod tests {
             &worktree.root,
             &git_dir,
             &image,
-            true,
             false,
         )
         .await
@@ -862,7 +825,6 @@ mod tests {
             root.path(),
             &image(),
             false,
-            false,
         )
         .await
         .expect("sandbox");
@@ -884,7 +846,6 @@ mod tests {
             root.path(),
             root.path(),
             &image(),
-            false,
             false,
         )
         .await
@@ -929,6 +890,13 @@ mod tests {
             args.iter().any(|arg| arg.contains("tmpfs-size=512m")),
             "{args:?}"
         );
+        assert!(args.contains(&"GIT_CONFIG_GLOBAL=/dev/null".to_owned()));
+        assert!(args.contains(&"GIT_CONFIG_NOSYSTEM=1".to_owned()));
+        assert!(
+            args.iter()
+                .any(|arg| arg == "/tmp/work tree/.git:/tmp/work tree/.git:ro"),
+            "{args:?}"
+        );
     }
 
     #[test]
@@ -941,6 +909,12 @@ mod tests {
         assert!(args.contains(&"--ulimit".to_owned()));
         assert!(args.contains(&"2G".to_owned()));
         assert!(args.contains(&"/tmp:size=512M".to_owned()));
+        assert!(args.contains(&"GIT_CONFIG_GLOBAL=/dev/null".to_owned()));
+        assert!(
+            args.iter()
+                .any(|arg| arg == "/tmp/work tree/.git:/tmp/work tree/.git:ro"),
+            "{args:?}"
+        );
     }
 
     #[test]
@@ -952,6 +926,12 @@ mod tests {
         assert!(args.contains(&"C:/work tree:/workspace".to_owned()));
         assert!(args.contains(&"2G".to_owned()));
         assert!(args.contains(&"/tmp:size=512M".to_owned()));
+        assert!(args.contains(&"GIT_CONFIG_GLOBAL=/dev/null".to_owned()));
+        assert!(
+            args.iter()
+                .any(|arg| arg == "/tmp/work tree/.git:/tmp/work tree/.git:ro"),
+            "{args:?}"
+        );
     }
 
     #[test]

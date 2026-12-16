@@ -36,7 +36,6 @@ expression: settings
       "dockerfile": "FROM debian:stable-slim\nRUN apt-get update && apt-get install -y --no-install-recommends \\\n    ca-certificates diffutils file git jq patch procps python3 \\\n    ripgrep sed shellcheck yamllint \\\n && rm -rf /var/lib/apt/lists/*\n",
       "sandbox_backend": "auto",
       "docker_network": false,
-      "mount_git_in_container": false,
       "exec_timeout_ms": 120000,
       "question_timeout_ms": 0,
       "worktree_root": null

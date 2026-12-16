@@ -72,7 +72,6 @@ pub struct AgentRunConfig {
     pub worktree_root: Option<PathBuf>,
     pub dockerfile: String,
     pub network_allowed: bool,
-    pub mount_git: bool,
     pub use_docker: bool,
     #[serde(default)]
     pub runtime: SandboxRuntime,

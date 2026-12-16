@@ -117,7 +117,6 @@ pub struct AgentSettings {
     pub dockerfile: String,
     pub sandbox_backend: SandboxBackend,
     pub docker_network: bool,
-    pub mount_git_in_container: bool,
     pub exec_timeout_ms: u64,
     pub question_timeout_ms: u64,
     /// Parent directory for scratch worktrees; `None` = system temp dir.
@@ -140,7 +139,6 @@ impl Default for AgentSettings {
             dockerfile: DEFAULT_DOCKERFILE.to_owned(),
             sandbox_backend: SandboxBackend::Auto,
             docker_network: false,
-            mount_git_in_container: false,
             exec_timeout_ms: 120_000,
             question_timeout_ms: 0,
             worktree_root: None,
@@ -161,8 +159,6 @@ pub struct AgentSettingsPatch {
     pub sandbox_backend: Option<SandboxBackend>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub docker_network: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub mount_git_in_container: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub exec_timeout_ms: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -49,7 +49,6 @@ pub struct SettingsDialog {
     pub coder_dockerfile: String,
     pub coder_sandbox_backend: SandboxBackend,
     pub coder_docker_network: bool,
-    pub coder_mount_git: bool,
     pub coder_exec_timeout_ms: u64,
     pub coder_question_timeout_ms: u64,
     pub coder_worktree_root: String,
