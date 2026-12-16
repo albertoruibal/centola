@@ -537,7 +537,6 @@ fn review_with_ai_opens_a_reviewer_conversation_draft() {
         &egui::Context::default(),
     );
 
-    assert!(!app.dialogs.agent_prompt.open);
     assert!(app.reviewer.open);
     assert!(!app.coder.open);
     assert_eq!(app.reviewer.sessions.len(), 1);
@@ -1358,7 +1357,6 @@ fn compare_review_action_opens_a_reviewer_conversation_draft() {
         }],
     );
 
-    assert!(!app.dialogs.agent_prompt.open);
     assert!(app.reviewer.open);
     assert_eq!(app.reviewer.sessions.len(), 1);
     let session = &app.reviewer.sessions[0];
@@ -1419,7 +1417,7 @@ fn compare_prompt_starts_a_review_with_the_edited_rule() {
 }
 
 #[test]
-fn conflict_fix_opens_the_prompt_editor_with_default_instructions() {
+fn conflict_fix_starts_with_default_instructions() {
     let mut workspace = Workspace::default();
     workspace.open_path(PathBuf::from("/tmp/repo"));
     workspace.set_active(0);
@@ -1435,27 +1433,6 @@ fn conflict_fix_opens_the_prompt_editor_with_default_instructions() {
         }],
     );
 
-    assert!(app.dialogs.agent_prompt.open);
-    assert_eq!(
-        app.dialogs.agent_prompt.text,
-        git_centola_backend::conflict_fix::CONFLICT_FIX_INSTRUCTIONS
-    );
-    assert!(commands.try_recv().is_err(), "nothing runs before confirm");
-
-    let intent = app
-        .dialogs
-        .agent_prompt
-        .intent
-        .clone()
-        .expect("conflict prompt intent");
-    app.handle_dialog_actions(
-        &egui::Context::default(),
-        vec![DialogAction::AgentPrompt {
-            intent,
-            text: "merge carefully".to_owned(),
-        }],
-    );
-
     assert!(app.dialogs.ai_conflict.open);
     let command = commands.try_recv().expect("conflict fix").command;
     let Command::ProposeConflictFix {
@@ -1465,11 +1442,14 @@ fn conflict_fix_opens_the_prompt_editor_with_default_instructions() {
         panic!("expected a propose conflict fix command");
     };
     assert_eq!(path, "src/lib.rs");
-    assert_eq!(instructions.as_deref(), Some("merge carefully"));
+    assert_eq!(
+        instructions.as_deref(),
+        Some(git_centola_backend::conflict_fix::CONFLICT_FIX_INSTRUCTIONS)
+    );
 }
 
 #[test]
-fn conflict_menu_opens_the_prompt_editor() {
+fn conflict_menu_starts_a_conflict_fix() {
     let mut workspace = Workspace::default();
     workspace.open_path(PathBuf::from("/tmp/repo"));
     workspace.set_active(0);
@@ -1481,12 +1461,19 @@ fn conflict_menu_opens_the_prompt_editor() {
         None,
     );
 
-    assert!(app.dialogs.agent_prompt.open);
+    assert!(app.dialogs.ai_conflict.open);
+    let command = commands.try_recv().expect("conflict fix").command;
+    let Command::ProposeConflictFix {
+        path, instructions, ..
+    } = command
+    else {
+        panic!("expected a propose conflict fix command");
+    };
+    assert_eq!(path, "src/lib.rs");
     assert_eq!(
-        app.dialogs.agent_prompt.text,
-        git_centola_backend::conflict_fix::CONFLICT_FIX_INSTRUCTIONS
+        instructions.as_deref(),
+        Some(git_centola_backend::conflict_fix::CONFLICT_FIX_INSTRUCTIONS)
     );
-    assert!(commands.try_recv().is_err());
 }
 
 #[test]
@@ -1534,7 +1521,6 @@ fn implementation_session_start_does_not_reopen_the_prompt_editor() {
 
     assert!(app.coder.open);
     assert!(!app.reviewer.open);
-    assert!(!app.dialogs.agent_prompt.open);
     assert_eq!(
         commands.try_recv().expect("start command").command,
         Command::StartAgentJob {
@@ -1554,7 +1540,7 @@ fn implementation_session_start_does_not_reopen_the_prompt_editor() {
 }
 
 #[test]
-fn fix_with_ai_launches_an_agent_session() {
+fn fix_with_ai_prefills_the_coder_conversation() {
     let (mut app, mut commands) = app_with_workspace(Workspace::default());
     let repo = RepoId(7);
     let comment = git_centola_types::ReviewComment {
@@ -1584,37 +1570,35 @@ fn fix_with_ai_launches_an_agent_session() {
         ReviewerAction::FixWithAi { comment },
     );
 
-    assert!(app.dialogs.agent_prompt.open);
-    let prompt = app.dialogs.agent_prompt.text.clone();
-    assert!(prompt.contains("Check this"));
     assert!(
         commands.try_recv().is_err(),
-        "nothing starts before confirm"
+        "nothing starts before the coder prompt is sent"
     );
-
     assert_eq!(app.reviewer.sessions.len(), 1);
     assert_eq!(app.coder.sessions.len(), 1);
     assert!(app.coder.open);
+    let key = app.coder.sessions[0].id;
     let agent = app.coder.sessions[0]
         .coder
         .as_ref()
         .expect("implementation session");
     assert_eq!(agent.mode, git_centola_types::AgentTaskMode::Build);
-    assert_eq!(agent.task, prompt);
+    assert!(agent.task.contains("Check this"));
+    assert_eq!(agent.base_ref, Some("b".repeat(40)));
     assert!(!agent.starting);
 
-    let intent = app
-        .dialogs
-        .agent_prompt
-        .intent
-        .clone()
-        .expect("fix prompt intent");
-    app.handle_dialog_actions(
+    app.handle_coder_response(
         &egui::Context::default(),
-        vec![DialogAction::AgentPrompt {
-            intent,
-            text: "edited fix prompt".to_owned(),
-        }],
+        AgentWindowResponse {
+            coding_actions: vec![(
+                key,
+                CoderAction::Start {
+                    mode: git_centola_types::AgentTaskMode::Build,
+                    task: "edited fix prompt".to_owned(),
+                },
+            )],
+            ..Default::default()
+        },
     );
 
     let envelope = commands.try_recv().expect("start command");

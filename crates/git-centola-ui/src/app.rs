@@ -22,9 +22,7 @@ use crate::agent::{
     TABLE_SPACING, table_cell, table_row,
 };
 use crate::dates;
-use crate::dialogs::{
-    AgentPromptIntent, ConfirmIntent, DialogAction, Dialogs, NameMode, PromptIntent,
-};
+use crate::dialogs::{ConfirmIntent, DialogAction, Dialogs, NameMode, PromptIntent};
 use crate::host;
 use crate::icons::{self, Icon};
 use crate::search::{branch_matches, filter_commits, tag_matches};

@@ -230,17 +230,15 @@ impl CentolaApp {
                         continue;
                     };
                     let text = instructions.unwrap_or_else(|| CONFLICT_FIX_INSTRUCTIONS.to_owned());
-                    self.dialogs.agent_prompt.start(
-                        AgentPromptIntent::ConflictFix {
-                            repo,
-                            path,
-                            provider_id,
-                        },
-                        "Fix merge conflict with AI",
-                        "Review the instructions before asking the model to merge.",
-                        "The conflict's BASE, OURS, and THEIRS contents are appended automatically.",
-                        text,
-                    );
+                    self.dialogs
+                        .ai_conflict
+                        .start_with_instructions(path.clone(), text.clone());
+                    self.send(Command::ProposeConflictFix {
+                        repo,
+                        path,
+                        provider_id,
+                        instructions: Some(text),
+                    });
                 }
                 DialogAction::ApplyConflictFix {
                     path,
@@ -421,9 +419,6 @@ impl CentolaApp {
                             });
                         }
                     }
-                }
-                DialogAction::AgentPrompt { intent, text } => {
-                    self.confirm_agent_prompt(intent, text);
                 }
                 DialogAction::SetTheme(theme) => {
                     self.theme = theme;

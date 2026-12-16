@@ -88,22 +88,30 @@ impl CentolaApp {
             let repo = self.coder.sessions[index].repo;
             let command = match action {
                 CoderAction::Start { mode, task } => {
-                    if let Some(agent) = self.coder.sessions[index].coder.as_mut() {
-                        agent.starting = false;
-                        agent.status.clear();
+                    if self.ai_available {
+                        let base_ref = self.coder.sessions[index]
+                            .coder
+                            .as_ref()
+                            .and_then(|agent| agent.base_ref.clone());
+                        if let Some(agent) = self.coder.sessions[index].coder.as_mut() {
+                            agent.task = task.clone();
+                            agent.starting = true;
+                            agent.status = "Starting…".to_owned();
+                        }
+                        self.send_with(
+                            Command::StartAgentJob {
+                                repo,
+                                mode,
+                                task,
+                                base_ref,
+                                provider_id: None,
+                                network_allowed: None,
+                                mount_git: None,
+                                test_command: None,
+                            },
+                            Some(PendingTarget::CoderWindow { key }),
+                        );
                     }
-                    self.confirm_agent_prompt(
-                        AgentPromptIntent::CoderStart {
-                            repo,
-                            key,
-                            mode,
-                            base_ref: None,
-                            network_allowed: None,
-                            mount_git: None,
-                            test_command: None,
-                        },
-                        task,
-                    );
                     continue;
                 }
                 CoderAction::Poll(job_id) => Command::AgentStatus { repo, job_id },
@@ -402,25 +410,11 @@ impl CentolaApp {
                     && let Some(agent) = self.coder.sessions[new_index].coder.as_mut()
                 {
                     agent.mode = git_centola_types::AgentTaskMode::Build;
-                    agent.task = task.clone();
+                    agent.task = task;
+                    agent.base_ref = base_ref;
                     agent.starting = false;
                     agent.status.clear();
                 }
-                self.dialogs.agent_prompt.start(
-                    AgentPromptIntent::CoderStart {
-                        repo,
-                        key,
-                        mode: git_centola_types::AgentTaskMode::Build,
-                        base_ref,
-                        network_allowed: None,
-                        mount_git: None,
-                        test_command: None,
-                    },
-                    "Start coding agent",
-                    "Fix from review comment",
-                    "The task is sent to the agent for this run.",
-                    task,
-                );
             }
         }
     }
@@ -472,61 +466,6 @@ impl CentolaApp {
             self.workspace.close_coder_job(job_id);
         }
         self.persist_workspace();
-    }
-
-    /// Start the task whose initial prompt was confirmed in the editor.
-    pub(in crate::app) fn confirm_agent_prompt(&mut self, intent: AgentPromptIntent, text: String) {
-        if !self.ai_available {
-            return;
-        }
-        match intent {
-            AgentPromptIntent::CoderStart {
-                repo,
-                key,
-                mode,
-                base_ref,
-                network_allowed,
-                mount_git,
-                test_command,
-            } => {
-                let Some(index) = self.coder.index_of_key(key) else {
-                    return;
-                };
-                if let Some(agent) = self.coder.sessions[index].coder.as_mut() {
-                    agent.task = text.clone();
-                    agent.starting = true;
-                    agent.status = "Starting…".to_owned();
-                }
-                self.send_with(
-                    Command::StartAgentJob {
-                        repo,
-                        mode,
-                        task: text,
-                        base_ref,
-                        provider_id: None,
-                        network_allowed,
-                        mount_git,
-                        test_command,
-                    },
-                    Some(PendingTarget::CoderWindow { key }),
-                );
-            }
-            AgentPromptIntent::ConflictFix {
-                repo,
-                path,
-                provider_id,
-            } => {
-                self.dialogs
-                    .ai_conflict
-                    .start_with_instructions(path.clone(), text.clone());
-                self.send(Command::ProposeConflictFix {
-                    repo,
-                    path,
-                    provider_id,
-                    instructions: Some(text),
-                });
-            }
-        }
     }
 
     fn review_rule_with_instructions(&self, instructions: String) -> ReviewRule {

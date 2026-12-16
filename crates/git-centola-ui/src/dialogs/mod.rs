@@ -1,5 +1,4 @@
 pub mod about;
-pub mod agent_prompt;
 pub mod ai_conflict;
 pub mod approve;
 pub mod cherry_pick;
@@ -30,7 +29,6 @@ use git_centola_types::{
 };
 
 pub use about::AboutDialog;
-pub use agent_prompt::{AgentPromptDialog, AgentPromptIntent};
 pub use ai_conflict::AiConflictDialog;
 pub use approve::ApproveDialog;
 pub use cherry_pick::CherryPickDialog;
@@ -166,10 +164,6 @@ pub enum DialogAction {
     Prompt {
         intent: PromptIntent,
         value: String,
-    },
-    AgentPrompt {
-        intent: AgentPromptIntent,
-        text: String,
     },
     SetTheme(git_centola_backend::Theme),
     CloseAll,
@@ -591,7 +585,6 @@ pub struct Dialogs {
     pub submodule_log: SubmoduleLogDialog,
     pub review_log: ReviewLogDialog,
     pub prompt: PromptDialog,
-    pub agent_prompt: AgentPromptDialog,
 }
 
 impl Dialogs {
@@ -619,7 +612,6 @@ impl Dialogs {
             || self.submodule_log.open
             || self.review_log.open
             || self.prompt.open
-            || self.agent_prompt.open
     }
 
     /// Feed backend results into the dialogs that consume them.
@@ -720,7 +712,6 @@ impl Dialogs {
         actions.extend(self.submodule_log.show(ctx));
         actions.extend(self.review_log.show(ctx));
         actions.extend(self.prompt.show(ctx));
-        actions.extend(self.agent_prompt.show(ctx));
         actions
     }
 }

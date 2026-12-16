@@ -71,42 +71,6 @@ fn compare_dialog_emits_a_compare_review_action() {
 }
 
 #[test]
-fn agent_prompt_dialog_edits_and_submits_the_initial_prompt() {
-    let mut dialog = AgentPromptDialog::default();
-    dialog.start(
-        AgentPromptIntent::ConflictFix {
-            repo: RepoId(1),
-            path: "src/lib.rs".to_owned(),
-            provider_id: None,
-        },
-        "Fix merge conflict with AI",
-        "src/lib.rs",
-        "Instructions for this run only.",
-        "default instructions",
-    );
-    let mut harness = Harness::builder()
-        .with_size([900.0, 700.0])
-        .allow_missing_glyphs()
-        .build_ui_state(
-            |ui, state: &mut (AgentPromptDialog, Vec<DialogAction>)| {
-                state.1.extend(state.0.show(ui.ctx()));
-            },
-            (dialog, Vec::new()),
-        );
-    harness.run();
-
-    harness.state_mut().0.text = "edited instructions".to_owned();
-    harness.run();
-    harness.get_by_label("Start").click();
-    harness.run();
-
-    assert!(matches!(
-        harness.state().1.as_slice(),
-        [DialogAction::AgentPrompt { text, .. }] if text == "edited instructions"
-    ));
-}
-
-#[test]
 fn ai_conflict_regenerate_keeps_the_last_prompt() {
     let mut dialog = AiConflictDialog::default();
     dialog.start_with_instructions(

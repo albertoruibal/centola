@@ -160,7 +160,6 @@ The dialogs below have native widgets in
 | Submodule log | `SubmoduleLogDialog` |
 | Review log | `ReviewLogDialog` |
 | Text prompt | `PromptDialog` |
-| Agent prompt | `AgentPromptDialog` |
 
 `crates/git-centola-ui/tests/key_screens.rs` records `egui_kittest`
 accessibility-tree snapshots and interaction assertions for the About, confirm,

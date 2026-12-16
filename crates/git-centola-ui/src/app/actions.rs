@@ -29,17 +29,13 @@ impl CentolaApp {
                 }
                 UiAction::ProposeConflictFix(path) => {
                     if self.ai_available {
-                        self.dialogs.agent_prompt.start(
-                            AgentPromptIntent::ConflictFix {
-                                repo,
-                                path,
-                                provider_id: None,
-                            },
-                            "Fix merge conflict with AI",
-                            "Review the instructions before asking the model to merge.",
-                            "The conflict's BASE, OURS, and THEIRS contents are appended automatically.",
-                            CONFLICT_FIX_INSTRUCTIONS,
-                        );
+                        self.dialogs.ai_conflict.start(path.clone());
+                        self.send(Command::ProposeConflictFix {
+                            repo,
+                            path,
+                            provider_id: None,
+                            instructions: Some(CONFLICT_FIX_INSTRUCTIONS.to_owned()),
+                        });
                     }
                 }
                 UiAction::CheckoutBranch {

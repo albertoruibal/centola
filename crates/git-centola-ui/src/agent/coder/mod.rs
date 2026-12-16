@@ -20,6 +20,7 @@ pub enum CoderPanel {
 #[derive(Debug)]
 pub struct CoderState {
     pub task: String,
+    pub base_ref: Option<String>,
     pub mode: AgentTaskMode,
     pub jobs: Vec<AgentJob>,
     pub selected: Option<String>,
@@ -50,6 +51,7 @@ impl Default for CoderState {
     fn default() -> Self {
         Self {
             task: String::new(),
+            base_ref: None,
             mode: AgentTaskMode::Build,
             jobs: Vec::new(),
             selected: None,
