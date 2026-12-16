@@ -14,6 +14,8 @@ Its agents provide forge-agnostic (GitLab / GitHub) review of merge
 requests, pull requests, individual commits, and branch diffs in the Centola
 Reviewer window, plus a coding-agent harness in the Centola Coder window.
 
+![Centola: commit graph, branches, and commit details](docs/centola.png)
+
 ## Workspace
 
 | Crate | Purpose |
