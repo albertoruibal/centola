@@ -42,12 +42,16 @@ impl CentolaApp {
                         );
                     }
                 }
-                UiAction::CheckoutBranch { name, remote } => {
+                UiAction::CheckoutBranch {
+                    name,
+                    remote,
+                    update,
+                } => {
                     self.send(Command::CheckoutBranch {
                         repo,
                         name,
                         remote,
-                        update: false,
+                        update,
                     });
                 }
                 UiAction::DeleteBranch {

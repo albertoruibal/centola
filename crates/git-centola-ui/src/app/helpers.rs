@@ -75,6 +75,7 @@ pub(super) enum UiAction {
     CheckoutBranch {
         name: String,
         remote: bool,
+        update: bool,
     },
     DeleteBranch {
         name: String,

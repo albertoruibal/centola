@@ -2055,6 +2055,80 @@ fn branch_row_opens_a_context_menu_on_right_click() {
 }
 
 #[test]
+fn double_clicking_a_branch_row_checks_it_out() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, mut commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+    app.state.refs = vec![ref_info("main", "refs/heads/main", RefKind::Branch)];
+
+    let mut harness = Harness::builder()
+        .with_size([320.0, 240.0])
+        .with_step_dt(0.05)
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.branches_panel(ui), app);
+    harness.run();
+
+    let row = harness.get_by_label("main");
+    row.click();
+    row.click();
+    harness.run();
+
+    assert_eq!(
+        commands.try_recv().expect("checkout command").command,
+        Command::CheckoutBranch {
+            repo: RepoId(7),
+            name: "main".to_owned(),
+            remote: false,
+            update: false,
+        }
+    );
+}
+
+#[test]
+fn double_clicking_a_remote_branch_row_checks_it_out_and_updates_it() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, mut commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+    app.state.refs = vec![ref_info(
+        "origin/feature",
+        "refs/remotes/origin/feature",
+        RefKind::RemoteBranch,
+    )];
+
+    let mut harness = Harness::builder()
+        .with_size([320.0, 240.0])
+        .with_step_dt(0.05)
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.branches_panel(ui), app);
+    harness.run();
+
+    let row = harness.get_by_label("origin/feature");
+    row.click();
+    row.click();
+    harness.run();
+
+    assert_eq!(
+        commands.try_recv().expect("checkout command").command,
+        Command::CheckoutBranch {
+            repo: RepoId(7),
+            name: "origin/feature".to_owned(),
+            remote: true,
+            update: true,
+        }
+    );
+}
+
+#[test]
 fn branch_rows_highlight_on_hover() {
     use egui_kittest::{Harness, kittest::Queryable};
 

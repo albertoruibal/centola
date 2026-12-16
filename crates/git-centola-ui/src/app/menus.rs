@@ -13,6 +13,7 @@ impl CentolaApp {
             actions.push(UiAction::CheckoutBranch {
                 name: name.to_owned(),
                 remote: false,
+                update: false,
             });
             ui.close();
         }
@@ -67,6 +68,7 @@ impl CentolaApp {
             actions.push(UiAction::CheckoutBranch {
                 name: name.to_owned(),
                 remote,
+                update: false,
             });
             ui.close();
         }

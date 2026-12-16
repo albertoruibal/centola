@@ -52,6 +52,13 @@ impl CentolaApp {
         {
             let is_current = current.as_deref() == Some(reference.name.as_str());
             let response = ref_row(ui, reference.kind, &reference.name, is_current);
+            if response.double_clicked() {
+                actions.push(UiAction::CheckoutBranch {
+                    name: reference.name.clone(),
+                    remote: false,
+                    update: false,
+                });
+            }
             theme::context_menu(&response, |ui| {
                 self.branch_menu(ui, &reference.name, false, &mut actions);
             });
@@ -61,6 +68,13 @@ impl CentolaApp {
             .filter(|item| item.kind == RefKind::RemoteBranch && branch_matches(&item.name, &query))
         {
             let response = ref_row(ui, reference.kind, &reference.name, false);
+            if response.double_clicked() {
+                actions.push(UiAction::CheckoutBranch {
+                    name: reference.name.clone(),
+                    remote: true,
+                    update: true,
+                });
+            }
             theme::context_menu(&response, |ui| {
                 self.branch_menu(ui, &reference.name, true, &mut actions);
             });
