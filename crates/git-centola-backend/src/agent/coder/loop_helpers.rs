@@ -46,6 +46,7 @@ pub(super) fn system_prompt(config: &AgentRunConfig) -> String {
          bash runs inside a container where only /workspace (the repo) and /tmp exist; \
          git is unavailable by default (if this run enabled it, git is read-only — use scratch_commit, not git commit); \
          network is disabled unless the session enabled it. Do not install anything unless asked. \
+         Keep the worktree free of temporary logs, build outputs, and scratch files; remove them before scratch_commit or finish. \
          {mode} {test}\
          If you use todo_write, keep its statuses current and mark each item done as its work completes. \
          When the task is complete, call finish with a summary of what changed, which checks you ran and their result, and any remaining risk."

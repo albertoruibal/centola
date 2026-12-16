@@ -494,6 +494,30 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn commit_all_skips_ignored_temporary_files() {
+        let repo = fixture().await;
+        fs::write(repo.path().join(".gitignore"), "*.tmp\n").expect("gitignore");
+        git(repo.path(), &["add", "-A"]).await;
+        git(repo.path(), &["commit", "-qm", "ignore temp files"]).await;
+
+        let parent = tempfile::tempdir().expect("worktree parent");
+        let workspace =
+            AgentWorkspace::provision(repo.path(), "HEAD", "ignored", Some(parent.path()))
+                .await
+                .expect("provision");
+
+        fs::write(workspace.root.join("file.txt"), "two\n").expect("edit");
+        fs::write(workspace.root.join("scratch.tmp"), "temporary\n").expect("temp file");
+        workspace.commit_all("edit file").await.expect("commit");
+
+        let diff = workspace.diff().await.expect("diff");
+        assert!(diff.contains("file.txt"), "{diff}");
+        assert!(!diff.contains("scratch.tmp"), "{diff}");
+
+        workspace.discard().await.expect("discard");
+    }
+
+    #[tokio::test]
     async fn commit_all_uses_the_repository_identity() {
         let repo = fixture().await;
         let parent = tempfile::tempdir().expect("worktree parent");
