@@ -297,6 +297,9 @@ impl Sandbox {
             )));
         }
 
+        let cancel = CancellationToken::new();
+        crate::agent::git_config::ensure_no_git_config_secrets(git_dir, &cancel).await?;
+
         let sandbox = Self {
             runtime,
             container: format!("{CONTAINER_PREFIX}{run_id}"),
@@ -307,7 +310,6 @@ impl Sandbox {
             dead: AtomicBool::new(false),
         };
 
-        let cancel = CancellationToken::new();
         let _ = run_container(runtime, &remove_args(runtime, &sandbox.container), &cancel).await;
         let args = sandbox.run_args(container_user()?)?;
         run_container(runtime, &args, &cancel)
@@ -867,6 +869,34 @@ mod tests {
         assert_eq!(tag.len(), BUILT_IMAGE_HASH_BYTES * 2);
         assert_eq!(tag, dockerfile_tag("FROM debian:stable-slim\n"));
         assert_ne!(tag, dockerfile_tag("FROM debian:stable-slim\nRUN true\n"));
+    }
+
+    #[tokio::test]
+    async fn secret_git_config_blocks_start_before_runtime_launch() {
+        let root = temp_root("centola-secret-config-");
+        let git_dir = root.path().join(".git");
+        fs::create_dir(&git_dir).expect("git dir");
+        fs::write(
+            git_dir.join("config"),
+            "[remote \"origin\"]\n\turl = https://oauth2:glpat-testsecret@gitlab.com/org/repo.git\n",
+        )
+        .expect("config");
+
+        let error = Sandbox::start(
+            SandboxRuntime::Docker,
+            "secret-config",
+            root.path(),
+            &git_dir,
+            "missing-image",
+            false,
+        )
+        .await
+        .expect_err("secret config must block startup");
+        assert!(
+            matches!(error, BackendError::SecretsInGitConfig(_)),
+            "{error}"
+        );
+        assert!(!error.to_string().contains("glpat-testsecret"));
     }
 
     #[tokio::test]

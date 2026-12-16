@@ -21,6 +21,11 @@ pub enum BackendError {
     InvalidInput(String),
     #[error("{0}")]
     Conflict(String),
+    #[error(
+        "refusing to start: repository git config contains credentials ({}); remove them from .git/config and retry",
+        .0.join("; ")
+    )]
+    SecretsInGitConfig(Vec<String>),
     #[error("push rejected: {}", .0.message)]
     PushRejected(GitError),
     #[error("operation cancelled")]
@@ -73,6 +78,13 @@ impl From<BackendError> for ErrorPayload {
                 Self::new("invalid_input", message.clone(), message)
             }
             BackendError::Conflict(message) => Self::new("conflict", message.clone(), message),
+            BackendError::SecretsInGitConfig(findings) => {
+                let message = format!(
+                    "refusing to start: repository git config contains credentials ({}); remove them from .git/config and retry",
+                    findings.join("; ")
+                );
+                Self::new("secrets_in_git_config", message.clone(), message)
+            }
             BackendError::PushRejected(git) => Self::new(
                 "push_rejected",
                 "the remote rejected the push because it has commits you do not have",

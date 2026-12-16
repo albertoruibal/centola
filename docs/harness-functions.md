@@ -71,8 +71,12 @@ one is created on resume.
 Only the worktree is mounted at `/workspace`, plus a tmpfs `/tmp`; the host
 checkout is never edited in place. The repository's `.git` is always mounted
 read-only at its host path for git-aware builds/tools, so the image must
-include `git`. `agent.docker_network` enables network access when a session
-grants it.
+include `git`. Before starting a sandbox (and when resuming), the backend scans
+the exposed repo-local git config and refuses to start if it finds
+credential-bearing URLs, authorization headers, or token-like keys/values; the
+error names the affected keys without printing the values. Remove credentials
+from `.git/config` and retry. `agent.docker_network` enables network access
+when a session grants it.
 
 ## Reviewer harness
 

@@ -218,6 +218,9 @@ impl Backend {
                 {
                     Ok(job) => job,
                     Err(error) => {
+                        if matches!(&error, BackendError::SecretsInGitConfig(_)) {
+                            return Err(error);
+                        }
                         let auto = self.settings.agent.sandbox_backend == SandboxBackend::Auto;
                         if auto && cfg!(windows) && config.runtime == SandboxRuntime::Docker {
                             let mut wsl = config.clone();
