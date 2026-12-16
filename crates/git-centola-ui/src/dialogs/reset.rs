@@ -51,17 +51,17 @@ impl ResetDialog {
             ui.radio_value(
                 &mut self.mode,
                 ResetMode::Soft,
-                "Soft — keep changes staged",
+                "Soft: keep changes staged",
             );
             ui.radio_value(
                 &mut self.mode,
                 ResetMode::Mixed,
-                "Mixed — keep changes unstaged",
+                "Mixed: keep changes unstaged",
             );
             ui.radio_value(
                 &mut self.mode,
                 ResetMode::Hard,
-                "Hard — discard all changes",
+                "Hard: discard all changes",
             );
             if self.mode == ResetMode::Hard {
                 egui::Frame::new()

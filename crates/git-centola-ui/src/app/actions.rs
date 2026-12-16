@@ -183,8 +183,8 @@ impl CentolaApp {
                     if mode == ResetMode::Hard {
                         self.dialogs.confirm.ask(
                             "Hard reset?",
-                            format!("Reset to {target} with --hard?"),
-                            "Reset --hard",
+                            format!("Reset to {target} in hard mode?"),
+                            "Reset hard",
                             true,
                             Some("All uncommitted changes will be discarded.".to_owned()),
                             ConfirmIntent::HardReset { target },
