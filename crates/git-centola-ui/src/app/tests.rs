@@ -1435,7 +1435,7 @@ fn closing_a_running_review_tab_pauses_its_review() {
 }
 
 #[test]
-fn implementation_session_start_opens_the_prompt_editor() {
+fn implementation_session_start_does_not_reopen_the_prompt_editor() {
     let (mut app, mut commands) = app_with_workspace(Workspace::default());
     let repo = RepoId(7);
     app.coder.add_coder_session(repo, None);
@@ -1457,34 +1457,13 @@ fn implementation_session_start_opens_the_prompt_editor() {
 
     assert!(app.coder.open);
     assert!(!app.reviewer.open);
-    assert!(app.dialogs.agent_prompt.open);
-    assert_eq!(app.dialogs.agent_prompt.text, "build it");
-    assert!(!app.coder.sessions[0].coder.as_ref().unwrap().starting);
-    assert!(
-        commands.try_recv().is_err(),
-        "nothing starts before confirm"
-    );
-
-    let intent = app
-        .dialogs
-        .agent_prompt
-        .intent
-        .clone()
-        .expect("coder prompt intent");
-    app.handle_dialog_actions(
-        &egui::Context::default(),
-        vec![DialogAction::AgentPrompt {
-            intent,
-            text: "build it carefully".to_owned(),
-        }],
-    );
-
+    assert!(!app.dialogs.agent_prompt.open);
     assert_eq!(
         commands.try_recv().expect("start command").command,
         Command::StartAgentJob {
             repo,
             mode: git_centola_types::AgentTaskMode::Build,
-            task: "build it carefully".to_owned(),
+            task: "build it".to_owned(),
             base_ref: None,
             provider_id: None,
             network_allowed: None,
@@ -1493,7 +1472,7 @@ fn implementation_session_start_opens_the_prompt_editor() {
         }
     );
     let agent = app.coder.sessions[0].coder.as_ref().expect("agent");
-    assert_eq!(agent.task, "build it carefully");
+    assert_eq!(agent.task, "build it");
     assert!(agent.starting);
 }
 

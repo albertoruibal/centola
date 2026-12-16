@@ -92,7 +92,7 @@ impl CentolaApp {
                         agent.starting = false;
                         agent.status.clear();
                     }
-                    self.dialogs.agent_prompt.start(
+                    self.confirm_agent_prompt(
                         AgentPromptIntent::CoderStart {
                             repo,
                             key,
@@ -102,9 +102,6 @@ impl CentolaApp {
                             mount_git: None,
                             test_command: None,
                         },
-                        "Start coding agent",
-                        "Review the task before starting",
-                        "The task is sent to the agent for this run.",
                         task,
                     );
                     continue;
