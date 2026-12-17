@@ -190,7 +190,7 @@ fn secret_reason(key: &str, value: &str) -> Option<&'static str> {
     }
     if SENSITIVE_KEY_PATTERNS
         .iter()
-        .any(|pattern| key_lower.contains(pattern))
+        .any(|pattern| sensitive_key_name(&key_lower).contains(pattern))
         && !value.trim().is_empty()
     {
         return Some("sensitive value stored in config");
@@ -211,6 +211,15 @@ fn secret_reason(key: &str, value: &str) -> Option<&'static str> {
         return Some("token-like query parameter in URL");
     }
     None
+}
+
+fn sensitive_key_name(key: &str) -> String {
+    match (key.find('.'), key.rfind('.')) {
+        (Some(first), Some(last)) if last > first => {
+            format!("{}.{}", &key[..first], &key[last + 1..])
+        }
+        _ => key.to_owned(),
+    }
 }
 
 fn url_has_userinfo(value: &str) -> bool {
@@ -364,6 +373,44 @@ mod tests {
                 .any(|f| f.to_ascii_lowercase().contains("extraheader"))
         );
         assert!(findings.iter().any(|f| f.contains("remote.origin.url")));
+    }
+
+    #[tokio::test]
+    async fn allows_branch_names_that_look_sensitive() {
+        let dir = git_dir();
+        write_config(
+            dir.path(),
+            "config",
+            "[branch \"679-gs-router-broker-password\"]\n\tremote = origin\n\tmerge = refs/heads/679-gs-router-broker-password\n\tvscode-merge-base = origin/main\n[branch \"fix-secret-token\"]\n\tremote = origin\n\tmerge = refs/heads/fix-secret-token\n",
+        );
+        let findings = scan_git_config_secrets(dir.path(), &CancellationToken::new())
+            .await
+            .expect("scan");
+        assert!(findings.is_empty(), "{findings:?}");
+    }
+
+    #[tokio::test]
+    async fn flags_sensitive_config_variables() {
+        let dir = git_dir();
+        write_config(
+            dir.path(),
+            "config",
+            "[remote \"origin\"]\n\tpassword = hunter2\n[credential \"https://github.com\"]\n\ttoken = abc123\n",
+        );
+        let findings = scan_git_config_secrets(dir.path(), &CancellationToken::new())
+            .await
+            .expect("scan");
+        assert_eq!(findings.len(), 2, "{findings:?}");
+        assert!(
+            findings
+                .iter()
+                .any(|f| f.contains("remote.origin.password"))
+        );
+        assert!(
+            findings
+                .iter()
+                .any(|f| f.contains("credential.https://github.com.token"))
+        );
     }
 
     #[tokio::test]
