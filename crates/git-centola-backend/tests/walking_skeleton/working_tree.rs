@@ -258,6 +258,196 @@ async fn stages_and_unstages_selected_paths() {
 }
 
 #[tokio::test]
+async fn reverts_selected_paths_to_head() {
+    let fixture = Fixture::new();
+    fixture.write("tracked.txt", "base\n");
+    fixture.write("deleted.txt", "keep\n");
+    fixture.write("keep.txt", "keep\n");
+    git(
+        &fixture.root,
+        &["add", "tracked.txt", "deleted.txt", "keep.txt"],
+    );
+    git(&fixture.root, &["commit", "-m", "Base"]);
+
+    fixture.write("tracked.txt", "changed\n");
+    git(&fixture.root, &["add", "tracked.txt"]);
+    fs::remove_file(fixture.root.join("deleted.txt")).expect("remove deleted.txt");
+    git(&fixture.root, &["add", "deleted.txt"]);
+    fixture.write("added.txt", "new\n");
+    git(&fixture.root, &["add", "added.txt"]);
+    fixture.write("untracked.txt", "temp\n");
+    fixture.write("keep.txt", "keep changed\n");
+
+    let home = tempfile::tempdir().expect("home");
+    let mut backend = backend(home.path());
+    let cancel = CancellationToken::new();
+    let repo = repo_id(
+        backend
+            .execute(
+                Command::OpenRepo {
+                    path: fixture.root.clone(),
+                },
+                &cancel,
+            )
+            .await
+            .expect("open"),
+    );
+
+    let paths = vec![
+        "tracked.txt".to_owned(),
+        "deleted.txt".to_owned(),
+        "added.txt".to_owned(),
+        "untracked.txt".to_owned(),
+    ];
+    let CommandResult::PathsReverted { paths: reverted } = backend
+        .execute(
+            Command::RevertPaths {
+                repo,
+                paths: paths.clone(),
+            },
+            &cancel,
+        )
+        .await
+        .expect("revert paths")
+    else {
+        panic!("expected paths reverted");
+    };
+    assert_eq!(reverted, paths);
+
+    assert_eq!(
+        fs::read_to_string(fixture.root.join("tracked.txt")).expect("tracked"),
+        "base\n"
+    );
+    assert_eq!(
+        fs::read_to_string(fixture.root.join("deleted.txt")).expect("restored"),
+        "keep\n"
+    );
+    assert!(!fixture.root.join("added.txt").exists());
+    assert!(!fixture.root.join("untracked.txt").exists());
+    assert_eq!(
+        fs::read_to_string(fixture.root.join("keep.txt")).expect("keep"),
+        "keep changed\n"
+    );
+
+    let CommandResult::Status { status } = backend
+        .execute(Command::Status { repo }, &cancel)
+        .await
+        .expect("status")
+    else {
+        panic!("expected status");
+    };
+    assert_eq!(status.files.len(), 1);
+    assert_eq!(status.files[0].path, "keep.txt");
+}
+
+#[tokio::test]
+async fn reverts_a_staged_rename_to_the_original_path() {
+    let fixture = Fixture::new();
+    fixture.write("old.txt", "base\n");
+    git(&fixture.root, &["add", "old.txt"]);
+    git(&fixture.root, &["commit", "-m", "Base"]);
+    git(&fixture.root, &["mv", "old.txt", "new.txt"]);
+
+    let home = tempfile::tempdir().expect("home");
+    let mut backend = backend(home.path());
+    let cancel = CancellationToken::new();
+    let repo = repo_id(
+        backend
+            .execute(
+                Command::OpenRepo {
+                    path: fixture.root.clone(),
+                },
+                &cancel,
+            )
+            .await
+            .expect("open"),
+    );
+
+    backend
+        .execute(
+            Command::RevertPaths {
+                repo,
+                paths: vec!["old.txt".to_owned(), "new.txt".to_owned()],
+            },
+            &cancel,
+        )
+        .await
+        .expect("revert rename");
+    assert_eq!(
+        fs::read_to_string(fixture.root.join("old.txt")).expect("old"),
+        "base\n"
+    );
+    assert!(!fixture.root.join("new.txt").exists());
+
+    let CommandResult::Status { status } = backend
+        .execute(Command::Status { repo }, &cancel)
+        .await
+        .expect("status")
+    else {
+        panic!("expected status");
+    };
+    assert!(status.clean);
+}
+
+#[tokio::test]
+async fn reverts_paths_on_unborn_head_and_rejects_outside_paths() {
+    let fixture = Fixture::new();
+    fixture.write("staged.txt", "staged\n");
+    fixture.write("untracked.txt", "untracked\n");
+    git(&fixture.root, &["add", "staged.txt"]);
+
+    let home = tempfile::tempdir().expect("home");
+    let mut backend = backend(home.path());
+    let cancel = CancellationToken::new();
+    let repo = repo_id(
+        backend
+            .execute(
+                Command::OpenRepo {
+                    path: fixture.root.clone(),
+                },
+                &cancel,
+            )
+            .await
+            .expect("open"),
+    );
+
+    backend
+        .execute(
+            Command::RevertPaths {
+                repo,
+                paths: vec!["staged.txt".to_owned(), "untracked.txt".to_owned()],
+            },
+            &cancel,
+        )
+        .await
+        .expect("revert unborn");
+    assert!(!fixture.root.join("staged.txt").exists());
+    assert!(!fixture.root.join("untracked.txt").exists());
+
+    let CommandResult::Status { status } = backend
+        .execute(Command::Status { repo }, &cancel)
+        .await
+        .expect("status")
+    else {
+        panic!("expected status");
+    };
+    assert!(status.clean);
+
+    assert!(
+        backend
+            .execute(
+                Command::RevertPaths {
+                    repo,
+                    paths: vec!["../outside.txt".to_owned()],
+                },
+                &cancel,
+            )
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
 async fn lists_and_resolves_conflicts() {
     let fixture = Fixture::new();
     fixture.write("README.md", "base\n");

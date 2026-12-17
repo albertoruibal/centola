@@ -75,6 +75,9 @@ pub enum DialogAction {
         target: String,
         mode: ResetMode,
     },
+    RevertPaths {
+        paths: Vec<String>,
+    },
     Stash {
         message: String,
         include_untracked: bool,
@@ -625,6 +628,8 @@ impl Dialogs {
                     .fail_export(format!("Could not save model log: {}", error.message));
             } else if *command == git_centola_types::CommandKind::ReadCommitMessage {
                 self.commit_message.fail(error.message.clone());
+            } else if *command == git_centola_types::CommandKind::RevertPaths {
+                self.commit.fail(error.message.clone());
             }
             return;
         }
@@ -633,6 +638,12 @@ impl Dialogs {
         };
         use git_centola_types::CommandResult as R;
         match result {
+            R::Status { status } => {
+                if self.commit.open {
+                    self.commit.sync_files(status.files.clone());
+                }
+            }
+            R::PathsReverted { .. } => self.commit.reverted(),
             R::ConflictSides { sides } => self.conflict.load(sides.clone()),
             R::ConflictFixProposed { fix } => self.ai_conflict.load(fix.clone()),
             R::RebasePlan { plan } => self.rebase.load_plan(plan.clone()),
@@ -689,6 +700,7 @@ impl Dialogs {
 
     pub fn show_all(&mut self, ctx: &egui::Context, ai_available: bool) -> Vec<DialogAction> {
         let mut actions = Vec::new();
+        self.commit.suppress_dismiss = self.confirm.open;
         actions.extend(self.commit.show(ctx, ai_available));
         actions.extend(self.commit_message.show(ctx));
         actions.extend(self.rebase.show(ctx));

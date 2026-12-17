@@ -74,6 +74,80 @@ pub async fn unstage_paths(
     Ok(())
 }
 
+pub async fn revert_paths(
+    path: impl AsRef<Path>,
+    paths: &[String],
+    cancel: &CancellationToken,
+) -> Result<(), BackendError> {
+    validate_relative_paths(paths)?;
+    if paths.is_empty() {
+        return Ok(());
+    }
+
+    let path = path.as_ref();
+    let has_head = has_head(path, cancel).await?;
+    let mut tracked = Vec::new();
+    let mut untracked = Vec::new();
+    for file in paths {
+        let in_head = if has_head {
+            let output = run_git(
+                path,
+                &[
+                    "ls-tree".to_owned(),
+                    "HEAD".to_owned(),
+                    "--".to_owned(),
+                    file.clone(),
+                ],
+                cancel,
+            )
+            .await?;
+            output.status.success() && !output.stdout.trim().is_empty()
+        } else {
+            false
+        };
+        if in_head {
+            tracked.push(file.clone());
+        } else {
+            untracked.push(file.clone());
+        }
+    }
+
+    if !tracked.is_empty() {
+        let mut args = vec![
+            "restore".to_owned(),
+            "--source=HEAD".to_owned(),
+            "--staged".to_owned(),
+            "--worktree".to_owned(),
+            "--".to_owned(),
+        ];
+        args.extend(tracked);
+        run_git_checked(path, &args, cancel).await?;
+    }
+
+    if !untracked.is_empty() {
+        let mut args = vec![
+            "rm".to_owned(),
+            "--cached".to_owned(),
+            "--force".to_owned(),
+            "--ignore-unmatch".to_owned(),
+            "--".to_owned(),
+        ];
+        args.extend(untracked.iter().cloned());
+        run_git_checked(path, &args, cancel).await?;
+        let root = fs::canonicalize(path)?;
+        for file in untracked {
+            let full = root.join(&file);
+            match fs::symlink_metadata(&full) {
+                Ok(metadata) if metadata.is_dir() => fs::remove_dir_all(&full)?,
+                Ok(_) => fs::remove_file(&full)?,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+    }
+    Ok(())
+}
+
 pub(super) async fn has_head(
     path: &Path,
     cancel: &CancellationToken,

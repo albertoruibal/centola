@@ -105,6 +105,11 @@ impl Backend {
                 repo::unstage_paths(&info.path, &paths, cancel).await?;
                 Ok(CommandResult::PathsUnstaged { paths })
             }
+            Command::RevertPaths { repo, paths } => {
+                let info = self.registry.get(repo)?.clone();
+                repo::revert_paths(&info.path, &paths, cancel).await?;
+                Ok(CommandResult::PathsReverted { paths })
+            }
             Command::Conflicts { repo } => {
                 let info = self.registry.get(repo)?.clone();
                 let conflicts = repo::conflicts(&info.path, cancel).await?;

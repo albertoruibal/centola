@@ -64,7 +64,7 @@ pub use parse::{
     parse_hunk_header, parse_log, parse_numstat, parse_refs, parse_remotes, parse_stashes,
     parse_status, parse_submodules, parse_worktrees,
 };
-pub use refs::{refs, stage_paths, stashes, unstage_paths};
+pub use refs::{refs, revert_paths, stage_paths, stashes, unstage_paths};
 pub use remotes::{remote_status, remotes, test_remote};
 pub use status::{dirty_guard, status, status_with_stats};
 pub use submodules::{

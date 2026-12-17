@@ -92,7 +92,7 @@ pub(super) fn build_commit_user_prompt(
         .filter(|branch| !branch.is_empty())
         .map(|branch| format!("Current branch: {branch}"))
         .unwrap_or_default();
-    let user = [
+    [
         branch_text,
         "Changes to commit:".to_owned(),
         if diff.is_empty() {
@@ -105,8 +105,7 @@ pub(super) fn build_commit_user_prompt(
     .into_iter()
     .filter(|part| !part.is_empty())
     .collect::<Vec<_>>()
-    .join("\n");
-    user
+    .join("\n")
 }
 
 /// Generate a commit message from a diff and recent commit subjects.

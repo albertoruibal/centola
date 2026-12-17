@@ -3261,3 +3261,94 @@ fn confirming_a_rejected_push_sends_a_force_push_with_lease() {
         }
     );
 }
+
+#[test]
+fn reverting_commit_dialog_files_requires_confirmation_before_sending_the_command() {
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, mut commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+
+    app.handle_dialog_actions(
+        &egui::Context::default(),
+        vec![DialogAction::RevertPaths {
+            paths: vec!["a.rs".to_owned()],
+        }],
+    );
+    assert!(app.dialogs.confirm.open);
+    assert!(commands.try_recv().is_err());
+
+    app.handle_dialog_actions(
+        &egui::Context::default(),
+        vec![DialogAction::Confirm(ConfirmIntent::RevertPaths {
+            paths: vec!["a.rs".to_owned()],
+        })],
+    );
+    assert_eq!(
+        commands.try_recv().expect("revert command").command,
+        Command::RevertPaths {
+            repo: RepoId(7),
+            paths: vec!["a.rs".to_owned()],
+        }
+    );
+}
+
+#[test]
+fn partial_commit_unstages_deselected_files_and_stages_selected_ones() {
+    use git_centola_types::{RepoStatus, StatusEntry, StatusFile};
+
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, mut commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+    let status_file = |path: &str, index: char, worktree: char| StatusFile {
+        path: path.to_owned(),
+        old_path: None,
+        status: StatusEntry { index, worktree },
+        additions: 0,
+        deletions: 0,
+        binary: false,
+    };
+    app.state.status = Some(RepoStatus {
+        clean: false,
+        files: vec![
+            status_file("staged.rs", 'M', ' '),
+            status_file("unstaged.rs", ' ', 'M'),
+            status_file("untracked.rs", '?', '?'),
+        ],
+        ..RepoStatus::default()
+    });
+
+    app.handle_dialog_actions(
+        &egui::Context::default(),
+        vec![DialogAction::Commit {
+            message: "Commit selected".to_owned(),
+            paths: vec!["unstaged.rs".to_owned()],
+        }],
+    );
+
+    assert_eq!(
+        commands.try_recv().expect("unstage").command,
+        Command::UnstagePaths {
+            repo: RepoId(7),
+            paths: vec!["staged.rs".to_owned()],
+        }
+    );
+    assert_eq!(
+        commands.try_recv().expect("stage").command,
+        Command::StagePaths {
+            repo: RepoId(7),
+            paths: vec!["unstaged.rs".to_owned()],
+        }
+    );
+    assert_eq!(
+        commands.try_recv().expect("commit").command,
+        Command::Commit {
+            repo: RepoId(7),
+            message: "Commit selected".to_owned(),
+            all: false,
+        }
+    );
+}

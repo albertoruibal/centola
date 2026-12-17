@@ -60,6 +60,9 @@ pub enum CommandResult {
     PathsUnstaged {
         paths: Vec<String>,
     },
+    PathsReverted {
+        paths: Vec<String>,
+    },
     Conflicts {
         conflicts: Vec<crate::models::ConflictEntry>,
     },
@@ -378,6 +381,7 @@ impl CommandResult {
             Self::Stashes { .. } => ResultKind::Stashes,
             Self::PathsStaged { .. } => ResultKind::PathsStaged,
             Self::PathsUnstaged { .. } => ResultKind::PathsUnstaged,
+            Self::PathsReverted { .. } => ResultKind::PathsReverted,
             Self::Conflicts { .. } => ResultKind::Conflicts,
             Self::ConflictSides { .. } => ResultKind::ConflictSides,
             Self::ConflictResolved { .. } => ResultKind::ConflictResolved,

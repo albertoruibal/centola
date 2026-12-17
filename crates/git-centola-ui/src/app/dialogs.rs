@@ -78,14 +78,54 @@ impl CentolaApp {
                             .map(|status| status.files.len())
                             .unwrap_or(paths.len());
                         let all = total == paths.len();
-                        if !all && !paths.is_empty() {
-                            self.send(Command::StagePaths {
-                                repo,
-                                paths: paths.clone(),
-                            });
+                        if !all {
+                            let mut unstage = Vec::new();
+                            if let Some(status) = &self.state.status {
+                                for file in &status.files {
+                                    if paths.iter().any(|path| path == &file.path) {
+                                        continue;
+                                    }
+                                    if file.status.index == ' ' || file.status.index == '?' {
+                                        continue;
+                                    }
+                                    if !unstage.contains(&file.path) {
+                                        unstage.push(file.path.clone());
+                                    }
+                                    if let Some(old_path) = &file.old_path
+                                        && !unstage.contains(old_path)
+                                    {
+                                        unstage.push(old_path.clone());
+                                    }
+                                }
+                            }
+                            if !unstage.is_empty() {
+                                self.send(Command::UnstagePaths {
+                                    repo,
+                                    paths: unstage,
+                                });
+                            }
+                            if !paths.is_empty() {
+                                self.send(Command::StagePaths {
+                                    repo,
+                                    paths: paths.clone(),
+                                });
+                            }
                         }
                         self.send(Command::Commit { repo, message, all });
                     }
+                }
+                DialogAction::RevertPaths { paths } => {
+                    self.dialogs.confirm.ask(
+                        "Revert selected files?",
+                        "The selected files will be restored to the last commit.",
+                        "Revert",
+                        true,
+                        Some(
+                            "This permanently discards staged and unstaged changes to the selected files, including untracked files."
+                                .to_owned(),
+                        ),
+                        ConfirmIntent::RevertPaths { paths },
+                    );
                 }
                 DialogAction::GenerateCommitMessage { paths } => {
                     if !self.ai_available {
@@ -352,6 +392,9 @@ impl CentolaApp {
                                 target,
                                 mode: ResetMode::Hard,
                             });
+                        }
+                        ConfirmIntent::RevertPaths { paths } => {
+                            self.send(Command::RevertPaths { repo, paths });
                         }
                         ConfirmIntent::ForcePush { remote, branch } => {
                             self.dialogs.sync.start(

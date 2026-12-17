@@ -223,3 +223,71 @@ fn commit_dialog_can_be_resized_and_moved() {
         "commit dialog did not move: {resized:?} -> {moved:?}"
     );
 }
+
+#[test]
+fn commit_dialog_revert_selected_emits_revert_action() {
+    let mut dialog = CommitDialog::default();
+    dialog.open(vec![
+        StatusFile {
+            path: "src/a.rs".to_owned(),
+            old_path: None,
+            status: StatusEntry {
+                index: ' ',
+                worktree: 'M',
+            },
+            additions: 0,
+            deletions: 0,
+            binary: false,
+        },
+        StatusFile {
+            path: "src/b.rs".to_owned(),
+            old_path: None,
+            status: StatusEntry {
+                index: 'M',
+                worktree: ' ',
+            },
+            additions: 0,
+            deletions: 0,
+            binary: false,
+        },
+    ]);
+    dialog.selected = vec![false, true];
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 800.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (CommitDialog, Vec<DialogAction>)| {
+                state.1.extend(state.0.show(ui.ctx(), false));
+            },
+            (dialog, Vec::new()),
+        );
+    harness.run();
+
+    let window = harness
+        .ctx
+        .memory(|memory| memory.area_rect(egui::Id::unique("commit-dialog")))
+        .expect("commit dialog area");
+    let revert = harness.get_by_label("Revert selected").rect();
+    let cancel = harness.get_by_label("Cancel").rect();
+    let commit = harness.get_by_label("Commit").rect();
+    assert!(
+        revert.right() <= cancel.left() + 1.0,
+        "revert should sit left of cancel: revert={revert:?} cancel={cancel:?}"
+    );
+    assert!(
+        (revert.center().y - commit.center().y).abs() < 2.0,
+        "revert should share the footer row: revert={revert:?} commit={commit:?}"
+    );
+    assert!(
+        revert.bottom() > window.bottom() - 80.0,
+        "revert should sit at the bottom of the dialog: window={window:?} revert={revert:?}"
+    );
+
+    harness.get_by_label("Revert selected").click();
+    harness.run();
+    assert!(matches!(
+        harness.state().1.as_slice(),
+        [DialogAction::RevertPaths { paths }] if paths == &vec!["src/b.rs".to_owned()]
+    ));
+}

@@ -24,6 +24,7 @@ pub(super) fn pending_action_label(command: &Command) -> Option<String> {
         Command::Pull { remote, branch, .. } => format!("pulling {branch} from {remote}"),
         Command::Fetch { .. } => "fetching remote branches".to_owned(),
         Command::Commit { .. } => "committing".to_owned(),
+        Command::RevertPaths { paths, .. } => format!("reverting {} files", paths.len()),
         Command::MergeBranch { branch, .. } => format!("merging {branch}"),
         Command::Rebase { upstream, .. } => format!("rebasing onto {upstream}"),
         Command::ExecuteRebase { onto, .. } => format!("rebasing onto {onto}"),

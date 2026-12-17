@@ -28,6 +28,7 @@ command cannot land without an entry here.
 | `stashes` | Stashes |
 | `stage paths` | StagePaths |
 | `unstage paths` | UnstagePaths |
+| `revert paths` | RevertPaths |
 | `conflicts` | Conflicts |
 | `conflict sides` | ConflictSides |
 | `resolve conflict` | ResolveConflict |

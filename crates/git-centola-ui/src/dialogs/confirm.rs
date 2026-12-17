@@ -26,6 +26,9 @@ pub enum ConfirmIntent {
     HardReset {
         target: String,
     },
+    RevertPaths {
+        paths: Vec<String>,
+    },
     ForcePush {
         remote: String,
         branch: String,

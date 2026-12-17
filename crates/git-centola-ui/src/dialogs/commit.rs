@@ -1,9 +1,9 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use eframe::egui;
 use git_centola_types::{StatusEntry, StatusFile};
 
-use super::{DialogAction, DialogMaximize, footer_status, header_in_rect};
+use super::{DialogAction, DialogMaximize, header_in_rect};
 use crate::theme;
 use crate::widgets::diff::{
     ChangeCounts, DiffViewer, change_count_job_fitted, change_count_widths, diff_is_binary,
@@ -27,6 +27,7 @@ pub struct CommitDialog {
     pub maximize: DialogMaximize,
     just_opened: bool,
     opened_frame: Option<u64>,
+    pub suppress_dismiss: bool,
 }
 
 impl CommitDialog {
@@ -40,6 +41,66 @@ impl CommitDialog {
         self.status.clear();
         self.generating = false;
         self.just_opened = true;
+    }
+
+    pub fn revert_paths(&self) -> Option<Vec<String>> {
+        let mut paths = Vec::new();
+        for (file, selected) in self.files.iter().zip(self.selected.iter()) {
+            if !*selected {
+                continue;
+            }
+            if let Some(old_path) = &file.old_path
+                && old_path != &file.path
+                && !paths.contains(old_path)
+            {
+                paths.push(old_path.clone());
+            }
+            if !paths.contains(&file.path) {
+                paths.push(file.path.clone());
+            }
+        }
+        (!paths.is_empty()).then_some(paths)
+    }
+
+    pub fn sync_files(&mut self, files: Vec<StatusFile>) {
+        let previous: HashMap<String, bool> = self
+            .files
+            .iter()
+            .zip(self.selected.iter())
+            .map(|(file, selected)| (file.path.clone(), *selected))
+            .collect();
+        let previous_path = self
+            .files
+            .get(self.selected_file)
+            .map(|file| file.path.clone());
+        let current_paths: HashSet<String> = files.iter().map(|file| file.path.clone()).collect();
+        self.selected = files
+            .iter()
+            .map(|file| previous.get(&file.path).copied().unwrap_or(true))
+            .collect();
+        self.files = files;
+        self.diffs.retain(|path, _| current_paths.contains(path));
+        if self.files.is_empty() {
+            self.selected_file = 0;
+            self.viewer.reset();
+        } else if let Some(index) = previous_path
+            .as_ref()
+            .and_then(|path| self.files.iter().position(|file| &file.path == path))
+        {
+            self.selected_file = index;
+        } else {
+            self.selected_file = self.selected_file.min(self.files.len() - 1);
+            self.viewer.reset();
+        }
+    }
+
+    pub fn reverted(&mut self) {
+        self.status = "Reverted selected files".to_owned();
+    }
+
+    pub fn fail(&mut self, message: String) {
+        self.generating = false;
+        self.status = message;
     }
 
     pub fn load_diff(&mut self, path: String, patch: String) {
@@ -144,9 +205,36 @@ impl CommitDialog {
             });
             let enabled =
                 !self.message.trim().is_empty() && self.selected.iter().any(|selected| *selected);
+            let revert_paths = self.revert_paths();
+            let revert_enabled = !self.generating && revert_paths.is_some();
             let status = self.status.clone();
             ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
-                if let Some(confirmed) = footer_status(ui, &status, "Cancel", "Commit", enabled) {
+                let mut outcome = None;
+                super::footer_bar(ui, &status, |ui| {
+                    if ui
+                        .add_enabled_ui(enabled, |ui| {
+                            crate::widgets::controls::primary_button(ui, "Commit")
+                        })
+                        .inner
+                        .clicked()
+                    {
+                        outcome = Some(true);
+                    }
+                    if crate::widgets::controls::secondary_button(ui, "Cancel").clicked() {
+                        outcome = Some(false);
+                    }
+                    if ui
+                        .add_enabled_ui(revert_enabled, |ui| {
+                            crate::widgets::controls::danger_button(ui, "Revert selected")
+                        })
+                        .inner
+                        .clicked()
+                        && let Some(paths) = revert_paths
+                    {
+                        actions.push(DialogAction::RevertPaths { paths });
+                    }
+                });
+                if let Some(confirmed) = outcome {
                     if confirmed {
                         let paths: Vec<String> = self
                             .files
@@ -180,13 +268,21 @@ impl CommitDialog {
                 });
             });
         });
-        if super::finish_modal_window(
-            ctx,
-            &meta,
-            &mut self.maximize,
-            window.as_ref().map(|window| window.response.rect),
-            close,
-        ) {
+        let dismissed = if self.suppress_dismiss {
+            if let Some(rect) = window.as_ref().map(|window| window.response.rect) {
+                self.maximize.observe_rect(rect);
+            }
+            close
+        } else {
+            super::finish_modal_window(
+                ctx,
+                &meta,
+                &mut self.maximize,
+                window.as_ref().map(|window| window.response.rect),
+                close,
+            )
+        };
+        if dismissed {
             self.open = false;
         }
         actions
@@ -358,6 +454,39 @@ mod tests {
         dialog.selected.fill(false);
         dialog.selected.fill(true);
         assert!(dialog.selected.iter().all(|selected| *selected));
+    }
+
+    #[test]
+    fn revert_paths_uses_only_selected_files_and_old_paths() {
+        let mut dialog = CommitDialog::default();
+        let mut renamed = file("new.rs");
+        renamed.old_path = Some("old.rs".to_owned());
+        dialog.open(vec![file("a.rs"), renamed]);
+        dialog.selected = vec![false, true];
+        assert_eq!(
+            dialog.revert_paths(),
+            Some(vec!["old.rs".to_owned(), "new.rs".to_owned()])
+        );
+        dialog.selected = vec![false, false];
+        assert_eq!(dialog.revert_paths(), None);
+    }
+
+    #[test]
+    fn sync_files_preserves_selection_and_drops_stale_diffs() {
+        let mut dialog = CommitDialog::default();
+        dialog.open(vec![file("a.rs"), file("b.rs")]);
+        dialog.selected = vec![true, false];
+        dialog.selected_file = 1;
+        dialog.load_diff("a.rs".to_owned(), "patch".to_owned());
+        dialog.load_diff("b.rs".to_owned(), "stale".to_owned());
+
+        dialog.sync_files(vec![file("a.rs"), file("c.rs")]);
+        assert_eq!(dialog.selected, vec![true, true]);
+        assert_eq!(dialog.files.len(), 2);
+        assert_eq!(dialog.files[1].path, "c.rs");
+        assert_eq!(dialog.selected_file, 1);
+        assert!(dialog.diffs.contains_key("a.rs"));
+        assert!(!dialog.diffs.contains_key("b.rs"));
     }
 
     #[test]

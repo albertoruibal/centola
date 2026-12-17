@@ -20,6 +20,7 @@ impl CommandKind {
             Self::Stashes => ResultKind::Stashes,
             Self::StagePaths => ResultKind::PathsStaged,
             Self::UnstagePaths => ResultKind::PathsUnstaged,
+            Self::RevertPaths => ResultKind::PathsReverted,
             Self::Conflicts => ResultKind::Conflicts,
             Self::ConflictSides => ResultKind::ConflictSides,
             Self::ResolveConflict => ResultKind::ConflictResolved,

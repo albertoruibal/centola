@@ -300,6 +300,10 @@ impl AppState {
                     self.notice = Some(format!("commit created: {id}"));
                     self.needs_refresh = true;
                 }
+                git_centola_types::CommandResult::PathsReverted { paths } => {
+                    self.notice = Some(format!("reverted {} files", paths.len()));
+                    self.needs_refresh = true;
+                }
                 git_centola_types::CommandResult::CommitMessageEdited { id } => {
                     self.notice = Some(format!("commit message updated: {id}"));
                     self.selected_commit = None;

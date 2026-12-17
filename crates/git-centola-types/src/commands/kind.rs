@@ -20,6 +20,7 @@ pub enum CommandKind {
     Stashes,
     StagePaths,
     UnstagePaths,
+    RevertPaths,
     Conflicts,
     ConflictSides,
     ResolveConflict,
@@ -142,6 +143,7 @@ impl CommandKind {
         Self::Stashes,
         Self::StagePaths,
         Self::UnstagePaths,
+        Self::RevertPaths,
         Self::Conflicts,
         Self::ConflictSides,
         Self::ResolveConflict,
@@ -264,6 +266,7 @@ impl CommandKind {
             Self::Stashes => "stashes",
             Self::StagePaths => "stage paths",
             Self::UnstagePaths => "unstage paths",
+            Self::RevertPaths => "revert paths",
             Self::Conflicts => "conflicts",
             Self::ConflictSides => "conflict sides",
             Self::ResolveConflict => "resolve conflict",
@@ -389,6 +392,7 @@ impl CommandKind {
                 | Self::StashDrop
                 | Self::StagePaths
                 | Self::UnstagePaths
+                | Self::RevertPaths
                 | Self::ResolveConflict
                 | Self::ResolveConflictSide
                 | Self::ProposeConflictFix

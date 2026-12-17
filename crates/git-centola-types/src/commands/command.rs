@@ -69,6 +69,10 @@ pub enum Command {
         repo: RepoId,
         paths: Vec<String>,
     },
+    RevertPaths {
+        repo: RepoId,
+        paths: Vec<String>,
+    },
     Conflicts {
         repo: RepoId,
     },
@@ -546,6 +550,7 @@ impl Command {
             Self::Stashes { .. } => CommandKind::Stashes,
             Self::StagePaths { .. } => CommandKind::StagePaths,
             Self::UnstagePaths { .. } => CommandKind::UnstagePaths,
+            Self::RevertPaths { .. } => CommandKind::RevertPaths,
             Self::Conflicts { .. } => CommandKind::Conflicts,
             Self::ConflictSides { .. } => CommandKind::ConflictSides,
             Self::ResolveConflict { .. } => CommandKind::ResolveConflict,
