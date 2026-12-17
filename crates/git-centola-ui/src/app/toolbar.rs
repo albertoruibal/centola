@@ -115,6 +115,7 @@ impl CentolaApp {
                             }
                             ui.add(
                                 egui::TextEdit::singleline(&mut self.state.search)
+                                    .id_salt("toolbar-search")
                                     .frame(egui::Frame::NONE)
                                     .align(egui::Align2::LEFT_CENTER)
                                     .font(theme::control_font())
