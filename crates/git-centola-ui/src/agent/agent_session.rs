@@ -391,15 +391,10 @@ impl AgentSession {
             return actions;
         }
         if self.pending_review.is_some() {
-            let label = if self.review_starting {
-                "Starting…"
-            } else {
-                "Start review"
-            };
             if ui
                 .add_enabled(
                     !self.review_starting && !self.review_prompt.trim().is_empty(),
-                    egui::Button::new(label),
+                    egui::Button::new("Start review"),
                 )
                 .clicked()
             {
@@ -786,10 +781,6 @@ impl AgentSession {
                     .hint_text("Describe what the reviewer should focus on"),
             );
             ui.add_space(4.0);
-            if !self.status.is_empty() {
-                ui.add_space(4.0);
-                ui.weak(&self.status);
-            }
             return;
         }
 

@@ -685,6 +685,7 @@ fn implementation_session_start_emits_a_coder_action() {
         action,
         CoderAction::Start { task, .. } if task == "implement the thing"
     )));
+    assert_eq!(harness.query_all_by_label("Starting…").count(), 1);
 }
 
 #[test]
@@ -733,6 +734,35 @@ fn pending_review_prompt_lives_in_the_conversation_tab() {
         harness.state().2.as_slice(),
         [(0, ReviewerAction::Start { prompt })] if prompt == "focus on security"
     ));
+}
+
+#[test]
+fn pending_review_start_shows_starting_once_in_status_bar() {
+    let mut session = AgentSession::new_pending_review(
+        RepoId(1),
+        ReviewStartTarget::Commit {
+            hash: "abc123456789".to_owned(),
+        },
+        "focus on security".to_owned(),
+    );
+    session.review_starting = true;
+    session.status = "Starting…".to_owned();
+    let mut window = AgentWindowState::default();
+    window.add_session(session);
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (AgentWindowState, DiffViewer)| {
+                let _ = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+            },
+            (window, DiffViewer::default()),
+        );
+    harness.run_steps(2);
+
+    assert!(harness.query_by_label("Start review").is_some());
+    assert_eq!(harness.query_all_by_label("Starting…").count(), 1);
 }
 
 #[test]

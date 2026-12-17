@@ -202,10 +202,6 @@ impl CoderState {
                 .id_salt(ui.scope_id().with("agent-draft-body"))
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
-                    if !self.status.is_empty() {
-                        ui.weak(&self.status);
-                    }
-                    ui.separator();
                     ui.weak("No agent jobs yet.");
                 });
             return actions;
