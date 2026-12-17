@@ -64,7 +64,7 @@ impl AboutDialog {
             ui.weak("Both agents are optimized for small local models and run entirely on your machine.");
             ui.add_space(4.0);
 
-            let agent_logo_size = 56.0;
+            let agent_logo_size = logo_size;
             let column_width = 240.0;
 
             ui.horizontal_top(|ui| {
