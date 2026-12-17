@@ -1,6 +1,5 @@
 ---
 source: crates/git-centola-ui/tests/key_screens/about_confirm.rs
-assertion_line: 54
 expression: tree
 ---
 {
@@ -140,6 +139,26 @@ expression: tree
                   ],
                   "role": "Label",
                   "value": "• Multiple repositories, each in its own tab"
+                },
+                {
+                  "children": [
+                    {
+                      "role": "TextRun",
+                      "value": "• Generate commit messages with AI"
+                    }
+                  ],
+                  "role": "Label",
+                  "value": "• Generate commit messages with AI"
+                },
+                {
+                  "children": [
+                    {
+                      "role": "TextRun",
+                      "value": "• Fix merge conflicts with AI"
+                    }
+                  ],
+                  "role": "Label",
+                  "value": "• Fix merge conflicts with AI"
                 },
                 {
                   "children": [

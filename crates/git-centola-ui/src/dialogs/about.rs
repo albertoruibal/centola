@@ -52,6 +52,8 @@ impl AboutDialog {
                 "File-level conflict resolution (current / incoming, line by line)",
                 "Submodule status, history, update, sync, and deinit",
                 "Multiple repositories, each in its own tab",
+                "Generate commit messages with AI",
+                "Fix merge conflicts with AI",
             ] {
                 ui.label(format!("• {item}"));
             }
