@@ -195,9 +195,9 @@ impl SettingsDialog {
                     (SettingsTab::Theme, "Theme"),
                     (SettingsTab::Forge, "Git hosting"),
                     (SettingsTab::Ai, "AI providers"),
+                    (SettingsTab::Commit, "AI commit"),
                     (SettingsTab::Coder, "AI coder"),
                     (SettingsTab::Reviewer, "AI reviewer"),
-                    (SettingsTab::Commit, "AI commit"),
                 ]
                 .into_iter()
                 .filter(|(tab, _)| {
