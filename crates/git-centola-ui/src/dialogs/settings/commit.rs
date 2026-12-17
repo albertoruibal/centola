@@ -12,9 +12,10 @@ impl SettingsDialog {
         field_row(ui, "Max diff characters", |ui| {
             ui.add(egui::DragValue::new(&mut self.max_diff_chars).range(1000..=u32::MAX));
         });
-        ui.checkbox(
-            &mut self.include_history,
+        toggle_row_plain(
+            ui,
             "Include recent commit subjects so the model matches the repo's style",
+            &mut self.include_history,
         );
         hint(
             ui,

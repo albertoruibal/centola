@@ -48,13 +48,15 @@ impl SettingsDialog {
                     .desired_width(FIELD_WIDTH),
             );
         });
-        ui.checkbox(
-            &mut self.reviewer_batch_by_file,
+        toggle_row_plain(
+            ui,
             "Batch changed files to fit small context windows",
+            &mut self.reviewer_batch_by_file,
         );
-        ui.checkbox(
-            &mut self.reviewer_suggest_changes,
+        toggle_row_plain(
+            ui,
             "Propose code suggestions (GitLab suggestions / GitHub suggested changes)",
+            &mut self.reviewer_suggest_changes,
         );
     }
 }
