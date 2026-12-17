@@ -192,6 +192,11 @@ pub(super) const NULL_DEVICE: &str = "/dev/null";
 /// Render diffs with the whole file so viewers can show full context.
 pub(crate) const FULL_DIFF_CONTEXT: &str = "--unified=1000000";
 
+/// Render compact hunks for AI prompts so changed lines fit in the budget.
+const COMPACT_DIFF_CONTEXT: &str = "--unified=3";
+
+const TRUNCATED_MARKER: &str = "\n… [truncated]";
+
 fn looks_binary(text: &str) -> bool {
     text.as_bytes().iter().take(8000).any(|byte| *byte == 0)
 }
@@ -200,6 +205,16 @@ pub async fn worktree_patch(
     path: impl AsRef<Path>,
     file_path: &str,
     old_path: Option<&str>,
+    cancel: &CancellationToken,
+) -> Result<String, BackendError> {
+    worktree_patch_with_context(path, file_path, old_path, FULL_DIFF_CONTEXT, cancel).await
+}
+
+async fn worktree_patch_with_context(
+    path: impl AsRef<Path>,
+    file_path: &str,
+    old_path: Option<&str>,
+    context: &str,
     cancel: &CancellationToken,
 ) -> Result<String, BackendError> {
     validate_relative_path(file_path)?;
@@ -222,7 +237,7 @@ pub async fn worktree_patch(
         "diff".to_owned(),
         "--no-color".to_owned(),
         "--find-renames".to_owned(),
-        FULL_DIFF_CONTEXT.to_owned(),
+        context.to_owned(),
         base.to_owned(),
         "--".to_owned(),
     ];
@@ -256,7 +271,7 @@ pub async fn worktree_patch(
             "diff".to_owned(),
             "--no-color".to_owned(),
             "--no-index".to_owned(),
-            FULL_DIFF_CONTEXT.to_owned(),
+            context.to_owned(),
             "--".to_owned(),
             NULL_DEVICE.to_owned(),
             file_path.to_owned(),
@@ -336,9 +351,15 @@ pub async fn selected_worktree_diffs(
         if !selected.contains(entry.path.as_str()) {
             continue;
         }
-        let patch = worktree_patch(path, &entry.path, entry.old_path.as_deref(), cancel)
-            .await
-            .unwrap_or_default();
+        let patch = worktree_patch_with_context(
+            path,
+            &entry.path,
+            entry.old_path.as_deref(),
+            COMPACT_DIFF_CONTEXT,
+            cancel,
+        )
+        .await
+        .unwrap_or_default();
         if patch.trim().is_empty() || patch.contains("Binary files") {
             continue;
         }
@@ -354,10 +375,13 @@ pub async fn selected_worktree_diffs(
 }
 
 pub(super) fn truncate_patch(patch: &str, remaining: usize) -> String {
-    if patch.len() > remaining {
-        let boundary = patch.floor_char_boundary(remaining);
-        format!("{}\n… [truncated]", &patch[..boundary])
-    } else {
-        patch.to_owned()
+    if patch.len() <= remaining {
+        return patch.to_owned();
     }
+    let Some(body_limit) = remaining.checked_sub(TRUNCATED_MARKER.len()) else {
+        let boundary = patch.floor_char_boundary(remaining);
+        return patch[..boundary].to_owned();
+    };
+    let boundary = patch.floor_char_boundary(body_limit);
+    format!("{}{TRUNCATED_MARKER}", &patch[..boundary])
 }

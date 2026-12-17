@@ -96,11 +96,61 @@ fn resolve_repo_path_rejects_symlinked_parent() {
 
 #[test]
 fn truncates_patches_on_char_boundaries() {
-    let patch = "あ".repeat(10);
-    let truncated = truncate_patch(&patch, 4);
+    let patch = "あ".repeat(20);
+    let truncated = truncate_patch(&patch, 24);
     assert!(truncated.ends_with("… [truncated]"));
     assert!(truncated.starts_with('あ'));
     assert!(!truncated.contains('\u{fffd}'));
+    assert!(truncated.len() <= 24);
+
+    let tiny = truncate_patch(&patch, 4);
+    assert_eq!(tiny, "あ");
+}
+
+#[tokio::test]
+async fn selected_worktree_diffs_use_compact_hunks() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let root = directory.path();
+    let git = |args: &[&str]| {
+        let output = std::process::Command::new("git")
+            .args(args)
+            .current_dir(root)
+            .env("GIT_AUTHOR_NAME", "Centola Fixture")
+            .env("GIT_AUTHOR_EMAIL", "fixture@example.com")
+            .env("GIT_COMMITTER_NAME", "Centola Fixture")
+            .env("GIT_COMMITTER_EMAIL", "fixture@example.com")
+            .output()
+            .expect("run git");
+        assert!(
+            output.status.success(),
+            "git {args:?} failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        output
+    };
+    git(&["init", "--initial-branch=main"]);
+    let original = (1..=100)
+        .map(|line| format!("line {line}\n"))
+        .collect::<String>();
+    fs::write(root.join("file.txt"), &original).expect("write");
+    git(&["add", "file.txt"]);
+    git(&["commit", "-m", "base"]);
+    let changed = original.replace("line 50\n", "line fifty\n");
+    fs::write(root.join("file.txt"), changed).expect("write");
+
+    let diff = selected_worktree_diffs(
+        root,
+        &["file.txt".to_owned()],
+        12_000,
+        &CancellationToken::new(),
+    )
+    .await
+    .expect("diff");
+    assert!(diff.contains("-line 50"), "{diff}");
+    assert!(diff.contains("+line fifty"), "{diff}");
+    assert!(diff.contains(" line 47"), "{diff}");
+    assert!(diff.contains(" line 53"), "{diff}");
+    assert!(!diff.contains(" line 1\n"), "{diff}");
 }
 
 #[test]
