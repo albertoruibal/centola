@@ -64,15 +64,8 @@ impl CentolaApp {
         let selected_stash = self.selected_stash().map(|stash| stash.selector);
         let loading = self.state.history_loading;
         ui.spacing_mut().item_spacing.y = 0.0;
-        if loading {
-            ui.horizontal(|ui| {
-                ui.add(egui::Spinner::new().size(12.0));
-                ui.weak("Loading more history…");
-            });
-            ui.add_space(4.0);
-        }
         let mut last_visible_row = 0;
-        let response = egui::ScrollArea::vertical()
+        let scroll_output = egui::ScrollArea::vertical()
             .id_salt(("history", repo_id))
             .auto_shrink([false, false])
             .show_rows(ui, ROW_HEIGHT, total_rows, |ui, rows| {
@@ -86,11 +79,32 @@ impl CentolaApp {
                     rows,
                     &mut self.graph,
                 )
-            })
-            .inner;
+            });
+        let inner_rect = scroll_output.inner_rect;
+        let response = scroll_output.inner;
         self.history_layout = cached;
         self.history_layout_revision = self.state.history_revision;
         let context = ui.ctx().clone();
+        if loading {
+            let palette = theme::active_palette(ui);
+            egui::Area::new(egui::Id::unique(("history-loading", repo_id)))
+                .order(egui::Order::Foreground)
+                .interactable(false)
+                .pivot(egui::Align2::RIGHT_BOTTOM)
+                .fixed_pos(inner_rect.right_bottom() + egui::vec2(-10.0, -10.0))
+                .show(&context, |ui| {
+                    egui::Frame::new()
+                        .fill(palette.overlay)
+                        .corner_radius(8)
+                        .inner_margin(egui::Margin::symmetric(8, 4))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.add(egui::Spinner::new().size(12.0));
+                                ui.weak("Loading more history…");
+                            });
+                        });
+                });
+        }
 
         if let Some(id) = response.selected_commit {
             if let Some(repo) = self.repo_id() {

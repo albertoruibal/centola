@@ -280,6 +280,37 @@ fn history_panel_marks_the_layout_cache_current() {
 }
 
 #[test]
+fn history_loading_indicator_does_not_shift_the_graph() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut workspace = Workspace::default();
+    workspace.open_repo(repo("/tmp/one", 1));
+    workspace.set_active(0);
+    let (mut app, _commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/one", 1));
+    let mut head = commit("aaaaaaa");
+    head.refs = vec!["HEAD -> main".to_owned()];
+    app.state.commits = vec![head];
+    app.state.history_loaded = true;
+    app.state.history_exhausted = true;
+
+    let mut harness = Harness::builder()
+        .with_size([420.0, 300.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.history_panel(ui), app);
+    harness.run();
+
+    let before = harness.get_by_label("main").rect();
+    harness.state_mut().state.history_loading = true;
+    harness.run_steps(2);
+
+    harness.get_by_label("Loading more history…");
+    let after = harness.get_by_label("main").rect();
+    assert_eq!(before, after);
+}
+
+#[test]
 fn conflicted_files_are_not_counted_as_pending_changes() {
     use crate::widgets::commit_graph::GraphNodeKind;
     use egui_kittest::Harness;
