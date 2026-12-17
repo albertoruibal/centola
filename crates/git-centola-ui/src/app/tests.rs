@@ -280,6 +280,48 @@ fn history_panel_marks_the_layout_cache_current() {
 }
 
 #[test]
+fn history_stops_loading_after_the_final_empty_page() {
+    let mut workspace = Workspace::default();
+    workspace.open_repo(repo("/tmp/one", 1));
+    workspace.set_active(0);
+    let (mut app, mut commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/one", 1));
+    app.state.commits = (0..HISTORY_PAGE_SIZE)
+        .map(|index| commit(&format!("{index:07x}")))
+        .collect();
+    app.state.history_loaded = true;
+    app.state.history_exhausted = false;
+
+    app.maybe_load_more_history(HISTORY_PAGE_SIZE, HISTORY_PAGE_SIZE);
+    let envelope = commands.try_recv().expect("requests the next page");
+    assert!(matches!(
+        envelope.command,
+        Command::LogPage { skip, .. } if skip as usize == HISTORY_PAGE_SIZE
+    ));
+    assert!(app.state.history_loading);
+
+    app.event_tx
+        .try_send(Event::CommandCompleted {
+            request_id: envelope.request_id,
+            result: git_centola_types::CommandResult::LogPage {
+                commits: Vec::new(),
+                skip: HISTORY_PAGE_SIZE as u32,
+                done: true,
+            },
+        })
+        .expect("queue final empty page");
+    app.drain_events(0.0, &egui::Context::default());
+
+    assert!(!app.state.history_loading);
+    assert!(app.state.history_exhausted);
+    app.maybe_load_more_history(HISTORY_PAGE_SIZE, HISTORY_PAGE_SIZE);
+    assert!(
+        commands.try_recv().is_err(),
+        "no further page is requested after the final empty page"
+    );
+}
+
+#[test]
 fn history_loading_indicator_does_not_shift_the_graph() {
     use egui_kittest::{Harness, kittest::Queryable};
 

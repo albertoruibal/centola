@@ -88,17 +88,18 @@ impl AppState {
 
     fn merge_first_history_page(&mut self, page: Vec<Commit>, done: bool) {
         let old = std::mem::take(&mut self.commits);
-        let merged = if done || page.is_empty() || old.is_empty() {
-            page
+        let old_exhausted = self.history_exhausted;
+        let (merged, exhausted) = if done || page.is_empty() || old.is_empty() {
+            (page, done)
         } else {
             let last = page.last().expect("non-empty page").id.as_str();
             match old.iter().position(|commit| commit.id == last) {
                 Some(index) => {
                     let mut merged = page;
                     merged.extend(old[index + 1..].iter().cloned());
-                    merged
+                    (merged, old_exhausted)
                 }
-                None => page,
+                None => (page, done),
             }
         };
 
@@ -106,7 +107,7 @@ impl AppState {
             self.history_revision = self.history_revision.wrapping_add(1);
         }
         self.commits = merged;
-        self.history_exhausted = done;
+        self.history_exhausted = exhausted;
         self.history_loaded = true;
         self.history_loading = false;
         self.history_generation = self.history_generation.wrapping_add(1);
@@ -548,6 +549,29 @@ mod tests {
             .map(|commit| commit.id.as_str())
             .collect();
         assert_eq!(ids, ["xxxxxxx", "aaaaaaa", "bbbbbbb", "ccccccc", "ddddddd"]);
+    }
+
+    #[test]
+    fn a_first_page_refresh_keeps_the_exhausted_tail_exhausted() {
+        let mut state = AppState::default();
+        state.apply_event(completed(CommandResult::LogPage {
+            commits: vec![commit("aaaaaaa"), commit("bbbbbbb")],
+            skip: 0,
+            done: true,
+        }));
+        assert!(state.history_exhausted);
+
+        state.apply_event(completed(CommandResult::LogPage {
+            commits: vec![commit("aaaaaaa"), commit("bbbbbbb")],
+            skip: 0,
+            done: false,
+        }));
+
+        assert_eq!(state.commits.len(), 2);
+        assert!(
+            state.history_exhausted,
+            "a refresh that overlaps the loaded tail must not re-open pagination"
+        );
     }
 
     #[test]
