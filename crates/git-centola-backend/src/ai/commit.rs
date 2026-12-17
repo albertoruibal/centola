@@ -55,7 +55,11 @@ pub(super) fn clean_commit_message(raw: &str) -> String {
     unfenced.trim().to_owned()
 }
 
-pub(super) fn build_commit_system_prompt(rule: &CommitRule, include_history: bool) -> String {
+pub(super) fn build_commit_system_prompt(
+    rule: &CommitRule,
+    include_history: bool,
+    include_branch: bool,
+) -> String {
     let mut lines = vec![
         "You write git commit messages.".to_owned(),
         rule.instructions.clone(),
@@ -65,11 +69,44 @@ pub(super) fn build_commit_system_prompt(rule: &CommitRule, include_history: boo
     if include_history {
         lines.push("Match the style of the recent commits shown below.".to_owned());
     }
+    if include_branch {
+        lines.push(
+            "The current branch name is provided as context; use it when relevant, but do not add it to the subject unless the commit rules require it."
+                .to_owned(),
+        );
+    }
     lines.push(
         "Reply with the commit message only — no code fences, no preamble, no explanation."
             .to_owned(),
     );
     lines.join("\n")
+}
+
+pub(super) fn build_commit_user_prompt(
+    diff: &str,
+    history_text: &str,
+    branch: Option<&str>,
+) -> String {
+    let branch_text = branch
+        .map(str::trim)
+        .filter(|branch| !branch.is_empty())
+        .map(|branch| format!("Current branch: {branch}"))
+        .unwrap_or_default();
+    let user = [
+        branch_text,
+        "Changes to commit:".to_owned(),
+        if diff.is_empty() {
+            "(no diff available)".to_owned()
+        } else {
+            diff.to_owned()
+        },
+        history_text.to_owned(),
+    ]
+    .into_iter()
+    .filter(|part| !part.is_empty())
+    .collect::<Vec<_>>()
+    .join("\n");
+    user
 }
 
 /// Generate a commit message from a diff and recent commit subjects.
@@ -79,6 +116,7 @@ pub async fn generate_commit_message(
     rule: &CommitRule,
     diff: &str,
     history: &[String],
+    branch: Option<&str>,
     cancel: &CancellationToken,
 ) -> Result<String, BackendError> {
     let history_text = if rule.include_history && !history.is_empty() {
@@ -94,19 +132,8 @@ pub async fn generate_commit_message(
         String::new()
     };
     let include_history = !history_text.is_empty();
-    let user = [
-        "Changes to commit:".to_owned(),
-        if diff.is_empty() {
-            "(no diff available)".to_owned()
-        } else {
-            diff.to_owned()
-        },
-        history_text,
-    ]
-    .into_iter()
-    .filter(|part| !part.is_empty())
-    .collect::<Vec<_>>()
-    .join("\n");
+    let include_branch = branch.is_some_and(|branch| !branch.trim().is_empty());
+    let user = build_commit_user_prompt(diff, &history_text, branch);
 
     let max_tokens = if provider.max_tokens > 0 {
         Some(provider.max_tokens.min(512))
@@ -116,7 +143,7 @@ pub async fn generate_commit_message(
     let reply = chat_completion_text(
         provider,
         api_key,
-        &build_commit_system_prompt(rule, include_history),
+        &build_commit_system_prompt(rule, include_history, include_branch),
         &user,
         max_tokens,
         cancel,

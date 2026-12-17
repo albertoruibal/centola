@@ -100,8 +100,15 @@ impl Backend {
                 } else {
                     Vec::new()
                 };
+                let branch = repo::current_branch(&info.path, cancel).await?;
                 let message = crate::ai::generate_commit_message(
-                    &provider, &api_key, &rule, &diff, &history, cancel,
+                    &provider,
+                    &api_key,
+                    &rule,
+                    &diff,
+                    &history,
+                    branch.as_deref(),
+                    cancel,
                 )
                 .await?;
                 Ok(CommandResult::CommitMessage { message })

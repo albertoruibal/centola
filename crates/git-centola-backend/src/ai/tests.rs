@@ -1,3 +1,4 @@
+use super::commit::build_commit_user_prompt;
 use super::completion::*;
 use super::models::*;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -130,11 +131,30 @@ async fn generates_and_cleans_a_commit_message() {
         &CommitRule::default(),
         "diff --git a/a b/a\n+hello",
         &["Initial commit".to_owned()],
+        Some("feature/parser"),
         &CancellationToken::new(),
     )
     .await
     .expect("commit message");
     assert_eq!(message, "Add parser tests");
+}
+
+#[test]
+fn commit_user_prompt_includes_branch_only_when_available() {
+    let with_branch = build_commit_user_prompt(
+        "diff",
+        "Recent commits (newest first):\n- init",
+        Some("feature/parser"),
+    );
+    assert!(with_branch.starts_with("Current branch: feature/parser\nChanges to commit:\ndiff"));
+    assert!(with_branch.ends_with("Recent commits (newest first):\n- init"));
+
+    let without_branch = build_commit_user_prompt("diff", "", None);
+    assert!(!without_branch.contains("Current branch:"));
+    assert_eq!(without_branch, "Changes to commit:\ndiff");
+
+    let blank_branch = build_commit_user_prompt("diff", "", Some("   "));
+    assert_eq!(blank_branch, "Changes to commit:\ndiff");
 }
 
 #[tokio::test]
