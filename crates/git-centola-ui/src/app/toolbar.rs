@@ -2,7 +2,6 @@ use super::*;
 
 impl CentolaApp {
     pub(in crate::app) fn toolbar(&mut self, ui: &mut egui::Ui) {
-        let mut refresh = false;
         let mut push = false;
         let mut pull = false;
         let has_repo = self.repo_id().is_some();
@@ -94,12 +93,6 @@ impl CentolaApp {
                 if controls::toolbar_button(ui, Icon::Pull, "Pull", "Pull", has_repo).clicked() {
                     pull = true;
                 }
-                if controls::toolbar_button(ui, Icon::Refresh, "Refresh", "Refresh (F5)", has_repo)
-                    .clicked()
-                {
-                    refresh = true;
-                }
-
                 egui::Frame::new()
                     .fill(palette.elevated)
                     .corner_radius(egui::CornerRadius::same(7))
@@ -195,7 +188,7 @@ impl CentolaApp {
             }
         }
 
-        if refresh || refresh_key {
+        if refresh_key {
             self.fetch_and_refresh();
         }
         if push && let Some(repo) = self.repo_id() {
