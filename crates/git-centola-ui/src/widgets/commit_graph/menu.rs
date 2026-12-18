@@ -231,8 +231,4 @@ pub(super) fn menu_branch(
         });
         ui.close();
     }
-    if !remote && ui.button("Force delete branch").clicked() {
-        *action = Some(GraphAction::ForceDeleteBranch(name.to_owned()));
-        ui.close();
-    }
 }

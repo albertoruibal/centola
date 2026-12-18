@@ -386,23 +386,6 @@ impl CentolaApp {
                     },
                 );
             }
-            GraphAction::ForceDeleteBranch(name) => {
-                self.dialogs.confirm.ask(
-                    "Force delete branch?",
-                    format!("Force-delete branch {name}?"),
-                    "Force delete",
-                    true,
-                    Some(
-                        "Unmerged commits on this branch will be removed from the branch. They remain in the reflog until they expire."
-                            .to_owned(),
-                    ),
-                    ConfirmIntent::DeleteBranch {
-                        name,
-                        force: true,
-                        remote: false,
-                    },
-                );
-            }
             GraphAction::RenameBranch { name, remote } => {
                 if remote {
                     let (remote_name, branch) = name

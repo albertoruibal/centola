@@ -130,14 +130,6 @@ impl CentolaApp {
             });
             ui.close();
         }
-        if !remote && ui.button("Force delete branch").clicked() {
-            actions.push(UiAction::DeleteBranch {
-                name: name.to_owned(),
-                force: true,
-                remote: false,
-            });
-            ui.close();
-        }
     }
 
     pub(in crate::app) fn submodule_menu(
