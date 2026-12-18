@@ -161,15 +161,6 @@ impl CentolaApp {
                         .rev()
                         .find(|index| selectable(&layout.rows[*index])),
                 }
-            } else if ui
-                .input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Home))
-            {
-                (0..layout.rows.len()).find(|index| selectable(&layout.rows[*index]))
-            } else if ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::End))
-            {
-                (0..layout.rows.len())
-                    .rev()
-                    .find(|index| selectable(&layout.rows[*index]))
             } else {
                 None
             };

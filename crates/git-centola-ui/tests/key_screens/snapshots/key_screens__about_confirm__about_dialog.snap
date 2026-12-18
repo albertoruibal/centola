@@ -690,31 +690,6 @@ expression: tree
                               ],
                               "role": "Label",
                               "value": "Select previous / next commit"
-                            },
-                            {
-                              "children": [
-                                {
-                                  "children": [
-                                    {
-                                      "role": "TextRun",
-                                      "value": "Home / End"
-                                    }
-                                  ],
-                                  "role": "Label",
-                                  "value": "Home / End"
-                                }
-                              ],
-                              "role": "GenericContainer"
-                            },
-                            {
-                              "children": [
-                                {
-                                  "role": "TextRun",
-                                  "value": "Jump to newest / oldest commit"
-                                }
-                              ],
-                              "role": "Label",
-                              "value": "Jump to newest / oldest commit"
                             }
                           ],
                           "role": "GenericContainer"
