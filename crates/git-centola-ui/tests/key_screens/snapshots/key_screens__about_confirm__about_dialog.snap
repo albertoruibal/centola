@@ -622,11 +622,11 @@ expression: tree
                                   "children": [
                                     {
                                       "role": "TextRun",
-                                      "value": "Ctrl+K"
+                                      "value": "Ctrl+F"
                                     }
                                   ],
                                   "role": "Label",
-                                  "value": "Ctrl+K"
+                                  "value": "Ctrl+F"
                                 }
                               ],
                               "role": "GenericContainer"
@@ -640,6 +640,31 @@ expression: tree
                               ],
                               "role": "Label",
                               "value": "Focus commit search"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Ctrl+K"
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Ctrl+K"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "role": "TextRun",
+                                  "value": "Open commit dialog"
+                                }
+                              ],
+                              "role": "Label",
+                              "value": "Open commit dialog"
                             },
                             {
                               "children": [

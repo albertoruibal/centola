@@ -19,7 +19,9 @@ impl CentolaApp {
             });
 
         let focus_search =
-            ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::K));
+            ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::F));
+        let open_commit_key = has_repo
+            && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::K));
         let refresh_key = has_repo
             && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::F5));
         let viewport = ui.ctx().input(|input| input.viewport().clone());
@@ -61,11 +63,14 @@ impl CentolaApp {
                     ui.add_space(6.0);
                 }
 
-                if icons::button(ui, Icon::Settings, "Settings", true).clicked() {
+                if controls::toolbar_button(ui, Icon::Settings, "Settings", "Settings", true)
+                    .clicked()
+                {
                     self.open_settings();
                 }
                 ui.add_space(4.0);
-                if has_repo && controls::primary_button(ui, "Commit").clicked() {
+                if (has_repo && controls::primary_button(ui, "Commit").clicked()) || open_commit_key
+                {
                     self.open_commit();
                 }
                 ui.add_space(4.0);
@@ -110,9 +115,9 @@ impl CentolaApp {
                                 self.state.search.clear();
                             }
                             let shortcut = if cfg!(target_os = "macos") {
-                                "Search commits  ⌘K"
+                                "Search commits  ⌘F"
                             } else {
-                                "Search commits  Ctrl K"
+                                "Search commits  Ctrl F"
                             };
                             let search = ui.add(
                                 egui::TextEdit::singleline(&mut self.state.search)

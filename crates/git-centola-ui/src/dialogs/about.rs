@@ -379,7 +379,8 @@ fn shortcuts(ui: &mut egui::Ui, palette: &Palette) {
         "Ctrl"
     };
     let left = [
-        (format!("{modifier}+K"), "Focus commit search"),
+        (format!("{modifier}+F"), "Focus commit search"),
+        (format!("{modifier}+K"), "Open commit dialog"),
         ("↑ / ↓".to_owned(), "Select previous / next commit"),
         ("Home / End".to_owned(), "Jump to newest / oldest commit"),
     ];
