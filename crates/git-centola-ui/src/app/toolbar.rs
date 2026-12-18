@@ -20,6 +20,8 @@ impl CentolaApp {
 
         let focus_search =
             ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::K));
+        let refresh_key = has_repo
+            && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::F5));
         let viewport = ui.ctx().input(|input| input.viewport().clone());
         let maximized = viewport.maximized.unwrap_or(false);
         let fullscreen = viewport.fullscreen.unwrap_or(false);
@@ -84,7 +86,7 @@ impl CentolaApp {
                 if controls::toolbar_button(ui, Icon::Pull, "Pull", "Pull", has_repo).clicked() {
                     pull = true;
                 }
-                if controls::toolbar_button(ui, Icon::Refresh, "Refresh", "Refresh", has_repo)
+                if controls::toolbar_button(ui, Icon::Refresh, "Refresh", "Refresh (F5)", has_repo)
                     .clicked()
                 {
                     refresh = true;
@@ -185,7 +187,7 @@ impl CentolaApp {
             }
         }
 
-        if refresh {
+        if refresh || refresh_key {
             self.fetch_and_refresh();
         }
         if push && let Some(repo) = self.repo_id() {

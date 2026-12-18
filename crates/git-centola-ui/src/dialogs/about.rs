@@ -113,6 +113,31 @@ impl AboutDialog {
                 });
             });
             ui.add_space(6.0);
+            ui.strong("Keyboard shortcuts");
+            ui.add_space(2.0);
+            let modifier = if cfg!(target_os = "macos") {
+                "⌘"
+            } else {
+                "Ctrl"
+            };
+            egui::Grid::new("about-shortcuts")
+                .num_columns(2)
+                .spacing([16.0, 3.0])
+                .show(ui, |ui| {
+                    for (keys, description) in [
+                        (format!("{modifier}+K"), "Focus commit search"),
+                        ("↑ / ↓".to_owned(), "Select previous / next commit"),
+                        ("Home / End".to_owned(), "Jump to newest / oldest commit"),
+                        ("N / P".to_owned(), "Next / previous diff change"),
+                        ("F5".to_owned(), "Refresh repository"),
+                        ("Esc".to_owned(), "Clear search or close dialog"),
+                    ] {
+                        ui.monospace(keys);
+                        ui.label(description);
+                        ui.end_row();
+                    }
+                });
+            ui.add_space(6.0);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.button("Close").clicked() {
                     close = true;

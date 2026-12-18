@@ -312,6 +312,146 @@ expression: tree
                 {
                   "children": [
                     {
+                      "role": "TextRun",
+                      "value": "Keyboard shortcuts"
+                    }
+                  ],
+                  "role": "Label",
+                  "value": "Keyboard shortcuts"
+                },
+                {
+                  "children": [
+                    {
+                      "children": [
+                        {
+                          "children": [
+                            {
+                              "role": "TextRun",
+                              "value": "Ctrl+K"
+                            }
+                          ],
+                          "role": "Label",
+                          "value": "Ctrl+K"
+                        },
+                        {
+                          "children": [
+                            {
+                              "role": "TextRun",
+                              "value": "Focus commit search"
+                            }
+                          ],
+                          "role": "Label",
+                          "value": "Focus commit search"
+                        },
+                        {
+                          "children": [
+                            {
+                              "role": "TextRun",
+                              "value": "↑ / ↓"
+                            }
+                          ],
+                          "role": "Label",
+                          "value": "↑ / ↓"
+                        },
+                        {
+                          "children": [
+                            {
+                              "role": "TextRun",
+                              "value": "Select previous / next commit"
+                            }
+                          ],
+                          "role": "Label",
+                          "value": "Select previous / next commit"
+                        },
+                        {
+                          "children": [
+                            {
+                              "role": "TextRun",
+                              "value": "Home / End"
+                            }
+                          ],
+                          "role": "Label",
+                          "value": "Home / End"
+                        },
+                        {
+                          "children": [
+                            {
+                              "role": "TextRun",
+                              "value": "Jump to newest / oldest commit"
+                            }
+                          ],
+                          "role": "Label",
+                          "value": "Jump to newest / oldest commit"
+                        },
+                        {
+                          "children": [
+                            {
+                              "role": "TextRun",
+                              "value": "N / P"
+                            }
+                          ],
+                          "role": "Label",
+                          "value": "N / P"
+                        },
+                        {
+                          "children": [
+                            {
+                              "role": "TextRun",
+                              "value": "Next / previous diff change"
+                            }
+                          ],
+                          "role": "Label",
+                          "value": "Next / previous diff change"
+                        },
+                        {
+                          "children": [
+                            {
+                              "role": "TextRun",
+                              "value": "F5"
+                            }
+                          ],
+                          "role": "Label",
+                          "value": "F5"
+                        },
+                        {
+                          "children": [
+                            {
+                              "role": "TextRun",
+                              "value": "Refresh repository"
+                            }
+                          ],
+                          "role": "Label",
+                          "value": "Refresh repository"
+                        },
+                        {
+                          "children": [
+                            {
+                              "role": "TextRun",
+                              "value": "Esc"
+                            }
+                          ],
+                          "role": "Label",
+                          "value": "Esc"
+                        },
+                        {
+                          "children": [
+                            {
+                              "role": "TextRun",
+                              "value": "Clear search or close dialog"
+                            }
+                          ],
+                          "role": "Label",
+                          "value": "Clear search or close dialog"
+                        }
+                      ],
+                      "role": "GenericContainer"
+                    }
+                  ],
+                  "role": "GenericContainer"
+                },
+                {
+                  "children": [
+                    {
                       "label": "Close",
                       "role": "Button"
                     }
