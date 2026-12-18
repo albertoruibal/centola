@@ -240,27 +240,60 @@ impl CentolaApp {
                     });
                 }
 
-                ui.horizontal(|ui| {
-                    let (avatar, _) =
-                        ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::hover());
-                    let center = avatar.center();
-                    let color = icons::avatar_color(&details.commit.author_name);
-                    ui.painter()
-                        .circle_filled(center, 9.0, color.gamma_multiply(0.85));
-                    ui.painter().text(
-                        center,
-                        egui::Align2::CENTER_CENTER,
-                        icons::initials(&details.commit.author_name),
-                        egui::FontId::proportional(9.0),
-                        egui::Color32::from_rgb(16, 18, 22),
-                    );
-                    ui.label(&details.commit.author_name);
-                    ui.weak(format!("<{}>", details.commit.author_email));
-                    ui.weak("·");
-                    let relative =
-                        dates::relative_authored_at(&details.commit.authored_at, dates::now_unix());
-                    ui.weak(relative).on_hover_text(&details.commit.authored_at);
-                });
+                egui::Sides::new().shrink_left().truncate().show(
+                    ui,
+                    |ui| {
+                        ui.horizontal(|ui| {
+                            let (avatar, _) = ui
+                                .allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::hover());
+                            let center = avatar.center();
+                            let color = icons::avatar_color(&details.commit.author_name);
+                            ui.painter()
+                                .circle_filled(center, 9.0, color.gamma_multiply(0.85));
+                            ui.painter().text(
+                                center,
+                                egui::Align2::CENTER_CENTER,
+                                icons::initials(&details.commit.author_name),
+                                egui::FontId::proportional(9.0),
+                                egui::Color32::from_rgb(16, 18, 22),
+                            );
+                            ui.add(
+                                egui::Label::new(&details.commit.author_name)
+                                    .truncate()
+                                    .sense(egui::Sense::hover()),
+                            )
+                            .on_hover_text(format!(
+                                "{} <{}>",
+                                details.commit.author_name, details.commit.author_email
+                            ));
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(format!(
+                                        "<{}>",
+                                        details.commit.author_email
+                                    ))
+                                    .color(theme::active_palette(ui).text_muted),
+                                )
+                                .truncate(),
+                            );
+                        });
+                    },
+                    |ui| {
+                        let relative = dates::relative_authored_at(
+                            &details.commit.authored_at,
+                            dates::now_unix(),
+                        );
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(relative)
+                                    .color(theme::active_palette(ui).text_muted),
+                            )
+                            .truncate(),
+                        )
+                        .on_hover_text(&details.commit.authored_at);
+                    },
+                );
+                ui.add_space(2.0);
 
                 ui.horizontal(|ui| {
                     let hash = ui
@@ -366,20 +399,33 @@ impl CentolaApp {
                         palette.danger,
                     );
                     let width = ui.available_width();
-                    if ui
+                    let response = ui
                         .add(
                             egui::Button::selectable(selected, job)
                                 .truncate()
                                 .min_size(egui::vec2(width, 26.0)),
                         )
-                        .on_hover_text("Open the file diff")
-                        .clicked()
-                    {
+                        .on_hover_text("Open the file diff");
+                    if response.clicked() {
                         actions.push(UiAction::LoadDiff {
                             id: details.commit.id.clone(),
                             path: file.path.clone(),
                         });
                     }
+                    theme::context_menu(&response, |ui| {
+                        theme::menu_title(ui, format!("File {}", file.path));
+                        if ui.button("Open diff").clicked() {
+                            actions.push(UiAction::LoadDiff {
+                                id: details.commit.id.clone(),
+                                path: file.path.clone(),
+                            });
+                            ui.close();
+                        }
+                        if ui.button("Copy path").clicked() {
+                            ui.ctx().copy_text(file.path.clone());
+                            ui.close();
+                        }
+                    });
                 }
             }
         }
