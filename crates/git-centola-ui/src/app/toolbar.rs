@@ -69,7 +69,10 @@ impl CentolaApp {
                     self.open_settings();
                 }
                 ui.add_space(4.0);
-                if (has_repo && controls::primary_button(ui, "Commit").clicked()) || open_commit_key
+                if (has_repo
+                    && controls::primary_icon_button(ui, Icon::Commit, "Commit", "Commit", true)
+                        .clicked())
+                    || open_commit_key
                 {
                     self.open_commit();
                 }

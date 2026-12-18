@@ -30,6 +30,17 @@ fn filled_button(
     )
 }
 
+/// A primary action button with a leading icon.
+pub fn primary_icon_button(
+    ui: &mut egui::Ui,
+    icon: Icon,
+    label: &str,
+    tooltip: &str,
+    enabled: bool,
+) -> Response {
+    icon_button(ui, icon, label, tooltip, enabled, true)
+}
+
 /// A secondary dialog button with a leading icon.
 pub fn secondary_icon_button(
     ui: &mut egui::Ui,
@@ -38,12 +49,43 @@ pub fn secondary_icon_button(
     tooltip: &str,
     enabled: bool,
 ) -> Response {
+    icon_button(ui, icon, label, tooltip, enabled, false)
+}
+
+fn icon_button(
+    ui: &mut egui::Ui,
+    icon: Icon,
+    label: &str,
+    tooltip: &str,
+    enabled: bool,
+    primary: bool,
+) -> Response {
     let palette = active_palette(ui);
     let font = control_font();
-    let text_color = if enabled {
+    let text_color = if primary {
+        if enabled {
+            palette.on_accent()
+        } else {
+            palette.text_faint
+        }
+    } else if enabled {
         palette.text
     } else {
         palette.text_faint
+    };
+    let fill = if primary && enabled {
+        palette.accent
+    } else {
+        palette.control()
+    };
+    let hover_fill = if primary && enabled {
+        palette
+            .accent
+            .lerp_to_gamma(palette.on_accent(), if palette.dark { 0.14 } else { 0.10 })
+    } else if primary {
+        fill
+    } else {
+        palette.control_hover()
     };
     let galley = ui
         .painter()
@@ -59,11 +101,7 @@ pub fn secondary_icon_button(
     };
     let (rect, response) = ui.allocate_exact_size(size, sense);
     let hovered = enabled && (response.hovered() || response.has_focus());
-    let fill = if hovered {
-        palette.control_hover()
-    } else {
-        palette.control()
-    };
+    let fill = if hovered { hover_fill } else { fill };
     ui.painter().rect_filled(rect, CornerRadius::same(6), fill);
     let icon_rect = Rect::from_center_size(
         pos2(rect.left() + padding + icon_size / 2.0, rect.center().y),
@@ -81,7 +119,6 @@ pub fn secondary_icon_button(
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
     response.on_hover_text(tooltip)
 }
-
 pub fn danger_button(ui: &mut egui::Ui, text: impl Into<String>) -> Response {
     let palette = active_palette(ui);
     filled_button(ui, text, palette.on_danger(), palette.danger)
