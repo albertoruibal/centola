@@ -276,41 +276,81 @@ impl CentolaApp {
                     });
                 });
             }
+            ui.add_space(8.0);
             if details.files.is_empty() {
-                ui.label("No changed files.");
-            }
-            let counts: Vec<ChangeCounts> = details
-                .files
-                .iter()
-                .map(|file| ChangeCounts {
-                    additions: file.additions,
-                    deletions: file.deletions,
-                    binary: file.binary,
-                })
-                .collect();
-            let widths = change_count_widths(&counts);
-            let font = egui::FontId::new(
-                egui::TextStyle::Body.resolve(ui.style()).size,
-                egui::FontFamily::Monospace,
-            );
-            let palette = theme::active_palette(ui);
-            for (file, counts) in details.files.iter().zip(counts.iter().copied()) {
-                let selected = diff_path.as_deref() == Some(file.path.as_str());
-                let base = ui.visuals().text_color();
-                let job = change_count_job_fitted(
-                    ui,
-                    &file.path,
-                    "",
-                    counts,
-                    widths,
-                    &font,
-                    base,
-                    palette.success,
-                    palette.danger,
-                );
+                ui.weak("No changed files.");
+            } else {
+                let palette = theme::active_palette(ui);
+                let total_additions: u32 = details
+                    .files
+                    .iter()
+                    .filter(|file| !file.binary)
+                    .map(|file| file.additions)
+                    .sum();
+                let total_deletions: u32 = details
+                    .files
+                    .iter()
+                    .filter(|file| !file.binary)
+                    .map(|file| file.deletions)
+                    .sum();
                 ui.horizontal(|ui| {
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(format!("Files changed ({})", details.files.len()))
+                                .strong(),
+                        )
+                        .selectable(false),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(
+                            egui::RichText::new(format!("-{total_deletions}"))
+                                .monospace()
+                                .color(palette.danger),
+                        );
+                        ui.label(
+                            egui::RichText::new(format!("+{total_additions}"))
+                                .monospace()
+                                .color(palette.success),
+                        );
+                    });
+                });
+                ui.separator();
+                let counts: Vec<ChangeCounts> = details
+                    .files
+                    .iter()
+                    .map(|file| ChangeCounts {
+                        additions: file.additions,
+                        deletions: file.deletions,
+                        binary: file.binary,
+                    })
+                    .collect();
+                let widths = change_count_widths(&counts);
+                let font = egui::FontId::new(
+                    egui::TextStyle::Body.resolve(ui.style()).size,
+                    egui::FontFamily::Monospace,
+                );
+                for (file, counts) in details.files.iter().zip(counts.iter().copied()) {
+                    let selected = diff_path.as_deref() == Some(file.path.as_str());
+                    let base = ui.visuals().text_color();
+                    let job = change_count_job_fitted(
+                        ui,
+                        &file.path,
+                        "",
+                        counts,
+                        widths,
+                        &font,
+                        base,
+                        palette.success,
+                        palette.danger,
+                    );
+                    let width = ui.available_width();
                     if ui
-                        .add(egui::Button::selectable(selected, job).truncate())
+                        .add(
+                            egui::Button::selectable(selected, job)
+                                .truncate()
+                                .min_size(egui::vec2(width, 26.0)),
+                        )
+                        .on_hover_text("Open the file diff")
                         .clicked()
                     {
                         actions.push(UiAction::LoadDiff {
@@ -318,7 +358,7 @@ impl CentolaApp {
                             path: file.path.clone(),
                         });
                     }
-                });
+                }
             }
         }
 
