@@ -15,14 +15,24 @@ impl CentolaApp {
         ui.horizontal(|ui| {
             if let Some(status) = &self.state.status {
                 let branch = status.branch.as_deref().unwrap_or("detached");
-                controls::chip_sized(ui, branch, palette.text_muted, theme::STATUS_FONT_SIZE);
+                let branch_chip = controls::chip_button_sized(
+                    ui,
+                    branch,
+                    palette.text_muted,
+                    theme::STATUS_FONT_SIZE,
+                )
+                .on_hover_text(format!("Branch {branch} · Click to copy"));
+                if branch_chip.clicked() {
+                    ui.ctx().copy_text(branch.to_owned());
+                }
                 if status.behind > 0 {
                     controls::chip_sized(
                         ui,
                         &format!("↓{}", status.behind),
                         palette.warning,
                         theme::STATUS_FONT_SIZE,
-                    );
+                    )
+                    .on_hover_text(format!("{} commits behind upstream", status.behind));
                 }
                 if status.ahead > 0 {
                     controls::chip_sized(
@@ -30,7 +40,8 @@ impl CentolaApp {
                         &format!("↑{}", status.ahead),
                         palette.success,
                         theme::STATUS_FONT_SIZE,
-                    );
+                    )
+                    .on_hover_text(format!("{} commits ahead of upstream", status.ahead));
                 }
             }
             if let Some(action) = in_flight {
@@ -81,19 +92,54 @@ impl CentolaApp {
                 }
             }
             if let Some(status) = &self.state.status {
-                let (label, color) = if status.clean {
-                    ("clean".to_owned(), palette.success)
+                let (label, color, tooltip) = if status.clean {
+                    (
+                        "clean".to_owned(),
+                        palette.success,
+                        "Working tree clean".to_owned(),
+                    )
                 } else {
-                    (format!("{} changed", status.files.len()), palette.warning)
+                    (
+                        format!("{} changed", status.files.len()),
+                        palette.warning,
+                        format!(
+                            "{} uncommitted {}",
+                            status.files.len(),
+                            if status.files.len() == 1 {
+                                "change"
+                            } else {
+                                "changes"
+                            }
+                        ),
+                    )
                 };
-                controls::chip_sized(ui, &label, color, theme::STATUS_FONT_SIZE);
+                controls::chip_sized(ui, &label, color, theme::STATUS_FONT_SIZE)
+                    .on_hover_text(tooltip);
             }
             if let Some(notice) = &self.state.notice {
-                ui.label(small(notice.clone(), palette.text_muted));
+                ui.add(egui::Label::new(small(notice.clone(), palette.text_muted)).truncate());
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if let Some(repo) = &self.state.repo {
-                    ui.label(small(repo.path.display().to_string(), palette.text_muted));
+                    let full = repo.path.display().to_string();
+                    let font =
+                        egui::FontId::new(theme::STATUS_FONT_SIZE, theme::monospace_family());
+                    let char_width = ui
+                        .ctx()
+                        .fonts_mut(|fonts| fonts.glyph_width(&font, '0'))
+                        .max(1.0);
+                    let cols = ((ui.available_width() / char_width).floor() as usize).max(8);
+                    let shown = ellipsize_left(&full, cols);
+                    let path = ui
+                        .add(
+                            egui::Label::new(small(shown, palette.text_muted))
+                                .truncate()
+                                .sense(egui::Sense::click()),
+                        )
+                        .on_hover_text(format!("{full}\nClick to copy path"));
+                    if path.clicked() {
+                        ui.ctx().copy_text(full);
+                    }
                 }
             });
         });

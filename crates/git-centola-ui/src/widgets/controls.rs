@@ -92,18 +92,42 @@ pub fn chip(ui: &mut egui::Ui, text: &str, color: Color32) -> Response {
 }
 
 pub fn chip_sized(ui: &mut egui::Ui, text: &str, color: Color32, font_size: f32) -> Response {
+    chip_impl(ui, text, color, font_size, Sense::hover())
+}
+
+/// A chip that responds to clicks, with hover highlighting.
+pub fn chip_button_sized(
+    ui: &mut egui::Ui,
+    text: &str,
+    color: Color32,
+    font_size: f32,
+) -> Response {
+    chip_impl(ui, text, color, font_size, Sense::click())
+}
+
+fn chip_impl(
+    ui: &mut egui::Ui,
+    text: &str,
+    color: Color32,
+    font_size: f32,
+    sense: Sense,
+) -> Response {
     let font = FontId::new(font_size, medium_family());
     let galley = ui.painter().layout_no_wrap(text.to_owned(), font, color);
     let height = (font_size + 9.0).max(20.0);
     let size = vec2(galley.size().x + 14.0, height);
-    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(size, sense);
+    let fill = if sense.senses_click() && (response.hovered() || response.has_focus()) {
+        color.gamma_multiply(0.24)
+    } else {
+        color.gamma_multiply(0.14)
+    };
     let painter = ui.painter();
-    painter.rect_filled(
-        rect,
-        CornerRadius::same((height / 2.0) as u8),
-        color.gamma_multiply(0.14),
-    );
+    painter.rect_filled(rect, CornerRadius::same((height / 2.0) as u8), fill);
     painter.galley(rect.center() - galley.size() / 2.0, galley, color);
+    if sense.senses_click() {
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, text));
+    }
     response
 }
 
