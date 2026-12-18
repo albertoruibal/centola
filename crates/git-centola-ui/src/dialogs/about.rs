@@ -1,6 +1,16 @@
 use eframe::egui;
 
-use super::header_title;
+use crate::icons::{self, Icon};
+use crate::theme::{Palette, active_palette, medium_family, monospace_family, semibold_family};
+use crate::widgets::controls;
+
+const CODER_COLOR: egui::Color32 = egui::Color32::from_rgb(76, 195, 138);
+const REVIEWER_COLOR: egui::Color32 = egui::Color32::from_rgb(74, 144, 255);
+const GITHUB_URL: &str = "https://github.com/albertoruibal/centola";
+const EGUI_URL: &str = "https://github.com/emilk/egui";
+const ALACRITTY_URL: &str = "https://github.com/alacritty/alacritty";
+const INTER_URL: &str = "https://github.com/rsms/inter";
+const JETBRAINS_MONO_URL: &str = "https://github.com/JetBrains/JetBrainsMono";
 
 #[derive(Debug, Default)]
 pub struct AboutDialog {
@@ -18,135 +28,433 @@ impl AboutDialog {
         }
         let mut close = false;
         let response = super::show_modal(ctx, egui::Id::unique("about-dialog"), |ui| {
-            ui.set_width(580.0);
+            ui.set_width(700.0);
+            ui.spacing_mut().item_spacing = egui::vec2(10.0, 6.0);
+            let palette = *active_palette(ui);
+
+            hero(ui, &palette);
             if super::close_button(ui) {
                 close = true;
             }
-            let logo_size = 64.0;
-            let logo_center = egui::pos2(
-                ui.max_rect().center().x,
-                ui.cursor().top() + logo_size / 2.0,
-            );
-            crate::icons::paint_logo(
-                ui.painter(),
-                egui::Rect::from_center_size(logo_center, egui::vec2(logo_size, logo_size)),
-            );
-            ui.add_space(logo_size);
-            header_title(
+
+            ui.add_space(10.0);
+            section_heading(ui, &palette, "Features", "");
+            ui.add_space(2.0);
+            features(ui, &palette);
+
+            ui.add_space(14.0);
+            section_heading(
                 ui,
-                "About Centola",
-                "A native local git GUI with AI agents.",
+                &palette,
+                "Agents",
+                "Both agents are optimized for small local models and run entirely on your machine",
             );
-            ui.add_space(6.0);
-            ui.label(format!(
-                "Version {} · Build date {}",
-                env!("CARGO_PKG_VERSION"),
-                env!("CENTOLA_BUILD_DATE")
-            ));
-            ui.add_space(4.0);
-            ui.strong("Features");
-            for item in [
-                "Browse the interactive commit graph: commit, rebase, cherry-pick, revert, reset",
-                "Run branch, tag, and stash actions from the graph and detail pane",
-                "View unified / split diffs and search commits",
-                "Resolve file-level conflicts (current / incoming, line by line)",
-                "Inspect, update, sync, and deinit submodules",
-                "Open multiple repositories, each in its own tab",
-                "Generate commit messages with AI",
-                "Fix merge conflicts with AI",
-            ] {
-                ui.label(format!("• {item}"));
-            }
-            ui.add_space(4.0);
-
-            ui.strong("Agents");
             ui.add_space(2.0);
-            ui.weak("Both agents are optimized for small local models and run entirely on your machine.");
-            ui.add_space(4.0);
+            agents(ui, &palette);
 
-            let agent_logo_size = logo_size;
-            let column_width = 240.0;
-
-            ui.horizontal_top(|ui| {
-                ui.vertical(|ui| {
-                    ui.set_width(column_width);
-                    ui.vertical_centered(|ui| {
-                        let (coder_rect, _) = ui.allocate_exact_size(
-                            egui::Vec2::splat(agent_logo_size),
-                            egui::Sense::hover(),
-                        );
-                        crate::icons::paint_coder_logo(ui.painter(), coder_rect);
-                        ui.add_space(2.0);
-                        ui.strong("Coder (alpha)");
-                    });
-                    ui.add_space(2.0);
-                    for item in [
-                        "Write code in a scratch worktree",
-                        "Execute commands in a Docker container",
-                        "Work in Plan or Build task modes",
-                        "Track todos per job",
-                    ] {
-                        ui.label(format!("• {item}"));
-                    }
-                });
-                ui.add_space(16.0);
-                ui.vertical(|ui| {
-                    ui.set_width(column_width);
-                    ui.vertical_centered(|ui| {
-                        let (reviewer_rect, _) = ui.allocate_exact_size(
-                            egui::Vec2::splat(agent_logo_size),
-                            egui::Sense::hover(),
-                        );
-                        crate::icons::paint_reviewer_logo(ui.painter(), reviewer_rect);
-                        ui.add_space(2.0);
-                        ui.strong("Reviewer (beta)");
-                    });
-                    ui.add_space(2.0);
-                    for item in [
-                        "Review GitLab MRs and GitHub PRs",
-                        "Review commits and branch diffs",
-                        "Browse diffs and comments panels",
-                        "Post inline and file-level comments",
-                    ] {
-                        ui.label(format!("• {item}"));
-                    }
-                });
-            });
-            ui.add_space(6.0);
-            ui.strong("Keyboard shortcuts");
+            ui.add_space(14.0);
+            section_heading(ui, &palette, "Keyboard shortcuts", "");
             ui.add_space(2.0);
-            let modifier = if cfg!(target_os = "macos") {
-                "⌘"
-            } else {
-                "Ctrl"
-            };
-            egui::Grid::new("about-shortcuts")
-                .num_columns(2)
-                .spacing([16.0, 3.0])
-                .show(ui, |ui| {
-                    for (keys, description) in [
-                        (format!("{modifier}+K"), "Focus commit search"),
-                        ("↑ / ↓".to_owned(), "Select previous / next commit"),
-                        ("Home / End".to_owned(), "Jump to newest / oldest commit"),
-                        ("N / P".to_owned(), "Next / previous diff change"),
-                        ("F5".to_owned(), "Refresh repository"),
-                        ("Esc".to_owned(), "Clear search or close dialog"),
-                    ] {
-                        ui.monospace(keys);
-                        ui.label(description);
-                        ui.end_row();
-                    }
-                });
-            ui.add_space(6.0);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("Close").clicked() {
-                    close = true;
-                }
-            });
+            shortcuts(ui, &palette);
+
+            ui.add_space(8.0);
+            ui.separator();
+            ui.add_space(2.0);
+            footer(ui, &palette, &mut close);
         });
         if close || response.should_close() {
             self.open = false;
         }
         Vec::new()
     }
+}
+
+fn hero(ui: &mut egui::Ui, palette: &Palette) {
+    let width = ui.available_width();
+    let height = 120.0;
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, 16.0, palette.panel);
+    painter.rect_stroke(
+        rect,
+        16.0,
+        egui::Stroke::new(1.0, palette.border),
+        egui::StrokeKind::Inside,
+    );
+
+    let content_rect = egui::Rect::from_min_max(
+        egui::pos2(rect.left() + 24.0, rect.top() + 18.0),
+        egui::pos2(rect.right() - 52.0, rect.bottom() - 18.0),
+    );
+    let mut content = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(content_rect)
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    content.spacing_mut().item_spacing = egui::vec2(18.0, 4.0);
+
+    let (tile, _) = content.allocate_exact_size(egui::vec2(80.0, 80.0), egui::Sense::hover());
+    let tile_painter = content.painter();
+    tile_painter.rect_filled(tile, 20.0, palette.overlay);
+    tile_painter.rect_stroke(
+        tile,
+        20.0,
+        egui::Stroke::new(1.0, palette.border_strong),
+        egui::StrokeKind::Inside,
+    );
+    icons::paint_logo(tile_painter, tile.shrink(14.0));
+
+    content.vertical(|ui| {
+        ui.spacing_mut().item_spacing = egui::vec2(8.0, 4.0);
+        ui.label(
+            egui::RichText::new("Centola")
+                .font(egui::FontId::new(28.0, semibold_family()))
+                .color(palette.text),
+        );
+        ui.label(
+            egui::RichText::new("A native local git GUI with AI agents")
+                .size(13.0)
+                .color(palette.text_muted),
+        );
+        ui.add_space(3.0);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            ui.label(
+                egui::RichText::new(format!("Version {}", env!("CARGO_PKG_VERSION")))
+                    .size(11.5)
+                    .color(palette.text_muted),
+            );
+            ui.label(
+                egui::RichText::new("·")
+                    .size(11.5)
+                    .color(palette.text_faint),
+            );
+            ui.label(
+                egui::RichText::new(format!("Build date {}", env!("CENTOLA_BUILD_DATE")))
+                    .size(11.5)
+                    .color(palette.text_faint),
+            );
+        });
+    });
+}
+
+fn pill(ui: &mut egui::Ui, text: &str, color: egui::Color32, fill: egui::Color32) {
+    egui::Frame::new()
+        .fill(fill)
+        .corner_radius(egui::CornerRadius::same(9))
+        .inner_margin(egui::Margin::symmetric(8, 3))
+        .show(ui, |ui| {
+            ui.label(
+                egui::RichText::new(text)
+                    .font(egui::FontId::new(10.5, medium_family()))
+                    .color(color),
+            );
+        });
+}
+
+fn section_heading(ui: &mut egui::Ui, palette: &Palette, title: &str, subtitle: &str) {
+    ui.horizontal(|ui| {
+        let (bar, _) = ui.allocate_exact_size(egui::vec2(3.0, 15.0), egui::Sense::hover());
+        ui.painter().rect_filled(bar, 2.0, palette.accent);
+        ui.label(
+            egui::RichText::new(title)
+                .font(egui::FontId::new(15.0, semibold_family()))
+                .color(palette.text),
+        );
+    });
+    if !subtitle.is_empty() {
+        ui.label(
+            egui::RichText::new(subtitle)
+                .size(12.0)
+                .color(palette.text_muted),
+        );
+    }
+}
+
+fn features(ui: &mut egui::Ui, palette: &Palette) {
+    let items = [
+        (
+            Icon::History,
+            "Commit graph",
+            "Commit, rebase, cherry-pick, revert, and reset from an interactive graph.",
+        ),
+        (
+            Icon::Branch,
+            "Branches & stashes",
+            "Run branch, tag, and stash actions from the graph and detail pane.",
+        ),
+        (
+            Icon::Compare,
+            "Diffs & search",
+            "Use a unified or split diff viewer and search commits quickly.",
+        ),
+        (
+            Icon::Detail,
+            "Conflict resolution",
+            "Resolve file-level conflicts as current or incoming, line by line.",
+        ),
+        (
+            Icon::Folder,
+            "Submodules",
+            "See submodule status and history, then update, sync, or deinit.",
+        ),
+        (
+            Icon::Document,
+            "Multi-repo tabs",
+            "Keep multiple repositories open, each in its own tab.",
+        ),
+        (
+            Icon::Commit,
+            "AI commit messages",
+            "Draft commit messages with a local AI model.",
+        ),
+        (
+            Icon::Review,
+            "AI conflict fixes",
+            "Propose and apply fixes for merge conflicts with AI.",
+        ),
+    ];
+
+    let gap = 8.0;
+    let card_width = (ui.available_width() - gap * 3.0) / 4.0;
+    for row in items.chunks(4) {
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            for (icon, title, description) in row {
+                feature_card(ui, palette, card_width, *icon, title, description);
+            }
+        });
+        ui.add_space(2.0);
+    }
+}
+
+fn feature_card(
+    ui: &mut egui::Ui,
+    palette: &Palette,
+    width: f32,
+    icon: Icon,
+    title: &str,
+    description: &str,
+) {
+    egui::Frame::new()
+        .fill(palette.panel)
+        .stroke(egui::Stroke::new(1.0, palette.border))
+        .corner_radius(egui::CornerRadius::same(9))
+        .inner_margin(egui::Margin::symmetric(8, 6))
+        .show(ui, |ui| {
+            ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                ui.set_width((width - 18.0).max(0.0));
+                ui.spacing_mut().item_spacing = egui::vec2(7.0, 2.0);
+                ui.horizontal(|ui| {
+                    let (icon_rect, _) =
+                        ui.allocate_exact_size(egui::vec2(22.0, 22.0), egui::Sense::hover());
+                    ui.painter()
+                        .rect_filled(icon_rect, 6.0, palette.accent_soft());
+                    icons::paint(ui.painter(), icon_rect.shrink(4.5), icon, palette.accent);
+                    let label = ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(title)
+                                .font(egui::FontId::new(12.0, medium_family()))
+                                .color(palette.text),
+                        )
+                        .truncate(),
+                    );
+                    label.on_hover_text(description);
+                });
+            });
+        });
+}
+
+fn agents(ui: &mut egui::Ui, palette: &Palette) {
+    let gap = 10.0;
+    let card_width = (ui.available_width() - gap) / 2.0;
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = gap;
+        agent_card(
+            ui,
+            palette,
+            card_width,
+            AgentCard {
+                name: "Coder",
+                badge: "alpha",
+                color: CODER_COLOR,
+                summary: "Edits code and runs commands in a worktree",
+                paint: icons::paint_coder_logo,
+                items: &[
+                    "Write code in a scratch worktree",
+                    "Execute commands in a Docker container",
+                    "Work in Plan or Build task modes",
+                    "Track todos per job",
+                ],
+            },
+        );
+        agent_card(
+            ui,
+            palette,
+            card_width,
+            AgentCard {
+                name: "Reviewer",
+                badge: "beta",
+                color: REVIEWER_COLOR,
+                summary: "Reviews changes and proposes comments",
+                paint: icons::paint_reviewer_logo,
+                items: &[
+                    "Review GitLab MRs and GitHub PRs",
+                    "Review commits and branch diffs",
+                    "Browse diffs and comments panels",
+                    "Post inline and file-level comments",
+                ],
+            },
+        );
+    });
+}
+
+struct AgentCard<'a> {
+    name: &'a str,
+    badge: &'a str,
+    color: egui::Color32,
+    summary: &'a str,
+    paint: fn(&egui::Painter, egui::Rect),
+    items: &'a [&'a str],
+}
+
+fn agent_card(ui: &mut egui::Ui, palette: &Palette, width: f32, card: AgentCard<'_>) {
+    egui::Frame::new()
+        .fill(palette.panel)
+        .stroke(egui::Stroke::new(1.0, card.color.gamma_multiply(0.5)))
+        .corner_radius(egui::CornerRadius::same(11))
+        .inner_margin(egui::Margin::symmetric(14, 12))
+        .show(ui, |ui| {
+            ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                ui.set_width((width - 30.0).max(0.0));
+                ui.spacing_mut().item_spacing = egui::vec2(7.0, 4.0);
+                ui.horizontal(|ui| {
+                    let (logo_rect, _) =
+                        ui.allocate_exact_size(egui::vec2(42.0, 42.0), egui::Sense::hover());
+                    ui.painter()
+                        .rect_filled(logo_rect, 12.0, card.color.gamma_multiply(0.16));
+                    (card.paint)(ui.painter(), logo_rect.shrink(7.0));
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing = egui::vec2(7.0, 2.0);
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                egui::RichText::new(card.name)
+                                    .font(egui::FontId::new(15.0, semibold_family()))
+                                    .color(palette.text),
+                            );
+                            pill(ui, card.badge, card.color, card.color.gamma_multiply(0.16));
+                        });
+                        ui.label(
+                            egui::RichText::new(card.summary)
+                                .size(11.5)
+                                .color(palette.text_muted),
+                        );
+                    });
+                });
+                ui.add_space(3.0);
+                for item in card.items {
+                    ui.horizontal_top(|ui| {
+                        let (bullet, _) =
+                            ui.allocate_exact_size(egui::vec2(10.0, 17.0), egui::Sense::hover());
+                        ui.painter().circle_filled(
+                            egui::pos2(bullet.left() + 3.0, bullet.top() + 8.0),
+                            2.2,
+                            card.color,
+                        );
+                        ui.label(
+                            egui::RichText::new(*item)
+                                .size(12.0)
+                                .color(palette.text_muted),
+                        );
+                    });
+                }
+            });
+        });
+}
+
+fn shortcuts(ui: &mut egui::Ui, palette: &Palette) {
+    let modifier = if cfg!(target_os = "macos") {
+        "⌘"
+    } else {
+        "Ctrl"
+    };
+    let left = [
+        (format!("{modifier}+K"), "Focus commit search"),
+        ("↑ / ↓".to_owned(), "Select previous / next commit"),
+        ("Home / End".to_owned(), "Jump to newest / oldest commit"),
+    ];
+    let right = [
+        ("N / P".to_owned(), "Next / previous diff change"),
+        ("F5".to_owned(), "Refresh repository"),
+        ("Esc".to_owned(), "Clear search or close dialog"),
+    ];
+
+    ui.spacing_mut().item_spacing.x = 24.0;
+    ui.columns(2, |columns| {
+        shortcut_grid(&mut columns[0], palette, "about-shortcuts-left", &left);
+        shortcut_grid(&mut columns[1], palette, "about-shortcuts-right", &right);
+    });
+    ui.spacing_mut().item_spacing.x = 10.0;
+}
+
+fn shortcut_grid(ui: &mut egui::Ui, palette: &Palette, id: &str, rows: &[(String, &str)]) {
+    ui.spacing_mut().item_spacing = egui::vec2(10.0, 6.0);
+    egui::Grid::new(id)
+        .num_columns(2)
+        .spacing([10.0, 6.0])
+        .show(ui, |ui| {
+            for (keys, description) in rows {
+                keycap(ui, palette, keys);
+                ui.label(
+                    egui::RichText::new(*description)
+                        .size(12.0)
+                        .color(palette.text_muted),
+                );
+                ui.end_row();
+            }
+        });
+}
+
+fn keycap(ui: &mut egui::Ui, palette: &Palette, keys: &str) {
+    egui::Frame::new()
+        .fill(palette.control())
+        .stroke(egui::Stroke::new(1.0, palette.border))
+        .corner_radius(egui::CornerRadius::same(5))
+        .inner_margin(egui::Margin::symmetric(8, 3))
+        .show(ui, |ui| {
+            ui.label(
+                egui::RichText::new(keys)
+                    .font(egui::FontId::new(11.0, monospace_family()))
+                    .color(palette.text),
+            );
+        });
+}
+
+fn footer(ui: &mut egui::Ui, palette: &Palette, close: &mut bool) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing = egui::vec2(4.0, 2.0);
+        let faint = palette.text_faint;
+        ui.label(egui::RichText::new("MIT License").size(11.5).color(faint));
+        ui.label(egui::RichText::new("·").size(11.5).color(faint));
+        ui.hyperlink_to(egui::RichText::new("GitHub").size(11.5), GITHUB_URL)
+            .on_hover_text(GITHUB_URL);
+        ui.label(egui::RichText::new("·").size(11.5).color(faint));
+        ui.label(egui::RichText::new("Built with").size(11.0).color(faint));
+        link(ui, "egui/eframe", EGUI_URL);
+        ui.label(egui::RichText::new("and").size(11.0).color(faint));
+        link(ui, "alacritty_terminal", ALACRITTY_URL);
+        ui.label(egui::RichText::new("· Fonts:").size(11.0).color(faint));
+        link(ui, "Inter", INTER_URL);
+        ui.label(egui::RichText::new("and").size(11.0).color(faint));
+        link(ui, "JetBrains Mono", JETBRAINS_MONO_URL);
+        ui.label(egui::RichText::new("(SIL OFL)").size(11.0).color(faint));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if controls::secondary_button(ui, "Close").clicked() {
+                *close = true;
+            }
+        });
+    });
+}
+fn link(ui: &mut egui::Ui, text: &str, url: &str) {
+    ui.hyperlink_to(egui::RichText::new(text).size(11.0), url);
 }

@@ -29,6 +29,71 @@ expression: tree
                 {
                   "children": [
                     {
+                      "children": [
+                        {
+                          "children": [
+                            {
+                              "role": "TextRun",
+                              "value": "Centola"
+                            }
+                          ],
+                          "role": "Label",
+                          "value": "Centola"
+                        },
+                        {
+                          "children": [
+                            {
+                              "role": "TextRun",
+                              "value": "A native local git GUI with AI agents"
+                            }
+                          ],
+                          "role": "Label",
+                          "value": "A native local git GUI with AI agents"
+                        },
+                        {
+                          "children": [
+                            {
+                              "children": [
+                                {
+                                  "role": "TextRun",
+                                  "value": "Version 0.8.0"
+                                }
+                              ],
+                              "role": "Label",
+                              "value": "Version 0.8.0"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "role": "TextRun",
+                                  "value": "·"
+                                }
+                              ],
+                              "role": "Label",
+                              "value": "·"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "role": "TextRun",
+                                  "value": "Build date <DATE>"
+                                }
+                              ],
+                              "role": "Label",
+                              "value": "Build date <DATE>"
+                            }
+                          ],
+                          "role": "GenericContainer"
+                        }
+                      ],
+                      "role": "GenericContainer"
+                    }
+                  ],
+                  "role": "GenericContainer"
+                },
+                {
+                  "children": [
+                    {
                       "label": "Close dialog",
                       "role": "Button"
                     }
@@ -41,419 +106,830 @@ expression: tree
                       "children": [
                         {
                           "role": "TextRun",
-                          "value": "About Centola"
+                          "value": "Features"
                         }
                       ],
                       "role": "Label",
-                      "value": "About Centola"
+                      "value": "Features"
+                    }
+                  ],
+                  "role": "GenericContainer"
+                },
+                {
+                  "children": [
+                    {
+                      "children": [
+                        {
+                          "children": [
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Commit graph"
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Commit graph"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            }
+                          ],
+                          "role": "GenericContainer"
+                        }
+                      ],
+                      "role": "GenericContainer"
+                    },
+                    {
+                      "children": [
+                        {
+                          "children": [
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Branches & stas…"
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Branches & stashes"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            }
+                          ],
+                          "role": "GenericContainer"
+                        }
+                      ],
+                      "role": "GenericContainer"
+                    },
+                    {
+                      "children": [
+                        {
+                          "children": [
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Diffs & search"
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Diffs & search"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            }
+                          ],
+                          "role": "GenericContainer"
+                        }
+                      ],
+                      "role": "GenericContainer"
+                    },
+                    {
+                      "children": [
+                        {
+                          "children": [
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Conflict resolu…"
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Conflict resolution"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            }
+                          ],
+                          "role": "GenericContainer"
+                        }
+                      ],
+                      "role": "GenericContainer"
+                    }
+                  ],
+                  "role": "GenericContainer"
+                },
+                {
+                  "children": [
+                    {
+                      "children": [
+                        {
+                          "children": [
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Submodules"
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Submodules"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            }
+                          ],
+                          "role": "GenericContainer"
+                        }
+                      ],
+                      "role": "GenericContainer"
+                    },
+                    {
+                      "children": [
+                        {
+                          "children": [
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Multi-repo tabs"
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Multi-repo tabs"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            }
+                          ],
+                          "role": "GenericContainer"
+                        }
+                      ],
+                      "role": "GenericContainer"
+                    },
+                    {
+                      "children": [
+                        {
+                          "children": [
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "AI commit messa…"
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "AI commit messages"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            }
+                          ],
+                          "role": "GenericContainer"
+                        }
+                      ],
+                      "role": "GenericContainer"
+                    },
+                    {
+                      "children": [
+                        {
+                          "children": [
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "AI conflict fix…"
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "AI conflict fixes"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            }
+                          ],
+                          "role": "GenericContainer"
+                        }
+                      ],
+                      "role": "GenericContainer"
+                    }
+                  ],
+                  "role": "GenericContainer"
+                },
+                {
+                  "children": [
+                    {
+                      "children": [
+                        {
+                          "role": "TextRun",
+                          "value": "Agents"
+                        }
+                      ],
+                      "role": "Label",
+                      "value": "Agents"
+                    }
+                  ],
+                  "role": "GenericContainer"
+                },
+                {
+                  "children": [
+                    {
+                      "role": "TextRun",
+                      "value": "Both agents are optimized for small local models and run entirely on your machine"
+                    }
+                  ],
+                  "role": "Label",
+                  "value": "Both agents are optimized for small local models and run entirely on your machine"
+                },
+                {
+                  "children": [
+                    {
+                      "children": [
+                        {
+                          "children": [
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "children": [
+                                        {
+                                          "children": [
+                                            {
+                                              "role": "TextRun",
+                                              "value": "Coder"
+                                            }
+                                          ],
+                                          "role": "Label",
+                                          "value": "Coder"
+                                        },
+                                        {
+                                          "children": [
+                                            {
+                                              "children": [
+                                                {
+                                                  "role": "TextRun",
+                                                  "value": "alpha"
+                                                }
+                                              ],
+                                              "role": "Label",
+                                              "value": "alpha"
+                                            }
+                                          ],
+                                          "role": "GenericContainer"
+                                        }
+                                      ],
+                                      "role": "GenericContainer"
+                                    },
+                                    {
+                                      "children": [
+                                        {
+                                          "role": "TextRun",
+                                          "value": "Edits code and runs commands in a worktree"
+                                        }
+                                      ],
+                                      "role": "Label",
+                                      "value": "Edits code and runs commands in a worktree"
+                                    }
+                                  ],
+                                  "role": "GenericContainer"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Write code in a scratch worktree"
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Write code in a scratch worktree"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Execute commands in a Docker container"
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Execute commands in a Docker container"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Work in Plan or Build task modes"
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Work in Plan or Build task modes"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Track todos per job"
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Track todos per job"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            }
+                          ],
+                          "role": "GenericContainer"
+                        }
+                      ],
+                      "role": "GenericContainer"
+                    },
+                    {
+                      "children": [
+                        {
+                          "children": [
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "children": [
+                                        {
+                                          "children": [
+                                            {
+                                              "role": "TextRun",
+                                              "value": "Reviewer"
+                                            }
+                                          ],
+                                          "role": "Label",
+                                          "value": "Reviewer"
+                                        },
+                                        {
+                                          "children": [
+                                            {
+                                              "children": [
+                                                {
+                                                  "role": "TextRun",
+                                                  "value": "beta"
+                                                }
+                                              ],
+                                              "role": "Label",
+                                              "value": "beta"
+                                            }
+                                          ],
+                                          "role": "GenericContainer"
+                                        }
+                                      ],
+                                      "role": "GenericContainer"
+                                    },
+                                    {
+                                      "children": [
+                                        {
+                                          "role": "TextRun",
+                                          "value": "Reviews changes and proposes comments"
+                                        }
+                                      ],
+                                      "role": "Label",
+                                      "value": "Reviews changes and proposes comments"
+                                    }
+                                  ],
+                                  "role": "GenericContainer"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Review GitLab MRs and GitHub PRs"
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Review GitLab MRs and GitHub PRs"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Review commits and branch diffs"
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Review commits and branch diffs"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Browse diffs and comments panels"
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Browse diffs and comments panels"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Post inline and file-level comments"
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Post inline and file-level comments"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            }
+                          ],
+                          "role": "GenericContainer"
+                        }
+                      ],
+                      "role": "GenericContainer"
+                    }
+                  ],
+                  "role": "GenericContainer"
+                },
+                {
+                  "children": [
+                    {
+                      "children": [
+                        {
+                          "role": "TextRun",
+                          "value": "Keyboard shortcuts"
+                        }
+                      ],
+                      "role": "Label",
+                      "value": "Keyboard shortcuts"
+                    }
+                  ],
+                  "role": "GenericContainer"
+                },
+                {
+                  "children": [
+                    {
+                      "children": [
+                        {
+                          "children": [
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Ctrl+K"
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Ctrl+K"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "role": "TextRun",
+                                  "value": "Focus commit search"
+                                }
+                              ],
+                              "role": "Label",
+                              "value": "Focus commit search"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "↑ / ↓"
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "↑ / ↓"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "role": "TextRun",
+                                  "value": "Select previous / next commit"
+                                }
+                              ],
+                              "role": "Label",
+                              "value": "Select previous / next commit"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Home / End"
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Home / End"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "role": "TextRun",
+                                  "value": "Jump to newest / oldest commit"
+                                }
+                              ],
+                              "role": "Label",
+                              "value": "Jump to newest / oldest commit"
+                            }
+                          ],
+                          "role": "GenericContainer"
+                        }
+                      ],
+                      "role": "GenericContainer"
+                    }
+                  ],
+                  "role": "GenericContainer"
+                },
+                {
+                  "children": [
+                    {
+                      "children": [
+                        {
+                          "children": [
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "N / P"
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "N / P"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "role": "TextRun",
+                                  "value": "Next / previous diff change"
+                                }
+                              ],
+                              "role": "Label",
+                              "value": "Next / previous diff change"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "F5"
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "F5"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "role": "TextRun",
+                                  "value": "Refresh repository"
+                                }
+                              ],
+                              "role": "Label",
+                              "value": "Refresh repository"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Esc"
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Esc"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "role": "TextRun",
+                                  "value": "Clear search or close dialog"
+                                }
+                              ],
+                              "role": "Label",
+                              "value": "Clear search or close dialog"
+                            }
+                          ],
+                          "role": "GenericContainer"
+                        }
+                      ],
+                      "role": "GenericContainer"
+                    }
+                  ],
+                  "role": "GenericContainer"
+                },
+                {
+                  "children": [
+                    {
+                      "children": [
+                        {
+                          "role": "TextRun",
+                          "value": "MIT License"
+                        }
+                      ],
+                      "role": "Label",
+                      "value": "MIT License"
                     },
                     {
                       "children": [
                         {
                           "role": "TextRun",
-                          "value": "A native local git GUI with AI agents."
+                          "value": "·"
                         }
                       ],
                       "role": "Label",
-                      "value": "A native local git GUI with AI agents."
-                    }
-                  ],
-                  "role": "GenericContainer"
-                },
-                {
-                  "children": [
-                    {
-                      "role": "TextRun",
-                      "value": "Version 0.8.0 · Build date <DATE>"
-                    }
-                  ],
-                  "role": "Label",
-                  "value": "Version 0.8.0 · Build date <DATE>"
-                },
-                {
-                  "children": [
-                    {
-                      "role": "TextRun",
-                      "value": "Features"
-                    }
-                  ],
-                  "role": "Label",
-                  "value": "Features"
-                },
-                {
-                  "children": [
-                    {
-                      "role": "TextRun",
-                      "value": "• Browse the interactive commit graph: commit, rebase, cherry-pick, revert, reset"
-                    }
-                  ],
-                  "role": "Label",
-                  "value": "• Browse the interactive commit graph: commit, rebase, cherry-pick, revert, reset"
-                },
-                {
-                  "children": [
-                    {
-                      "role": "TextRun",
-                      "value": "• Run branch, tag, and stash actions from the graph and detail pane"
-                    }
-                  ],
-                  "role": "Label",
-                  "value": "• Run branch, tag, and stash actions from the graph and detail pane"
-                },
-                {
-                  "children": [
-                    {
-                      "role": "TextRun",
-                      "value": "• View unified / split diffs and search commits"
-                    }
-                  ],
-                  "role": "Label",
-                  "value": "• View unified / split diffs and search commits"
-                },
-                {
-                  "children": [
-                    {
-                      "role": "TextRun",
-                      "value": "• Resolve file-level conflicts (current / incoming, line by line)"
-                    }
-                  ],
-                  "role": "Label",
-                  "value": "• Resolve file-level conflicts (current / incoming, line by line)"
-                },
-                {
-                  "children": [
-                    {
-                      "role": "TextRun",
-                      "value": "• Inspect, update, sync, and deinit submodules"
-                    }
-                  ],
-                  "role": "Label",
-                  "value": "• Inspect, update, sync, and deinit submodules"
-                },
-                {
-                  "children": [
-                    {
-                      "role": "TextRun",
-                      "value": "• Open multiple repositories, each in its own tab"
-                    }
-                  ],
-                  "role": "Label",
-                  "value": "• Open multiple repositories, each in its own tab"
-                },
-                {
-                  "children": [
-                    {
-                      "role": "TextRun",
-                      "value": "• Generate commit messages with AI"
-                    }
-                  ],
-                  "role": "Label",
-                  "value": "• Generate commit messages with AI"
-                },
-                {
-                  "children": [
-                    {
-                      "role": "TextRun",
-                      "value": "• Fix merge conflicts with AI"
-                    }
-                  ],
-                  "role": "Label",
-                  "value": "• Fix merge conflicts with AI"
-                },
-                {
-                  "children": [
-                    {
-                      "role": "TextRun",
-                      "value": "Agents"
-                    }
-                  ],
-                  "role": "Label",
-                  "value": "Agents"
-                },
-                {
-                  "children": [
-                    {
-                      "role": "TextRun",
-                      "value": "Both agents are optimized for small local models and run entirely on your machine."
-                    }
-                  ],
-                  "role": "Label",
-                  "value": "Both agents are optimized for small local models and run entirely on your machine."
-                },
-                {
-                  "children": [
-                    {
-                      "children": [
-                        {
-                          "children": [
-                            {
-                              "children": [
-                                {
-                                  "role": "TextRun",
-                                  "value": "Coder (alpha)"
-                                }
-                              ],
-                              "role": "Label",
-                              "value": "Coder (alpha)"
-                            }
-                          ],
-                          "role": "GenericContainer"
-                        },
-                        {
-                          "children": [
-                            {
-                              "role": "TextRun",
-                              "value": "• Write code in a scratch worktree"
-                            }
-                          ],
-                          "role": "Label",
-                          "value": "• Write code in a scratch worktree"
-                        },
-                        {
-                          "children": [
-                            {
-                              "role": "TextRun",
-                              "value": "• Execute commands in a Docker "
-                            },
-                            {
-                              "role": "TextRun",
-                              "value": "container"
-                            }
-                          ],
-                          "role": "Label",
-                          "value": "• Execute commands in a Docker container"
-                        },
-                        {
-                          "children": [
-                            {
-                              "role": "TextRun",
-                              "value": "• Work in Plan or Build task modes"
-                            }
-                          ],
-                          "role": "Label",
-                          "value": "• Work in Plan or Build task modes"
-                        },
-                        {
-                          "children": [
-                            {
-                              "role": "TextRun",
-                              "value": "• Track todos per job"
-                            }
-                          ],
-                          "role": "Label",
-                          "value": "• Track todos per job"
-                        }
-                      ],
-                      "role": "GenericContainer"
+                      "value": "·"
                     },
                     {
                       "children": [
                         {
-                          "children": [
-                            {
-                              "children": [
-                                {
-                                  "role": "TextRun",
-                                  "value": "Reviewer (beta)"
-                                }
-                              ],
-                              "role": "Label",
-                              "value": "Reviewer (beta)"
-                            }
-                          ],
-                          "role": "GenericContainer"
-                        },
-                        {
-                          "children": [
-                            {
-                              "role": "TextRun",
-                              "value": "• Review GitLab MRs and GitHub PRs"
-                            }
-                          ],
-                          "role": "Label",
-                          "value": "• Review GitLab MRs and GitHub PRs"
-                        },
-                        {
-                          "children": [
-                            {
-                              "role": "TextRun",
-                              "value": "• Review commits and branch diffs"
-                            }
-                          ],
-                          "role": "Label",
-                          "value": "• Review commits and branch diffs"
-                        },
-                        {
-                          "children": [
-                            {
-                              "role": "TextRun",
-                              "value": "• Browse diffs and comments panels"
-                            }
-                          ],
-                          "role": "Label",
-                          "value": "• Browse diffs and comments panels"
-                        },
-                        {
-                          "children": [
-                            {
-                              "role": "TextRun",
-                              "value": "• Post inline and file-level comments"
-                            }
-                          ],
-                          "role": "Label",
-                          "value": "• Post inline and file-level comments"
+                          "role": "TextRun",
+                          "value": "GitHub"
                         }
                       ],
-                      "role": "GenericContainer"
-                    }
-                  ],
-                  "role": "GenericContainer"
-                },
-                {
-                  "children": [
-                    {
-                      "role": "TextRun",
-                      "value": "Keyboard shortcuts"
-                    }
-                  ],
-                  "role": "Label",
-                  "value": "Keyboard shortcuts"
-                },
-                {
-                  "children": [
+                      "label": "GitHub",
+                      "role": "Link"
+                    },
                     {
                       "children": [
                         {
-                          "children": [
-                            {
-                              "role": "TextRun",
-                              "value": "Ctrl+K"
-                            }
-                          ],
-                          "role": "Label",
-                          "value": "Ctrl+K"
-                        },
+                          "role": "TextRun",
+                          "value": "·"
+                        }
+                      ],
+                      "role": "Label",
+                      "value": "·"
+                    },
+                    {
+                      "children": [
                         {
-                          "children": [
-                            {
-                              "role": "TextRun",
-                              "value": "Focus commit search"
-                            }
-                          ],
-                          "role": "Label",
-                          "value": "Focus commit search"
-                        },
+                          "role": "TextRun",
+                          "value": "Built with"
+                        }
+                      ],
+                      "role": "Label",
+                      "value": "Built with"
+                    },
+                    {
+                      "children": [
                         {
-                          "children": [
-                            {
-                              "role": "TextRun",
-                              "value": "↑ / ↓"
-                            }
-                          ],
-                          "role": "Label",
-                          "value": "↑ / ↓"
-                        },
+                          "role": "TextRun",
+                          "value": "egui/eframe"
+                        }
+                      ],
+                      "label": "egui/eframe",
+                      "role": "Link"
+                    },
+                    {
+                      "children": [
                         {
-                          "children": [
-                            {
-                              "role": "TextRun",
-                              "value": "Select previous / next commit"
-                            }
-                          ],
-                          "role": "Label",
-                          "value": "Select previous / next commit"
-                        },
+                          "role": "TextRun",
+                          "value": "and"
+                        }
+                      ],
+                      "role": "Label",
+                      "value": "and"
+                    },
+                    {
+                      "children": [
                         {
-                          "children": [
-                            {
-                              "role": "TextRun",
-                              "value": "Home / End"
-                            }
-                          ],
-                          "role": "Label",
-                          "value": "Home / End"
-                        },
+                          "role": "TextRun",
+                          "value": "alacritty_terminal"
+                        }
+                      ],
+                      "label": "alacritty_terminal",
+                      "role": "Link"
+                    },
+                    {
+                      "children": [
                         {
-                          "children": [
-                            {
-                              "role": "TextRun",
-                              "value": "Jump to newest / oldest commit"
-                            }
-                          ],
-                          "role": "Label",
-                          "value": "Jump to newest / oldest commit"
-                        },
+                          "role": "TextRun",
+                          "value": "· Fonts:"
+                        }
+                      ],
+                      "role": "Label",
+                      "value": "· Fonts:"
+                    },
+                    {
+                      "children": [
                         {
-                          "children": [
-                            {
-                              "role": "TextRun",
-                              "value": "N / P"
-                            }
-                          ],
-                          "role": "Label",
-                          "value": "N / P"
-                        },
+                          "role": "TextRun",
+                          "value": "Inter"
+                        }
+                      ],
+                      "label": "Inter",
+                      "role": "Link"
+                    },
+                    {
+                      "children": [
                         {
-                          "children": [
-                            {
-                              "role": "TextRun",
-                              "value": "Next / previous diff change"
-                            }
-                          ],
-                          "role": "Label",
-                          "value": "Next / previous diff change"
-                        },
+                          "role": "TextRun",
+                          "value": "and"
+                        }
+                      ],
+                      "role": "Label",
+                      "value": "and"
+                    },
+                    {
+                      "children": [
                         {
-                          "children": [
-                            {
-                              "role": "TextRun",
-                              "value": "F5"
-                            }
-                          ],
-                          "role": "Label",
-                          "value": "F5"
-                        },
+                          "role": "TextRun",
+                          "value": "JetBrains Mono"
+                        }
+                      ],
+                      "label": "JetBrains Mono",
+                      "role": "Link"
+                    },
+                    {
+                      "children": [
                         {
-                          "children": [
-                            {
-                              "role": "TextRun",
-                              "value": "Refresh repository"
-                            }
-                          ],
-                          "role": "Label",
-                          "value": "Refresh repository"
-                        },
+                          "role": "TextRun",
+                          "value": "(SIL OFL)"
+                        }
+                      ],
+                      "role": "Label",
+                      "value": "(SIL OFL)"
+                    },
+                    {
+                      "children": [
                         {
-                          "children": [
-                            {
-                              "role": "TextRun",
-                              "value": "Esc"
-                            }
-                          ],
-                          "role": "Label",
-                          "value": "Esc"
-                        },
-                        {
-                          "children": [
-                            {
-                              "role": "TextRun",
-                              "value": "Clear search or close dialog"
-                            }
-                          ],
-                          "role": "Label",
-                          "value": "Clear search or close dialog"
+                          "label": "Close",
+                          "role": "Button"
                         }
                       ],
                       "role": "GenericContainer"
-                    }
-                  ],
-                  "role": "GenericContainer"
-                },
-                {
-                  "children": [
-                    {
-                      "label": "Close",
-                      "role": "Button"
                     }
                   ],
                   "role": "GenericContainer"
