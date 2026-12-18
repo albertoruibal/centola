@@ -84,61 +84,61 @@ expression: tree
                   "children": [
                     {
                       "role": "TextRun",
-                      "value": "• Interactive commit graph: commit, rebase, cherry-pick, revert, reset"
+                      "value": "• Browse the interactive commit graph: commit, rebase, cherry-pick, revert, reset"
                     }
                   ],
                   "role": "Label",
-                  "value": "• Interactive commit graph: commit, rebase, cherry-pick, revert, reset"
+                  "value": "• Browse the interactive commit graph: commit, rebase, cherry-pick, revert, reset"
                 },
                 {
                   "children": [
                     {
                       "role": "TextRun",
-                      "value": "• Branch, tag, and stash actions from the graph and detail pane"
+                      "value": "• Run branch, tag, and stash actions from the graph and detail pane"
                     }
                   ],
                   "role": "Label",
-                  "value": "• Branch, tag, and stash actions from the graph and detail pane"
+                  "value": "• Run branch, tag, and stash actions from the graph and detail pane"
                 },
                 {
                   "children": [
                     {
                       "role": "TextRun",
-                      "value": "• Unified / split diff viewer and commit search"
+                      "value": "• View unified / split diffs and search commits"
                     }
                   ],
                   "role": "Label",
-                  "value": "• Unified / split diff viewer and commit search"
+                  "value": "• View unified / split diffs and search commits"
                 },
                 {
                   "children": [
                     {
                       "role": "TextRun",
-                      "value": "• File-level conflict resolution (current / incoming, line by line)"
+                      "value": "• Resolve file-level conflicts (current / incoming, line by line)"
                     }
                   ],
                   "role": "Label",
-                  "value": "• File-level conflict resolution (current / incoming, line by line)"
+                  "value": "• Resolve file-level conflicts (current / incoming, line by line)"
                 },
                 {
                   "children": [
                     {
                       "role": "TextRun",
-                      "value": "• Submodule status, history, update, sync, and deinit"
+                      "value": "• Inspect, update, sync, and deinit submodules"
                     }
                   ],
                   "role": "Label",
-                  "value": "• Submodule status, history, update, sync, and deinit"
+                  "value": "• Inspect, update, sync, and deinit submodules"
                 },
                 {
                   "children": [
                     {
                       "role": "TextRun",
-                      "value": "• Multiple repositories, each in its own tab"
+                      "value": "• Open multiple repositories, each in its own tab"
                     }
                   ],
                   "role": "Label",
-                  "value": "• Multiple repositories, each in its own tab"
+                  "value": "• Open multiple repositories, each in its own tab"
                 },
                 {
                   "children": [
@@ -203,17 +203,17 @@ expression: tree
                           "children": [
                             {
                               "role": "TextRun",
-                              "value": "• Writes code in a scratch worktree"
+                              "value": "• Write code in a scratch worktree"
                             }
                           ],
                           "role": "Label",
-                          "value": "• Writes code in a scratch worktree"
+                          "value": "• Write code in a scratch worktree"
                         },
                         {
                           "children": [
                             {
                               "role": "TextRun",
-                              "value": "• Executes commands in a docker "
+                              "value": "• Execute commands in a Docker "
                             },
                             {
                               "role": "TextRun",
@@ -221,27 +221,27 @@ expression: tree
                             }
                           ],
                           "role": "Label",
-                          "value": "• Executes commands in a docker container"
+                          "value": "• Execute commands in a Docker container"
                         },
                         {
                           "children": [
                             {
                               "role": "TextRun",
-                              "value": "• Task modes: Plan/Build"
+                              "value": "• Work in Plan or Build task modes"
                             }
                           ],
                           "role": "Label",
-                          "value": "• Task modes: Plan/Build"
+                          "value": "• Work in Plan or Build task modes"
                         },
                         {
                           "children": [
                             {
                               "role": "TextRun",
-                              "value": "• Todo list tracking per job"
+                              "value": "• Track todos per job"
                             }
                           ],
                           "role": "Label",
-                          "value": "• Todo list tracking per job"
+                          "value": "• Track todos per job"
                         }
                       ],
                       "role": "GenericContainer"
@@ -287,11 +287,11 @@ expression: tree
                           "children": [
                             {
                               "role": "TextRun",
-                              "value": "• Diff and comments panels"
+                              "value": "• Browse diffs and comments panels"
                             }
                           ],
                           "role": "Label",
-                          "value": "• Diff and comments panels"
+                          "value": "• Browse diffs and comments panels"
                         },
                         {
                           "children": [

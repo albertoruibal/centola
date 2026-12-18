@@ -46,12 +46,12 @@ impl AboutDialog {
             ui.add_space(4.0);
             ui.strong("Features");
             for item in [
-                "Interactive commit graph: commit, rebase, cherry-pick, revert, reset",
-                "Branch, tag, and stash actions from the graph and detail pane",
-                "Unified / split diff viewer and commit search",
-                "File-level conflict resolution (current / incoming, line by line)",
-                "Submodule status, history, update, sync, and deinit",
-                "Multiple repositories, each in its own tab",
+                "Browse the interactive commit graph: commit, rebase, cherry-pick, revert, reset",
+                "Run branch, tag, and stash actions from the graph and detail pane",
+                "View unified / split diffs and search commits",
+                "Resolve file-level conflicts (current / incoming, line by line)",
+                "Inspect, update, sync, and deinit submodules",
+                "Open multiple repositories, each in its own tab",
                 "Generate commit messages with AI",
                 "Fix merge conflicts with AI",
             ] {
@@ -81,10 +81,10 @@ impl AboutDialog {
                     });
                     ui.add_space(2.0);
                     for item in [
-                        "Writes code in a scratch worktree",
-                        "Executes commands in a docker container",
-                        "Task modes: Plan/Build",
-                        "Todo list tracking per job",
+                        "Write code in a scratch worktree",
+                        "Execute commands in a Docker container",
+                        "Work in Plan or Build task modes",
+                        "Track todos per job",
                     ] {
                         ui.label(format!("• {item}"));
                     }
@@ -105,7 +105,7 @@ impl AboutDialog {
                     for item in [
                         "Review GitLab MRs and GitHub PRs",
                         "Review commits and branch diffs",
-                        "Diff and comments panels",
+                        "Browse diffs and comments panels",
                         "Post inline and file-level comments",
                     ] {
                         ui.label(format!("• {item}"));
