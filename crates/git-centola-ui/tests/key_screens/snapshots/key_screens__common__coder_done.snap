@@ -107,11 +107,11 @@ expression: tree
                               "children": [
                                 {
                                   "role": "TextRun",
-                                  "value": "diff — / 0"
+                                  "value": "no changes"
                                 }
                               ],
                               "role": "Label",
-                              "value": "diff — / 0"
+                              "value": "no changes"
                             },
                             {
                               "label": "↑",
