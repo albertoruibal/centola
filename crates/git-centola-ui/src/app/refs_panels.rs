@@ -95,15 +95,15 @@ impl CentolaApp {
             ) {
                 self.open_name(NameMode::Branch, "HEAD".to_owned());
             }
-        } else if !has_visible {
-            if controls::panel_empty_state(
+        } else if !has_visible
+            && controls::panel_empty_state(
                 ui,
                 "No branches match the search.",
                 "Try a different name or clear the search.",
                 Some("Clear search"),
-            ) {
-                self.state.branch_search.clear();
-            }
+            )
+        {
+            self.state.branch_search.clear();
         }
         self.apply_actions(actions, None);
     }
@@ -169,15 +169,15 @@ impl CentolaApp {
             ) {
                 self.open_name(NameMode::Tag, "HEAD".to_owned());
             }
-        } else if !has_visible {
-            if controls::panel_empty_state(
+        } else if !has_visible
+            && controls::panel_empty_state(
                 ui,
                 "No tags match the search.",
                 "Try a different name or clear the search.",
                 Some("Clear search"),
-            ) {
-                self.state.tag_search.clear();
-            }
+            )
+        {
+            self.state.tag_search.clear();
         }
         self.apply_actions(actions, None);
     }
