@@ -305,7 +305,7 @@ impl CommitGraph {
                     response.on_hover_text("Resolve merge conflicts");
                 }
                 GraphNodeKind::PendingChanges => {
-                    paint_pending_changes_row(ui, rect, row, ref_width, graph_width);
+                    paint_pending_changes_row(ui, rect, row, ref_width, graph_width, is_selected);
                     let label = row.label.clone();
                     response.widget_info(|| {
                         egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone())

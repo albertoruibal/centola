@@ -242,11 +242,14 @@ pub(super) fn paint_pending_changes_row(
     row: &GraphRow,
     ref_width: f32,
     graph_width: f32,
+    is_selected: bool,
 ) {
     let palette = theme::active_palette(ui);
     let color = palette.warning;
     let painter = ui.painter();
-    painter.rect_filled(rect, 2.0, color.gamma_multiply(0.08));
+    if is_selected {
+        painter.rect_filled(rect, 2.0, color.gamma_multiply(0.08));
+    }
 
     let graph_left = rect.left() + ref_width;
     let content_left = graph_left + graph_width + 4.0;
