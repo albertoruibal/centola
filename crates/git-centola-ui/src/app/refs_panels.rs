@@ -87,9 +87,23 @@ impl CentolaApp {
                 && branch_matches(&item.name, &query)
         });
         if !has_branches {
-            ui.label("No branches.");
+            if controls::panel_empty_state(
+                ui,
+                "No branches.",
+                "Create a branch to work on a new line of development.",
+                Some("New branch…"),
+            ) {
+                self.open_name(NameMode::Branch, "HEAD".to_owned());
+            }
         } else if !has_visible {
-            ui.label("No branches match the search.");
+            if controls::panel_empty_state(
+                ui,
+                "No branches match the search.",
+                "Try a different name or clear the search.",
+                Some("Clear search"),
+            ) {
+                self.state.branch_search.clear();
+            }
         }
         self.apply_actions(actions, None);
     }
@@ -147,9 +161,23 @@ impl CentolaApp {
             .iter()
             .any(|item| item.kind == RefKind::Tag && tag_matches(&item.name, &query));
         if !has_tags {
-            ui.label("No tags.");
+            if controls::panel_empty_state(
+                ui,
+                "No tags.",
+                "Create a tag to mark a release or important commit.",
+                Some("New tag…"),
+            ) {
+                self.open_name(NameMode::Tag, "HEAD".to_owned());
+            }
         } else if !has_visible {
-            ui.label("No tags match the search.");
+            if controls::panel_empty_state(
+                ui,
+                "No tags match the search.",
+                "Try a different name or clear the search.",
+                Some("Clear search"),
+            ) {
+                self.state.tag_search.clear();
+            }
         }
         self.apply_actions(actions, None);
     }
@@ -193,7 +221,12 @@ impl CentolaApp {
             });
         }
         if remotes.is_empty() {
-            ui.label("No remotes configured.");
+            controls::panel_empty_state(
+                ui,
+                "No remotes configured.",
+                "Add a remote to fetch, pull, and push branches.",
+                None,
+            );
         }
         self.apply_actions(actions, None);
     }

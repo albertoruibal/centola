@@ -472,6 +472,35 @@ pub fn empty_state(ui: &mut egui::Ui, title: &str, body: &str, action: Option<&s
     clicked
 }
 
+/// A compact centered empty state for side panels.
+///
+/// Returns true when the optional action button was clicked.
+pub fn panel_empty_state(ui: &mut egui::Ui, title: &str, body: &str, action: Option<&str>) -> bool {
+    let palette = active_palette(ui);
+    let mut clicked = false;
+    ui.add_space(20.0);
+    ui.vertical_centered(|ui| {
+        ui.label(
+            RichText::new(title)
+                .font(FontId::new(14.0, semibold_family()))
+                .color(palette.text),
+        );
+        ui.add_space(4.0);
+        ui.label(
+            RichText::new(body)
+                .font(FontId::proportional(12.5))
+                .color(palette.text_muted),
+        );
+        if let Some(action) = action {
+            ui.add_space(10.0);
+            if secondary_button(ui, action).clicked() {
+                clicked = true;
+            }
+        }
+    });
+    clicked
+}
+
 pub fn toolbar_button(
     ui: &mut egui::Ui,
     icon: Icon,

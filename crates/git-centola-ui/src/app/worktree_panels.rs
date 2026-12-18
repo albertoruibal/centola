@@ -18,7 +18,12 @@ impl CentolaApp {
         });
         ui.weak("Update fetches the recorded commit; Sync rewrites URLs from .gitmodules.");
         if submodules.is_empty() {
-            ui.label("No submodules.");
+            controls::panel_empty_state(
+                ui,
+                "No submodules.",
+                "Submodules track another repository at a pinned commit.",
+                None,
+            );
         } else {
             egui::ScrollArea::vertical()
                 .id_salt("submodules-list")
@@ -94,7 +99,15 @@ impl CentolaApp {
             }
         });
         if worktrees.is_empty() {
-            ui.label("No worktrees.");
+            let action = (self.repo_id().is_some()).then_some("New worktree…");
+            if controls::panel_empty_state(
+                ui,
+                "No worktrees.",
+                "Worktrees let you check out multiple branches at once.",
+                action,
+            ) {
+                self.open_new_worktree();
+            }
         } else {
             egui::ScrollArea::vertical()
                 .id_salt("worktrees-list")
@@ -187,7 +200,12 @@ impl CentolaApp {
             self.select_stash(&selector);
         }
         if stashes.is_empty() {
-            ui.label("No stashes.");
+            controls::panel_empty_state(
+                ui,
+                "No stashes.",
+                "Stash uncommitted changes to save them for later.",
+                None,
+            );
         }
         ui.horizontal(|ui| {
             ui.text_edit_singleline(&mut self.state.stash_message);
