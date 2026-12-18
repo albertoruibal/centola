@@ -36,5 +36,6 @@ pub(super) fn button_sized(
         ui.visuals().weak_text_color()
     };
     paint(ui.painter(), rect, icon, color);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, tooltip));
     response.on_hover_text(tooltip)
 }

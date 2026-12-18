@@ -496,6 +496,7 @@ pub fn toolbar_button(
         galley,
         color,
     );
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
     response.on_hover_text(tooltip)
 }
 

@@ -86,6 +86,14 @@ fn every_palette_keeps_text_readable() {
             "muted text contrast {muted} too low for {:?}",
             palette
         );
+        for surface in [palette.canvas, palette.panel] {
+            let faint = contrast_ratio(palette.text_faint, surface);
+            assert!(
+                faint >= 4.5,
+                "faint text contrast {faint} too low against {surface:?} for {:?}",
+                palette
+            );
+        }
     }
 }
 

@@ -30,7 +30,7 @@ expression: tree
                   "children": [
                     {
                       "label": "Close dialog",
-                      "role": "Unknown"
+                      "role": "Button"
                     }
                   ],
                   "role": "GenericContainer"

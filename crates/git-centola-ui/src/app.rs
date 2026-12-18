@@ -30,7 +30,7 @@ use crate::state::{AppState, HISTORY_PAGE_SIZE};
 use crate::theme;
 use crate::toasts::{ToastKind, Toasts};
 use crate::widgets::commit_graph::{
-    CommitGraph, GraphAction, GraphInteraction, GraphLayout, ROW_HEIGHT,
+    CommitGraph, GraphAction, GraphInteraction, GraphLayout, GraphNodeKind, GraphRow, ROW_HEIGHT,
 };
 use crate::widgets::controls;
 use crate::widgets::diff::{

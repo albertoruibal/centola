@@ -82,7 +82,6 @@ impl CentolaApp {
             });
         let inner_rect = scroll_output.inner_rect;
         let response = scroll_output.inner;
-        self.history_layout = cached;
         self.history_layout_revision = self.state.history_revision;
         let context = ui.ctx().clone();
         if loading {
@@ -125,6 +124,91 @@ impl CentolaApp {
         if let Some(selector) = response.stash_clicked {
             self.select_stash(&selector);
         }
+        let keyboard_active = response.action.is_none()
+            && ui.rect_contains_pointer(inner_rect)
+            && !ui.ctx().egui_wants_keyboard_input();
+        if keyboard_active {
+            let selected_row = |row: &GraphRow| match row.kind {
+                GraphNodeKind::Commit => {
+                    self.detail_view == DetailView::Commit
+                        && selected.as_deref() == Some(row.commit_id.as_str())
+                }
+                GraphNodeKind::Stash => selected_stash
+                    .as_deref()
+                    .is_some_and(|selector| row.commit_id.strip_prefix("stash:") == Some(selector)),
+                GraphNodeKind::Conflict => self.detail_view == DetailView::Conflicts,
+                GraphNodeKind::PendingChanges => self.detail_view == DetailView::PendingChanges,
+                GraphNodeKind::Operation => false,
+            };
+            let selectable = |row: &GraphRow| !matches!(row.kind, GraphNodeKind::Operation);
+            let current = layout.rows.iter().position(selected_row);
+            let next = if ui
+                .input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown))
+            {
+                match current {
+                    Some(index) => (index + 1..layout.rows.len())
+                        .find(|index| selectable(&layout.rows[*index])),
+                    None => (0..layout.rows.len()).find(|index| selectable(&layout.rows[*index])),
+                }
+            } else if ui
+                .input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp))
+            {
+                match current {
+                    Some(index) => (0..index)
+                        .rev()
+                        .find(|index| selectable(&layout.rows[*index])),
+                    None => (0..layout.rows.len())
+                        .rev()
+                        .find(|index| selectable(&layout.rows[*index])),
+                }
+            } else if ui
+                .input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Home))
+            {
+                (0..layout.rows.len()).find(|index| selectable(&layout.rows[*index]))
+            } else if ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::End))
+            {
+                (0..layout.rows.len())
+                    .rev()
+                    .find(|index| selectable(&layout.rows[*index]))
+            } else {
+                None
+            };
+            if let Some(index) = next
+                && let Some(row) = layout.rows.get(index)
+            {
+                match row.kind {
+                    GraphNodeKind::Commit => {
+                        let id = row.commit_id.clone();
+                        if let Some(repo) = self.repo_id() {
+                            self.send(Command::CommitDetails {
+                                repo,
+                                id: id.clone(),
+                            });
+                        }
+                        self.state.selected_commit = Some(id);
+                        self.detail_view = DetailView::Commit;
+                        self.reveal_detail = true;
+                    }
+                    GraphNodeKind::Conflict => {
+                        self.detail_view = DetailView::Conflicts;
+                        self.clear_commit_selection();
+                        self.reveal_detail = true;
+                    }
+                    GraphNodeKind::PendingChanges => {
+                        self.detail_view = DetailView::PendingChanges;
+                        self.clear_commit_selection();
+                        self.reveal_detail = true;
+                    }
+                    GraphNodeKind::Stash => {
+                        if let Some(selector) = row.commit_id.strip_prefix("stash:") {
+                            self.select_stash(selector);
+                        }
+                    }
+                    GraphNodeKind::Operation => {}
+                }
+            }
+        }
+        self.history_layout = cached;
         if let Some(action) = response.action {
             self.handle_graph_action(action, &context);
         }

@@ -46,6 +46,30 @@ impl CommitGraph {
                 base_rect = Some(rect);
             }
             let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+            match row.kind {
+                GraphNodeKind::Commit => {
+                    if let Some(commit) = commit {
+                        let short: String = commit.id.chars().take(8).collect();
+                        let label = format!("Commit {short} {}", commit.summary);
+                        response.widget_info(|| {
+                            egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone())
+                        });
+                    }
+                }
+                GraphNodeKind::Stash => {
+                    let label = format!("Stash {}", row.label);
+                    response.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone())
+                    });
+                }
+                GraphNodeKind::Operation => {
+                    let label = format!("Operation {}", row.label);
+                    response.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone())
+                    });
+                }
+                GraphNodeKind::Conflict | GraphNodeKind::PendingChanges => {}
+            }
             if response.dragged() {
                 interaction.pan_by(response.drag_delta().x);
             }
