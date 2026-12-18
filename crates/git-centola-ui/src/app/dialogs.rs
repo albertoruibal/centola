@@ -370,12 +370,19 @@ impl CentolaApp {
                             force,
                             remote,
                         } => {
-                            self.send(Command::DeleteBranch {
-                                repo,
-                                name,
-                                force,
-                                remote,
-                            });
+                            self.send_with(
+                                Command::DeleteBranch {
+                                    repo,
+                                    name: name.clone(),
+                                    force,
+                                    remote,
+                                },
+                                Some(PendingTarget::DeleteBranch {
+                                    name,
+                                    remote,
+                                    force,
+                                }),
+                            );
                         }
                         ConfirmIntent::DeleteTag { name } => {
                             self.send(Command::DeleteTag { repo, name });

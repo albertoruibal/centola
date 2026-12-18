@@ -59,7 +59,20 @@ fn describe_http_error(error: &reqwest::Error) -> String {
 impl From<BackendError> for ErrorPayload {
     fn from(error: BackendError) -> Self {
         match error {
-            BackendError::Git(git) => git.into(),
+            BackendError::Git(git) => {
+                let detail = if git.stderr.is_empty() {
+                    format!("exit code: {}", git.code)
+                } else {
+                    format!("{}\nexit code: {}", git.stderr, git.code)
+                };
+                if git.message.contains("not fully merged")
+                    || git.stderr.contains("not fully merged")
+                {
+                    Self::new("branch_not_fully_merged", git.message, detail)
+                } else {
+                    Self::new("git_error", git.message, detail)
+                }
+            }
             BackendError::Config(error) => {
                 Self::new("config_error", error.to_string(), error.to_string())
             }
@@ -106,5 +119,21 @@ impl From<BackendError> for ErrorPayload {
                 Self::new("json_error", error.to_string(), error.to_string())
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn maps_unmerged_branch_deletion_errors() {
+        let error = BackendError::Git(GitError::new(
+            1,
+            "error: the branch 'feature' is not fully merged",
+            "error: the branch 'feature' is not fully merged.\n",
+        ));
+        let payload: ErrorPayload = error.into();
+        assert_eq!(payload.code, "branch_not_fully_merged");
     }
 }

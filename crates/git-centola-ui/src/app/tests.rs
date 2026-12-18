@@ -3234,6 +3234,100 @@ fn errors_are_queued_as_toasts_and_stay_out_of_the_status_bar() {
     );
 }
 
+fn unmerged_branch_delete(app: &mut CentolaApp, force: bool) {
+    let request_id = RequestId(9);
+    app.pending.insert(
+        request_id,
+        PendingRequest {
+            target: Some(PendingTarget::DeleteBranch {
+                name: "feature/unmerged".to_owned(),
+                remote: false,
+                force,
+            }),
+            repo: app.state.repo.as_ref().map(|repo| repo.id),
+            kind: CommandKind::DeleteBranch,
+            label: None,
+        },
+    );
+    app.event_tx
+        .try_send(Event::CommandFailed {
+            request_id,
+            command: CommandKind::DeleteBranch,
+            error: git_centola_types::ErrorPayload::new(
+                "branch_not_fully_merged",
+                "error: the branch 'feature/unmerged' is not fully merged",
+                "",
+            ),
+        })
+        .expect("queue unmerged branch delete");
+    app.drain_events(0.0, &egui::Context::default());
+}
+
+#[test]
+fn an_unmerged_branch_delete_offers_a_force_delete() {
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, _commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+
+    unmerged_branch_delete(&mut app, false);
+
+    assert!(app.dialogs.confirm.open);
+    assert_eq!(app.dialogs.confirm.title, "Branch not fully merged");
+    assert_eq!(
+        app.dialogs.confirm.intent,
+        Some(ConfirmIntent::DeleteBranch {
+            name: "feature/unmerged".to_owned(),
+            force: true,
+            remote: false,
+        })
+    );
+    assert!(app.state.error.is_none());
+}
+
+#[test]
+fn a_forced_unmerged_branch_delete_does_not_offer_another_confirmation() {
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, _commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+
+    unmerged_branch_delete(&mut app, true);
+
+    assert!(!app.dialogs.confirm.open);
+    assert!(app.state.error.is_some());
+}
+
+#[test]
+fn confirming_an_unmerged_branch_delete_sends_force_delete() {
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, mut commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+
+    app.handle_dialog_actions(
+        &egui::Context::default(),
+        vec![DialogAction::Confirm(ConfirmIntent::DeleteBranch {
+            name: "feature/unmerged".to_owned(),
+            force: true,
+            remote: false,
+        })],
+    );
+
+    assert_eq!(
+        commands.try_recv().expect("delete branch command").command,
+        Command::DeleteBranch {
+            repo: RepoId(7),
+            name: "feature/unmerged".to_owned(),
+            force: true,
+            remote: false,
+        }
+    );
+}
+
 #[test]
 fn confirming_a_rejected_push_sends_a_force_push_with_lease() {
     let mut workspace = Workspace::default();

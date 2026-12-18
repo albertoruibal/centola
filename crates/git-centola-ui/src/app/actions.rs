@@ -55,12 +55,37 @@ impl CentolaApp {
                     force,
                     remote,
                 } => {
+                    let (title, message, label, warning) = if force && !remote {
+                        (
+                            "Force delete branch?",
+                            format!("Force-delete branch {name}?"),
+                            "Force delete",
+                            Some(
+                                "Unmerged commits on this branch will be removed from the branch. They remain in the reflog until they expire."
+                                    .to_owned(),
+                            ),
+                        )
+                    } else if remote {
+                        (
+                            "Delete remote branch?",
+                            format!("Delete remote branch {name}?"),
+                            "Delete",
+                            Some("This deletes the branch on the remote repository.".to_owned()),
+                        )
+                    } else {
+                        (
+                            "Delete branch?",
+                            format!("Delete branch {name}?"),
+                            "Delete",
+                            None,
+                        )
+                    };
                     self.dialogs.confirm.ask(
-                        "Delete branch?",
-                        format!("Delete branch {name}?"),
-                        "Delete",
+                        title,
+                        message,
+                        label,
                         true,
-                        None,
+                        warning,
                         ConfirmIntent::DeleteBranch {
                             name,
                             force,

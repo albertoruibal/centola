@@ -173,6 +173,11 @@ pub(super) enum PendingTarget {
         branch: String,
         force_with_lease: bool,
     },
+    DeleteBranch {
+        name: String,
+        remote: bool,
+        force: bool,
+    },
     CopyComment,
     WorkspaceRepo,
     CompareDialog,

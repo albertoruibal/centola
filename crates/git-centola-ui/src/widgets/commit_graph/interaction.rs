@@ -56,6 +56,7 @@ pub enum GraphAction {
     CopyComment(String),
     DeleteTag(String),
     DeleteBranch { name: String, remote: bool },
+    ForceDeleteBranch(String),
     RenameBranch { name: String, remote: bool },
     MergeBranch(String),
     CompareWithBranch(String),

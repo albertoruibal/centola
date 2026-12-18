@@ -78,6 +78,23 @@ impl CentolaApp {
                 }
                 _ => None,
             };
+            let unmerged_branch = match (&event, pending.as_ref()) {
+                (
+                    Event::CommandFailed { error, .. },
+                    Some(PendingRequest {
+                        target:
+                            Some(PendingTarget::DeleteBranch {
+                                name,
+                                remote,
+                                force,
+                            }),
+                        ..
+                    }),
+                ) if error.code == "branch_not_fully_merged" && !*force && !*remote => {
+                    Some(name.clone())
+                }
+                _ => None,
+            };
             if let Event::CommandCompleted {
                 result:
                     git_centola_types::CommandResult::SettingsLoaded { settings }
@@ -122,6 +139,28 @@ impl CentolaApp {
                                 .to_owned(),
                         ),
                         ConfirmIntent::ForcePush { remote, branch },
+                    );
+                }
+                if let Some(name) = unmerged_branch
+                    && !self.dialogs.confirm.open
+                {
+                    self.state.error = None;
+                    self.dialogs.confirm.ask(
+                        "Branch not fully merged",
+                        format!(
+                            "Branch {name} is not fully merged. Force-delete it anyway?"
+                        ),
+                        "Force delete",
+                        true,
+                        Some(
+                            "Force-deleting removes the branch even though its commits are not reachable from another branch. The commits remain in the reflog until they expire."
+                                .to_owned(),
+                        ),
+                        ConfirmIntent::DeleteBranch {
+                            name,
+                            force: true,
+                            remote: false,
+                        },
                     );
                 }
             }
