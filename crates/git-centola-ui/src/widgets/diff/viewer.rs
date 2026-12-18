@@ -103,15 +103,12 @@ impl DiffViewer {
                                 total > 0 && self.change_index + 1 < total,
                                 egui::Button::new("↓").small(),
                             )
-                            .on_hover_text("Next diff");
+                            .on_hover_text("Next diff (N)");
                         if next.clicked() {
-                            self.change_index =
-                                (self.change_index + 1).min(total.saturating_sub(1));
-                            self.pending_scroll = Some(self.change_index);
-                            self.pending_scroll_instant = false;
+                            self.step(true, total);
                         }
                         ui.label(if total == 0 {
-                            "diff — / 0".to_owned()
+                            "no changes".to_owned()
                         } else {
                             format!("diff {} / {total}", self.change_index + 1)
                         });
@@ -120,11 +117,9 @@ impl DiffViewer {
                                 total > 0 && self.change_index > 0,
                                 egui::Button::new("↑").small(),
                             )
-                            .on_hover_text("Previous diff");
+                            .on_hover_text("Previous diff (P)");
                         if previous.clicked() {
-                            self.change_index = self.change_index.saturating_sub(1);
-                            self.pending_scroll = Some(self.change_index);
-                            self.pending_scroll_instant = false;
+                            self.step(false, total);
                         }
                         ui.add_space(8.0);
                     },
@@ -132,11 +127,41 @@ impl DiffViewer {
             })
             .response;
 
+        let wants_keys =
+            ui.rect_contains_pointer(ui.max_rect()) && !ui.ctx().egui_wants_keyboard_input();
+        if wants_keys
+            && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::N))
+        {
+            self.step(true, total);
+            response.mark_changed();
+        } else if wants_keys
+            && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::P))
+        {
+            self.step(false, total);
+            response.mark_changed();
+        }
+
         response |= match self.layout {
             DiffView::Unified => self.show_unified(ui, &sections, path),
             DiffView::Split => self.show_split(ui, &sections, path),
         };
         response
+    }
+
+    fn step(&mut self, forward: bool, total: usize) {
+        if total == 0 {
+            return;
+        }
+        let next = if forward {
+            (self.change_index + 1).min(total - 1)
+        } else {
+            self.change_index.saturating_sub(1)
+        };
+        if next != self.change_index {
+            self.change_index = next;
+            self.pending_scroll = Some(self.change_index);
+            self.pending_scroll_instant = false;
+        }
     }
 
     fn clamp(&mut self, total: usize) {
