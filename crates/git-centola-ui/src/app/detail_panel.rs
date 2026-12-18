@@ -82,16 +82,38 @@ impl CentolaApp {
                     palette.success,
                     palette.danger,
                 );
-                if ui
+                let response = ui
                     .add(egui::Button::selectable(selected, job).truncate())
-                    .on_hover_text("Open the working tree diff")
-                    .clicked()
-                {
+                    .on_hover_text("Open the working tree diff");
+                if response.clicked() {
                     actions.push(UiAction::LoadWorktreeDiff {
                         path: file.path.clone(),
                         old_path: file.old_path.clone(),
                     });
                 }
+                theme::context_menu(&response, |ui| {
+                    theme::menu_title(ui, format!("File {}", file.path));
+                    if ui.button("Open diff").clicked() {
+                        actions.push(UiAction::LoadWorktreeDiff {
+                            path: file.path.clone(),
+                            old_path: file.old_path.clone(),
+                        });
+                        ui.close();
+                    }
+                    if can_stage(file.status) && ui.button("Stage").clicked() {
+                        actions.push(UiAction::StagePaths(vec![file.path.clone()]));
+                        ui.close();
+                    }
+                    if can_unstage(file.status) && ui.button("Unstage").clicked() {
+                        actions.push(UiAction::UnstagePaths(vec![file.path.clone()]));
+                        ui.close();
+                    }
+                    ui.add_space(8.0);
+                    if ui.button("Copy path").clicked() {
+                        ui.ctx().copy_text(file.path.clone());
+                        ui.close();
+                    }
+                });
             }
         }
 

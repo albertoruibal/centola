@@ -10,6 +10,16 @@ pub(super) fn session_matches_window(kind: SessionKind, window: AgentWindowKind)
 
 pub(super) use crate::workspace::same_path;
 
+/// Whether a status entry has working-tree changes that can be staged.
+pub(super) fn can_stage(status: git_centola_types::StatusEntry) -> bool {
+    status.worktree != ' '
+}
+
+/// Whether a status entry has index changes that can be unstaged.
+pub(super) fn can_unstage(status: git_centola_types::StatusEntry) -> bool {
+    !matches!(status.index, ' ' | '?')
+}
+
 pub(super) fn pending_action_label(command: &Command) -> Option<String> {
     let kind = command.kind();
     if !kind.is_user_initiated() {

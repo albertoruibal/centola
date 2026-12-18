@@ -55,10 +55,10 @@ impl CentolaApp {
                     ui.label(ellipsize_left(&file.path, cols));
                 },
                 |ui| {
-                    if ui.small_button("stage").clicked() {
+                    if can_stage(file.status) && ui.small_button("stage").clicked() {
                         actions.push(UiAction::StagePaths(vec![file.path.clone()]));
                     }
-                    if ui.small_button("unstage").clicked() {
+                    if can_unstage(file.status) && ui.small_button("unstage").clicked() {
                         actions.push(UiAction::UnstagePaths(vec![file.path.clone()]));
                     }
                     if ui.small_button("diff").clicked() {
