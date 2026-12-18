@@ -18,6 +18,8 @@ impl CentolaApp {
                         .is_some_and(|pos| ui.max_rect().contains(pos))
             });
 
+        let focus_search =
+            ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::K));
         let viewport = ui.ctx().input(|input| input.viewport().clone());
         let maximized = viewport.maximized.unwrap_or(false);
         let fullscreen = viewport.fullscreen.unwrap_or(false);
@@ -76,14 +78,6 @@ impl CentolaApp {
                 {
                     self.open_stash();
                 }
-                if let Some(status) = &self.state.status {
-                    if status.behind > 0 {
-                        controls::chip(ui, &format!("↓{}", status.behind), palette.warning);
-                    }
-                    if status.ahead > 0 {
-                        controls::chip(ui, &format!("↑{}", status.ahead), palette.success);
-                    }
-                }
                 if controls::toolbar_button(ui, Icon::Push, "Push", "Push", has_repo).clicked() {
                     push = true;
                 }
@@ -113,15 +107,31 @@ impl CentolaApp {
                             {
                                 self.state.search.clear();
                             }
-                            ui.add(
+                            let shortcut = if cfg!(target_os = "macos") {
+                                "Search commits  ⌘K"
+                            } else {
+                                "Search commits  Ctrl K"
+                            };
+                            let search = ui.add(
                                 egui::TextEdit::singleline(&mut self.state.search)
                                     .id_salt("toolbar-search")
                                     .frame(egui::Frame::NONE)
                                     .align(egui::Align2::LEFT_CENTER)
                                     .font(theme::control_font())
-                                    .hint_text("Search commits")
-                                    .desired_width(160.0),
+                                    .hint_text(shortcut)
+                                    .desired_width(190.0),
                             );
+                            if focus_search {
+                                search.request_focus();
+                            }
+                            if search.has_focus()
+                                && ui.input_mut(|input| {
+                                    input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)
+                                })
+                            {
+                                self.state.search.clear();
+                                search.request_focus();
+                            }
                             let (icon_rect, _) = ui
                                 .allocate_exact_size(egui::vec2(15.0, 15.0), egui::Sense::hover());
                             icons::paint(ui.painter(), icon_rect, Icon::Search, palette.text_faint);

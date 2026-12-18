@@ -16,6 +16,22 @@ impl CentolaApp {
             if let Some(status) = &self.state.status {
                 let branch = status.branch.as_deref().unwrap_or("detached");
                 controls::chip_sized(ui, branch, palette.text_muted, theme::STATUS_FONT_SIZE);
+                if status.behind > 0 {
+                    controls::chip_sized(
+                        ui,
+                        &format!("↓{}", status.behind),
+                        palette.warning,
+                        theme::STATUS_FONT_SIZE,
+                    );
+                }
+                if status.ahead > 0 {
+                    controls::chip_sized(
+                        ui,
+                        &format!("↑{}", status.ahead),
+                        palette.success,
+                        theme::STATUS_FONT_SIZE,
+                    );
+                }
             }
             if let Some(action) = in_flight {
                 ui.add(egui::Spinner::new().size(theme::STATUS_FONT_SIZE));
@@ -50,14 +66,18 @@ impl CentolaApp {
                     && let Some(last) = &activity.last
                 {
                     let ok = last.success == Some(true);
-                    let color = if ok { palette.success } else { palette.danger };
                     controls::chip_sized(
                         ui,
-                        if ok { "ok" } else { "failed" },
-                        color,
+                        if ok { "Ready" } else { "Failed" },
+                        if ok { palette.success } else { palette.danger },
                         theme::STATUS_FONT_SIZE,
                     );
-                    ui.label(small(last.command.clone(), palette.text_faint));
+                    if !ok {
+                        ui.label(small(
+                            format!("{} failed", last.command),
+                            palette.text_muted,
+                        ));
+                    }
                 }
             }
             if let Some(status) = &self.state.status {
@@ -69,11 +89,11 @@ impl CentolaApp {
                 controls::chip_sized(ui, &label, color, theme::STATUS_FONT_SIZE);
             }
             if let Some(notice) = &self.state.notice {
-                ui.label(small(notice.clone(), palette.text_faint));
+                ui.label(small(notice.clone(), palette.text_muted));
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if let Some(repo) = &self.state.repo {
-                    ui.label(small(repo.path.display().to_string(), palette.text_faint));
+                    ui.label(small(repo.path.display().to_string(), palette.text_muted));
                 }
             });
         });
