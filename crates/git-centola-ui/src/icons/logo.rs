@@ -155,7 +155,7 @@ pub fn paint_reviewer_logo(painter: &egui::Painter, rect: Rect) {
     ));
 }
 
-/// Paint the auditor mark: an amber centola mascot with a magnifying glass,
+/// Paint the auditor mark: an amber centola mascot wearing a snow hat,
 /// representing security inspection.
 pub fn paint_auditor_logo(painter: &egui::Painter, rect: Rect) {
     paint_logo_colored(painter, rect, Color32::from_rgb(245, 166, 35));
@@ -167,21 +167,35 @@ pub fn paint_auditor_logo(painter: &egui::Painter, rect: Rect) {
         )
     };
     let frame_color = Color32::from_rgb(24, 27, 34);
-    let frame = Stroke::new((2.4 * scale).max(1.0), frame_color);
-    let lens_center = point(46.0, 39.0);
-    let lens_radius = 7.0 * scale;
-    painter.circle_stroke(lens_center, lens_radius, frame);
-    painter.add(egui::Shape::line(
+    let snow = Color32::from_rgb(244, 249, 255);
+    let icy = Color32::from_rgb(96, 160, 220);
+    let outline = Stroke::new((1.8 * scale).max(1.0), frame_color);
+
+    painter.add(egui::Shape::convex_polygon(
         vec![
-            lens_center + vec2(lens_radius * 0.72, lens_radius * 0.72),
-            point(57.0, 53.0),
+            point(27.0, 28.5),
+            point(29.0, 19.0),
+            point(30.5, 16.5),
+            point(33.5, 16.5),
+            point(35.0, 19.0),
+            point(37.0, 28.5),
         ],
-        Stroke::new((3.0 * scale).max(1.0), frame_color),
+        icy,
+        outline,
     ));
-    painter.add(egui::Shape::line(
-        vec![point(42.5, 39.0), point(46.0, 42.0), point(50.0, 36.0)],
-        Stroke::new((1.8 * scale).max(1.0), frame_color),
-    ));
+    for (top, bottom) in [(29.6, 27.0), (32.0, 32.0), (34.4, 27.0)] {
+        painter.add(egui::Shape::line(
+            vec![point(top, 17.5), point(bottom, 27.5)],
+            Stroke::new((1.1 * scale).max(1.0), snow.gamma_multiply(0.7)),
+        ));
+    }
+    let brim = Rect::from_min_max(point(22.5, 27.5), point(41.5, 31.5));
+    let brim_rounding = egui::CornerRadius::same((2.0 * scale) as u8);
+    painter.rect_filled(brim, brim_rounding, snow);
+    painter.rect_stroke(brim, brim_rounding, outline, egui::StrokeKind::Inside);
+    let pom = point(32.0, 13.5);
+    painter.circle_filled(pom, 3.3 * scale, snow);
+    painter.circle_stroke(pom, 3.3 * scale, outline);
 }
 
 /// Backwards-compatible alias for the reviewer mark.
