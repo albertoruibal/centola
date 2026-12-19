@@ -170,6 +170,15 @@ impl CentolaApp {
                         if icons::reviewer_button(ui, review_running, reviewer_tooltip).clicked() {
                             self.toggle_reviewer();
                         }
+                        let audit_running = self.auditor.has_running_auditor();
+                        let auditor_tooltip = if audit_running {
+                            "Centola Auditor · audit in progress"
+                        } else {
+                            "Centola Auditor"
+                        };
+                        if icons::auditor_button(ui, audit_running, auditor_tooltip).clicked() {
+                            self.toggle_auditor();
+                        }
                         ui.add_space(8.0);
                     }
                 });

@@ -133,11 +133,21 @@ impl CentolaApp {
         }
     }
 
+    pub(in crate::app) fn toggle_auditor(&mut self) {
+        if self.ai_available {
+            self.auditor.open = !self.auditor.open;
+            if self.auditor.open {
+                self.auditor.loaded = false;
+            }
+        }
+    }
+
     pub(in crate::app) fn set_ai_available(&mut self, available: bool) {
         self.ai_available = available;
         if !available {
             self.coder.open = false;
             self.reviewer.open = false;
+            self.auditor.open = false;
             self.dialogs.ai_conflict.open = false;
         }
     }

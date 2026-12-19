@@ -29,6 +29,16 @@ impl SettingsDialog {
         self.reviewer_max_comments = review.max_comments;
         self.reviewer_batch_by_file = review.batch_by_file;
         self.reviewer_suggest_changes = review.suggest_changes;
+        self.reviewer_dockerfile = settings.reviewer.dockerfile;
+        self.reviewer_sandbox_backend = settings.reviewer.sandbox_backend;
+        self.reviewer_docker_network = settings.reviewer.docker_network;
+        self.reviewer_exec_timeout_ms = settings.reviewer.exec_timeout_ms;
+        self.reviewer_worktree_root = settings
+            .reviewer
+            .worktree_root
+            .as_ref()
+            .map(|path| path.display().to_string())
+            .unwrap_or_default();
         let commit: CommitRule = settings.commit;
         self.commit_instructions = commit.instructions;
         self.include_history = commit.include_history;
@@ -40,6 +50,22 @@ impl SettingsDialog {
         self.coder_question_timeout_ms = settings.agent.question_timeout_ms;
         self.coder_worktree_root = settings
             .agent
+            .worktree_root
+            .as_ref()
+            .map(|path| path.display().to_string())
+            .unwrap_or_default();
+        let audit: AuditRule = settings.audit;
+        self.auditor_instructions = audit.instructions;
+        self.auditor_severity = audit.severity_threshold;
+        self.auditor_ignore_globs = audit.ignore_globs.join("\n");
+        self.auditor_max_findings = audit.max_findings;
+        self.auditor_batch_by_file = audit.batch_by_file;
+        self.auditor_dockerfile = settings.auditor.dockerfile;
+        self.auditor_sandbox_backend = settings.auditor.sandbox_backend;
+        self.auditor_docker_network = settings.auditor.docker_network;
+        self.auditor_exec_timeout_ms = settings.auditor.exec_timeout_ms;
+        self.auditor_worktree_root = settings
+            .auditor
             .worktree_root
             .as_ref()
             .map(|path| path.display().to_string())
@@ -58,6 +84,7 @@ impl SettingsDialog {
                     SettingsTab::Ai
                         | SettingsTab::Coder
                         | SettingsTab::Reviewer
+                        | SettingsTab::Auditor
                         | SettingsTab::Commit
                 )
             )
@@ -149,6 +176,30 @@ impl SettingsDialog {
                 batch_by_file: Some(self.reviewer_batch_by_file),
                 suggest_changes: Some(self.reviewer_suggest_changes),
             }),
+            reviewer: Some(AgentSettingsPatch {
+                dockerfile: Some(self.reviewer_dockerfile.clone()),
+                sandbox_backend: Some(self.reviewer_sandbox_backend),
+                docker_network: Some(self.reviewer_docker_network),
+                exec_timeout_ms: Some(self.reviewer_exec_timeout_ms),
+                question_timeout_ms: None,
+                worktree_root: Some(
+                    (!self.reviewer_worktree_root.trim().is_empty())
+                        .then(|| PathBuf::from(self.reviewer_worktree_root.trim())),
+                ),
+            }),
+            audit: Some(AuditRulePatch {
+                instructions: Some(self.auditor_instructions.clone()),
+                severity_threshold: Some(self.auditor_severity),
+                ignore_globs: Some(
+                    self.auditor_ignore_globs
+                        .lines()
+                        .map(|line| line.trim().to_owned())
+                        .filter(|line| !line.is_empty())
+                        .collect(),
+                ),
+                max_findings: Some(self.auditor_max_findings),
+                batch_by_file: Some(self.auditor_batch_by_file),
+            }),
             commit: Some(CommitRulePatch {
                 instructions: Some(self.commit_instructions.clone()),
                 include_history: Some(self.include_history),
@@ -163,6 +214,17 @@ impl SettingsDialog {
                 worktree_root: Some(
                     (!self.coder_worktree_root.trim().is_empty())
                         .then(|| PathBuf::from(self.coder_worktree_root.trim())),
+                ),
+            }),
+            auditor: Some(AgentSettingsPatch {
+                dockerfile: Some(self.auditor_dockerfile.clone()),
+                sandbox_backend: Some(self.auditor_sandbox_backend),
+                docker_network: Some(self.auditor_docker_network),
+                exec_timeout_ms: Some(self.auditor_exec_timeout_ms),
+                question_timeout_ms: None,
+                worktree_root: Some(
+                    (!self.auditor_worktree_root.trim().is_empty())
+                        .then(|| PathBuf::from(self.auditor_worktree_root.trim())),
                 ),
             }),
             gitlab: Some(GitLabPatch {
@@ -198,6 +260,7 @@ impl SettingsDialog {
                     (SettingsTab::Commit, "AI commit"),
                     (SettingsTab::Coder, "AI coder"),
                     (SettingsTab::Reviewer, "AI reviewer"),
+                    (SettingsTab::Auditor, "AI auditor"),
                 ]
                 .into_iter()
                 .filter(|(tab, _)| {
@@ -207,6 +270,7 @@ impl SettingsDialog {
                             SettingsTab::Ai
                                 | SettingsTab::Coder
                                 | SettingsTab::Reviewer
+                                | SettingsTab::Auditor
                                 | SettingsTab::Commit
                         )
                 }) {
@@ -239,6 +303,7 @@ impl SettingsDialog {
                                 SettingsTab::Ai => self.show_ai(ui, &mut actions),
                                 SettingsTab::Coder => self.show_coder(ui),
                                 SettingsTab::Reviewer => self.show_reviewer(ui),
+                                SettingsTab::Auditor => self.show_auditor(ui),
                                 SettingsTab::Commit => self.show_commit(ui),
                                 SettingsTab::Forge => self.show_forge(ui, &mut actions),
                                 SettingsTab::Theme => self.show_theme(ui, &mut actions),

@@ -365,6 +365,9 @@ pub(super) fn show_saved_sessions_dialog(
                     response.changed = true;
                 }
             }
+            SessionKind::Auditor => {
+                response.open_saved_session = Some(session);
+            }
         }
         state.saved_open = false;
         if let Some(popup) = repo_popup {
@@ -381,6 +384,7 @@ fn type_cell(row: &mut egui::Ui, width: f32, height: f32, kind: SessionKind) {
     let (label, color, bullet) = match kind {
         SessionKind::Reviewer => ("Reviewer", theme::active_palette(row).accent, "●"),
         SessionKind::Coder => ("Coder", theme::SUCCESS, "◆"),
+        SessionKind::Auditor => ("Auditor", egui::Color32::from_rgb(245, 166, 35), "▲"),
     };
     table_cell(
         row,
@@ -410,6 +414,10 @@ fn detail_label(session: &SessionSummary) -> String {
             .coder
             .as_ref()
             .map_or_else(|| "—".to_owned(), |job| format!("{:?}", job.mode)),
+        SessionKind::Auditor => session
+            .auditor
+            .as_ref()
+            .map_or_else(|| "—".to_owned(), |job| job.scope.summary()),
     }
 }
 
@@ -423,6 +431,10 @@ fn comment_label(session: &SessionSummary) -> String {
             .as_ref()
             .map_or_else(|| "—".to_owned(), |review| review.comment_count.to_string()),
         SessionKind::Coder => "—".to_owned(),
+        SessionKind::Auditor => session
+            .auditor
+            .as_ref()
+            .map_or_else(|| "—".to_owned(), |job| job.findings.len().to_string()),
     }
 }
 
@@ -436,6 +448,10 @@ fn step_label(session: &SessionSummary) -> String {
             .coder
             .as_ref()
             .map_or_else(|| "—".to_owned(), |job| job.prompt_count.to_string()),
+        SessionKind::Auditor => session
+            .auditor
+            .as_ref()
+            .map_or_else(|| "—".to_owned(), |job| job.prompts.len().to_string()),
     }
 }
 
@@ -451,6 +467,14 @@ fn time_label(session: &SessionSummary) -> String {
             .unwrap_or_else(|| "—".to_owned()),
         SessionKind::Coder => session
             .coder
+            .as_ref()
+            .and_then(|job| {
+                let time = format_duration_ms(job.llm_duration_ms);
+                (!time.is_empty()).then_some(time)
+            })
+            .unwrap_or_else(|| "—".to_owned()),
+        SessionKind::Auditor => session
+            .auditor
             .as_ref()
             .and_then(|job| {
                 let time = format_duration_ms(job.llm_duration_ms);

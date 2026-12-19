@@ -3,10 +3,10 @@ use std::path::PathBuf;
 use eframe::egui;
 use git_centola_backend::Theme;
 use git_centola_types::{
-    AgentSettingsPatch, AiModelInfo, AiSettingsPatch, CommitRule, CommitRulePatch, DiffView,
-    ForgeInfo, ForgeKind, ForgePreference, GitHubPatch, GitLabPatch, ProviderPatch, PublicProvider,
-    PublicSettings, ReviewRule, ReviewRulePatch, ReviewSeverity, SandboxBackend, SettingsPatch,
-    UiSettingsPatch,
+    AgentSettingsPatch, AiModelInfo, AiSettingsPatch, AuditRule, AuditRulePatch, AuditSeverity,
+    CommitRule, CommitRulePatch, DiffView, ForgeInfo, ForgeKind, ForgePreference, GitHubPatch,
+    GitLabPatch, ProviderPatch, PublicProvider, PublicSettings, ReviewRule, ReviewRulePatch,
+    ReviewSeverity, SandboxBackend, SettingsPatch, UiSettingsPatch,
 };
 
 use super::{DialogAction, header};
@@ -25,6 +25,7 @@ pub enum SettingsTab {
     Ai,
     Coder,
     Reviewer,
+    Auditor,
     Commit,
     Forge,
 }
@@ -43,6 +44,11 @@ pub struct SettingsDialog {
     pub reviewer_max_comments: u32,
     pub reviewer_batch_by_file: bool,
     pub reviewer_suggest_changes: bool,
+    pub reviewer_dockerfile: String,
+    pub reviewer_sandbox_backend: SandboxBackend,
+    pub reviewer_docker_network: bool,
+    pub reviewer_exec_timeout_ms: u64,
+    pub reviewer_worktree_root: String,
     pub commit_instructions: String,
     pub include_history: bool,
     pub max_diff_chars: u32,
@@ -52,6 +58,16 @@ pub struct SettingsDialog {
     pub coder_exec_timeout_ms: u64,
     pub coder_question_timeout_ms: u64,
     pub coder_worktree_root: String,
+    pub auditor_instructions: String,
+    pub auditor_severity: AuditSeverity,
+    pub auditor_ignore_globs: String,
+    pub auditor_max_findings: u32,
+    pub auditor_batch_by_file: bool,
+    pub auditor_dockerfile: String,
+    pub auditor_sandbox_backend: SandboxBackend,
+    pub auditor_docker_network: bool,
+    pub auditor_exec_timeout_ms: u64,
+    pub auditor_worktree_root: String,
     pub gitlab_base_url: String,
     pub gitlab_token: String,
     pub gitlab_has_token: bool,

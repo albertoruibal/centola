@@ -155,6 +155,35 @@ pub fn paint_reviewer_logo(painter: &egui::Painter, rect: Rect) {
     ));
 }
 
+/// Paint the auditor mark: an amber centola mascot with a magnifying glass,
+/// representing security inspection.
+pub fn paint_auditor_logo(painter: &egui::Painter, rect: Rect) {
+    paint_logo_colored(painter, rect, Color32::from_rgb(245, 166, 35));
+    let scale = rect.width().min(rect.height()) / 64.0;
+    let point = |x: f32, y: f32| {
+        pos2(
+            rect.left() + rect.width() * x / 64.0,
+            rect.top() + rect.height() * y / 64.0,
+        )
+    };
+    let frame_color = Color32::from_rgb(24, 27, 34);
+    let frame = Stroke::new((2.4 * scale).max(1.0), frame_color);
+    let lens_center = point(46.0, 39.0);
+    let lens_radius = 7.0 * scale;
+    painter.circle_stroke(lens_center, lens_radius, frame);
+    painter.add(egui::Shape::line(
+        vec![
+            lens_center + vec2(lens_radius * 0.72, lens_radius * 0.72),
+            point(57.0, 53.0),
+        ],
+        Stroke::new((3.0 * scale).max(1.0), frame_color),
+    ));
+    painter.add(egui::Shape::line(
+        vec![point(42.5, 39.0), point(46.0, 42.0), point(50.0, 36.0)],
+        Stroke::new((1.8 * scale).max(1.0), frame_color),
+    ));
+}
+
 /// Backwards-compatible alias for the reviewer mark.
 pub fn paint_agent_logo(painter: &egui::Painter, rect: Rect) {
     paint_reviewer_logo(painter, rect);
@@ -174,6 +203,11 @@ pub fn coder_icon(size: f32) -> egui::Atom<'static> {
 /// Inline reviewer mark for buttons and menu items.
 pub fn reviewer_icon(size: f32) -> egui::Atom<'static> {
     logo_icon(size, paint_reviewer_logo)
+}
+
+/// Inline auditor mark for buttons and menu items.
+pub fn auditor_icon(size: f32) -> egui::Atom<'static> {
+    logo_icon(size, paint_auditor_logo)
 }
 
 /// Backwards-compatible alias for the reviewer mark.

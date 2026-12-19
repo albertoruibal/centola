@@ -15,12 +15,12 @@ use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
-use crate::agent::CoderAction;
 use crate::agent::{
     AgentKey, AgentSession, AgentWindowKind, AgentWindowResponse, AgentWindowState,
     MergeRequestAction, PersistedAgentSession, ReviewStartTarget, ReviewerAction, ReviewerPanelTab,
     TABLE_SPACING, table_cell, table_row,
 };
+use crate::agent::{AuditorAction, AuditorState, CoderAction};
 use crate::dates;
 use crate::dialogs::{ConfirmIntent, DialogAction, Dialogs, NameMode, PromptIntent};
 use crate::host;
@@ -99,6 +99,7 @@ pub struct CentolaApp {
     dialogs: Dialogs,
     coder: AgentWindowState,
     reviewer: AgentWindowState,
+    auditor: AuditorState,
     toasts: Toasts,
     theme: Theme,
     ai_available: bool,
@@ -206,6 +207,11 @@ impl eframe::App for CentolaApp {
             .iter()
             .filter_map(|tab| tab.repo.clone())
             .collect();
+        if self.ai_available {
+            let audit_repo = self.repo_id();
+            let audit_actions = self.auditor.show(&ctx, audit_repo);
+            self.handle_auditor_actions(audit_actions);
+        }
         for window in [&mut self.coder, &mut self.reviewer] {
             window.open_repos = open_repos.clone();
             if let Some(repo) = &self.state.repo

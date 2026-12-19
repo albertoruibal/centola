@@ -311,6 +311,17 @@ impl CentolaApp {
                     agent.starting = false;
                 }
             }
+            PendingTarget::AuditorStart => {
+                self.auditor.starting = false;
+                self.auditor.status = message.to_owned();
+            }
+            PendingTarget::AuditorList { .. } => {
+                self.auditor.loaded = true;
+                self.auditor.status = message.to_owned();
+            }
+            PendingTarget::AuditorJob => {
+                self.auditor.status = message.to_owned();
+            }
             PendingTarget::SavedSessions { kind, .. } => {
                 self.window_mut(kind).saved_status = message.to_owned();
             }
@@ -361,6 +372,58 @@ impl CentolaApp {
         };
         use git_centola_types::CommandResult as R;
         let target = pending.and_then(|pending| pending.target);
+
+        match result {
+            R::AuditStarted { job } | R::AuditStatus { job } | R::AuditResumed { job } => {
+                self.auditor.apply_job(job.clone());
+                return;
+            }
+            R::AuditLog { .. } => return,
+            R::AuditLogExported { path, bytes } | R::AuditReportExported { path, bytes } => {
+                self.auditor.status = format!("exported {} bytes to {}", bytes, path.display());
+                self.state.notice = Some(format!("exported audit report to {}", path.display()));
+                return;
+            }
+            R::AuditPaused { paused } => {
+                if !*paused {
+                    self.auditor.status = "could not pause audit".to_owned();
+                }
+                return;
+            }
+            R::AuditCancelled { cancelled } => {
+                if !*cancelled {
+                    self.auditor.status = "could not cancel audit".to_owned();
+                }
+                return;
+            }
+            R::AuditSessions { sessions } => {
+                if let Some(PendingTarget::AuditorList { repo }) = target.as_ref()
+                    && self
+                        .auditor
+                        .sessions_repo
+                        .is_none_or(|selected| selected == *repo)
+                {
+                    self.auditor.sessions_repo = Some(*repo);
+                    self.auditor.sessions = sessions.clone();
+                    self.auditor.status = format!("{} audit session(s)", sessions.len());
+                    self.auditor.loaded = true;
+                }
+                return;
+            }
+            R::AuditSessionLoaded { view } => {
+                self.auditor.apply_view(view.clone());
+                self.auditor.open = true;
+                self.persist_workspace();
+                return;
+            }
+            R::AuditSessionDeleted { .. } => {
+                if let Some(PendingTarget::AuditorList { repo }) = target.as_ref() {
+                    self.auditor.sessions_repo = Some(*repo);
+                }
+                return;
+            }
+            _ => {}
+        }
 
         if let R::AgentSessions { sessions } = result {
             let sessions: Vec<_> = sessions
@@ -632,6 +695,15 @@ impl CentolaApp {
                 Command::AgentStatus { repo, job_id },
                 Some(PendingTarget::CoderWindow { key }),
             );
+        }
+        if let Some(job) = self.auditor.job.as_ref()
+            && job.state == git_centola_types::AuditJobState::Running
+            && let Some(repo) = self.auditor.sessions_repo.or_else(|| self.repo_id())
+        {
+            self.send(Command::AuditStatus {
+                repo,
+                job_id: job.id.clone(),
+            });
         }
     }
 }

@@ -192,6 +192,16 @@ impl CentolaApp {
                     self.coder.saved_open = false;
                 }
             }
+            SessionKind::Auditor => {
+                self.auditor.open = true;
+                self.send_with(
+                    Command::LoadAuditSession {
+                        repo,
+                        session_id: session.id,
+                    },
+                    Some(PendingTarget::AuditorJob),
+                );
+            }
         }
     }
 
@@ -208,6 +218,12 @@ impl CentolaApp {
                         kind: AgentWindowKind::Reviewer,
                     }),
                 );
+            }
+            SessionKind::Auditor => {
+                self.send(Command::DeleteAuditSession {
+                    repo,
+                    session_id: session.id,
+                });
             }
             SessionKind::Coder => {
                 self.dialogs.confirm.ask(
@@ -227,6 +243,78 @@ impl CentolaApp {
                         window: AgentWindowKind::Coder,
                     },
                 );
+            }
+        }
+    }
+
+    pub(in crate::app) fn handle_auditor_actions(&mut self, actions: Vec<AuditorAction>) {
+        for action in actions {
+            match action {
+                AuditorAction::Start { repo, scope } => {
+                    if self.ai_available {
+                        self.auditor.job = None;
+                        self.auditor.starting = true;
+                        self.send_with(
+                            Command::StartAudit {
+                                repo,
+                                scope,
+                                provider_id: None,
+                                rule: None,
+                            },
+                            Some(PendingTarget::AuditorStart),
+                        );
+                    }
+                }
+                AuditorAction::Refresh { repo } => {
+                    self.auditor.sessions_repo = Some(repo);
+                    self.send_with(
+                        Command::ListAuditSessions { repo },
+                        Some(PendingTarget::AuditorList { repo }),
+                    );
+                }
+                AuditorAction::Load { repo, job_id } => {
+                    self.send_with(
+                        Command::LoadAuditSession {
+                            repo,
+                            session_id: job_id,
+                        },
+                        Some(PendingTarget::AuditorJob),
+                    );
+                }
+                AuditorAction::Status { repo, job_id } => {
+                    self.send(Command::AuditStatus { repo, job_id });
+                }
+                AuditorAction::Pause { repo, job_id } => {
+                    self.send(Command::PauseAudit { repo, job_id });
+                }
+                AuditorAction::Resume { repo, job_id } => {
+                    self.send(Command::ResumeAudit { repo, job_id });
+                }
+                AuditorAction::Cancel { repo, job_id } => {
+                    self.send(Command::CancelAudit { repo, job_id });
+                }
+                AuditorAction::Delete { repo, job_id } => {
+                    self.send_with(
+                        Command::DeleteAuditSession {
+                            repo,
+                            session_id: job_id,
+                        },
+                        Some(PendingTarget::AuditorList { repo }),
+                    );
+                }
+                AuditorAction::Export {
+                    repo,
+                    job_id,
+                    format,
+                    path,
+                } => {
+                    self.send(Command::ExportAuditReport {
+                        repo,
+                        job_id,
+                        format,
+                        path,
+                    });
+                }
             }
         }
     }

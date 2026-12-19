@@ -68,6 +68,7 @@ fn app_with_workspace(workspace: Workspace) -> (CentolaApp, mpsc::Receiver<Comma
         dialogs: Dialogs::default(),
         coder: AgentWindowState::coder(),
         reviewer: AgentWindowState::reviewer(),
+        auditor: AuditorState::default(),
         toasts: Toasts::default(),
         theme: Theme::default(),
         ai_available: true,
@@ -718,17 +719,25 @@ fn session_toggles_open_and_close_each_window_independently() {
 
     assert!(!app.coder.open);
     assert!(!app.reviewer.open);
+    assert!(!app.auditor.open);
     app.toggle_coder();
     assert!(app.coder.open);
     assert!(!app.reviewer.open);
     app.toggle_reviewer();
     assert!(app.coder.open);
     assert!(app.reviewer.open);
+    app.toggle_auditor();
+    assert!(app.coder.open);
+    assert!(app.reviewer.open);
+    assert!(app.auditor.open);
     app.toggle_coder();
     assert!(!app.coder.open);
     assert!(app.reviewer.open);
+    assert!(app.auditor.open);
     app.toggle_reviewer();
     assert!(!app.reviewer.open);
+    app.toggle_auditor();
+    assert!(!app.auditor.open);
 }
 
 #[test]
@@ -750,6 +759,7 @@ fn toolbar_shows_independent_coder_and_reviewer_buttons() {
     assert!(harness.query_by_label("Centola").is_some());
     assert!(harness.query_by_label("Coder").is_some());
     assert!(harness.query_by_label("Reviewer").is_some());
+    assert!(harness.query_by_label("Auditor").is_some());
 }
 
 #[test]
@@ -759,9 +769,11 @@ fn agent_toggles_do_nothing_when_ai_is_disabled() {
 
     app.toggle_coder();
     app.toggle_reviewer();
+    app.toggle_auditor();
 
     assert!(!app.coder.open);
     assert!(!app.reviewer.open);
+    assert!(!app.auditor.open);
 }
 
 #[test]
@@ -788,6 +800,7 @@ fn disabling_ai_closes_both_windows_and_applies_to_the_app() {
     let (mut app, _commands) = app_with_workspace(Workspace::default());
     app.coder.open = true;
     app.reviewer.open = true;
+    app.auditor.open = true;
     app.dialogs.ai_conflict.open = true;
     let mut settings = Settings::default();
     settings.ai.enabled = false;
@@ -2028,6 +2041,7 @@ fn coder_session_list_fills_the_restore_dialog() {
         updated_at: 1,
         review: None,
         coder: Some(job.clone()),
+        auditor: None,
     };
     app.route_review_event(
         &Event::CommandCompleted {

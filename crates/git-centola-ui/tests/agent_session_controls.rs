@@ -266,6 +266,7 @@ fn saved_session(id: &str) -> SessionSummary {
             compare: None,
         }),
         coder: None,
+        auditor: None,
     }
 }
 
@@ -278,6 +279,7 @@ fn agent_summary(job: AgentJob) -> SessionSummary {
         updated_at: 1_700_000_000,
         review: None,
         coder: Some(job),
+        auditor: None,
     }
 }
 

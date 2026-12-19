@@ -344,11 +344,11 @@ expression: tree
                   "children": [
                     {
                       "role": "TextRun",
-                      "value": "Both agents are optimized for small local models and run entirely on your machine"
+                      "value": "All three agents are optimized for small local models, run entirely on your machine, and each uses its own container image"
                     }
                   ],
                   "role": "Label",
-                  "value": "Both agents are optimized for small local models and run entirely on your machine"
+                  "value": "All three agents are optimized for small local models, run entirely on your machine, and each uses its own container image"
                 },
                 {
                   "children": [
@@ -394,7 +394,11 @@ expression: tree
                                       "children": [
                                         {
                                           "role": "TextRun",
-                                          "value": "Edits code and runs commands in a worktree"
+                                          "value": "Edits code and runs "
+                                        },
+                                        {
+                                          "role": "TextRun",
+                                          "value": "commands in a worktree"
                                         }
                                       ],
                                       "role": "Label",
@@ -447,6 +451,21 @@ expression: tree
                                   ],
                                   "role": "Label",
                                   "value": "Work in Plan or Build task modes"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Use its own Coder container image"
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Use its own Coder container image"
                                 }
                               ],
                               "role": "GenericContainer"
@@ -514,7 +533,11 @@ expression: tree
                                       "children": [
                                         {
                                           "role": "TextRun",
-                                          "value": "Reviews changes and proposes comments"
+                                          "value": "Reviews changes and "
+                                        },
+                                        {
+                                          "role": "TextRun",
+                                          "value": "proposes comments"
                                         }
                                       ],
                                       "role": "Label",
@@ -577,11 +600,165 @@ expression: tree
                                   "children": [
                                     {
                                       "role": "TextRun",
+                                      "value": "Use its own Reviewer container image"
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Use its own Reviewer container image"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
                                       "value": "Post inline and file-level comments"
                                     }
                                   ],
                                   "role": "Label",
                                   "value": "Post inline and file-level comments"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            }
+                          ],
+                          "role": "GenericContainer"
+                        }
+                      ],
+                      "role": "GenericContainer"
+                    },
+                    {
+                      "children": [
+                        {
+                          "children": [
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "children": [
+                                        {
+                                          "children": [
+                                            {
+                                              "role": "TextRun",
+                                              "value": "Auditor"
+                                            }
+                                          ],
+                                          "role": "Label",
+                                          "value": "Auditor"
+                                        },
+                                        {
+                                          "children": [
+                                            {
+                                              "children": [
+                                                {
+                                                  "role": "TextRun",
+                                                  "value": "alpha"
+                                                }
+                                              ],
+                                              "role": "Label",
+                                              "value": "alpha"
+                                            }
+                                          ],
+                                          "role": "GenericContainer"
+                                        }
+                                      ],
+                                      "role": "GenericContainer"
+                                    },
+                                    {
+                                      "children": [
+                                        {
+                                          "role": "TextRun",
+                                          "value": "Audits code for security "
+                                        },
+                                        {
+                                          "role": "TextRun",
+                                          "value": "findings"
+                                        }
+                                      ],
+                                      "role": "Label",
+                                      "value": "Audits code for security findings"
+                                    }
+                                  ],
+                                  "role": "GenericContainer"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Audit whole repositories or diffs"
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Audit whole repositories or diffs"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Report structured findings with evidence"
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Report structured findings with evidence"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Run static scanners in a sandbox"
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Run static scanners in a sandbox"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Use its own Auditor container image"
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Use its own Auditor container image"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Export JSON, Markdown, or SARIF"
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Export JSON, Markdown, or SARIF"
                                 }
                               ],
                               "role": "GenericContainer"

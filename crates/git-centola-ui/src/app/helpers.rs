@@ -160,6 +160,11 @@ pub(super) enum PendingTarget {
     CoderWindow {
         key: AgentKey,
     },
+    AuditorStart,
+    AuditorList {
+        repo: RepoId,
+    },
+    AuditorJob,
     CoderJobList {
         repo: RepoId,
     },

@@ -114,6 +114,7 @@ pub struct PersistedAgentWindow {
 
 mod agent_session;
 mod agent_window;
+mod auditor;
 pub mod coder;
 mod reviewer;
 mod saved_sessions;
@@ -122,6 +123,7 @@ mod tests;
 
 pub use agent_session::AgentSession;
 pub use agent_window::{AgentWindowKind, AgentWindowResponse, AgentWindowState};
+pub use auditor::{AuditScopeKind, AuditorAction, AuditorState};
 pub use coder::{CoderAction, CoderPanel, CoderState};
 pub use reviewer::{
     MergeRequestAction, MergeRequestsState, ReviewStartTarget, ReviewerAction, ReviewerPanelTab,

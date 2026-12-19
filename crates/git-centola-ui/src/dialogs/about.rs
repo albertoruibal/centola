@@ -6,6 +6,7 @@ use crate::widgets::controls;
 
 const CODER_COLOR: egui::Color32 = egui::Color32::from_rgb(76, 195, 138);
 const REVIEWER_COLOR: egui::Color32 = egui::Color32::from_rgb(74, 144, 255);
+const AUDITOR_COLOR: egui::Color32 = egui::Color32::from_rgb(245, 166, 35);
 const GITHUB_URL: &str = "https://github.com/albertoruibal/centola";
 const EGUI_URL: &str = "https://github.com/emilk/egui";
 const ALACRITTY_URL: &str = "https://github.com/alacritty/alacritty";
@@ -47,7 +48,7 @@ impl AboutDialog {
                 ui,
                 &palette,
                 "Agents",
-                "Both agents are optimized for small local models and run entirely on your machine",
+                "All three agents are optimized for small local models, run entirely on your machine, and each uses its own container image",
             );
             ui.add_space(2.0);
             agents(ui, &palette);
@@ -267,7 +268,7 @@ fn feature_card(
 
 fn agents(ui: &mut egui::Ui, palette: &Palette) {
     let gap = 10.0;
-    let card_width = (ui.available_width() - gap) / 2.0;
+    let card_width = (ui.available_width() - gap * 2.0) / 3.0;
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = gap;
         agent_card(
@@ -284,6 +285,7 @@ fn agents(ui: &mut egui::Ui, palette: &Palette) {
                     "Write code in a scratch worktree",
                     "Execute commands in a Docker container",
                     "Work in Plan or Build task modes",
+                    "Use its own Coder container image",
                     "Track todos per job",
                 ],
             },
@@ -302,7 +304,27 @@ fn agents(ui: &mut egui::Ui, palette: &Palette) {
                     "Review GitLab MRs and GitHub PRs",
                     "Review commits and branch diffs",
                     "Browse diffs and comments panels",
+                    "Use its own Reviewer container image",
                     "Post inline and file-level comments",
+                ],
+            },
+        );
+        agent_card(
+            ui,
+            palette,
+            card_width,
+            AgentCard {
+                name: "Auditor",
+                badge: "alpha",
+                color: AUDITOR_COLOR,
+                summary: "Audits code for security findings",
+                paint: icons::paint_auditor_logo,
+                items: &[
+                    "Audit whole repositories or diffs",
+                    "Report structured findings with evidence",
+                    "Run static scanners in a sandbox",
+                    "Use its own Auditor container image",
+                    "Export JSON, Markdown, or SARIF",
                 ],
             },
         );

@@ -21,6 +21,11 @@ pub fn reviewer_button(ui: &mut egui::Ui, busy: bool, tooltip: &str) -> Response
     labeled_button(ui, paint_reviewer_logo, "Reviewer", busy, tooltip)
 }
 
+/// Toolbar button for the Centola Auditor window (amber inspection mark).
+pub fn auditor_button(ui: &mut egui::Ui, busy: bool, tooltip: &str) -> Response {
+    labeled_button(ui, paint_auditor_logo, "Auditor", busy, tooltip)
+}
+
 /// Backwards-compatible alias for the reviewer button.
 pub fn agent_button(ui: &mut egui::Ui, busy: bool, tooltip: &str) -> Response {
     reviewer_button(ui, busy, tooltip)
