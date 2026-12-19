@@ -28,8 +28,7 @@ expression: settings
           "name": "Local model",
           "base_url": "http://localhost:11434/v1",
           "has_key": true,
-          "models": [],
-          "tool_result_chars": 2048
+          "models": []
         }
       ],
       "preferred_model": null

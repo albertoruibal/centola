@@ -109,6 +109,7 @@ async fn proposes_and_applies_an_ai_conflict_fix() {
                                 id: "model".to_owned(),
                                 context_window: 8192,
                                 max_tokens: 1024,
+                                tool_result_chars: 2048,
                             }]),
                             ..git_centola_types::ProviderPatch::default()
                         }]),

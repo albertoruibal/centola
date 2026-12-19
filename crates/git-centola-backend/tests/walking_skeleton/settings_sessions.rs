@@ -29,9 +29,9 @@ async fn persists_settings_and_preserves_omitted_secrets() {
                     id: "llama".to_owned(),
                     context_window: 8192,
                     max_tokens: 1024,
+                    tool_result_chars: 2048,
                 }]),
                 api_key: Some("secret".to_owned()),
-                ..git_centola_types::ProviderPatch::default()
             }]),
             preferred_model: Some(Some(git_centola_types::ModelRef {
                 provider_id: "p1".to_owned(),

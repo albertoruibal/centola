@@ -6,6 +6,8 @@ pub struct ModelDraft {
     pub context_window: u32,
     pub max_tokens: u32,
     pub unlimited_tokens: bool,
+    pub tool_result_chars: u32,
+    pub unlimited_chars: bool,
 }
 
 impl From<&ProviderModel> for ModelDraft {
@@ -15,6 +17,8 @@ impl From<&ProviderModel> for ModelDraft {
             context_window: model.context_window,
             max_tokens: model.max_tokens,
             unlimited_tokens: model.max_tokens == 0,
+            tool_result_chars: model.tool_result_chars,
+            unlimited_chars: model.tool_result_chars == 0,
         }
     }
 }
@@ -26,6 +30,8 @@ impl Default for ModelDraft {
             context_window: 8192,
             max_tokens: 1024,
             unlimited_tokens: false,
+            tool_result_chars: 2048,
+            unlimited_chars: false,
         }
     }
 }
@@ -38,8 +44,6 @@ pub struct ProviderDraft {
     pub models: Vec<ModelDraft>,
     pub new_key: String,
     pub has_key: bool,
-    pub tool_result_chars: u32,
-    pub unlimited_chars: bool,
 }
 
 impl From<&PublicProvider> for ProviderDraft {
@@ -51,8 +55,6 @@ impl From<&PublicProvider> for ProviderDraft {
             models: provider.models.iter().map(ModelDraft::from).collect(),
             new_key: String::new(),
             has_key: provider.has_key,
-            tool_result_chars: provider.tool_result_chars,
-            unlimited_chars: provider.tool_result_chars == 0,
         }
     }
 }
@@ -66,8 +68,6 @@ impl Default for ProviderDraft {
             models: vec![ModelDraft::default()],
             new_key: String::new(),
             has_key: false,
-            tool_result_chars: 2048,
-            unlimited_chars: false,
         }
     }
 }

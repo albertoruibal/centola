@@ -127,14 +127,14 @@ impl SettingsDialog {
                             } else {
                                 model.max_tokens
                             },
+                            tool_result_chars: if model.unlimited_chars {
+                                0
+                            } else {
+                                model.tool_result_chars
+                            },
                         })
                         .collect(),
                 ),
-                tool_result_chars: Some(if provider.unlimited_chars {
-                    0
-                } else {
-                    provider.tool_result_chars
-                }),
             })
             .collect();
         Box::new(SettingsPatch {

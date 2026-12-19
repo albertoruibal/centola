@@ -83,6 +83,7 @@ async fn runs_pauses_and_inspects_a_review_through_commands() {
                                 id: "test-model".to_owned(),
                                 context_window: 8192,
                                 max_tokens: 512,
+                                tool_result_chars: 0,
                             }]),
                             ..git_centola_types::ProviderPatch::default()
                         }]),

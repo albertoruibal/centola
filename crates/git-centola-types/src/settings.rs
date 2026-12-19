@@ -319,11 +319,17 @@ pub struct ForgeInfo {
     pub short_label: String,
 }
 
+fn default_tool_result_chars() -> u32 {
+    2048
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProviderModel {
     pub id: String,
     pub context_window: u32,
     pub max_tokens: u32,
+    #[serde(default = "default_tool_result_chars")]
+    pub tool_result_chars: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -339,7 +345,6 @@ pub struct PublicProvider {
     pub base_url: String,
     pub has_key: bool,
     pub models: Vec<ProviderModel>,
-    pub tool_result_chars: u32,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -564,8 +569,6 @@ pub struct ProviderPatch {
     pub api_key: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub models: Option<Vec<ProviderModel>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub tool_result_chars: Option<u32>,
 }
 
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -596,7 +599,6 @@ impl std::fmt::Debug for ProviderPatch {
             .field("base_url", &self.base_url)
             .field("api_key", &self.api_key.as_ref().map(|_| REDACTED))
             .field("models", &self.models)
-            .field("tool_result_chars", &self.tool_result_chars)
             .finish()
     }
 }
@@ -688,6 +690,7 @@ mod tests {
             id: id.to_owned(),
             context_window,
             max_tokens,
+            tool_result_chars: 2048,
         }
     }
 
@@ -701,7 +704,6 @@ mod tests {
                 .iter()
                 .map(|model_id| model(model_id, 8192, 1024))
                 .collect(),
-            tool_result_chars: 2048,
         }
     }
 

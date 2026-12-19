@@ -98,7 +98,6 @@ pub struct StoredProvider {
     pub base_url: String,
     pub api_key: String,
     pub models: Vec<ProviderModel>,
-    pub tool_result_chars: u32,
     /// Effective model selected for one request; filled by resolution from
     /// `models` and never persisted.
     #[serde(skip)]
@@ -107,6 +106,8 @@ pub struct StoredProvider {
     pub context_window: u32,
     #[serde(skip)]
     pub max_tokens: u32,
+    #[serde(skip)]
+    pub tool_result_chars: u32,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -338,9 +339,6 @@ impl Settings {
                         ),
                         api_key: incoming.api_key.unwrap_or(previous.api_key),
                         models: incoming.models.unwrap_or(previous.models),
-                        tool_result_chars: incoming
-                            .tool_result_chars
-                            .unwrap_or(previous.tool_result_chars),
                         ..StoredProvider::default()
                     });
                 }
@@ -493,7 +491,6 @@ impl Settings {
                         base_url: provider.base_url.clone(),
                         has_key: !provider.api_key.is_empty() || ai_key.is_some(),
                         models: provider.models.clone(),
-                        tool_result_chars: provider.tool_result_chars,
                     })
                     .collect(),
                 preferred_model: self
@@ -577,6 +574,7 @@ impl Settings {
         resolved.model = selected.map(|model| model.id.clone()).unwrap_or_default();
         resolved.context_window = selected.map(|model| model.context_window).unwrap_or(0);
         resolved.max_tokens = selected.map(|model| model.max_tokens).unwrap_or(0);
+        resolved.tool_result_chars = selected.map(|model| model.tool_result_chars).unwrap_or(0);
         Some(resolved)
     }
 
@@ -643,6 +641,7 @@ mod tests {
             id: id.to_owned(),
             context_window,
             max_tokens,
+            tool_result_chars: 2048,
         }
     }
 
@@ -830,7 +829,6 @@ mod tests {
                     base_url: Some("https://api.openai.com/v1/".to_owned()),
                     models: Some(vec![provider_model("gpt-test", 8192, 1024)]),
                     api_key: Some("secret".to_owned()),
-                    ..ProviderPatch::default()
                 }]),
                 preferred_model: Some(Some(model_ref("p1", "gpt-test"))),
             }),
@@ -1002,7 +1000,10 @@ mod tests {
                     name: Some("Local".to_owned()),
                     models: Some(vec![
                         provider_model("small", 4096, 512),
-                        provider_model("large", 32768, 4096),
+                        ProviderModel {
+                            tool_result_chars: 4096,
+                            ..provider_model("large", 32768, 4096)
+                        },
                     ]),
                     ..ProviderPatch::default()
                 }]),
@@ -1017,6 +1018,7 @@ mod tests {
         assert_eq!(preferred.model, "small");
         assert_eq!(preferred.context_window, 4096);
         assert_eq!(preferred.max_tokens, 512);
+        assert_eq!(preferred.tool_result_chars, 2048);
 
         let selected = settings
             .resolve_provider_model(Some("p1"), Some("large"))
@@ -1024,6 +1026,7 @@ mod tests {
         assert_eq!(selected.model, "large");
         assert_eq!(selected.context_window, 32768);
         assert_eq!(selected.max_tokens, 4096);
+        assert_eq!(selected.tool_result_chars, 4096);
 
         let fallback = settings
             .resolve_provider_model(Some("p1"), Some("missing"))

@@ -115,6 +115,7 @@ impl SettingsDialog {
                                                     context_window: context,
                                                     max_tokens,
                                                     unlimited_tokens: false,
+                                                    ..ModelDraft::default()
                                                 });
                                             }
                                         }
@@ -163,96 +164,95 @@ impl SettingsDialog {
                                 provider_id: provider_id.clone(),
                                 model_id: model.id.clone(),
                             };
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
+                            ui.indent(("model-fields", provider_id.as_str(), model_index), |ui| {
+                                field_row(ui, "Default", |ui| {
                                     let mut is_default = preferred.as_ref() == Some(&current_ref);
                                     if ui
-                                        .checkbox(&mut is_default, "Default")
+                                        .checkbox(&mut is_default, "")
                                         .on_hover_text("Use as the preferred model")
                                         .changed()
                                         && is_default
                                     {
                                         preferred = Some(current_ref.clone());
                                     }
-                                },
-                            );
-                            field_row(ui, "Context (K)", |ui| {
-                                let mut context_k = to_k(model.context_window);
-                                if ui
-                                    .add(
-                                        egui::DragValue::new(&mut context_k)
-                                            .range(0.5..=4_000_000.0)
-                                            .speed(0.1)
-                                            .suffix(" K"),
-                                    )
-                                    .changed()
-                                {
-                                    model.context_window = from_k(context_k, model.context_window);
-                                }
-                            });
-                            field_row(ui, "Max tokens (K)", |ui| {
-                                let mut max_k = to_k(if model.max_tokens == 0 {
-                                    1024
-                                } else {
-                                    model.max_tokens
                                 });
-                                if ui
-                                    .checkbox(&mut model.unlimited_tokens, "Unlimited")
-                                    .changed()
-                                    && !model.unlimited_tokens
-                                    && model.max_tokens == 0
-                                {
-                                    model.max_tokens = 1024;
-                                }
-                                if ui
-                                    .add_enabled(
-                                        !model.unlimited_tokens,
-                                        egui::DragValue::new(&mut max_k)
-                                            .range(0.1..=4_000_000.0)
-                                            .speed(0.1)
-                                            .suffix(" K"),
-                                    )
-                                    .changed()
-                                {
-                                    model.max_tokens = from_k(max_k, 1024);
-                                }
+                                field_row(ui, "Context (K)", |ui| {
+                                    let mut context_k = to_k(model.context_window);
+                                    if ui
+                                        .add(
+                                            egui::DragValue::new(&mut context_k)
+                                                .range(0.5..=4_000_000.0)
+                                                .speed(0.1)
+                                                .suffix(" K"),
+                                        )
+                                        .changed()
+                                    {
+                                        model.context_window =
+                                            from_k(context_k, model.context_window);
+                                    }
+                                });
+                                field_row(ui, "Max tokens (K)", |ui| {
+                                    let mut max_k = to_k(if model.max_tokens == 0 {
+                                        1024
+                                    } else {
+                                        model.max_tokens
+                                    });
+                                    if ui
+                                        .checkbox(&mut model.unlimited_tokens, "Unlimited")
+                                        .changed()
+                                        && !model.unlimited_tokens
+                                        && model.max_tokens == 0
+                                    {
+                                        model.max_tokens = 1024;
+                                    }
+                                    if ui
+                                        .add_enabled(
+                                            !model.unlimited_tokens,
+                                            egui::DragValue::new(&mut max_k)
+                                                .range(0.1..=4_000_000.0)
+                                                .speed(0.1)
+                                                .suffix(" K"),
+                                        )
+                                        .changed()
+                                    {
+                                        model.max_tokens = from_k(max_k, 1024);
+                                    }
+                                });
+                                field_row(ui, "Result chars (K)", |ui| {
+                                    let mut chars_k = to_k(if model.tool_result_chars == 0 {
+                                        2048
+                                    } else {
+                                        model.tool_result_chars
+                                    });
+                                    if ui
+                                        .checkbox(&mut model.unlimited_chars, "Unlimited")
+                                        .changed()
+                                        && !model.unlimited_chars
+                                        && model.tool_result_chars == 0
+                                    {
+                                        model.tool_result_chars = 2048;
+                                    }
+                                    if ui
+                                        .add_enabled(
+                                            !model.unlimited_chars,
+                                            egui::DragValue::new(&mut chars_k)
+                                                .range(0.2..=4_000_000.0)
+                                                .speed(0.1)
+                                                .suffix(" K"),
+                                        )
+                                        .changed()
+                                    {
+                                        model.tool_result_chars = from_k(chars_k, 2048);
+                                    }
+                                });
+                                ui.add_space(2.0);
                             });
-                            ui.add_space(2.0);
                         }
                         if let Some(model_index) = remove_model {
                             provider.models.remove(model_index);
                         }
                         if provider.models.is_empty() {
                             ui.weak("No models configured. Add one or retrieve from the endpoint.");
-                        }
-                    });
-                    ui.add_space(4.0);
-                    field_row(ui, "Result chars (K)", |ui| {
-                        let mut chars_k = to_k(if provider.tool_result_chars == 0 {
-                            2048
-                        } else {
-                            provider.tool_result_chars
-                        });
-                        if ui
-                            .checkbox(&mut provider.unlimited_chars, "Unlimited")
-                            .changed()
-                            && !provider.unlimited_chars
-                            && provider.tool_result_chars == 0
-                        {
-                            provider.tool_result_chars = 2048;
-                        }
-                        if ui
-                            .add_enabled(
-                                !provider.unlimited_chars,
-                                egui::DragValue::new(&mut chars_k)
-                                    .range(0.2..=4_000_000.0)
-                                    .speed(0.1)
-                                    .suffix(" K"),
-                            )
-                            .changed()
-                        {
-                            provider.tool_result_chars = from_k(chars_k, 2048);
                         }
                     });
                 });
