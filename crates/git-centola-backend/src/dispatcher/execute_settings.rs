@@ -24,6 +24,14 @@ impl Backend {
                     settings: self.settings.public(),
                 })
             }
+            Command::RebuildSandboxImage => {
+                let runtime =
+                    crate::agent::sandbox::resolve_runtime(self.settings.sandbox_backend).await;
+                let image =
+                    crate::agent::sandbox::ensure_image(runtime, &self.settings.dockerfile, true)
+                        .await?;
+                Ok(CommandResult::SandboxImageRebuilt { image })
+            }
             Command::ResolveForge { repo } => {
                 let info = self.registry.get(repo)?.clone();
                 let origin = repo::origin_url(&info.path, cancel).await?;

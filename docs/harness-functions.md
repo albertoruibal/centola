@@ -65,8 +65,11 @@ configured result budget.
 
 ### Sandbox
 
-The coder starts a per-run sandbox (Docker, Apple container, or WSL container)
-from the shared Dockerfile in Settings → Sandbox, using the shared shell timeout. If the auto-selected container runtime cannot
+The coder starts a per-run sandbox container (Docker, Apple container, or WSL
+container) from the shared image built from the Settings → Sandbox Containerfile,
+using the shared shell timeout. The image is built on first use and reused across
+runs and restarts; rebuild it explicitly from Settings → Sandbox after changing
+the base image or package versions. If the auto-selected container runtime cannot
 start, the coder may fall back to a structured-tools-only run. The reviewer
 requires the sandbox: if image build or sandbox startup fails, review startup
 fails with an actionable error and the scratch worktree is discarded. The

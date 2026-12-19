@@ -32,8 +32,10 @@ The coder's and reviewer's `bash` tools run in a container, never on the host.
 The reviewer requires the sandbox to start; the coder may fall back to a
 structured-tools-only run when auto selection cannot start a container. The
 repository's `.git` is mounted read-only in every sandbox, so the agent image
-must include `git`. The sandbox runtime is selected automatically unless pinned
-in Settings → Sandbox:
+must include `git`. The shared image is built on first use and reused across
+runs and restarts; Rebuild sandbox image in Settings → Sandbox forces a fresh
+build. The sandbox runtime is selected automatically unless pinned in
+Settings → Sandbox:
 
 - **Docker** on Linux, macOS, and Windows when a working daemon is available.
 - **Apple container** on macOS 26+ Apple silicon when the `container` CLI is

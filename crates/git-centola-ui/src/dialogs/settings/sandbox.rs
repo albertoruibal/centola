@@ -1,7 +1,11 @@
 use super::*;
 
 impl SettingsDialog {
-    pub(in crate::dialogs::settings) fn show_sandbox(&mut self, ui: &mut egui::Ui) {
+    pub(in crate::dialogs::settings) fn show_sandbox(
+        &mut self,
+        ui: &mut egui::Ui,
+        actions: &mut Vec<DialogAction>,
+    ) {
         hint(
             ui,
             "The coder, reviewer, and auditor run shell commands in isolated containers built \
@@ -74,13 +78,30 @@ impl SettingsDialog {
                 .desired_width(f32::INFINITY)
                 .hint_text("FROM debian:stable-slim"),
         );
-        if ui.button("Reset to default").clicked() {
-            self.dockerfile = git_centola_types::DEFAULT_DOCKERFILE.to_owned();
-        }
+        ui.horizontal(|ui| {
+            if ui.button("Reset to default").clicked() {
+                self.dockerfile = git_centola_types::DEFAULT_DOCKERFILE.to_owned();
+            }
+            if ui
+                .add_enabled(
+                    !self.rebuilding_sandbox,
+                    egui::Button::new("Rebuild sandbox image"),
+                )
+                .clicked()
+            {
+                self.rebuilding_sandbox = true;
+                self.status = "Rebuilding sandbox image…".to_owned();
+                actions.push(DialogAction::UpdateSettings {
+                    patch: self.patch(),
+                });
+                actions.push(DialogAction::RebuildSandboxImage);
+            }
+        });
         hint(
             ui,
-            "Built at job start with an empty build context. The image must provide bash, \
-             timeout, and git. The default image includes the Auditor's static scanners; \
+            "Built on first use with an empty build context and reused across runs and restarts; \
+             rebuild after changing the base image or package versions. The image must provide \
+             bash, timeout, and git. The default image includes the Auditor's static scanners; \
              dependency/CVE databases are not pre-baked, so use a network-enabled run or a \
              custom image. Builds run on the host and need network access for package installs.",
         );

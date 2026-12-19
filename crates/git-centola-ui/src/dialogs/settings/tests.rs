@@ -96,6 +96,20 @@ fn forge_tested_status_names_the_forge() {
 }
 
 #[test]
+fn sandbox_rebuild_status_clears_the_pending_flag() {
+    let mut dialog = SettingsDialog::default();
+    dialog.rebuilding_sandbox = true;
+    dialog.set_sandbox_rebuilt("centola-coder-build:abc".to_owned());
+    assert!(!dialog.rebuilding_sandbox);
+    assert!(dialog.status.contains("centola-coder-build:abc"));
+
+    dialog.rebuilding_sandbox = true;
+    dialog.fail_sandbox_rebuild("build failed".to_owned());
+    assert!(!dialog.rebuilding_sandbox);
+    assert!(dialog.status.contains("build failed"));
+}
+
+#[test]
 fn suggestion_setting_round_trips_through_the_patch() {
     let mut dialog = SettingsDialog::default();
     dialog.loaded = true;

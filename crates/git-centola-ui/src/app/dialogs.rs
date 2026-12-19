@@ -220,6 +220,9 @@ impl CentolaApp {
                     }
                     self.send(Command::UpdateSettings { patch });
                 }
+                DialogAction::RebuildSandboxImage => {
+                    self.send(Command::RebuildSandboxImage);
+                }
                 DialogAction::LoadAiModels { provider_id } => {
                     self.send(Command::ListAiModels { provider_id });
                 }

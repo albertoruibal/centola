@@ -73,6 +73,7 @@ pub enum CommandKind {
     WriteFile,
     GetSettings,
     UpdateSettings,
+    RebuildSandboxImage,
     ResolveForge,
     ListAiModels,
     TestAi,
@@ -207,6 +208,7 @@ impl CommandKind {
         Self::WriteFile,
         Self::GetSettings,
         Self::UpdateSettings,
+        Self::RebuildSandboxImage,
         Self::ResolveForge,
         Self::ListAiModels,
         Self::TestAi,
@@ -341,6 +343,7 @@ impl CommandKind {
             Self::WriteFile => "write file",
             Self::GetSettings => "get settings",
             Self::UpdateSettings => "update settings",
+            Self::RebuildSandboxImage => "rebuild sandbox image",
             Self::ResolveForge => "resolve forge",
             Self::ListAiModels => "list AI models",
             Self::TestAi => "test AI",
@@ -453,6 +456,7 @@ impl CommandKind {
                 | Self::AbortOperation
                 | Self::WriteFile
                 | Self::UpdateSettings
+                | Self::RebuildSandboxImage
                 | Self::SaveSession
                 | Self::DeleteSession
                 | Self::CheckoutReviewBranch

@@ -103,6 +103,7 @@ pub enum DialogAction {
     UpdateSettings {
         patch: Box<SettingsPatch>,
     },
+    RebuildSandboxImage,
     LoadAiModels {
         provider_id: Option<String>,
     },
@@ -644,6 +645,8 @@ impl Dialogs {
                 self.commit_message.fail(error.message.clone());
             } else if *command == git_centola_types::CommandKind::RevertPaths {
                 self.commit.fail(error.message.clone());
+            } else if *command == git_centola_types::CommandKind::RebuildSandboxImage {
+                self.settings.fail_sandbox_rebuild(error.message.clone());
             }
             return;
         }

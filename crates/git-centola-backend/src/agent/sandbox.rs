@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -23,6 +24,7 @@ const TMPFS_SIZE: &str = "512m";
 const TMPFS_SIZE_UPPER: &str = "512M";
 const BACKSTOP_SLACK_MS: u64 = 5_000;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
+const INSPECT_TIMEOUT: Duration = Duration::from_secs(30);
 const BUILT_IMAGE_PREFIX: &str = "centola-coder-build";
 const BUILT_IMAGE_HASH_BYTES: usize = 16;
 
@@ -130,11 +132,12 @@ async fn program_succeeds(program: &str, args: &[&str]) -> bool {
     )
 }
 
-/// Build the Containerfile into an image tagged by its content hash. The build
-/// uses an empty context, so `COPY`/`ADD` are unavailable.
-pub async fn build_image(
+/// Ensure the shared sandbox image exists, building it on first use or when
+/// the Containerfile changed. `rebuild` forces a cache-bypassing build.
+pub async fn ensure_image(
     runtime: SandboxRuntime,
     dockerfile: &str,
+    rebuild: bool,
 ) -> Result<String, BackendError> {
     if dockerfile.trim().is_empty() {
         return Err(BackendError::InvalidInput(
@@ -143,6 +146,41 @@ pub async fn build_image(
     }
 
     let tag = format!("{BUILT_IMAGE_PREFIX}:{}", dockerfile_tag(dockerfile));
+    static BUILD_LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
+    let lock = BUILD_LOCK.get_or_init(|| tokio::sync::Mutex::new(()));
+    let _guard = lock.lock().await;
+
+    if !rebuild && image_exists(runtime, &tag).await {
+        return Ok(tag);
+    }
+    build_image(runtime, dockerfile, &tag, rebuild).await?;
+    Ok(tag)
+}
+
+async fn image_exists(runtime: SandboxRuntime, tag: &str) -> bool {
+    let cancel = CancellationToken::new();
+    let args = inspect_args(runtime, tag);
+    matches!(
+        tokio::time::timeout(INSPECT_TIMEOUT, run_container(runtime, &args, &cancel)).await,
+        Ok(Ok(output)) if output.status.success()
+    )
+}
+
+fn inspect_args(runtime: SandboxRuntime, tag: &str) -> Vec<String> {
+    let args = vec!["image".to_owned(), "inspect".to_owned(), tag.to_owned()];
+    match runtime {
+        SandboxRuntime::Docker | SandboxRuntime::Apple | SandboxRuntime::Wsl => args,
+    }
+}
+
+/// Build the Containerfile into an image tagged by its content hash. The build
+/// uses an empty context, so `COPY`/`ADD` are unavailable.
+async fn build_image(
+    runtime: SandboxRuntime,
+    dockerfile: &str,
+    tag: &str,
+    rebuild: bool,
+) -> Result<(), BackendError> {
     let dir = tempfile::tempdir().map_err(|error| {
         BackendError::InvalidInput(format!(
             "cannot create a Dockerfile build directory: {error}"
@@ -153,13 +191,32 @@ pub async fn build_image(
     std::fs::create_dir(&context)?;
     std::fs::write(&dockerfile_path, dockerfile)?;
 
-    let dockerfile_arg = runtime_path(runtime, &dockerfile_path)?;
-    let context_arg = runtime_path(runtime, &context)?;
-    let args = match runtime {
+    let args = build_args(runtime, tag, &dockerfile_path, &context, rebuild)?;
+    let cancel = CancellationToken::new();
+    let output = run_container(runtime, &args, &cancel).await?;
+    if !output.status.success() {
+        return Err(BackendError::Upstream(format!(
+            "failed to build the coder image from the Dockerfile: {}",
+            first_line(&output)
+        )));
+    }
+    Ok(())
+}
+
+fn build_args(
+    runtime: SandboxRuntime,
+    tag: &str,
+    dockerfile_path: &Path,
+    context: &Path,
+    rebuild: bool,
+) -> Result<Vec<String>, BackendError> {
+    let dockerfile_arg = runtime_path(runtime, dockerfile_path)?;
+    let context_arg = runtime_path(runtime, context)?;
+    let mut args = match runtime {
         SandboxRuntime::Wsl => vec![
             "build".to_owned(),
             "-t".to_owned(),
-            tag.clone(),
+            tag.to_owned(),
             "-f".to_owned(),
             dockerfile_arg,
             context_arg,
@@ -169,19 +226,14 @@ pub async fn build_image(
             "--file".to_owned(),
             dockerfile_arg,
             "--tag".to_owned(),
-            tag.clone(),
+            tag.to_owned(),
             context_arg,
         ],
     };
-    let cancel = CancellationToken::new();
-    let output = run_container(runtime, &args, &cancel).await?;
-    if !output.status.success() {
-        return Err(BackendError::Upstream(format!(
-            "failed to build the coder image from the Dockerfile: {}",
-            first_line(&output)
-        )));
+    if rebuild {
+        args.insert(1, "--no-cache".to_owned());
     }
-    Ok(tag)
+    Ok(args)
 }
 
 fn dockerfile_tag(dockerfile: &str) -> String {
@@ -899,9 +951,62 @@ mod tests {
         assert!(!error.to_string().contains("glpat-testsecret"));
     }
 
+    #[test]
+    fn inspect_args_query_the_image_store() {
+        for runtime in [
+            SandboxRuntime::Docker,
+            SandboxRuntime::Apple,
+            SandboxRuntime::Wsl,
+        ] {
+            assert_eq!(
+                inspect_args(runtime, "centola-coder-build:abc"),
+                vec![
+                    "image".to_owned(),
+                    "inspect".to_owned(),
+                    "centola-coder-build:abc".to_owned()
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn rebuild_build_args_bypass_the_layer_cache() {
+        let dockerfile = Path::new("/tmp/Dockerfile");
+        let context = Path::new("/tmp/context");
+        let normal = build_args(
+            SandboxRuntime::Docker,
+            "centola-coder-build:abc",
+            dockerfile,
+            context,
+            false,
+        )
+        .expect("args");
+        assert!(!normal.contains(&"--no-cache".to_owned()));
+        let rebuild = build_args(
+            SandboxRuntime::Docker,
+            "centola-coder-build:abc",
+            dockerfile,
+            context,
+            true,
+        )
+        .expect("args");
+        assert!(rebuild.contains(&"--no-cache".to_owned()));
+        assert_eq!(rebuild[0], "build");
+        assert!(rebuild.contains(&"centola-coder-build:abc".to_owned()));
+        let wsl_rebuild = build_args(
+            SandboxRuntime::Wsl,
+            "centola-coder-build:abc",
+            dockerfile,
+            context,
+            true,
+        )
+        .expect("args");
+        assert!(wsl_rebuild.contains(&"--no-cache".to_owned()));
+    }
+
     #[tokio::test]
     async fn empty_dockerfile_is_rejected() {
-        let error = build_image(SandboxRuntime::Docker, "  \n")
+        let error = ensure_image(SandboxRuntime::Docker, "  \n", false)
             .await
             .expect_err("empty Dockerfile");
         assert!(error.to_string().contains("Dockerfile is empty"));

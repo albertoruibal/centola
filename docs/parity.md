@@ -81,6 +81,7 @@ command cannot land without an entry here.
 | `write file` | WriteFile |
 | `get settings` | GetSettings |
 | `update settings` | UpdateSettings |
+| `rebuild sandbox image` | RebuildSandboxImage |
 | `resolve forge` | ResolveForge |
 | `list AI models` | ListAiModels |
 | `test AI` | TestAi |

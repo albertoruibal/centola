@@ -285,6 +285,7 @@ fn sample_commands() -> Vec<Command> {
         Command::UpdateSettings {
             patch: Box::new(crate::settings::SettingsPatch::default()),
         },
+        Command::RebuildSandboxImage,
         Command::ResolveForge { repo: RepoId(1) },
         Command::ListAiModels { provider_id: None },
         Command::TestAi {
@@ -673,6 +674,7 @@ fn expected_result_kind(command: &Command) -> ResultKind {
         Command::WriteFile { .. } => ResultKind::FileSaved,
         Command::GetSettings => ResultKind::SettingsLoaded,
         Command::UpdateSettings { .. } => ResultKind::SettingsUpdated,
+        Command::RebuildSandboxImage => ResultKind::SandboxImageRebuilt,
         Command::ResolveForge { .. } => ResultKind::ForgeResolved,
         Command::ListAiModels { .. } => ResultKind::AiModels,
         Command::TestAi { .. } => ResultKind::AiTested,

@@ -68,8 +68,10 @@ Centola uses XDG-style paths on every platform.
   on Apple silicon, after `container system start`), and WSL containers
   (Windows 11 with WSL 2.9.3+); it can be pinned in Settings → Sandbox. Docker
   is preferred on Windows and WSL is used only when Docker is unavailable. The
-  default image includes the Auditor's static scanners. Ignore globs are shared
-  in Settings → General.
+  default image includes the Auditor's static scanners. The image is built on
+  first use and reused across runs and restarts; use Rebuild sandbox image in
+  Settings → Sandbox to refresh it. Ignore globs are shared in Settings →
+  General.
 
 Secrets are never echoed or logged; settings only expose `hasKey` / `hasToken`.
 

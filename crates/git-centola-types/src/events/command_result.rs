@@ -220,6 +220,9 @@ pub enum CommandResult {
     SettingsUpdated {
         settings: PublicSettings,
     },
+    SandboxImageRebuilt {
+        image: String,
+    },
     ForgeResolved {
         forge: crate::settings::ForgeInfo,
     },
@@ -469,6 +472,7 @@ impl CommandResult {
             Self::FileSaved { .. } => ResultKind::FileSaved,
             Self::SettingsLoaded { .. } => ResultKind::SettingsLoaded,
             Self::SettingsUpdated { .. } => ResultKind::SettingsUpdated,
+            Self::SandboxImageRebuilt { .. } => ResultKind::SandboxImageRebuilt,
             Self::ForgeResolved { .. } => ResultKind::ForgeResolved,
             Self::AiModels { .. } => ResultKind::AiModels,
             Self::AiTested { .. } => ResultKind::AiTested,

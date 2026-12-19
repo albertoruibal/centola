@@ -73,6 +73,7 @@ impl CommandKind {
             Self::WriteFile => ResultKind::FileSaved,
             Self::GetSettings => ResultKind::SettingsLoaded,
             Self::UpdateSettings => ResultKind::SettingsUpdated,
+            Self::RebuildSandboxImage => ResultKind::SandboxImageRebuilt,
             Self::ResolveForge => ResultKind::ForgeResolved,
             Self::ListAiModels => ResultKind::AiModels,
             Self::TestAi => ResultKind::AiTested,

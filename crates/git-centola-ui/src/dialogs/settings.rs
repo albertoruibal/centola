@@ -72,6 +72,7 @@ pub struct SettingsDialog {
     pub models_for: Option<String>,
     pub pending_models_for: Option<String>,
     pub testing_forge: Option<ForgeKind>,
+    pub rebuilding_sandbox: bool,
     pub saving: bool,
     pub status: String,
 }

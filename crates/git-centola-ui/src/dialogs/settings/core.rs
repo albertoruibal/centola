@@ -7,6 +7,7 @@ impl SettingsDialog {
         self.theme = theme;
         self.ai_enabled = true;
         self.loaded = false;
+        self.rebuilding_sandbox = false;
         self.status = "Loading settings…".to_owned();
     }
 
@@ -74,7 +75,10 @@ impl SettingsDialog {
         if self.saving {
             self.saving = false;
             self.status = "Saved.".to_owned();
-        } else if self.testing_forge.is_none() && self.pending_models_for.is_none() {
+        } else if self.testing_forge.is_none()
+            && self.pending_models_for.is_none()
+            && !self.rebuilding_sandbox
+        {
             self.status.clear();
         }
     }
@@ -103,6 +107,16 @@ impl SettingsDialog {
             _ => "GitLab",
         };
         self.status = format!("{label} OK as {username}.");
+    }
+
+    pub fn set_sandbox_rebuilt(&mut self, image: String) {
+        self.rebuilding_sandbox = false;
+        self.status = format!("Sandbox image rebuilt: {image}");
+    }
+
+    pub fn fail_sandbox_rebuild(&mut self, error: String) {
+        self.rebuilding_sandbox = false;
+        self.status = format!("Sandbox image rebuild failed: {error}");
     }
 
     pub(in crate::dialogs::settings) fn patch(&self) -> Box<SettingsPatch> {
@@ -272,7 +286,7 @@ impl SettingsDialog {
                             ui.set_min_height(body_height);
                             match self.tab.unwrap_or(SettingsTab::General) {
                                 SettingsTab::General => self.show_general(ui),
-                                SettingsTab::Sandbox => self.show_sandbox(ui),
+                                SettingsTab::Sandbox => self.show_sandbox(ui, &mut actions),
                                 SettingsTab::Ai => self.show_ai(ui, &mut actions),
                                 SettingsTab::Coder => self.show_coder(ui),
                                 SettingsTab::Reviewer => self.show_reviewer(ui),

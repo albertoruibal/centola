@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use git_centola_types::AgentSettings;
 use serde::{Deserialize, Serialize};
 
-use crate::agent::sandbox::{Sandbox, SandboxRuntime, build_image};
+use crate::agent::sandbox::{Sandbox, SandboxRuntime, ensure_image};
 use crate::agent::workspace::AgentWorkspace;
 use crate::error::BackendError;
 
@@ -63,7 +63,7 @@ pub(crate) async fn start_run_sandbox(
     if !config.enabled {
         return Ok(None);
     }
-    let image = build_image(config.runtime, &config.dockerfile).await?;
+    let image = ensure_image(config.runtime, &config.dockerfile, false).await?;
     let git_dir = repo_path.join(".git");
     Sandbox::start(
         config.runtime,

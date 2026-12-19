@@ -181,6 +181,7 @@ impl Backend {
             | Command::GenerateCommitMessage { .. }
             | Command::GetSettings
             | Command::ListAiModels { .. }
+            | Command::RebuildSandboxImage
             | Command::ListSessions { .. }
             | Command::ReadSession { .. }
             | Command::ResolveForge { .. }

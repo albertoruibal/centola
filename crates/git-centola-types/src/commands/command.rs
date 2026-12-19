@@ -313,6 +313,7 @@ pub enum Command {
     UpdateSettings {
         patch: Box<SettingsPatch>,
     },
+    RebuildSandboxImage,
     ResolveForge {
         repo: RepoId,
     },
@@ -662,6 +663,7 @@ impl Command {
             Self::WriteFile { .. } => CommandKind::WriteFile,
             Self::GetSettings => CommandKind::GetSettings,
             Self::UpdateSettings { .. } => CommandKind::UpdateSettings,
+            Self::RebuildSandboxImage => CommandKind::RebuildSandboxImage,
             Self::ResolveForge { .. } => CommandKind::ResolveForge,
             Self::ListAiModels { .. } => CommandKind::ListAiModels,
             Self::TestAi { .. } => CommandKind::TestAi,
