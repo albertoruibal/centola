@@ -146,6 +146,14 @@ pub enum DialogAction {
         job_id: String,
         suggested_name: String,
     },
+    AuditLog {
+        job_id: String,
+        index: usize,
+    },
+    ExportAuditLog {
+        job_id: String,
+        suggested_name: String,
+    },
     ResumeReviewAtStep {
         job_id: String,
         index: usize,
@@ -626,6 +634,12 @@ impl Dialogs {
             } else if *command == git_centola_types::CommandKind::ExportReviewLog {
                 self.review_log
                     .fail_export(format!("Could not save model log: {}", error.message));
+            } else if *command == git_centola_types::CommandKind::AuditLog {
+                self.review_log
+                    .fail(format!("Could not load model input: {}", error.message));
+            } else if *command == git_centola_types::CommandKind::ExportAuditLog {
+                self.review_log
+                    .fail_export(format!("Could not save model log: {}", error.message));
             } else if *command == git_centola_types::CommandKind::ReadCommitMessage {
                 self.commit_message.fail(error.message.clone());
             } else if *command == git_centola_types::CommandKind::RevertPaths {
@@ -670,8 +684,10 @@ impl Dialogs {
             }
             R::ForgeResolved { forge } => self.settings.set_forge(forge.clone()),
             R::ForgeTested { username } => self.settings.set_forge_tested(username.clone()),
-            R::ReviewLog { prompt } => self.review_log.load(prompt.clone()),
-            R::ReviewLogExported { path, bytes } => {
+            R::ReviewLog { prompt } | R::AuditLog { prompt } => {
+                self.review_log.load(prompt.clone())
+            }
+            R::ReviewLogExported { path, bytes } | R::AuditLogExported { path, bytes } => {
                 self.review_log.exported(path, *bytes);
             }
             R::ReviewRequests { requests } => self.approve.set_requests(requests.clone()),

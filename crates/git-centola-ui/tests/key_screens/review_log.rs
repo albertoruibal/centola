@@ -180,3 +180,77 @@ fn agent_model_log_opens_in_its_own_window_without_download() {
         "the agent model log must be its own window"
     );
 }
+
+#[test]
+fn audit_model_log_opens_in_its_own_window_with_download() {
+    let job = git_centola_types::AuditJob {
+        id: "audit-1".to_owned(),
+        instructions: String::new(),
+        scope: git_centola_types::AuditScope::Repository {
+            rev: "HEAD".to_owned(),
+        },
+        state: git_centola_types::AuditJobState::Done,
+        batch_index: 1,
+        batch_total: 1,
+        batch_step: 1,
+        trace: vec![ReviewTraceStep {
+            batch_index: 1,
+            step: 1,
+            tool: "read_file".to_owned(),
+            args: json!({ "path": "src/lib.rs" }),
+            result_summary: "fn main() {}".to_owned(),
+            result: "fn main() {}".to_owned(),
+            duration_ms: 3,
+        }],
+        prompts: vec![review_prompt("output".to_owned())],
+        findings: Vec::new(),
+        llm_duration_ms: 0,
+        error: None,
+        stalled_batch: None,
+    };
+    let mut dialog = ReviewLogDialog::default();
+    dialog.start_audit_for_repo(git_centola_types::RepoId(1), &job);
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 800.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (ReviewLogDialog, Vec<DialogAction>)| {
+                state.1.extend(state.0.show(ui.ctx()));
+            },
+            (dialog, Vec::new()),
+        );
+    harness.run();
+
+    assert!(harness.query_by_label("Model log").is_some());
+    assert!(harness.query_by_label_contains("read_file").is_some());
+    assert!(
+        harness.query_by_label("Download").is_some(),
+        "audit logs must keep the model log download"
+    );
+    assert!(
+        harness
+            .ctx
+            .memory(|memory| memory.area_rect(egui::Id::unique("model-log-window")))
+            .is_some(),
+        "the audit model log must be its own window"
+    );
+
+    harness.get_by_label("Download").click();
+    harness.run_steps(2);
+    assert!(harness.state().1.iter().any(|action| matches!(
+        action,
+        DialogAction::ExportAuditLog { job_id, .. } if job_id == "audit-1"
+    )));
+
+    harness
+        .query_all_by_label("Input")
+        .next()
+        .expect("audit prompt input button")
+        .click();
+    harness.run_steps(2);
+    assert!(harness.state().1.iter().any(|action| matches!(
+        action,
+        DialogAction::AuditLog { job_id, index } if job_id == "audit-1" && *index == 0
+    )));
+}

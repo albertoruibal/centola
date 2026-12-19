@@ -409,6 +409,7 @@ impl CentolaApp {
                         .unwrap_or_default();
                     self.auditor.sessions[index].status = status;
                 }
+                self.dialogs.review_log.sync_audit_job(job);
                 return;
             }
             R::AuditLog { .. } => return,
@@ -486,6 +487,7 @@ impl CentolaApp {
                     self.auditor.open = true;
                     self.auditor.set_active_index(index);
                 }
+                self.dialogs.review_log.sync_audit_job(&view.job);
                 self.persist_workspace();
                 return;
             }

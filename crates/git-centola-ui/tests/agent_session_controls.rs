@@ -1,13 +1,13 @@
 use egui_kittest::{Harness, kittest::Queryable};
 use git_centola_types::{
-    AgentJob, AgentJobState, AgentTaskMode, DiffRefs, ForgeKind, RepoId, ReviewChanges,
-    ReviewComment, ReviewCommentStage, ReviewCommentStatus, ReviewFile, ReviewJob, ReviewJobState,
-    ReviewPromptStep, ReviewRequest, ReviewSession, ReviewSeverity, SessionKind, SessionState,
-    SessionSummary,
+    AgentJob, AgentJobState, AgentTaskMode, AuditJob, AuditJobState, AuditScope, DiffRefs,
+    ForgeKind, RepoId, ReviewChanges, ReviewComment, ReviewCommentStage, ReviewCommentStatus,
+    ReviewFile, ReviewJob, ReviewJobState, ReviewPromptStep, ReviewRequest, ReviewSession,
+    ReviewSeverity, SessionKind, SessionState, SessionSummary,
 };
 use git_centola_ui::agent::coder::CoderAction;
 use git_centola_ui::agent::{
-    AgentKey, AgentSession, AgentWindowKind, AgentWindowResponse, AgentWindowState,
+    AgentKey, AgentSession, AgentWindowKind, AgentWindowResponse, AgentWindowState, AuditorAction,
     ReviewStartTarget, ReviewerAction, ReviewerPanelTab,
 };
 use git_centola_ui::widgets::diff::DiffViewer;
@@ -374,6 +374,59 @@ fn review_status_appears_in_the_header() {
 }
 
 #[test]
+fn auditor_status_button_opens_the_model_log_from_the_header() {
+    let mut window = AgentWindowState::auditor();
+    window.open = true;
+    let mut job = audit_job("audit-1", AuditJobState::Done);
+    job.prompts.push(ReviewPromptStep {
+        batch_index: 1,
+        step: 1,
+        text: "audit input".to_owned(),
+        chars: 11,
+        truncated: false,
+        duration_ms: 12,
+        prompt_tokens: Some(1),
+        completion_tokens: Some(2),
+        usage_estimated: false,
+        nudges: 0,
+        segments: Vec::new(),
+    });
+    window.add_auditor_session(RepoId(1), Some(job));
+
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (AgentWindowState, DiffViewer, Vec<(AgentKey, AuditorAction)>)| {
+                let response = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+                state.2.extend(response.auditor_actions);
+            },
+            (window, DiffViewer::default(), Vec::new()),
+        );
+    harness.run_steps(2);
+
+    let status = harness.get_by_label_contains("Audit Done · 1 prompts");
+    let tab = harness
+        .query_all_by_role(egui::accesskit::Role::Tab)
+        .next()
+        .expect("session tab")
+        .rect();
+    assert!(
+        status.rect().top() >= tab.bottom(),
+        "status should sit in the header: status={:?} tab={tab:?}",
+        status.rect()
+    );
+
+    status.click();
+    harness.run_steps(2);
+    assert!(harness.state().2.iter().any(|(_, action)| matches!(
+        action,
+        AuditorAction::OpenLog(job) if job.id == "audit-1"
+    )));
+}
+
+#[test]
 fn agent_status_appears_in_the_header() {
     let mut window = AgentWindowState::default();
     window.open = true;
@@ -583,6 +636,26 @@ fn session_action_icons_match_the_window_kind() {
                 "{kind:?} icons should be ordered new session then restore: new={new_session:?} restore={restore:?}"
             );
         }
+    }
+}
+
+fn audit_job(id: &str, state: AuditJobState) -> AuditJob {
+    AuditJob {
+        id: id.to_owned(),
+        instructions: String::new(),
+        scope: AuditScope::Repository {
+            rev: "HEAD".to_owned(),
+        },
+        state,
+        batch_index: 1,
+        batch_total: 1,
+        batch_step: 0,
+        trace: Vec::new(),
+        prompts: Vec::new(),
+        findings: Vec::new(),
+        llm_duration_ms: 0,
+        error: None,
+        stalled_batch: None,
     }
 }
 

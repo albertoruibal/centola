@@ -367,6 +367,9 @@ impl CentolaApp {
                     Some(PendingTarget::AuditorJob { key }),
                 );
             }
+            AuditorAction::OpenLog(job) => {
+                self.dialogs.review_log.start_audit_for_repo(repo, &job);
+            }
         }
     }
 

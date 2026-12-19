@@ -44,6 +44,7 @@ pub enum AuditorAction {
         format: AuditReportFormat,
         path: PathBuf,
     },
+    OpenLog(Box<AuditJob>),
 }
 
 pub struct AuditorState {
@@ -154,10 +155,22 @@ impl AuditorState {
                 }
             },
             |ui| {
-                if let Some(job) = &self.job
-                    && let Some(error) = &job.error
-                {
-                    ui.colored_label(palette.danger, error);
+                if let Some(job) = &self.job {
+                    if let Some(error) = &job.error {
+                        ui.colored_label(palette.danger, error);
+                    }
+                    let status = format!("Audit {:?} · {} prompts", job.state, job.prompts.len());
+                    if crate::widgets::controls::secondary_icon_button(
+                        ui,
+                        crate::icons::Icon::Document,
+                        &status,
+                        "Open model log",
+                        true,
+                    )
+                    .clicked()
+                    {
+                        actions.push(AuditorAction::OpenLog(Box::new(job.clone())));
+                    }
                 }
             },
         );

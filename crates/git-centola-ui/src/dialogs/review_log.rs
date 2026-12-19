@@ -1,11 +1,20 @@
 use eframe::egui;
 use git_centola_types::{
-    AgentJob, AgentJobState, RepoId, ReviewJob, ReviewJobState, ReviewPromptStep, ReviewTraceStep,
+    AgentJob, AgentJobState, AuditJob, AuditJobState, RepoId, ReviewJob, ReviewJobState,
+    ReviewPromptStep, ReviewTraceStep,
 };
 
 use super::review_step::{ReviewStepContent, ReviewStepDialog};
 use super::{DialogAction, header_body, tokens_per_second};
 use crate::agent::format_duration_ms;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum LogSource {
+    #[default]
+    Review,
+    Coder,
+    Audit,
+}
 
 #[derive(Debug, Default)]
 pub struct ReviewLogDialog {
@@ -13,7 +22,7 @@ pub struct ReviewLogDialog {
     pub job: Option<ReviewJob>,
     repo: Option<RepoId>,
     viewer: ReviewStepDialog,
-    coder: bool,
+    source: LogSource,
     pub status: String,
 }
 
@@ -37,7 +46,14 @@ impl ReviewLogDialog {
         prompts: Vec<ReviewPromptStep>,
     ) {
         self.start_with_repo(Some(repo), Some(agent_log_job(job, prompts)));
-        self.coder = true;
+        self.source = LogSource::Coder;
+    }
+
+    /// Open the model log for an audit job, which loads step input and output
+    /// on demand from the audit log command.
+    pub fn start_audit_for_repo(&mut self, repo: RepoId, job: &AuditJob) {
+        self.start_with_repo(Some(repo), Some(audit_log_job(job)));
+        self.source = LogSource::Audit;
     }
 
     fn start_with_repo(&mut self, repo: Option<RepoId>, job: Option<ReviewJob>) {
@@ -45,7 +61,7 @@ impl ReviewLogDialog {
         self.repo = repo;
         self.job = job;
         self.viewer = ReviewStepDialog::default();
-        self.coder = false;
+        self.source = LogSource::Review;
         self.status.clear();
     }
 
@@ -77,7 +93,7 @@ impl ReviewLogDialog {
     /// separately, so this refreshes the state and the tool-call trace; the
     /// function calls then appear in the log as the agent makes them.
     pub fn sync_agent_job(&mut self, job: &AgentJob) {
-        if !(self.open && self.coder) {
+        if !(self.open && self.source == LogSource::Coder) {
             return;
         }
         let Some(current) = self.job.as_mut() else {
@@ -95,7 +111,7 @@ impl ReviewLogDialog {
     /// Append an agent prompt that was journaled after the log was opened,
     /// keeping one row per step as the session loads the journal lazily.
     pub fn sync_agent_prompt(&mut self, job_id: &str, prompt: &ReviewPromptStep) {
-        if !(self.open && self.coder) {
+        if !(self.open && self.source == LogSource::Coder) {
             return;
         }
         let Some(current) = self.job.as_mut() else {
@@ -113,6 +129,30 @@ impl ReviewLogDialog {
         prompt.batch_index = prompt.batch_index.saturating_add(1);
         current.prompts.push(prompt);
         current.llm_duration_ms = prompt_duration_ms(&current.prompts);
+    }
+
+    /// Keep an open audit model log current with its job as batches, prompts
+    /// and tool calls are appended by status updates.
+    pub fn sync_audit_job(&mut self, job: &AuditJob) {
+        if !(self.open && self.source == LogSource::Audit) {
+            return;
+        }
+        let Some(current) = self.job.as_mut() else {
+            return;
+        };
+        if current.id != job.id {
+            return;
+        }
+        let updated = audit_log_job(job);
+        current.state = updated.state;
+        current.batch_index = updated.batch_index;
+        current.batch_total = updated.batch_total;
+        current.batch_step = updated.batch_step;
+        current.trace = updated.trace;
+        current.prompts = updated.prompts;
+        current.llm_duration_ms = updated.llm_duration_ms;
+        current.error = updated.error;
+        current.stalled_batch = updated.stalled_batch;
     }
 
     pub fn load(&mut self, prompt: ReviewPromptStep) {
@@ -141,10 +181,10 @@ impl ReviewLogDialog {
         if !self.open {
             return Vec::new();
         }
-        if self.coder {
-            self.show_coder_window(ctx)
-        } else {
+        if self.source == LogSource::Review {
             self.show_modal(ctx)
+        } else {
+            self.show_agent_window(ctx)
         }
     }
 
@@ -169,7 +209,14 @@ impl ReviewLogDialog {
                 });
                 return;
             };
-            show_model_log_body(ui, job, &mut viewer, &mut actions, body_height, false);
+            show_model_log_body(
+                ui,
+                job,
+                &mut viewer,
+                &mut actions,
+                body_height,
+                LogSource::Review,
+            );
             ui.add_space(8.0);
             super::footer_bar(ui, status, |ui| {
                 if ui.button("Close").clicked() {
@@ -200,7 +247,7 @@ impl ReviewLogDialog {
 
     /// Agent logs open as their own window so they can stay open beside the
     /// agent session instead of covering it like a modal dialog.
-    fn show_coder_window(&mut self, ctx: &egui::Context) -> Vec<DialogAction> {
+    fn show_agent_window(&mut self, ctx: &egui::Context) -> Vec<DialogAction> {
         let mut actions = Vec::new();
         let mut close = false;
         let content = ctx.content_rect();
@@ -223,15 +270,28 @@ impl ReviewLogDialog {
             .show(ctx, |ui| {
                 close = header_body(ui, "Model log", &log_subtitle(job));
                 let Some(job) = job else {
-                    ui.weak("No coder job selected.");
+                    ui.weak("No job selected.");
                     return;
                 };
                 let body_height = (ui.available_height() - 56.0).max(120.0);
-                show_model_log_body(ui, job, &mut viewer, &mut actions, body_height, true);
+                show_model_log_body(ui, job, &mut viewer, &mut actions, body_height, self.source);
                 ui.add_space(8.0);
                 super::footer_bar(ui, status, |ui| {
                     if ui.button("Close").clicked() {
                         close = true;
+                    }
+                    if self.source == LogSource::Audit
+                        && ui
+                            .button("Download")
+                            .on_hover_text(
+                                "Save the full model log as JSON so another model can diagnose it",
+                            )
+                            .clicked()
+                    {
+                        actions.push(DialogAction::ExportAuditLog {
+                            job_id: job.id.clone(),
+                            suggested_name: export_file_name(job),
+                        });
                     }
                 });
             });
@@ -284,7 +344,7 @@ fn show_model_log_body(
     viewer: &mut ReviewStepDialog,
     actions: &mut Vec<DialogAction>,
     body_height: f32,
-    coder: bool,
+    source: LogSource,
 ) {
     ui.allocate_ui_with_layout(
         egui::vec2(ui.available_width(), body_height),
@@ -294,7 +354,7 @@ fn show_model_log_body(
                 .id_salt("model-log-timeline")
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
-                    show_log(ui, job, viewer, actions, coder);
+                    show_log(ui, job, viewer, actions, source);
                 });
         },
     );
@@ -305,7 +365,7 @@ fn show_log(
     job: &ReviewJob,
     viewer: &mut ReviewStepDialog,
     actions: &mut Vec<DialogAction>,
-    coder: bool,
+    source: LogSource,
 ) {
     if job.prompts.is_empty() && job.trace.is_empty() {
         ui.weak("Nothing logged yet.");
@@ -337,7 +397,7 @@ fn show_log(
         let striped = row_index % 2 == 1;
         if is_prompt {
             show_prompt(
-                ui, job, index, viewer, actions, &columns, row_height, striped, coder,
+                ui, job, index, viewer, actions, &columns, row_height, striped, source,
             );
         } else {
             show_trace(
@@ -449,7 +509,7 @@ fn show_prompt(
     columns: &ReviewLogColumns,
     row_height: f32,
     striped: bool,
-    coder: bool,
+    source: LogSource,
 ) {
     let prompt = &job.prompts[index];
     let token = |value: Option<u32>| {
@@ -466,7 +526,7 @@ fn show_prompt(
     let input_tokens = token(prompt.prompt_tokens);
     let output_tokens = token(prompt.completion_tokens);
     let time = format_duration_ms(prompt.duration_ms);
-    let can_resume = !coder
+    let can_resume = source == LogSource::Review
         && matches!(
             job.state,
             ReviewJobState::Paused | ReviewJobState::Error | ReviewJobState::Cancelled
@@ -523,7 +583,7 @@ fn show_prompt(
                         prompt,
                         ReviewStepContent::Input,
                         actions,
-                        coder,
+                        source,
                     );
                 }
                 if !prompt.segments.is_empty()
@@ -539,7 +599,7 @@ fn show_prompt(
                         prompt,
                         ReviewStepContent::Output,
                         actions,
-                        coder,
+                        source,
                     );
                 }
             });
@@ -563,16 +623,24 @@ fn open_step(
     prompt: &ReviewPromptStep,
     content: ReviewStepContent,
     actions: &mut Vec<DialogAction>,
-    loaded: bool,
+    source: LogSource,
 ) {
-    if loaded {
-        viewer.open_loaded(&job.id, prompt, content);
-    } else {
-        viewer.open(&job.id, prompt, content);
-        actions.push(DialogAction::ReviewLog {
-            job_id: job.id.clone(),
-            index,
-        });
+    match source {
+        LogSource::Coder => viewer.open_loaded(&job.id, prompt, content),
+        LogSource::Review => {
+            viewer.open(&job.id, prompt, content);
+            actions.push(DialogAction::ReviewLog {
+                job_id: job.id.clone(),
+                index,
+            });
+        }
+        LogSource::Audit => {
+            viewer.open(&job.id, prompt, content);
+            actions.push(DialogAction::AuditLog {
+                job_id: job.id.clone(),
+                index,
+            });
+        }
     }
 }
 
@@ -596,6 +664,35 @@ fn agent_log_job(job: &AgentJob, mut prompts: Vec<ReviewPromptStep>) -> ReviewJo
         comments: Vec::new(),
         error: job.error.clone(),
         stalled_batch: None,
+    }
+}
+
+/// Present an audit job through the same model-log view as a review job.
+/// Audit prompts and traces already use the reviewer's one-based batches.
+fn audit_log_job(job: &AuditJob) -> ReviewJob {
+    ReviewJob {
+        id: job.id.clone(),
+        instructions: job.instructions.clone(),
+        state: audit_review_state(job.state),
+        batch_index: job.batch_index.max(1),
+        batch_total: job.batch_total.max(1),
+        batch_step: job.batch_step,
+        trace: job.trace.clone(),
+        prompts: job.prompts.clone(),
+        llm_duration_ms: job.llm_duration_ms,
+        comments: Vec::new(),
+        error: job.error.clone(),
+        stalled_batch: job.stalled_batch,
+    }
+}
+
+fn audit_review_state(state: AuditJobState) -> ReviewJobState {
+    match state {
+        AuditJobState::Running => ReviewJobState::Running,
+        AuditJobState::Paused => ReviewJobState::Paused,
+        AuditJobState::Done => ReviewJobState::Done,
+        AuditJobState::Error => ReviewJobState::Error,
+        AuditJobState::Cancelled => ReviewJobState::Cancelled,
     }
 }
 
@@ -806,6 +903,79 @@ mod tests {
             error: None,
             stalled_batch: None,
         }
+    }
+
+    #[test]
+    fn audit_jobs_render_and_sync_in_the_model_log() {
+        let mut job = git_centola_types::AuditJob {
+            id: "audit-1".to_owned(),
+            instructions: "audit".to_owned(),
+            scope: git_centola_types::AuditScope::Repository {
+                rev: "HEAD".to_owned(),
+            },
+            state: AuditJobState::Running,
+            batch_index: 1,
+            batch_total: 2,
+            batch_step: 0,
+            trace: Vec::new(),
+            prompts: vec![ReviewPromptStep {
+                batch_index: 1,
+                step: 1,
+                text: "step 1".to_owned(),
+                chars: 6,
+                truncated: false,
+                duration_ms: 100,
+                prompt_tokens: None,
+                completion_tokens: None,
+                usage_estimated: false,
+                nudges: 0,
+                segments: Vec::new(),
+            }],
+            findings: Vec::new(),
+            llm_duration_ms: 100,
+            error: None,
+            stalled_batch: None,
+        };
+        let mut dialog = ReviewLogDialog::default();
+        dialog.start_audit_for_repo(RepoId(1), &job);
+        let logged = dialog.job.as_ref().expect("open log");
+        assert_eq!(logged.id, "audit-1");
+        assert_eq!(logged.state, ReviewJobState::Running);
+        assert_eq!(logged.batch_total, 2);
+        assert_eq!(logged.prompts.len(), 1);
+
+        job.state = AuditJobState::Done;
+        job.batch_index = 2;
+        job.trace.push(ReviewTraceStep {
+            batch_index: 2,
+            step: 1,
+            tool: "read_file".to_owned(),
+            args: serde_json::json!({ "path": "src/lib.rs" }),
+            result_summary: "fn main() {}".to_owned(),
+            result: "fn main() {}".to_owned(),
+            duration_ms: 2,
+        });
+        job.prompts.push(ReviewPromptStep {
+            batch_index: 2,
+            step: 1,
+            text: "step 2".to_owned(),
+            chars: 6,
+            truncated: false,
+            duration_ms: 50,
+            prompt_tokens: None,
+            completion_tokens: None,
+            usage_estimated: false,
+            nudges: 0,
+            segments: Vec::new(),
+        });
+        dialog.sync_audit_job(&job);
+        let logged = dialog.job.as_ref().expect("open log");
+        assert_eq!(logged.state, ReviewJobState::Done);
+        assert_eq!(logged.batch_index, 2);
+        assert_eq!(logged.trace.len(), 1);
+        assert_eq!(logged.trace[0].tool, "read_file");
+        assert_eq!(logged.prompts.len(), 2);
+        assert_eq!(logged.llm_duration_ms, 100);
     }
 
     #[test]
