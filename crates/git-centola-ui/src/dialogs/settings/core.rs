@@ -23,7 +23,6 @@ impl SettingsDialog {
             .as_ref()
             .map(|path| path.display().to_string())
             .unwrap_or_default();
-        self.ignore_globs = settings.ignore_globs.join("\n");
         self.ai_enabled = settings.ai.enabled;
         self.providers = settings
             .ai
@@ -163,13 +162,6 @@ impl SettingsDialog {
             worktree_root: Some(
                 (!self.worktree_root.trim().is_empty())
                     .then(|| PathBuf::from(self.worktree_root.trim())),
-            ),
-            ignore_globs: Some(
-                self.ignore_globs
-                    .lines()
-                    .map(|line| line.trim().to_owned())
-                    .filter(|line| !line.is_empty())
-                    .collect(),
             ),
             theme: Some(self.theme),
             ai: Some(AiSettingsPatch {

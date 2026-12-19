@@ -70,7 +70,7 @@ impl AuditManager {
             WorkspaceKind::Auditor,
         )
         .await?;
-        let batches = build_batches(&worktree, target.changes.as_ref(), &rule, cancel).await?;
+        let batches = build_batches(&worktree, target.changes.as_ref(), cancel).await?;
         let session = StoredAuditSession {
             id: id.clone(),
             repo_path,
@@ -281,7 +281,6 @@ impl AuditManager {
 async fn build_batches(
     worktree: &AgentWorkspace,
     changes: Option<&ReviewChanges>,
-    rule: &AuditRule,
     cancel: &CancellationToken,
 ) -> Result<Vec<Vec<String>>, BackendError> {
     let mut files: Vec<(String, usize)> = Vec::new();
@@ -292,7 +291,7 @@ async fn build_batches(
             } else {
                 &file.new_path
             };
-            if path.is_empty() || matches_any_glob(path, &rule.ignore_globs) {
+            if path.is_empty() {
                 continue;
             }
             let cost = ((file.diff.len() + path.len()) as f64 / 3.5).ceil() as usize + 16;
@@ -306,9 +305,6 @@ async fn build_batches(
         )
         .await?;
         for path in output.stdout.split('\0').filter(|value| !value.is_empty()) {
-            if matches_any_glob(path, &rule.ignore_globs) {
-                continue;
-            }
             let size = std::fs::metadata(worktree.root.join(path))
                 .map(|metadata| metadata.len() as usize)
                 .unwrap_or(0);

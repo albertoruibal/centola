@@ -9,7 +9,7 @@ pub use git_centola_types::Theme;
 use git_centola_types::{
     AgentSettings, AuditRule, CommitRule, DEFAULT_DOCKERFILE, DiffView, ForgePreference, ModelRef,
     ProviderModel, PublicAiSettings, PublicGitHub, PublicGitLab, PublicProvider, PublicSettings,
-    PublicUiSettings, ReviewRule, SandboxBackend, SettingsPatch, default_ignore_globs,
+    PublicUiSettings, ReviewRule, SandboxBackend, SettingsPatch,
 };
 
 use crate::paths::AppPaths;
@@ -23,7 +23,6 @@ pub struct Settings {
     pub dockerfile: String,
     pub exec_timeout_ms: u64,
     pub worktree_root: Option<PathBuf>,
-    pub ignore_globs: Vec<String>,
     pub ai: AiSettings,
     pub review: ReviewRule,
     pub audit: AuditRule,
@@ -45,7 +44,6 @@ impl Default for Settings {
             dockerfile: DEFAULT_DOCKERFILE.to_owned(),
             exec_timeout_ms: 120_000,
             worktree_root: None,
-            ignore_globs: default_ignore_globs(),
             ai: AiSettings::default(),
             review: ReviewRule::default(),
             audit: AuditRule::default(),
@@ -296,9 +294,6 @@ impl Settings {
         if let Some(worktree_root) = patch.worktree_root {
             self.worktree_root = worktree_root;
         }
-        if let Some(ignore_globs) = patch.ignore_globs {
-            self.ignore_globs = ignore_globs;
-        }
         let mut ui_theme = None;
         if let Some(ui) = patch.ui {
             ui_theme = ui.theme;
@@ -464,10 +459,8 @@ impl Settings {
         let gitlab_token = env_non_empty(&mut env, "CENTOLA_GITLAB_TOKEN");
         let github_token = env_non_empty(&mut env, "CENTOLA_GITHUB_TOKEN");
 
-        let mut review = self.review.clone();
-        review.ignore_globs.clear();
-        let mut audit = self.audit.clone();
-        audit.ignore_globs.clear();
+        let review = self.review.clone();
+        let audit = self.audit.clone();
         PublicSettings {
             ui: PublicUiSettings {
                 theme: self.ui.theme,
@@ -478,7 +471,6 @@ impl Settings {
             dockerfile: self.dockerfile.clone(),
             exec_timeout_ms: self.exec_timeout_ms,
             worktree_root: self.worktree_root.clone(),
-            ignore_globs: self.ignore_globs.clone(),
             ai: PublicAiSettings {
                 enabled: self.ai.enabled,
                 providers: self
@@ -923,7 +915,6 @@ mod tests {
     fn partial_rule_patches_preserve_other_fields() {
         let mut settings = Settings::default();
         let original_review = settings.review.clone();
-        let original_ignore_globs = settings.ignore_globs.clone();
         let original_commit = settings.commit.clone();
 
         settings.apply_patch(SettingsPatch {
@@ -940,7 +931,6 @@ mod tests {
 
         assert_eq!(settings.review.max_comments, 7);
         assert_eq!(settings.review.instructions, original_review.instructions);
-        assert_eq!(settings.ignore_globs, original_ignore_globs);
         assert_eq!(settings.commit.max_diff_chars, 999);
         assert_eq!(settings.commit.instructions, original_commit.instructions);
         assert_eq!(

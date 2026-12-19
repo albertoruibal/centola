@@ -4,7 +4,6 @@ use git_centola_types::settings::{ReviewRule, ReviewSeverity};
 use git_centola_types::{ReviewComment, ReviewCommentStage, ReviewCommentStatus, ReviewFile};
 use serde_json::Value;
 
-use crate::agent::tools::matches_any_glob;
 use crate::repo::parse_hunk_header;
 
 /// Full-path sanity floor for rescuing through a unique basename match:
@@ -294,13 +293,6 @@ pub fn comment_from_tool(
         }
     };
     let file_path = file_path.as_str();
-    if matches_any_glob(file_path, &rule.ignore_globs) {
-        return ToolComment {
-            comment: None,
-            hint: Some(format!("{file_path} is excluded by the ignore rules")),
-        };
-    }
-
     let severity = coerce_severity(raw.get("severity"));
     if severity_rank(severity) < severity_rank(rule.severity_threshold) {
         return ToolComment {
@@ -633,7 +625,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_unknown_excluded_and_low_severity_comments() {
+    fn rejects_unknown_and_low_severity_comments() {
         let files = vec![file("@@ -1 +1 @@\n-a\n+b\n")];
         let unknown = serde_json::json!({
             "filePath": "other.rs", "body": "x", "severity": "error"
@@ -649,17 +641,6 @@ mod tests {
         });
         assert!(
             comment_from_tool(&low, &rule(), &files, "c")
-                .comment
-                .is_none()
-        );
-
-        let mut excluded = rule();
-        excluded.ignore_globs = vec!["src/**".to_owned()];
-        let comment = serde_json::json!({
-            "filePath": "src/a.rs", "body": "x", "severity": "error"
-        });
-        assert!(
-            comment_from_tool(&comment, &excluded, &files, "c")
                 .comment
                 .is_none()
         );

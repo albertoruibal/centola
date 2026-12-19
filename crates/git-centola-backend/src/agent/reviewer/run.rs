@@ -199,12 +199,11 @@ pub(super) fn plan_review(handle: &JobHandle, provider: &StoredProvider) {
             .iter()
             .enumerate()
             .filter(|(_, file)| {
-                let path = if file.new_path.is_empty() {
-                    &file.old_path
+                if file.new_path.is_empty() {
+                    !file.old_path.is_empty()
                 } else {
-                    &file.new_path
-                };
-                !path.is_empty() && !matches_any_glob(path, &record.rule.ignore_globs)
+                    true
+                }
             })
             .map(|(index, file)| (index, file.clone()))
             .collect();

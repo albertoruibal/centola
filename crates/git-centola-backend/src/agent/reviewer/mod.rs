@@ -17,8 +17,7 @@ use crate::agent::reviewer::comments::comment_from_tool;
 use crate::agent::sandbox::Sandbox;
 use crate::agent::sessions::{now_ms, read};
 use crate::agent::tools::{
-    ChatMessage, MAX_TOKEN_DRIFT, estimate_tokens, matches_any_glob, message_tokens,
-    messages_tokens,
+    ChatMessage, MAX_TOKEN_DRIFT, estimate_tokens, message_tokens, messages_tokens,
 };
 use crate::agent::workspace::AgentWorkspace;
 use crate::config::StoredProvider;

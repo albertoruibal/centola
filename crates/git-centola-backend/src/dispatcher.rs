@@ -288,16 +288,11 @@ impl Backend {
 /// prefix from Settings when the caller leaves it blank. This mirrors the
 /// settings merge used by the UI and prevents an old/partial rule from
 /// disabling the configured prefix.
-fn resolve_review_rule(
-    explicit: Option<ReviewRule>,
-    settings: &ReviewRule,
-    ignore_globs: &[String],
-) -> ReviewRule {
+fn resolve_review_rule(explicit: Option<ReviewRule>, settings: &ReviewRule) -> ReviewRule {
     let mut rule = explicit.unwrap_or_else(|| settings.clone());
     if rule.comment_prefix.trim().is_empty() {
         rule.comment_prefix = settings.comment_prefix.clone();
     }
-    rule.ignore_globs = ignore_globs.to_vec();
     rule
 }
 
@@ -443,14 +438,14 @@ mod tests {
             comment_prefix: "[AI] ".to_owned(),
             ..ReviewRule::default()
         };
-        let resolved = resolve_review_rule(None, &settings, &[]);
+        let resolved = resolve_review_rule(None, &settings);
         assert_eq!(resolved.comment_prefix, "[AI] ");
 
         let explicit = ReviewRule {
             instructions: "custom".to_owned(),
             ..ReviewRule::default()
         };
-        let resolved = resolve_review_rule(Some(explicit), &settings, &[]);
+        let resolved = resolve_review_rule(Some(explicit), &settings);
         assert_eq!(resolved.instructions, "custom");
         assert_eq!(resolved.comment_prefix, "[AI] ");
 
@@ -458,7 +453,7 @@ mod tests {
             comment_prefix: "> ".to_owned(),
             ..ReviewRule::default()
         };
-        let resolved = resolve_review_rule(Some(explicit), &settings, &[]);
+        let resolved = resolve_review_rule(Some(explicit), &settings);
         assert_eq!(resolved.comment_prefix, "> ");
     }
 

@@ -12,24 +12,12 @@ pub enum ReviewSeverity {
     Error,
 }
 
-/// Files excluded from AI review and audit by default.
-pub fn default_ignore_globs() -> Vec<String> {
-    vec![
-        "**/dist/**".to_owned(),
-        "**/node_modules/**".to_owned(),
-        "**/*.lock".to_owned(),
-        "**/*.min.js".to_owned(),
-    ]
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ReviewRule {
     pub instructions: String,
     pub comment_prefix: String,
     pub severity_threshold: ReviewSeverity,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub ignore_globs: Vec<String>,
     pub max_comments: u32,
     pub batch_by_file: bool,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -58,7 +46,6 @@ impl Default for ReviewRule {
                 .to_owned(),
             comment_prefix: String::new(),
             severity_threshold: ReviewSeverity::Info,
-            ignore_globs: Vec::new(),
             max_comments: 0,
             batch_by_file: true,
             suggest_changes: false,
@@ -93,8 +80,6 @@ impl Default for CommitRule {
 pub struct AuditRule {
     pub instructions: String,
     pub severity_threshold: crate::agent::auditor::AuditSeverity,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub ignore_globs: Vec<String>,
     pub max_findings: u32,
     pub batch_by_file: bool,
 }
@@ -110,7 +95,6 @@ impl Default for AuditRule {
                            style-only findings."
                 .to_owned(),
             severity_threshold: crate::agent::auditor::AuditSeverity::Info,
-            ignore_globs: Vec::new(),
             max_findings: 0,
             batch_by_file: true,
         }
@@ -431,7 +415,6 @@ pub struct PublicSettings {
     pub dockerfile: String,
     pub exec_timeout_ms: u64,
     pub worktree_root: Option<PathBuf>,
-    pub ignore_globs: Vec<String>,
     pub ai: PublicAiSettings,
     pub review: ReviewRule,
     pub audit: AuditRule,
@@ -504,8 +487,6 @@ pub struct SettingsPatch {
         deserialize_with = "double_option"
     )]
     pub worktree_root: Option<Option<PathBuf>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub ignore_globs: Option<Vec<String>>,
     /// Legacy alias for `ui.theme`; ignored when `ui.theme` is present.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub theme: Option<Theme>,

@@ -70,8 +70,7 @@ Centola uses XDG-style paths on every platform.
   is preferred on Windows and WSL is used only when Docker is unavailable. The
   default image includes the Auditor's static scanners. The image is built on
   first use and reused across runs and restarts; use Rebuild sandbox image in
-  Settings → Sandbox to refresh it. Ignore globs are shared in Settings →
-  General.
+  Settings → Sandbox to refresh it.
 
 Secrets are never echoed or logged; settings only expose `hasKey` / `hasToken`.
 

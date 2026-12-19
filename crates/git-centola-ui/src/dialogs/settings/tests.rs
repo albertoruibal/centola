@@ -5,14 +5,9 @@ fn builds_a_partial_patch_that_preserves_blank_secrets() {
     let mut dialog = SettingsDialog::default();
     dialog.loaded = true;
     dialog.reviewer_instructions = "review".to_owned();
-    dialog.ignore_globs = "a\n\nb\n".to_owned();
     dialog.gitlab_token.clear();
     dialog.github_token.clear();
     let patch = dialog.patch();
-    assert_eq!(
-        patch.ignore_globs.as_deref(),
-        Some(&["a".to_owned(), "b".to_owned()][..])
-    );
     assert!(patch.gitlab.as_ref().expect("gitlab").token.is_none());
     assert!(patch.github.as_ref().expect("github").token.is_none());
 }

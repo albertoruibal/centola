@@ -17,7 +17,7 @@ use crate::agent::engine::run::{
 use crate::agent::sandbox::Sandbox;
 #[cfg(test)]
 use crate::agent::sessions::write;
-use crate::agent::tools::{ChatMessage, matches_any_glob};
+use crate::agent::tools::ChatMessage;
 use crate::agent::workspace::{AgentWorkspace, WorkspaceKind};
 use crate::config::StoredProvider;
 use crate::error::BackendError;

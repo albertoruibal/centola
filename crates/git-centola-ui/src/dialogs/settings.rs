@@ -66,7 +66,6 @@ pub struct SettingsDialog {
     pub dockerfile: String,
     pub exec_timeout_ms: u64,
     pub worktree_root: String,
-    pub ignore_globs: String,
     pub ai_enabled: bool,
     pub models: Vec<AiModelInfo>,
     pub models_for: Option<String>,

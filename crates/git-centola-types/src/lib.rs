@@ -36,7 +36,7 @@ pub use settings::{
     ForgeKind, ForgePreference, GitHubPatch, GitLabPatch, ModelRef, ProviderModel, ProviderPatch,
     PublicAgentSettings, PublicAiSettings, PublicGitHub, PublicGitLab, PublicProvider,
     PublicSettings, PublicUiSettings, REVIEWER_DOCKERFILE, ReviewRule, ReviewRulePatch,
-    ReviewSeverity, SandboxBackend, SettingsPatch, Theme, UiSettingsPatch, default_ignore_globs,
+    ReviewSeverity, SandboxBackend, SettingsPatch, Theme, UiSettingsPatch,
 };
 
 pub(crate) fn is_false(value: &bool) -> bool {
