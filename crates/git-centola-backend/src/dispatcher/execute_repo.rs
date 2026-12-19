@@ -144,7 +144,6 @@ impl Backend {
                 let provider = self
                     .settings
                     .resolve_provider(provider_id.as_deref())
-                    .cloned()
                     .ok_or_else(|| {
                         BackendError::InvalidInput("No AI provider configured".to_owned())
                     })?;

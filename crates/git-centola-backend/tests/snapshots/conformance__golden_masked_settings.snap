@@ -27,15 +27,12 @@ expression: settings
           "id": "p1",
           "name": "Local model",
           "base_url": "http://localhost:11434/v1",
-          "model": "",
           "has_key": true,
-          "context_window": 8192,
-          "max_tokens": 1024,
-          "tool_result_chars": 2048,
-          "sanitize_samplers": true
+          "models": [],
+          "tool_result_chars": 2048
         }
       ],
-      "active_provider_id": "p1"
+      "preferred_model": null
     },
     "review": {
       "instructions": "You are a careful senior reviewer. Focus on correctness, security, and maintainability. Point to concrete lines and explain the risk. Avoid style nitpicks unless they hide a bug.",

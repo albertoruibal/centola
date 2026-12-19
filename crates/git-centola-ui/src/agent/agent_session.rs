@@ -17,6 +17,8 @@ pub struct AgentSession {
     /// Editable initial prompt for a pending review, or the prompt a started
     /// review was launched with.
     pub review_prompt: String,
+    /// Model selected for a pending review; `None` uses the preferred model.
+    pub review_model: Option<ModelRef>,
     /// Set while a review is being composed in the Conversation tab.
     pub pending_review: Option<ReviewStartTarget>,
     pub review_starting: bool,
@@ -38,6 +40,7 @@ impl AgentSession {
             pending_save: false,
             status: String::new(),
             review_prompt: String::new(),
+            review_model: None,
             pending_review: None,
             review_starting: false,
         }
@@ -376,7 +379,11 @@ impl AgentSession {
     ///
     /// Must be called from a right-to-left layout so the buttons line up with
     /// the dialog's bottom-right edge.
-    pub(super) fn show_footer_actions(&self, ui: &mut egui::Ui) -> Vec<ReviewerAction> {
+    pub(super) fn show_footer_actions(
+        &mut self,
+        ui: &mut egui::Ui,
+        ai: &PublicAiSettings,
+    ) -> Vec<ReviewerAction> {
         use super::controls::{RunControl, run_control_button};
         use crate::widgets::controls;
 
@@ -385,15 +392,22 @@ impl AgentSession {
             return actions;
         }
         if self.pending_review.is_some() {
-            if ui
+            let start_clicked = ui
                 .add_enabled(
                     !self.review_starting && !self.review_prompt.trim().is_empty(),
                     egui::Button::new("Start review"),
                 )
-                .clicked()
-            {
+                .clicked();
+            let model = super::controls::model_combo(
+                ui,
+                ui.scope_id().with("review-model"),
+                &mut self.review_model,
+                ai,
+            );
+            if start_clicked {
                 actions.push(ReviewerAction::Start {
                     prompt: self.review_prompt.trim().to_owned(),
+                    model,
                 });
             }
             return actions;

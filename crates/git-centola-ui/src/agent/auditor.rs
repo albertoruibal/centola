@@ -2,7 +2,8 @@ use std::path::PathBuf;
 
 use eframe::egui;
 use git_centola_types::{
-    AuditJob, AuditJobState, AuditReportFormat, AuditScope, AuditSessionView, AuditSeverity, RepoId,
+    AuditJob, AuditJobState, AuditReportFormat, AuditScope, AuditSessionView, AuditSeverity,
+    ModelRef, PublicAiSettings, RepoId,
 };
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -18,6 +19,7 @@ pub enum AuditorAction {
     Start {
         repo: RepoId,
         scope: AuditScope,
+        model: Option<ModelRef>,
     },
     Status {
         repo: RepoId,
@@ -46,6 +48,7 @@ pub enum AuditorAction {
 
 pub struct AuditorState {
     pub scope_kind: AuditScopeKind,
+    pub model: Option<ModelRef>,
     pub rev: String,
     pub hash: String,
     pub base: String,
@@ -61,6 +64,7 @@ impl Default for AuditorState {
     fn default() -> Self {
         Self {
             scope_kind: AuditScopeKind::Repository,
+            model: None,
             rev: "HEAD".to_owned(),
             hash: String::new(),
             base: String::new(),
@@ -128,7 +132,12 @@ impl AuditorState {
         }
     }
 
-    pub(super) fn show(&mut self, ui: &mut egui::Ui, repo: RepoId) -> Vec<AuditorAction> {
+    pub(super) fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        repo: RepoId,
+        ai: &PublicAiSettings,
+    ) -> Vec<AuditorAction> {
         let mut actions = Vec::new();
         let palette = crate::theme::active_palette(ui);
 
@@ -232,6 +241,12 @@ impl AuditorState {
                         }
                     }
                     let can_start = !self.has_running_auditor() && !self.starting;
+                    let model = super::controls::model_combo(
+                        ui,
+                        ui.scope_id().with("auditor-model"),
+                        &mut self.model,
+                        ai,
+                    );
                     if ui
                         .add_enabled(can_start, egui::Button::new("Start audit"))
                         .clicked()
@@ -247,7 +262,7 @@ impl AuditorState {
                         if valid {
                             self.starting = true;
                             self.status = "Starting audit…".to_owned();
-                            actions.push(AuditorAction::Start { repo, scope });
+                            actions.push(AuditorAction::Start { repo, scope, model });
                         } else {
                             self.status =
                                 "Enter the commit/ref fields for this scope.".to_owned();

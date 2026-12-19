@@ -375,6 +375,12 @@ impl AgentManager {
             .unwrap_or_default()
     }
 
+    pub fn model(&self, id: &str) -> Option<String> {
+        self.handle(id)
+            .map(|handle| handle.config().model)
+            .unwrap_or_default()
+    }
+
     pub fn branch(&self, id: &str) -> Option<String> {
         self.handle(id)
             .map(|handle| handle.workspace().branch.clone())

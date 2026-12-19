@@ -139,6 +139,7 @@ async fn setup_seeded(
         test_command: None,
         question_timeout_ms: 0,
         provider_id: None,
+        model: None,
         limits,
     };
     let sessions = tempfile::tempdir().expect("sessions");
@@ -950,6 +951,7 @@ async fn live_agent_smoke() {
             test_command: Some("cargo test".to_owned()),
             question_timeout_ms: 600_000,
             provider_id: None,
+            model: None,
             limits: AgentLimits::default(),
         };
     let sessions = tempfile::tempdir().expect("sessions");

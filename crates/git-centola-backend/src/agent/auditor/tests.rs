@@ -226,6 +226,7 @@ fn restores_interrupted_audit_sessions_as_paused() {
         changes: None,
         rule: AuditRule::default(),
         provider_id: Some("p1".to_owned()),
+        model: None,
         batches: vec![vec![]],
         batch_index: 0,
         checkpoint: None,

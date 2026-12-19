@@ -40,12 +40,13 @@ fn provider_drafts_preserve_unlimited_zero_values() {
         id: "p1".to_owned(),
         name: "Local".to_owned(),
         base_url: "http://localhost".to_owned(),
-        model: "m".to_owned(),
         has_key: false,
-        context_window: 8192,
-        max_tokens: 0,
+        models: vec![git_centola_types::ProviderModel {
+            id: "m".to_owned(),
+            context_window: 8192,
+            max_tokens: 0,
+        }],
         tool_result_chars: 0,
-        sanitize_samplers: true,
     };
     let mut dialog = SettingsDialog::default();
     dialog.loaded = true;
@@ -58,7 +59,8 @@ fn provider_drafts_preserve_unlimited_zero_values() {
         .providers
         .as_ref()
         .expect("providers")[0];
-    assert_eq!(patch_provider.max_tokens, Some(0));
+    let models = patch_provider.models.as_ref().expect("models");
+    assert_eq!(models[0].max_tokens, 0);
     assert_eq!(patch_provider.tool_result_chars, Some(0));
     assert!(patch_provider.api_key.is_none());
 }

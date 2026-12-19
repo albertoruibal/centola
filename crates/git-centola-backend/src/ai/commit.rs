@@ -24,7 +24,6 @@ pub async fn chat_completion_text(
     if let Some(max_tokens) = max_tokens {
         body["max_tokens"] = serde_json::json!(max_tokens);
     }
-    crate::ai::apply_sampler_overrides(provider, &mut body);
     let raw = request_json(
         &client,
         &format!(

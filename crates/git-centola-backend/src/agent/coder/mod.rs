@@ -78,6 +78,8 @@ pub struct AgentRunConfig {
     pub test_command: Option<String>,
     pub question_timeout_ms: u64,
     pub provider_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
     pub limits: AgentLimits,
 }
 

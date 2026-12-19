@@ -81,6 +81,7 @@ impl AuditManager {
             changes: target.changes,
             rule,
             provider_id: (!provider.id.is_empty()).then(|| provider.id.clone()),
+            model: (!provider.model.trim().is_empty()).then(|| provider.model.clone()),
             batches,
             batch_index: 0,
             checkpoint: None,
@@ -135,6 +136,11 @@ impl AuditManager {
     pub fn provider_id(&self, id: &str) -> Option<Option<String>> {
         self.handle_for(id)
             .map(|handle| handle.with_record(|record| record.provider_id.clone()))
+    }
+
+    pub fn model(&self, id: &str) -> Option<Option<String>> {
+        self.handle_for(id)
+            .map(|handle| handle.with_record(|record| record.model.clone()))
     }
 
     pub fn log(&self, id: &str, index: usize) -> Option<ReviewPromptStep> {

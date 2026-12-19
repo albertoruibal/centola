@@ -76,3 +76,67 @@ pub(super) fn run_control_button(ui: &mut egui::Ui, control: RunControl, noun: &
     let tooltip = format!("{verb} {noun}");
     crate::widgets::controls::secondary_icon_button(ui, icon, label, &tooltip, true).clicked()
 }
+
+use git_centola_types::{ModelRef, PublicAiSettings};
+
+pub(super) fn effective_model(
+    selected: &Option<ModelRef>,
+    ai: &PublicAiSettings,
+) -> Option<ModelRef> {
+    selected
+        .clone()
+        .filter(|reference| ai.has_model(reference))
+        .or_else(|| ai.effective_preferred_model())
+}
+
+/// Provider-grouped model selector. Returns the effective selection after the
+/// frame so callers can launch with the preferred model when nothing was
+/// explicitly chosen.
+pub(super) fn model_combo(
+    ui: &mut egui::Ui,
+    id_salt: impl std::hash::Hash + std::fmt::Debug,
+    selected: &mut Option<ModelRef>,
+    ai: &PublicAiSettings,
+) -> Option<ModelRef> {
+    let preferred = ai.effective_preferred_model();
+    let effective = effective_model(selected, ai);
+    let selected_text = effective
+        .as_ref()
+        .map(|reference| ai.model_label(reference))
+        .unwrap_or_else(|| "Select model".to_owned());
+    egui::ComboBox::from_id_salt(id_salt)
+        .selected_text(selected_text)
+        .show_ui(ui, |ui| {
+            for provider in &ai.providers {
+                let models: Vec<_> = provider
+                    .models
+                    .iter()
+                    .filter(|model| !model.id.trim().is_empty())
+                    .collect();
+                if models.is_empty() {
+                    continue;
+                }
+                ui.add_enabled(
+                    false,
+                    egui::Label::new(egui::RichText::new(&provider.name).strong()),
+                );
+                for model in models {
+                    let reference = ModelRef {
+                        provider_id: provider.id.clone(),
+                        model_id: model.id.clone(),
+                    };
+                    let label = if preferred.as_ref() == Some(&reference) {
+                        format!("{} (preferred)", model.id)
+                    } else {
+                        model.id.clone()
+                    };
+                    let active = effective.as_ref() == Some(&reference);
+                    if ui.selectable_label(active, label).clicked() {
+                        *selected = Some(reference);
+                    }
+                }
+                ui.add_space(2.0);
+            }
+        });
+    effective_model(selected, ai)
+}

@@ -7,9 +7,9 @@ use serde::{Deserialize, Serialize};
 pub use git_centola_types::Theme;
 
 use git_centola_types::{
-    AgentSettings, AuditRule, CommitRule, DEFAULT_DOCKERFILE, DiffView, ForgePreference,
-    PublicAiSettings, PublicGitHub, PublicGitLab, PublicProvider, PublicSettings, PublicUiSettings,
-    ReviewRule, SandboxBackend, SettingsPatch, default_ignore_globs,
+    AgentSettings, AuditRule, CommitRule, DEFAULT_DOCKERFILE, DiffView, ForgePreference, ModelRef,
+    ProviderModel, PublicAiSettings, PublicGitHub, PublicGitLab, PublicProvider, PublicSettings,
+    PublicUiSettings, ReviewRule, SandboxBackend, SettingsPatch, default_ignore_globs,
 };
 
 use crate::paths::AppPaths;
@@ -77,7 +77,7 @@ fn apply_agent_patch(target: &mut AgentSettings, patch: git_centola_types::Agent
 pub struct AiSettings {
     pub enabled: bool,
     pub providers: Vec<StoredProvider>,
-    pub active_provider_id: Option<String>,
+    pub preferred_model: Option<ModelRef>,
 }
 
 impl Default for AiSettings {
@@ -85,7 +85,7 @@ impl Default for AiSettings {
         Self {
             enabled: true,
             providers: Vec::new(),
-            active_provider_id: None,
+            preferred_model: None,
         }
     }
 }
@@ -96,27 +96,17 @@ pub struct StoredProvider {
     pub id: String,
     pub name: String,
     pub base_url: String,
-    pub model: String,
     pub api_key: String,
-    pub context_window: u32,
-    pub max_tokens: u32,
+    pub models: Vec<ProviderModel>,
     pub tool_result_chars: u32,
-    /// Strip the server's repetition-penalty samplers on every request
-    /// (`repeat_penalty: 1.0`, `dry_multiplier: 0.0`). Reviews are copy-heavy:
-    /// paths and identifiers from the prompt are echoed into tool arguments,
-    /// and penalty samplers mutate those echoes (rev1a27e0fc62e1: a
-    /// `read_file`/`add_comment` path came out as `SceApiSrvce`/`sav.en.mcs`
-    /// garbage, stalling the review with zero comments). llama.cpp binds both
-    /// fields per request (verified against the running server), so this
-    /// disables the mutations for agentic workloads while the server-side
-    /// defaults stay available to other clients. Providers that reject the
-    /// fields are handled by the retry in ai::http.
-    #[serde(default = "default_sampler_sanitize")]
-    pub sanitize_samplers: bool,
-}
-
-fn default_sampler_sanitize() -> bool {
-    true
+    /// Effective model selected for one request; filled by resolution from
+    /// `models` and never persisted.
+    #[serde(skip)]
+    pub model: String,
+    #[serde(skip)]
+    pub context_window: u32,
+    #[serde(skip)]
+    pub max_tokens: u32,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -147,12 +137,12 @@ impl Default for StoredProvider {
             id: String::new(),
             name: "Local model".to_owned(),
             base_url: "http://localhost:11434/v1".to_owned(),
-            model: String::new(),
             api_key: String::new(),
-            context_window: 8192,
-            max_tokens: 1024,
+            models: Vec::new(),
             tool_result_chars: 2048,
-            sanitize_samplers: true,
+            model: String::new(),
+            context_window: 0,
+            max_tokens: 0,
         }
     }
 }
@@ -183,12 +173,9 @@ impl std::fmt::Debug for StoredProvider {
             .field("id", &self.id)
             .field("name", &self.name)
             .field("base_url", &self.base_url)
-            .field("model", &self.model)
             .field("api_key", &REDACTED)
-            .field("context_window", &self.context_window)
-            .field("max_tokens", &self.max_tokens)
+            .field("models", &self.models)
             .field("tool_result_chars", &self.tool_result_chars)
-            .field("sanitize_samplers", &self.sanitize_samplers)
             .finish()
     }
 }
@@ -349,45 +336,36 @@ impl Settings {
                         base_url: strip_trailing_slashes(
                             incoming.base_url.unwrap_or(previous.base_url),
                         ),
-                        model: incoming.model.unwrap_or(previous.model),
                         api_key: incoming.api_key.unwrap_or(previous.api_key),
-                        context_window: int_with_min(
-                            incoming.context_window,
-                            previous.context_window,
-                            512,
-                        ),
-                        max_tokens: incoming.max_tokens.unwrap_or(previous.max_tokens),
+                        models: incoming.models.unwrap_or(previous.models),
                         tool_result_chars: incoming
                             .tool_result_chars
                             .unwrap_or(previous.tool_result_chars),
-                        sanitize_samplers: incoming
-                            .sanitize_samplers
-                            .unwrap_or(previous.sanitize_samplers),
+                        ..StoredProvider::default()
                     });
                 }
                 self.ai.providers = next;
             }
 
-            if let Some(active) = ai.active_provider_id {
-                let wanted = active.unwrap_or_default();
-                self.ai.active_provider_id = if !wanted.is_empty()
-                    && self
-                        .ai
-                        .providers
-                        .iter()
-                        .any(|provider| provider.id == wanted)
-                {
-                    Some(wanted)
-                } else {
-                    None
-                };
+            if let Some(preferred) = ai.preferred_model {
+                self.ai.preferred_model = preferred.filter(|preferred| {
+                    self.ai.providers.iter().any(|provider| {
+                        provider.id == preferred.provider_id
+                            && provider.models.iter().any(|model| {
+                                model.id == preferred.model_id && !model.id.trim().is_empty()
+                            })
+                    })
+                });
             }
-            if self.ai.active_provider_id.is_none() {
-                self.ai.active_provider_id = self
-                    .ai
-                    .providers
-                    .first()
-                    .map(|provider| provider.id.clone());
+            if !self.ai.preferred_model.as_ref().is_some_and(|preferred| {
+                self.ai.providers.iter().any(|provider| {
+                    provider.id == preferred.provider_id
+                        && provider.models.iter().any(|model| {
+                            model.id == preferred.model_id && !model.id.trim().is_empty()
+                        })
+                })
+            }) {
+                self.ai.preferred_model = first_model_ref(&self.ai.providers);
             }
         }
 
@@ -513,15 +491,16 @@ impl Settings {
                         id: provider.id.clone(),
                         name: provider.name.clone(),
                         base_url: provider.base_url.clone(),
-                        model: provider.model.clone(),
                         has_key: !provider.api_key.is_empty() || ai_key.is_some(),
-                        context_window: provider.context_window,
-                        max_tokens: provider.max_tokens,
+                        models: provider.models.clone(),
                         tool_result_chars: provider.tool_result_chars,
-                        sanitize_samplers: provider.sanitize_samplers,
                     })
                     .collect(),
-                active_provider_id: self.ai.active_provider_id.clone(),
+                preferred_model: self
+                    .ai
+                    .preferred_model
+                    .clone()
+                    .or_else(|| first_model_ref(&self.ai.providers)),
             },
             review,
             audit,
@@ -545,24 +524,65 @@ impl Settings {
         self.ai.providers.iter().find(|provider| provider.id == id)
     }
 
-    /// Resolve an explicit provider id, falling back to the active provider.
-    pub fn resolve_provider(&self, id: Option<&str>) -> Option<&StoredProvider> {
-        match id {
-            Some(id) => self.provider_by_id(id).or_else(|| self.active_provider()),
-            None => self.active_provider(),
+    fn preferred_provider(&self) -> Option<&StoredProvider> {
+        if let Some(preferred) = &self.ai.preferred_model
+            && let Some(provider) = self.provider_by_id(&preferred.provider_id)
+        {
+            return Some(provider);
         }
+        self.ai.providers.first()
     }
 
-    pub fn active_provider(&self) -> Option<&StoredProvider> {
-        match self.ai.active_provider_id.as_deref() {
+    /// Resolve a provider and model, returning a clone with the selected
+    /// model's id and limits filled into the runtime fields.
+    pub fn resolve_provider_model(
+        &self,
+        id: Option<&str>,
+        model_id: Option<&str>,
+    ) -> Option<StoredProvider> {
+        let provider = match id {
             Some(id) => self
-                .ai
-                .providers
-                .iter()
-                .find(|provider| provider.id == id)
-                .or_else(|| self.ai.providers.first()),
-            None => self.ai.providers.first(),
-        }
+                .provider_by_id(id)
+                .or_else(|| self.preferred_provider()),
+            None => self.preferred_provider(),
+        }?;
+        let preferred_for_provider = self
+            .ai
+            .preferred_model
+            .as_ref()
+            .filter(|preferred| preferred.provider_id == provider.id)
+            .map(|preferred| preferred.model_id.as_str());
+        let selected = model_id
+            .and_then(|wanted| {
+                provider
+                    .models
+                    .iter()
+                    .find(|model| model.id == wanted && !model.id.trim().is_empty())
+            })
+            .or_else(|| {
+                preferred_for_provider.and_then(|wanted| {
+                    provider
+                        .models
+                        .iter()
+                        .find(|model| model.id == wanted && !model.id.trim().is_empty())
+                })
+            })
+            .or_else(|| {
+                provider
+                    .models
+                    .iter()
+                    .find(|model| !model.id.trim().is_empty())
+            });
+        let mut resolved = provider.clone();
+        resolved.model = selected.map(|model| model.id.clone()).unwrap_or_default();
+        resolved.context_window = selected.map(|model| model.context_window).unwrap_or(0);
+        resolved.max_tokens = selected.map(|model| model.max_tokens).unwrap_or(0);
+        Some(resolved)
+    }
+
+    /// Resolve an explicit provider id, falling back to the preferred provider.
+    pub fn resolve_provider(&self, id: Option<&str>) -> Option<StoredProvider> {
+        self.resolve_provider_model(id, None)
     }
 
     pub fn provider_api_key(&self, provider: &StoredProvider) -> String {
@@ -585,15 +605,21 @@ fn env_override(key: &str, stored: &str) -> String {
         .unwrap_or_else(|| stored.to_owned())
 }
 
-fn int_with_min(value: Option<u32>, fallback: u32, min: u32) -> u32 {
-    match value {
-        Some(value) if value >= min => value,
-        _ => fallback,
-    }
-}
-
 fn strip_trailing_slashes(value: String) -> String {
     value.trim_end_matches('/').to_owned()
+}
+
+fn first_model_ref(providers: &[StoredProvider]) -> Option<ModelRef> {
+    providers.iter().find_map(|provider| {
+        provider
+            .models
+            .iter()
+            .find(|model| !model.id.trim().is_empty())
+            .map(|model| ModelRef {
+                provider_id: provider.id.clone(),
+                model_id: model.id.clone(),
+            })
+    })
 }
 
 fn env_non_empty<F>(env: &mut F, key: &str) -> Option<String>
@@ -611,6 +637,21 @@ mod tests {
     };
 
     use super::*;
+
+    fn provider_model(id: &str, context_window: u32, max_tokens: u32) -> ProviderModel {
+        ProviderModel {
+            id: id.to_owned(),
+            context_window,
+            max_tokens,
+        }
+    }
+
+    fn model_ref(provider_id: &str, model_id: &str) -> ModelRef {
+        ModelRef {
+            provider_id: provider_id.to_owned(),
+            model_id: model_id.to_owned(),
+        }
+    }
 
     #[test]
     fn missing_file_loads_defaults() {
@@ -787,11 +828,11 @@ mod tests {
                     id: Some("p1".to_owned()),
                     name: Some("OpenAI".to_owned()),
                     base_url: Some("https://api.openai.com/v1/".to_owned()),
-                    model: Some("gpt-test".to_owned()),
+                    models: Some(vec![provider_model("gpt-test", 8192, 1024)]),
                     api_key: Some("secret".to_owned()),
                     ..ProviderPatch::default()
                 }]),
-                active_provider_id: Some(Some("p1".to_owned())),
+                preferred_model: Some(Some(model_ref("p1", "gpt-test"))),
             }),
             github: Some(GitHubPatch {
                 token: Some("gh-secret".to_owned()),
@@ -805,6 +846,10 @@ mod tests {
             "https://api.openai.com/v1"
         );
         assert_eq!(settings.ai.providers[0].api_key, "secret");
+        assert_eq!(
+            settings.ai.providers[0].models,
+            vec![provider_model("gpt-test", 8192, 1024)]
+        );
         assert_eq!(settings.github.token, "gh-secret");
 
         settings.apply_patch(SettingsPatch {
@@ -815,7 +860,7 @@ mod tests {
                     name: Some("Renamed".to_owned()),
                     ..ProviderPatch::default()
                 }]),
-                active_provider_id: None,
+                preferred_model: None,
             }),
             github: Some(GitHubPatch::default()),
             ..SettingsPatch::default()
@@ -828,7 +873,10 @@ mod tests {
             "https://api.openai.com/v1"
         );
         assert_eq!(settings.github.token, "gh-secret");
-        assert_eq!(settings.ai.active_provider_id.as_deref(), Some("p1"));
+        assert_eq!(
+            settings.ai.preferred_model,
+            Some(model_ref("p1", "gpt-test"))
+        );
     }
 
     #[test]
@@ -839,7 +887,7 @@ mod tests {
             api_key: "secret".to_owned(),
             ..StoredProvider::default()
         });
-        settings.ai.active_provider_id = Some("p1".to_owned());
+        settings.ai.preferred_model = Some(model_ref("p1", "gpt-test"));
         settings.gitlab.token = "gl-secret".to_owned();
         settings.review.severity_threshold = ReviewSeverity::Info;
 
@@ -851,7 +899,7 @@ mod tests {
                     api_key: Some(String::new()),
                     ..ProviderPatch::default()
                 }]),
-                active_provider_id: None,
+                preferred_model: None,
             }),
             gitlab: Some(git_centola_types::GitLabPatch {
                 token: Some(String::new()),
@@ -918,22 +966,69 @@ mod tests {
     }
 
     #[test]
-    fn new_providers_get_ids_and_active_default() {
+    fn new_providers_get_ids_and_preferred_model_defaults_to_first() {
         let mut settings = Settings::default();
         settings.apply_patch(SettingsPatch {
             ai: Some(AiSettingsPatch {
                 enabled: None,
                 providers: Some(vec![ProviderPatch {
                     name: Some("First".to_owned()),
+                    models: Some(vec![
+                        provider_model("first-model", 8192, 1024),
+                        provider_model("second-model", 16384, 2048),
+                    ]),
                     ..ProviderPatch::default()
                 }]),
-                active_provider_id: None,
+                preferred_model: None,
             }),
             ..SettingsPatch::default()
         });
 
         assert_eq!(settings.ai.providers[0].id, "p1");
-        assert_eq!(settings.ai.active_provider_id.as_deref(), Some("p1"));
+        assert_eq!(
+            settings.ai.preferred_model,
+            Some(model_ref("p1", "first-model"))
+        );
+    }
+
+    #[test]
+    fn resolve_provider_model_selects_requested_model_and_limits() {
+        let mut settings = Settings::default();
+        settings.apply_patch(SettingsPatch {
+            ai: Some(AiSettingsPatch {
+                enabled: None,
+                providers: Some(vec![ProviderPatch {
+                    id: Some("p1".to_owned()),
+                    name: Some("Local".to_owned()),
+                    models: Some(vec![
+                        provider_model("small", 4096, 512),
+                        provider_model("large", 32768, 4096),
+                    ]),
+                    ..ProviderPatch::default()
+                }]),
+                preferred_model: Some(Some(model_ref("p1", "small"))),
+            }),
+            ..SettingsPatch::default()
+        });
+
+        let preferred = settings
+            .resolve_provider_model(None, None)
+            .expect("provider");
+        assert_eq!(preferred.model, "small");
+        assert_eq!(preferred.context_window, 4096);
+        assert_eq!(preferred.max_tokens, 512);
+
+        let selected = settings
+            .resolve_provider_model(Some("p1"), Some("large"))
+            .expect("provider");
+        assert_eq!(selected.model, "large");
+        assert_eq!(selected.context_window, 32768);
+        assert_eq!(selected.max_tokens, 4096);
+
+        let fallback = settings
+            .resolve_provider_model(Some("p1"), Some("missing"))
+            .expect("provider");
+        assert_eq!(fallback.model, "small");
     }
 
     #[test]
@@ -957,7 +1052,7 @@ mod tests {
             api_key: "stored".to_owned(),
             ..StoredProvider::default()
         });
-        settings.ai.active_provider_id = Some("p1".to_owned());
+        settings.ai.preferred_model = Some(model_ref("p1", "gpt-test"));
         settings.gitlab.token = "stored-gl".to_owned();
 
         let public = settings.public_with_env(|key| match key {

@@ -148,6 +148,8 @@ pub(super) enum PendingTarget {
         iid: u64,
         rule: Option<ReviewRule>,
         key: Option<AgentKey>,
+        provider_id: Option<String>,
+        model: Option<String>,
     },
     ReviewerStart {
         repo: RepoId,

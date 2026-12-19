@@ -1258,6 +1258,7 @@ fn snapshots_the_stored_review_session() {
         changes,
         rule: ReviewRule::default(),
         provider_id: Some("p1".to_owned()),
+        model: None,
         budget: 4096,
         token_drift: 1.0,
         batches: vec![vec![0]],
@@ -1650,73 +1651,5 @@ async fn required_sandbox_failure_discards_the_review_worktree() {
     assert!(
         !leaked,
         "worktree must be discarded when sandbox start fails"
-    );
-}
-
-#[tokio::test]
-async fn review_requests_carry_the_sampler_overrides() {
-    // rev1a27e0fc62e1 root cause: server-side repetition-penalty samplers
-    // mutate copy-heavy tool arguments (paths arrived as `SceApiSrvce`
-    // garbage). The neutralizing fields must ride on every review request,
-    // and the per-provider opt-out must omit them.
-    let (_directory, root, changes) = fixture();
-    let finish = sse_tool_calls(&[("f", "finish_batch", "{}")]);
-    let (base, requests) = spawn_scripted_http_server(vec![
-        (200u16, "text/event-stream", finish.clone()),
-        (200, "text/event-stream", finish),
-    ])
-    .await;
-    let manager = ReviewManager::new(root.join("sessions"));
-    let sanitize_all = provider(&base);
-    let job = manager
-        .start(
-            root.clone(),
-            changes,
-            &sanitize_all,
-            "",
-            None,
-            test_sandbox(&root),
-            &CancellationToken::new(),
-        )
-        .await
-        .expect("start");
-    wait_done(&manager, &job.id).await;
-    let body = requests.lock_or_recover()[0].clone();
-    assert!(
-        body.contains("\"repeat_penalty\":1.0"),
-        "review request must carry repeat_penalty 1.0: {body}"
-    );
-    assert!(
-        body.contains("\"dry_multiplier\":0.0"),
-        "review request must carry dry_multiplier 0.0: {body}"
-    );
-
-    // The opt-out provider must NOT carry the fields.
-    let (_directory, root, changes) = fixture();
-    let finish = sse_tool_calls(&[("f", "finish_batch", "{}")]);
-    let (base, requests) =
-        spawn_scripted_http_server(vec![(200u16, "text/event-stream", finish)]).await;
-    let manager = ReviewManager::new(root.join("sessions"));
-    let opted_out = StoredProvider {
-        sanitize_samplers: false,
-        ..provider(&base)
-    };
-    let job = manager
-        .start(
-            root.clone(),
-            changes,
-            &opted_out,
-            "",
-            None,
-            test_sandbox(&root),
-            &CancellationToken::new(),
-        )
-        .await
-        .expect("start");
-    wait_done(&manager, &job.id).await;
-    let body = requests.lock_or_recover()[0].clone();
-    assert!(
-        !body.contains("repeat_penalty") && !body.contains("dry_multiplier"),
-        "opted-out provider must not carry the sampler fields: {body}"
     );
 }

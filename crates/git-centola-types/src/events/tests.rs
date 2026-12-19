@@ -368,12 +368,14 @@ fn sample_commands() -> Vec<Command> {
             repo: RepoId(1),
             changes: Box::new(sample_review_changes()),
             provider_id: None,
+            model: None,
             rule: None,
         },
         Command::StartCommitReview {
             repo: RepoId(1),
             hash: "abc".to_owned(),
             provider_id: None,
+            model: None,
             rule: None,
         },
         Command::StartCompareReview {
@@ -381,6 +383,7 @@ fn sample_commands() -> Vec<Command> {
             base: "main".to_owned(),
             head: "topic".to_owned(),
             provider_id: None,
+            model: None,
             rule: None,
         },
         Command::ReviewStatus {
@@ -457,6 +460,7 @@ fn sample_commands() -> Vec<Command> {
             task: "fix it".to_owned(),
             base_ref: None,
             provider_id: None,
+            model: None,
             network_allowed: None,
             test_command: None,
         },
@@ -516,6 +520,7 @@ fn sample_commands() -> Vec<Command> {
             repo: RepoId(1),
             scope: crate::agent::AuditScope::default(),
             provider_id: None,
+            model: None,
             rule: None,
         },
         Command::AuditStatus {

@@ -79,12 +79,17 @@ async fn runs_pauses_and_inspects_a_review_through_commands() {
                             id: Some("p1".to_owned()),
                             name: Some("Test".to_owned()),
                             base_url: Some(format!("{base}/v1")),
-                            model: Some("test-model".to_owned()),
-                            context_window: Some(8192),
-                            max_tokens: Some(512),
+                            models: Some(vec![git_centola_types::ProviderModel {
+                                id: "test-model".to_owned(),
+                                context_window: 8192,
+                                max_tokens: 512,
+                            }]),
                             ..git_centola_types::ProviderPatch::default()
                         }]),
-                        active_provider_id: Some(Some("p1".to_owned())),
+                        preferred_model: Some(Some(git_centola_types::ModelRef {
+                            provider_id: "p1".to_owned(),
+                            model_id: "test-model".to_owned(),
+                        })),
                     }),
                     ..git_centola_types::SettingsPatch::default()
                 }),
@@ -100,6 +105,7 @@ async fn runs_pauses_and_inspects_a_review_through_commands() {
                 repo,
                 hash: head.clone(),
                 provider_id: None,
+                model: None,
                 rule: None,
             },
             &cancel,

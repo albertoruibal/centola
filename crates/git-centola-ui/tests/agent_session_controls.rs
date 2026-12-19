@@ -75,7 +75,12 @@ fn controls(state: ReviewJobState) -> (bool, bool, bool) {
         .with_accessibility_check(false)
         .build_ui_state(
             |ui, state: &mut (AgentWindowState, DiffViewer)| {
-                let _ = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+                let _ = state.0.show(
+                    ui.ctx(),
+                    &mut state.1,
+                    Some(RepoId(1)),
+                    &git_centola_types::PublicAiSettings::default(),
+                );
             },
             (window, DiffViewer::default()),
         );
@@ -124,7 +129,12 @@ fn status_button_opens_the_model_log() {
         .with_accessibility_check(false)
         .build_ui_state(
             |ui, state: &mut (AgentWindowState, DiffViewer, AgentWindowResponse)| {
-                let response = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+                let response = state.0.show(
+                    ui.ctx(),
+                    &mut state.1,
+                    Some(RepoId(1)),
+                    &git_centola_types::PublicAiSettings::default(),
+                );
                 state.2.session_actions.extend(response.session_actions);
             },
             (
@@ -169,7 +179,12 @@ fn footer_actions_follow_the_requested_order() {
         .with_accessibility_check(false)
         .build_ui_state(
             |ui, state: &mut (AgentWindowState, DiffViewer)| {
-                let _ = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+                let _ = state.0.show(
+                    ui.ctx(),
+                    &mut state.1,
+                    Some(RepoId(1)),
+                    &git_centola_types::PublicAiSettings::default(),
+                );
             },
             (window, DiffViewer::default()),
         );
@@ -195,7 +210,12 @@ fn tab_spinner_count(state: ReviewJobState) -> usize {
         .with_accessibility_check(false)
         .build_ui_state(
             |ui, state: &mut (AgentWindowState, DiffViewer)| {
-                let _ = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+                let _ = state.0.show(
+                    ui.ctx(),
+                    &mut state.1,
+                    Some(RepoId(1)),
+                    &git_centola_types::PublicAiSettings::default(),
+                );
             },
             (window, DiffViewer::default()),
         );
@@ -222,7 +242,12 @@ fn running_session_tab_shows_a_spinner() {
         .with_accessibility_check(false)
         .build_ui_state(
             |ui, state: &mut (AgentWindowState, DiffViewer)| {
-                let _ = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+                let _ = state.0.show(
+                    ui.ctx(),
+                    &mut state.1,
+                    Some(RepoId(1)),
+                    &git_centola_types::PublicAiSettings::default(),
+                );
             },
             (window, DiffViewer::default()),
         );
@@ -297,7 +322,12 @@ fn saved_sessions_harness(
         .with_accessibility_check(false)
         .build_ui_state(
             |ui, state: &mut (AgentWindowState, DiffViewer, AgentWindowResponse)| {
-                let response = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+                let response = state.0.show(
+                    ui.ctx(),
+                    &mut state.1,
+                    Some(RepoId(1)),
+                    &git_centola_types::PublicAiSettings::default(),
+                );
                 if response.open_saved_session.is_some() {
                     state.2.open_saved_session = response.open_saved_session;
                 }
@@ -331,7 +361,12 @@ fn active_session_status_appears_in_the_status_bar() {
         .with_accessibility_check(false)
         .build_ui_state(
             |ui, state: &mut (AgentWindowState, DiffViewer)| {
-                let _ = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+                let _ = state.0.show(
+                    ui.ctx(),
+                    &mut state.1,
+                    Some(RepoId(1)),
+                    &git_centola_types::PublicAiSettings::default(),
+                );
             },
             (window, DiffViewer::default()),
         );
@@ -351,7 +386,12 @@ fn review_status_appears_in_the_header() {
         .with_accessibility_check(false)
         .build_ui_state(
             |ui, state: &mut (AgentWindowState, DiffViewer)| {
-                let _ = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+                let _ = state.0.show(
+                    ui.ctx(),
+                    &mut state.1,
+                    Some(RepoId(1)),
+                    &git_centola_types::PublicAiSettings::default(),
+                );
             },
             (window, DiffViewer::default()),
         );
@@ -399,7 +439,12 @@ fn auditor_status_button_opens_the_model_log_from_the_header() {
         .with_accessibility_check(false)
         .build_ui_state(
             |ui, state: &mut (AgentWindowState, DiffViewer, Vec<(AgentKey, AuditorAction)>)| {
-                let response = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+                let response = state.0.show(
+                    ui.ctx(),
+                    &mut state.1,
+                    Some(RepoId(1)),
+                    &git_centola_types::PublicAiSettings::default(),
+                );
                 state.2.extend(response.auditor_actions);
             },
             (window, DiffViewer::default(), Vec::new()),
@@ -440,7 +485,12 @@ fn agent_status_appears_in_the_header() {
         .with_accessibility_check(false)
         .build_ui_state(
             |ui, state: &mut (AgentWindowState, DiffViewer)| {
-                let _ = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+                let _ = state.0.show(
+                    ui.ctx(),
+                    &mut state.1,
+                    Some(RepoId(1)),
+                    &git_centola_types::PublicAiSettings::default(),
+                );
             },
             (window, DiffViewer::default()),
         );
@@ -537,7 +587,12 @@ fn dock_history_icon_opens_the_saved_sessions_dialog() {
         .with_accessibility_check(false)
         .build_ui_state(
             |ui, state: &mut (AgentWindowState, DiffViewer)| {
-                let _ = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+                let _ = state.0.show(
+                    ui.ctx(),
+                    &mut state.1,
+                    Some(RepoId(1)),
+                    &git_centola_types::PublicAiSettings::default(),
+                );
             },
             (window, DiffViewer::default()),
         );
@@ -564,7 +619,12 @@ fn dock_new_session_icon_adds_an_implementation_session() {
         .with_accessibility_check(false)
         .build_ui_state(
             |ui, state: &mut (AgentWindowState, DiffViewer)| {
-                let _ = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+                let _ = state.0.show(
+                    ui.ctx(),
+                    &mut state.1,
+                    Some(RepoId(1)),
+                    &git_centola_types::PublicAiSettings::default(),
+                );
             },
             (window, DiffViewer::default()),
         );
@@ -611,7 +671,12 @@ fn session_action_icons_match_the_window_kind() {
             .with_accessibility_check(false)
             .build_ui_state(
                 |ui, state: &mut (AgentWindowState, DiffViewer)| {
-                    let _ = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+                    let _ = state.0.show(
+                        ui.ctx(),
+                        &mut state.1,
+                        Some(RepoId(1)),
+                        &git_centola_types::PublicAiSettings::default(),
+                    );
                 },
                 (window, DiffViewer::default()),
             );
@@ -689,7 +754,12 @@ fn new_session_icon_adds_an_implementation_session() {
         .with_accessibility_check(false)
         .build_ui_state(
             |ui, state: &mut (AgentWindowState, DiffViewer)| {
-                let _ = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+                let _ = state.0.show(
+                    ui.ctx(),
+                    &mut state.1,
+                    Some(RepoId(1)),
+                    &git_centola_types::PublicAiSettings::default(),
+                );
             },
             (window, DiffViewer::default()),
         );
@@ -739,7 +809,12 @@ fn implementation_session_start_emits_a_coder_action() {
         .with_accessibility_check(false)
         .build_ui_state(
             |ui, state: &mut (AgentWindowState, DiffViewer, Vec<(AgentKey, CoderAction)>)| {
-                let response = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+                let response = state.0.show(
+                    ui.ctx(),
+                    &mut state.1,
+                    Some(RepoId(1)),
+                    &git_centola_types::PublicAiSettings::default(),
+                );
                 state.2.extend(response.coding_actions);
             },
             (window, DiffViewer::default(), Vec::new()),
@@ -781,7 +856,12 @@ fn pending_review_prompt_lives_in_the_conversation_tab() {
         .with_accessibility_check(false)
         .build_ui_state(
             |ui, state: &mut (AgentWindowState, DiffViewer, Vec<(usize, ReviewerAction)>)| {
-                let response = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+                let response = state.0.show(
+                    ui.ctx(),
+                    &mut state.1,
+                    Some(RepoId(1)),
+                    &git_centola_types::PublicAiSettings::default(),
+                );
                 state.2.extend(response.session_actions);
             },
             (window, DiffViewer::default(), Vec::new()),
@@ -809,7 +889,7 @@ fn pending_review_prompt_lives_in_the_conversation_tab() {
     harness.run_steps(2);
     assert!(matches!(
         harness.state().2.as_slice(),
-        [(0, ReviewerAction::Start { prompt })] if prompt == "focus on security"
+        [(0, ReviewerAction::Start { prompt, .. })] if prompt == "focus on security"
     ));
 }
 
@@ -832,7 +912,12 @@ fn pending_review_start_shows_starting_once_in_status_bar() {
         .with_accessibility_check(false)
         .build_ui_state(
             |ui, state: &mut (AgentWindowState, DiffViewer)| {
-                let _ = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+                let _ = state.0.show(
+                    ui.ctx(),
+                    &mut state.1,
+                    Some(RepoId(1)),
+                    &git_centola_types::PublicAiSettings::default(),
+                );
             },
             (window, DiffViewer::default()),
         );
@@ -853,7 +938,12 @@ fn draft_composer_lets_you_choose_the_repository() {
         .with_accessibility_check(false)
         .build_ui_state(
             |ui, state: &mut (AgentWindowState, DiffViewer)| {
-                let _ = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+                let _ = state.0.show(
+                    ui.ctx(),
+                    &mut state.1,
+                    Some(RepoId(1)),
+                    &git_centola_types::PublicAiSettings::default(),
+                );
             },
             (window, DiffViewer::default()),
         );
@@ -886,7 +976,12 @@ fn saved_agent_sessions_can_be_restored() {
         .with_accessibility_check(false)
         .build_ui_state(
             |ui, state: &mut (AgentWindowState, DiffViewer)| {
-                let _ = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+                let _ = state.0.show(
+                    ui.ctx(),
+                    &mut state.1,
+                    Some(RepoId(1)),
+                    &git_centola_types::PublicAiSettings::default(),
+                );
             },
             (window, DiffViewer::default()),
         );
@@ -936,7 +1031,12 @@ fn saved_agent_sessions_show_their_time() {
         .with_accessibility_check(false)
         .build_ui_state(
             |ui, state: &mut (AgentWindowState, DiffViewer)| {
-                let _ = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+                let _ = state.0.show(
+                    ui.ctx(),
+                    &mut state.1,
+                    Some(RepoId(1)),
+                    &git_centola_types::PublicAiSettings::default(),
+                );
             },
             (window, DiffViewer::default()),
         );
@@ -969,7 +1069,12 @@ fn saved_sessions_dialog_fits_small_windows_and_exposes_close_button() {
         .with_accessibility_check(false)
         .build_ui_state(
             |ui, state: &mut (AgentWindowState, DiffViewer)| {
-                let _ = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+                let _ = state.0.show(
+                    ui.ctx(),
+                    &mut state.1,
+                    Some(RepoId(1)),
+                    &git_centola_types::PublicAiSettings::default(),
+                );
             },
             (window, DiffViewer::default()),
         );
@@ -1031,7 +1136,12 @@ fn saved_sessions_table_fills_the_dialog_and_clips_long_titles() {
         .with_accessibility_check(false)
         .build_ui_state(
             |ui, state: &mut (AgentWindowState, DiffViewer)| {
-                let _ = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+                let _ = state.0.show(
+                    ui.ctx(),
+                    &mut state.1,
+                    Some(RepoId(1)),
+                    &git_centola_types::PublicAiSettings::default(),
+                );
             },
             (window, DiffViewer::default()),
         );
@@ -1088,7 +1198,12 @@ fn agent_comments_show_the_code_they_target() {
         .with_accessibility_check(false)
         .build_ui_state(
             |ui, state: &mut (AgentWindowState, DiffViewer)| {
-                let _ = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+                let _ = state.0.show(
+                    ui.ctx(),
+                    &mut state.1,
+                    Some(RepoId(1)),
+                    &git_centola_types::PublicAiSettings::default(),
+                );
             },
             (window, DiffViewer::default()),
         );
@@ -1130,7 +1245,12 @@ fn review_comments_offer_fix_with_ai() {
         .with_accessibility_check(false)
         .build_ui_state(
             |ui, state: &mut (AgentWindowState, DiffViewer, Vec<(usize, ReviewerAction)>)| {
-                let response = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+                let response = state.0.show(
+                    ui.ctx(),
+                    &mut state.1,
+                    Some(RepoId(1)),
+                    &git_centola_types::PublicAiSettings::default(),
+                );
                 state.2.extend(response.session_actions);
             },
             (window, DiffViewer::default(), Vec::new()),
@@ -1166,7 +1286,12 @@ fn agent_window_harness() -> Harness<'static, (AgentWindowState, DiffViewer)> {
         .with_accessibility_check(false)
         .build_ui_state(
             |ui, state: &mut (AgentWindowState, DiffViewer)| {
-                let _ = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+                let _ = state.0.show(
+                    ui.ctx(),
+                    &mut state.1,
+                    Some(RepoId(1)),
+                    &git_centola_types::PublicAiSettings::default(),
+                );
             },
             (window, DiffViewer::default()),
         );
@@ -1296,7 +1421,12 @@ fn saved_sessions_dialog_switching_repo_requests_that_repo() {
         .with_accessibility_check(false)
         .build_ui_state(
             |ui, state: &mut (AgentWindowState, DiffViewer, Option<(bool, Option<RepoId>)>)| {
-                let response = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+                let response = state.0.show(
+                    ui.ctx(),
+                    &mut state.1,
+                    Some(RepoId(1)),
+                    &git_centola_types::PublicAiSettings::default(),
+                );
                 if response.refresh_sessions {
                     state.2 = Some((true, response.sessions_repo));
                 }
@@ -1345,7 +1475,12 @@ fn implementation_session_model_log_opens_with_loaded_prompts() {
         .with_accessibility_check(false)
         .build_ui_state(
             |ui, state: &mut (AgentWindowState, DiffViewer, Vec<(AgentKey, CoderAction)>)| {
-                let response = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+                let response = state.0.show(
+                    ui.ctx(),
+                    &mut state.1,
+                    Some(RepoId(1)),
+                    &git_centola_types::PublicAiSettings::default(),
+                );
                 state.2.extend(response.coding_actions);
             },
             (window, DiffViewer::default(), Vec::new()),
@@ -1383,7 +1518,12 @@ fn implementation_session_model_log_carries_function_calls() {
         .with_accessibility_check(false)
         .build_ui_state(
             |ui, state: &mut (AgentWindowState, DiffViewer, Vec<(AgentKey, CoderAction)>)| {
-                let response = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+                let response = state.0.show(
+                    ui.ctx(),
+                    &mut state.1,
+                    Some(RepoId(1)),
+                    &git_centola_types::PublicAiSettings::default(),
+                );
                 state.2.extend(response.coding_actions);
             },
             (window, DiffViewer::default(), Vec::new()),
@@ -1418,7 +1558,12 @@ fn implementation_session_body_scrolls_when_it_does_not_fit() {
         .with_accessibility_check(false)
         .build_ui_state(
             |ui, state: &mut (AgentWindowState, DiffViewer)| {
-                let _ = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+                let _ = state.0.show(
+                    ui.ctx(),
+                    &mut state.1,
+                    Some(RepoId(1)),
+                    &git_centola_types::PublicAiSettings::default(),
+                );
             },
             (window, DiffViewer::default()),
         );
@@ -1455,7 +1600,12 @@ fn implementation_session_footer_pauses_and_resumes_its_job() {
             .with_accessibility_check(false)
             .build_ui_state(
                 |ui, state: &mut (AgentWindowState, DiffViewer, Vec<(AgentKey, CoderAction)>)| {
-                    let response = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+                    let response = state.0.show(
+                        ui.ctx(),
+                        &mut state.1,
+                        Some(RepoId(1)),
+                        &git_centola_types::PublicAiSettings::default(),
+                    );
                     state.2.extend(response.coding_actions);
                 },
                 (window, DiffViewer::default(), Vec::new()),
@@ -1498,7 +1648,12 @@ fn every_job_gets_its_own_tab_without_a_job_selector() {
         .with_accessibility_check(false)
         .build_ui_state(
             |ui, state: &mut (AgentWindowState, DiffViewer)| {
-                let _ = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+                let _ = state.0.show(
+                    ui.ctx(),
+                    &mut state.1,
+                    Some(RepoId(1)),
+                    &git_centola_types::PublicAiSettings::default(),
+                );
             },
             (window, DiffViewer::default()),
         );
@@ -1533,7 +1688,12 @@ fn implementation_harness(job: AgentJob) -> Harness<'static, (AgentWindowState, 
         .with_accessibility_check(false)
         .build_ui_state(
             |ui, state: &mut (AgentWindowState, DiffViewer)| {
-                let _ = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+                let _ = state.0.show(
+                    ui.ctx(),
+                    &mut state.1,
+                    Some(RepoId(1)),
+                    &git_centola_types::PublicAiSettings::default(),
+                );
             },
             (window, DiffViewer::default()),
         );
@@ -1633,7 +1793,12 @@ fn implementation_session_metadata_stays_outside_the_conversation_tab() {
         .with_accessibility_check(false)
         .build_ui_state(
             |ui, state: &mut (AgentWindowState, DiffViewer)| {
-                let _ = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+                let _ = state.0.show(
+                    ui.ctx(),
+                    &mut state.1,
+                    Some(RepoId(1)),
+                    &git_centola_types::PublicAiSettings::default(),
+                );
             },
             (window, DiffViewer::default()),
         );

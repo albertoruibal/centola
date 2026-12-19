@@ -5,8 +5,8 @@ use git_centola_backend::Theme;
 use git_centola_types::{
     AgentSettingsPatch, AiModelInfo, AiSettingsPatch, AuditRule, AuditRulePatch, AuditSeverity,
     CommitRule, CommitRulePatch, DiffView, ForgeInfo, ForgeKind, ForgePreference, GitHubPatch,
-    GitLabPatch, ProviderPatch, PublicProvider, PublicSettings, ReviewRule, ReviewRulePatch,
-    ReviewSeverity, SandboxBackend, SettingsPatch, UiSettingsPatch,
+    GitLabPatch, ModelRef, ProviderModel, ProviderPatch, PublicProvider, PublicSettings,
+    ReviewRule, ReviewRulePatch, ReviewSeverity, SandboxBackend, SettingsPatch, UiSettingsPatch,
 };
 
 use super::{DialogAction, header};
@@ -37,7 +37,7 @@ pub struct SettingsDialog {
     pub tab: Option<SettingsTab>,
     pub loaded: bool,
     pub providers: Vec<ProviderDraft>,
-    pub active_provider: Option<String>,
+    pub preferred_model: Option<ModelRef>,
     pub reviewer_instructions: String,
     pub reviewer_comment_prefix: String,
     pub reviewer_severity: ReviewSeverity,

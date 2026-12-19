@@ -205,7 +205,6 @@ where
             if provider.max_tokens > 0 {
                 request["max_tokens"] = json!(provider.max_tokens);
             }
-            crate::ai::apply_sampler_overrides(provider, &mut request);
             let prompt_index = record_prompt(handle, step, &request, nudges);
 
             let segments = Mutex::new(Vec::new());

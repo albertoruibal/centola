@@ -104,6 +104,7 @@ impl CentolaApp {
                 ..
             } = &event
             {
+                self.ai_settings = settings.ai.clone();
                 self.set_ai_available(settings.ai.is_configured());
                 self.review_rule = settings.review.clone();
             }
@@ -646,6 +647,8 @@ impl CentolaApp {
                     iid,
                     rule,
                     key,
+                    provider_id,
+                    model,
                 }) = target.as_ref()
                 {
                     let repo = self
@@ -660,7 +663,8 @@ impl CentolaApp {
                             Command::StartReview {
                                 repo,
                                 changes: Box::new(changes.clone()),
-                                provider_id: None,
+                                provider_id: provider_id.clone(),
+                                model: model.clone(),
                                 rule: rule.clone(),
                             },
                             Some(PendingTarget::ReviewerStart {

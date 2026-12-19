@@ -374,7 +374,12 @@ fn agent_window_renders_the_active_session() {
     ));
     let mut diff = DiffViewer::default();
     egui::__run_test_ui(|ui| {
-        let response = window.show(ui.ctx(), &mut diff, Some(RepoId(1)));
+        let response = window.show(
+            ui.ctx(),
+            &mut diff,
+            Some(RepoId(1)),
+            &PublicAiSettings::default(),
+        );
         assert!(response.session_actions.is_empty());
     });
     assert!(window.open);
@@ -394,7 +399,12 @@ fn auditor_window_uses_the_shared_session_shell() {
         .with_accessibility_check(false)
         .build_ui_state(
             |ui, state: &mut (AgentWindowState, DiffViewer)| {
-                let _ = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+                let _ = state.0.show(
+                    ui.ctx(),
+                    &mut state.1,
+                    Some(RepoId(1)),
+                    &PublicAiSettings::default(),
+                );
             },
             (window, DiffViewer::default()),
         );
@@ -432,7 +442,12 @@ fn agent_window_keeps_its_height_when_switching_panel_tabs() {
         .with_accessibility_check(false)
         .build_ui_state(
             |ui, state: &mut (AgentWindowState, DiffViewer)| {
-                let _ = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+                let _ = state.0.show(
+                    ui.ctx(),
+                    &mut state.1,
+                    Some(RepoId(1)),
+                    &PublicAiSettings::default(),
+                );
             },
             (window, DiffViewer::default()),
         );
@@ -548,7 +563,12 @@ fn agent_session_tabs_scroll_with_arrows_instead_of_a_scroll_bar() {
         .with_accessibility_check(false)
         .build_ui_state(
             |ui, state: &mut (AgentWindowState, DiffViewer)| {
-                let _ = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+                let _ = state.0.show(
+                    ui.ctx(),
+                    &mut state.1,
+                    Some(RepoId(1)),
+                    &PublicAiSettings::default(),
+                );
             },
             (window, DiffViewer::default()),
         );

@@ -40,6 +40,8 @@ pub struct StoredReviewSession {
     pub changes: ReviewChanges,
     pub rule: ReviewRule,
     pub provider_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
     #[serde(default = "default_budget")]
     pub budget: usize,
     #[serde(default = "default_drift")]

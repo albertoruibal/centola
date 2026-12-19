@@ -30,7 +30,7 @@ impl SettingsDialog {
             .iter()
             .map(ProviderDraft::from)
             .collect();
-        self.active_provider = settings.ai.active_provider_id;
+        self.preferred_model = settings.ai.preferred_model;
         let review: ReviewRule = settings.review;
         self.reviewer_instructions = review.instructions;
         self.reviewer_comment_prefix = review.comment_prefix;
@@ -113,20 +113,28 @@ impl SettingsDialog {
                 id: Some(provider.id.clone()),
                 name: Some(provider.name.clone()),
                 base_url: Some(provider.base_url.clone()),
-                model: Some(provider.model.clone()),
                 api_key: (!provider.new_key.is_empty()).then(|| provider.new_key.clone()),
-                context_window: Some(provider.context_window),
-                max_tokens: Some(if provider.unlimited_tokens {
-                    0
-                } else {
-                    provider.max_tokens
-                }),
+                models: Some(
+                    provider
+                        .models
+                        .iter()
+                        .filter(|model| !model.id.trim().is_empty())
+                        .map(|model| ProviderModel {
+                            id: model.id.trim().to_owned(),
+                            context_window: model.context_window,
+                            max_tokens: if model.unlimited_tokens {
+                                0
+                            } else {
+                                model.max_tokens
+                            },
+                        })
+                        .collect(),
+                ),
                 tool_result_chars: Some(if provider.unlimited_chars {
                     0
                 } else {
                     provider.tool_result_chars
                 }),
-                sanitize_samplers: Some(provider.sanitize_samplers),
             })
             .collect();
         Box::new(SettingsPatch {
@@ -153,7 +161,7 @@ impl SettingsDialog {
             ai: Some(AiSettingsPatch {
                 enabled: Some(self.ai_enabled),
                 providers: Some(providers),
-                active_provider_id: Some(self.active_provider.clone()),
+                preferred_model: Some(self.preferred_model.clone()),
             }),
             review: Some(ReviewRulePatch {
                 instructions: Some(self.reviewer_instructions.clone()),

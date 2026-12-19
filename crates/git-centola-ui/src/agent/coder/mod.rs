@@ -1,7 +1,7 @@
 use eframe::egui;
 use git_centola_types::{
     AgentAnswer, AgentJob, AgentJobState, AgentPromptStep, AgentTaskMode, AgentTodoStatus,
-    AgentTurn, AgentTurnRole, CommandResult, ReviewFile,
+    AgentTurn, AgentTurnRole, CommandResult, ModelRef, PublicAiSettings, ReviewFile,
 };
 
 use crate::widgets::diff::DiffViewer;
@@ -18,6 +18,7 @@ pub struct CoderState {
     pub task: String,
     pub base_ref: Option<String>,
     pub mode: AgentTaskMode,
+    pub model: Option<ModelRef>,
     pub jobs: Vec<AgentJob>,
     pub selected: Option<String>,
     pub prompts: Vec<AgentPromptStep>,
@@ -48,6 +49,7 @@ impl Default for CoderState {
             task: String::new(),
             base_ref: None,
             mode: AgentTaskMode::Build,
+            model: None,
             jobs: Vec::new(),
             selected: None,
             prompts: Vec::new(),
@@ -79,6 +81,7 @@ pub enum CoderAction {
     Start {
         mode: AgentTaskMode,
         task: String,
+        model: Option<ModelRef>,
     },
     Poll(String),
     LoadLog {
@@ -162,7 +165,8 @@ impl CoderState {
     /// the session footer.
     pub fn show_in_session(&mut self, ui: &mut egui::Ui, ai_available: bool) -> Vec<CoderAction> {
         let mut repo = git_centola_types::RepoId(0);
-        self.show_session(ui, ai_available, &mut repo, &[])
+        let ai = PublicAiSettings::default();
+        self.show_session(ui, ai_available, &ai, &mut repo, &[])
     }
 
     /// Render an agent session, including its task/follow-up composer inside
@@ -171,6 +175,7 @@ impl CoderState {
         &mut self,
         ui: &mut egui::Ui,
         ai_available: bool,
+        ai: &PublicAiSettings,
         repo: &mut git_centola_types::RepoId,
         repos: &[(git_centola_types::RepoId, String)],
     ) -> Vec<CoderAction> {
@@ -189,7 +194,9 @@ impl CoderState {
                         .inner_margin(egui::Margin::symmetric(0, 2))
                         .fill(overlay),
                 )
-                .show(ui, |ui| self.show_composer(ui, ai_available, repo, repos))
+                .show(ui, |ui| {
+                    self.show_composer(ui, ai_available, ai, repo, repos)
+                })
                 .inner;
             actions.extend(composer_actions);
             egui::ScrollArea::vertical()
@@ -508,6 +515,7 @@ impl CoderState {
         &mut self,
         ui: &mut egui::Ui,
         ai_available: bool,
+        ai: &PublicAiSettings,
         repo: &mut git_centola_types::RepoId,
         repos: &[(git_centola_types::RepoId, String)],
     ) -> Vec<CoderAction> {
@@ -543,13 +551,15 @@ impl CoderState {
                 .response
                 .labelled_by(mode_caption.id);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui
+                let start_clicked = ui
                     .add_enabled(
                         !self.starting && !self.task.trim().is_empty(),
                         egui::Button::new("Start").min_size(egui::vec2(0.0, 30.0)),
                     )
-                    .clicked()
-                {
+                    .clicked();
+                let model =
+                    super::controls::model_combo(ui, "coding-agent-model", &mut self.model, ai);
+                if start_clicked {
                     self.starting = true;
                     self.status = "Starting…".to_owned();
                     self.selected = None;
@@ -564,6 +574,7 @@ impl CoderState {
                     actions.push(CoderAction::Start {
                         mode: self.mode,
                         task: self.task.trim().to_owned(),
+                        model,
                     });
                 }
             });

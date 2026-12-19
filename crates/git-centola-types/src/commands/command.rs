@@ -378,12 +378,16 @@ pub enum Command {
         repo: RepoId,
         changes: Box<ReviewChanges>,
         provider_id: Option<String>,
+        #[serde(default)]
+        model: Option<String>,
         rule: Option<ReviewRule>,
     },
     StartCommitReview {
         repo: RepoId,
         hash: String,
         provider_id: Option<String>,
+        #[serde(default)]
+        model: Option<String>,
         rule: Option<ReviewRule>,
     },
     StartCompareReview {
@@ -391,6 +395,8 @@ pub enum Command {
         base: String,
         head: String,
         provider_id: Option<String>,
+        #[serde(default)]
+        model: Option<String>,
         rule: Option<ReviewRule>,
     },
     StartAgentJob {
@@ -399,6 +405,8 @@ pub enum Command {
         task: String,
         base_ref: Option<String>,
         provider_id: Option<String>,
+        #[serde(default)]
+        model: Option<String>,
         network_allowed: Option<bool>,
         test_command: Option<String>,
     },
@@ -487,6 +495,8 @@ pub enum Command {
         repo: RepoId,
         scope: AuditScope,
         provider_id: Option<String>,
+        #[serde(default)]
+        model: Option<String>,
         rule: Option<AuditRule>,
     },
     AuditStatus {

@@ -1,19 +1,45 @@
 use super::*;
 
 #[derive(Debug, Clone)]
+pub struct ModelDraft {
+    pub id: String,
+    pub context_window: u32,
+    pub max_tokens: u32,
+    pub unlimited_tokens: bool,
+}
+
+impl From<&ProviderModel> for ModelDraft {
+    fn from(model: &ProviderModel) -> Self {
+        Self {
+            id: model.id.clone(),
+            context_window: model.context_window,
+            max_tokens: model.max_tokens,
+            unlimited_tokens: model.max_tokens == 0,
+        }
+    }
+}
+
+impl Default for ModelDraft {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            context_window: 8192,
+            max_tokens: 1024,
+            unlimited_tokens: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
 pub struct ProviderDraft {
     pub id: String,
     pub name: String,
     pub base_url: String,
-    pub model: String,
+    pub models: Vec<ModelDraft>,
     pub new_key: String,
     pub has_key: bool,
-    pub context_window: u32,
-    pub max_tokens: u32,
-    pub unlimited_tokens: bool,
     pub tool_result_chars: u32,
     pub unlimited_chars: bool,
-    pub sanitize_samplers: bool,
 }
 
 impl From<&PublicProvider> for ProviderDraft {
@@ -22,15 +48,11 @@ impl From<&PublicProvider> for ProviderDraft {
             id: provider.id.clone(),
             name: provider.name.clone(),
             base_url: provider.base_url.clone(),
-            model: provider.model.clone(),
+            models: provider.models.iter().map(ModelDraft::from).collect(),
             new_key: String::new(),
             has_key: provider.has_key,
-            context_window: provider.context_window,
-            max_tokens: provider.max_tokens,
-            unlimited_tokens: provider.max_tokens == 0,
             tool_result_chars: provider.tool_result_chars,
             unlimited_chars: provider.tool_result_chars == 0,
-            sanitize_samplers: provider.sanitize_samplers,
         }
     }
 }
@@ -41,15 +63,11 @@ impl Default for ProviderDraft {
             id: String::new(),
             name: "New provider".to_owned(),
             base_url: "http://localhost:11434/v1".to_owned(),
-            model: String::new(),
+            models: vec![ModelDraft::default()],
             new_key: String::new(),
             has_key: false,
-            context_window: 8192,
-            max_tokens: 1024,
-            unlimited_tokens: false,
             tool_result_chars: 2048,
             unlimited_chars: false,
-            sanitize_samplers: true,
         }
     }
 }

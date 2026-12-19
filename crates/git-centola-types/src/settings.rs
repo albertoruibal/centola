@@ -319,46 +319,83 @@ pub struct ForgeInfo {
     pub short_label: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProviderModel {
+    pub id: String,
+    pub context_window: u32,
+    pub max_tokens: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelRef {
+    pub provider_id: String,
+    pub model_id: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PublicProvider {
     pub id: String,
     pub name: String,
     pub base_url: String,
-    pub model: String,
     pub has_key: bool,
-    pub context_window: u32,
-    pub max_tokens: u32,
+    pub models: Vec<ProviderModel>,
     pub tool_result_chars: u32,
-    /// Strip the server's repetition-penalty samplers on every AI request.
-    pub sanitize_samplers: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct PublicAiSettings {
     pub enabled: bool,
     pub providers: Vec<PublicProvider>,
-    pub active_provider_id: Option<String>,
+    pub preferred_model: Option<ModelRef>,
 }
 
 impl PublicAiSettings {
-    /// The provider that would serve AI requests: the active provider, or the first.
-    pub fn active_provider(&self) -> Option<&PublicProvider> {
-        match self.active_provider_id.as_deref() {
-            Some(id) => self
-                .providers
+    /// Whether a model reference exists in the configured catalog.
+    pub fn has_model(&self, reference: &ModelRef) -> bool {
+        self.providers.iter().any(|provider| {
+            provider.id == reference.provider_id
+                && provider
+                    .models
+                    .iter()
+                    .any(|model| model.id == reference.model_id && !model.id.trim().is_empty())
+        })
+    }
+
+    /// The preferred model, or the first configured model when none is set.
+    pub fn effective_preferred_model(&self) -> Option<ModelRef> {
+        if let Some(reference) = self.preferred_model.as_ref()
+            && self.has_model(reference)
+        {
+            return Some(reference.clone());
+        }
+        self.providers.iter().find_map(|provider| {
+            provider
+                .models
                 .iter()
-                .find(|provider| provider.id == id)
-                .or_else(|| self.providers.first()),
-            None => self.providers.first(),
+                .find(|model| !model.id.trim().is_empty())
+                .map(|model| ModelRef {
+                    provider_id: provider.id.clone(),
+                    model_id: model.id.clone(),
+                })
+        })
+    }
+
+    pub fn provider_for(&self, provider_id: &str) -> Option<&PublicProvider> {
+        self.providers
+            .iter()
+            .find(|provider| provider.id == provider_id)
+    }
+
+    pub fn model_label(&self, reference: &ModelRef) -> String {
+        match self.provider_for(&reference.provider_id) {
+            Some(provider) => format!("{} / {}", provider.name, reference.model_id),
+            None => reference.model_id.clone(),
         }
     }
 
-    /// AI features are enabled and the provider that would serve requests has a model.
+    /// AI features are enabled and at least one model is configured.
     pub fn is_configured(&self) -> bool {
-        self.enabled
-            && self
-                .active_provider()
-                .is_some_and(|provider| !provider.model.trim().is_empty())
+        self.enabled && self.effective_preferred_model().is_some()
     }
 }
 
@@ -510,7 +547,7 @@ pub struct AiSettingsPatch {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "double_option"
     )]
-    pub active_provider_id: Option<Option<String>>,
+    pub preferred_model: Option<Option<ModelRef>>,
 }
 
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -522,19 +559,13 @@ pub struct ProviderPatch {
     pub name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub base_url: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub model: Option<String>,
     /// Omitted preserves the stored secret; an explicit empty string clears it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub api_key: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub context_window: Option<u32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub max_tokens: Option<u32>,
+    pub models: Option<Vec<ProviderModel>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tool_result_chars: Option<u32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub sanitize_samplers: Option<bool>,
 }
 
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -563,10 +594,8 @@ impl std::fmt::Debug for ProviderPatch {
             .field("id", &self.id)
             .field("name", &self.name)
             .field("base_url", &self.base_url)
-            .field("model", &self.model)
             .field("api_key", &self.api_key.as_ref().map(|_| REDACTED))
-            .field("context_window", &self.context_window)
-            .field("max_tokens", &self.max_tokens)
+            .field("models", &self.models)
             .field("tool_result_chars", &self.tool_result_chars)
             .finish()
     }
@@ -643,61 +672,97 @@ mod tests {
     }
 
     #[test]
-    fn clearing_active_provider_still_round_trips_as_null() {
+    fn clearing_preferred_model_still_round_trips_as_null() {
         let patch = AiSettingsPatch {
-            active_provider_id: Some(None),
+            preferred_model: Some(None),
             ..AiSettingsPatch::default()
         };
         let encoded = serde_json::to_string(&patch).expect("serialize");
-        assert!(encoded.contains("\"active_provider_id\":null"), "{encoded}");
+        assert!(encoded.contains("\"preferred_model\":null"), "{encoded}");
         let decoded: AiSettingsPatch = serde_json::from_str(&encoded).expect("deserialize");
-        assert_eq!(decoded.active_provider_id, Some(None));
+        assert_eq!(decoded.preferred_model, Some(None));
     }
 
-    fn provider(id: &str, model: &str) -> PublicProvider {
+    fn model(id: &str, context_window: u32, max_tokens: u32) -> ProviderModel {
+        ProviderModel {
+            id: id.to_owned(),
+            context_window,
+            max_tokens,
+        }
+    }
+
+    fn provider(id: &str, model_ids: &[&str]) -> PublicProvider {
         PublicProvider {
             id: id.to_owned(),
             name: id.to_owned(),
             base_url: "http://localhost:11434/v1".to_owned(),
-            model: model.to_owned(),
             has_key: false,
-            context_window: 8192,
-            max_tokens: 1024,
+            models: model_ids
+                .iter()
+                .map(|model_id| model(model_id, 8192, 1024))
+                .collect(),
             tool_result_chars: 2048,
-            sanitize_samplers: true,
         }
     }
 
-    fn ai(providers: Vec<PublicProvider>, active: Option<&str>) -> PublicAiSettings {
+    fn ai(providers: Vec<PublicProvider>, preferred: Option<(&str, &str)>) -> PublicAiSettings {
         PublicAiSettings {
             enabled: true,
             providers,
-            active_provider_id: active.map(str::to_owned),
+            preferred_model: preferred.map(|(provider_id, model_id)| ModelRef {
+                provider_id: provider_id.to_owned(),
+                model_id: model_id.to_owned(),
+            }),
         }
     }
 
     #[test]
     fn ai_is_not_configured_without_a_model() {
-        let mut disabled = ai(vec![provider("a", "model")], None);
+        let mut disabled = ai(vec![provider("a", &["model"])], None);
         disabled.enabled = false;
         assert!(!disabled.is_configured());
         assert!(!ai(Vec::new(), None).is_configured());
-        assert!(!ai(vec![provider("a", "")], None).is_configured());
-        assert!(!ai(vec![provider("a", "   ")], None).is_configured());
+        assert!(!ai(vec![provider("a", &[""])], None).is_configured());
+        assert!(!ai(vec![provider("a", &["   "])], None).is_configured());
     }
 
     #[test]
-    fn ai_is_configured_with_an_active_model() {
-        assert!(ai(vec![provider("a", "model")], None).is_configured());
-        assert!(ai(vec![provider("a", "model")], Some("a")).is_configured());
+    fn ai_is_configured_with_any_configured_model() {
+        assert!(ai(vec![provider("a", &["model"])], None).is_configured());
+        assert!(ai(vec![provider("a", &["model"])], Some(("a", "model"))).is_configured());
     }
 
     #[test]
-    fn ai_uses_the_active_provider_with_a_first_provider_fallback() {
-        let providers = vec![provider("a", ""), provider("b", "model")];
-        assert!(!ai(providers.clone(), Some("a")).is_configured());
-        assert!(ai(providers.clone(), Some("b")).is_configured());
-        assert!(!ai(providers.clone(), Some("missing")).is_configured());
-        assert!(!ai(providers, None).is_configured());
+    fn ai_prefers_the_selected_model_with_a_first_model_fallback() {
+        let providers = vec![
+            provider("a", &["first", "second"]),
+            provider("b", &["third"]),
+        ];
+        let with_preference = ai(providers.clone(), Some(("a", "second")));
+        assert_eq!(
+            with_preference.effective_preferred_model(),
+            Some(ModelRef {
+                provider_id: "a".to_owned(),
+                model_id: "second".to_owned(),
+            })
+        );
+        let missing = ai(providers.clone(), Some(("a", "missing")));
+        assert_eq!(
+            missing.effective_preferred_model(),
+            Some(ModelRef {
+                provider_id: "a".to_owned(),
+                model_id: "first".to_owned(),
+            })
+        );
+        let empty_first = ai(vec![provider("a", &[""]), provider("b", &["third"])], None);
+        assert_eq!(
+            empty_first.effective_preferred_model(),
+            Some(ModelRef {
+                provider_id: "b".to_owned(),
+                model_id: "third".to_owned(),
+            })
+        );
+        let none = ai(vec![provider("a", &[""])], None);
+        assert!(!none.is_configured());
     }
 }

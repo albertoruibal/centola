@@ -89,10 +89,12 @@ impl Backend {
                 repo,
                 changes,
                 provider_id,
+                model,
                 rule,
             } => {
                 let info = self.registry.get(repo)?.clone();
-                let (provider, api_key) = self.resolve_ai_provider(provider_id.as_deref())?;
+                let (provider, api_key) =
+                    self.resolve_ai_provider(provider_id.as_deref(), model.as_deref())?;
                 let rule =
                     resolve_review_rule(rule, &self.settings.review, &self.settings.ignore_globs);
                 if changes.commit.is_none() && changes.compare.is_none() {
@@ -128,10 +130,12 @@ impl Backend {
                 repo,
                 hash,
                 provider_id,
+                model,
                 rule,
             } => {
                 let info = self.registry.get(repo)?.clone();
-                let (provider, api_key) = self.resolve_ai_provider(provider_id.as_deref())?;
+                let (provider, api_key) =
+                    self.resolve_ai_provider(provider_id.as_deref(), model.as_deref())?;
                 let (forge, _) = self.forge_target(&info.path, None, cancel).await?;
                 let changes = crate::agent::reviewer::target::review_changes_for_commit(
                     &info.path, &hash, forge, cancel,
@@ -168,10 +172,12 @@ impl Backend {
                 base,
                 head,
                 provider_id,
+                model,
                 rule,
             } => {
                 let info = self.registry.get(repo)?.clone();
-                let (provider, api_key) = self.resolve_ai_provider(provider_id.as_deref())?;
+                let (provider, api_key) =
+                    self.resolve_ai_provider(provider_id.as_deref(), model.as_deref())?;
                 let (forge, _) = self.forge_target(&info.path, None, cancel).await?;
                 let changes = crate::agent::reviewer::target::review_changes_for_compare(
                     &info.path, &base, &head, false, forge, cancel,
@@ -209,11 +215,13 @@ impl Backend {
                 task,
                 base_ref,
                 provider_id,
+                model,
                 network_allowed,
                 test_command,
             } => {
                 let info = self.registry.get(repo)?.clone();
-                let (provider, api_key) = self.resolve_ai_provider(provider_id.as_deref())?;
+                let (provider, api_key) =
+                    self.resolve_ai_provider(provider_id.as_deref(), model.as_deref())?;
                 let runtime = resolve_runtime(self.settings.sandbox_backend).await;
                 self.next_agent_id = self.next_agent_id.wrapping_add(1);
                 let config = AgentRunConfig {
@@ -240,6 +248,7 @@ impl Backend {
                     test_command,
                     question_timeout_ms: self.settings.agent.question_timeout_ms,
                     provider_id: Some(provider.id.clone()),
+                    model: (!provider.model.trim().is_empty()).then(|| provider.model.clone()),
                     limits: AgentLimits::default(),
                 };
                 let job = match self
@@ -323,7 +332,9 @@ impl Backend {
             Command::ResumeReview { repo, job_id } => {
                 let info = self.registry.get(repo)?.clone();
                 let saved = self.reviews.provider_id(&job_id).flatten();
-                let (provider, api_key) = self.resolve_ai_provider(saved.as_deref())?;
+                let saved_model = self.reviews.model(&job_id).flatten();
+                let (provider, api_key) =
+                    self.resolve_ai_provider(saved.as_deref(), saved_model.as_deref())?;
                 self.reviews
                     .set_comment_prefix(&job_id, &self.settings.review.comment_prefix);
                 let sandbox = harness_sandbox_config(
@@ -349,7 +360,9 @@ impl Backend {
             } => {
                 let info = self.registry.get(repo)?.clone();
                 let saved = self.reviews.provider_id(&job_id).flatten();
-                let (provider, api_key) = self.resolve_ai_provider(saved.as_deref())?;
+                let saved_model = self.reviews.model(&job_id).flatten();
+                let (provider, api_key) =
+                    self.resolve_ai_provider(saved.as_deref(), saved_model.as_deref())?;
                 self.reviews
                     .set_comment_prefix(&job_id, &self.settings.review.comment_prefix);
                 let sandbox = harness_sandbox_config(
@@ -427,7 +440,9 @@ impl Backend {
                 let info = self.registry.get(repo)?.clone();
                 self.ensure_agent_job(&info.path, &job_id)?;
                 let saved = self.agents.provider_id(&job_id);
-                let (provider, api_key) = self.resolve_agent_provider(saved.as_deref())?;
+                let saved_model = self.agents.model(&job_id);
+                let (provider, api_key) =
+                    self.resolve_agent_provider(saved.as_deref(), saved_model.as_deref())?;
                 let job = self
                     .agents
                     .send_prompt(&job_id, prompt, mode, provider, api_key)
@@ -445,7 +460,9 @@ impl Backend {
                 let info = self.registry.get(repo)?.clone();
                 self.ensure_agent_job(&info.path, &job_id)?;
                 let saved = self.agents.provider_id(&job_id);
-                let (provider, api_key) = self.resolve_agent_provider(saved.as_deref())?;
+                let saved_model = self.agents.model(&job_id);
+                let (provider, api_key) =
+                    self.resolve_agent_provider(saved.as_deref(), saved_model.as_deref())?;
                 let job = self.agents.resume(&job_id, provider, api_key).await?;
                 Ok(CommandResult::AgentResumed { job })
             }
@@ -507,10 +524,12 @@ impl Backend {
                 repo,
                 scope,
                 provider_id,
+                model,
                 rule,
             } => {
                 let info = self.registry.get(repo)?.clone();
-                let (provider, api_key) = self.resolve_ai_provider(provider_id.as_deref())?;
+                let (provider, api_key) =
+                    self.resolve_ai_provider(provider_id.as_deref(), model.as_deref())?;
                 let target = self
                     .resolve_audit_target(&info.path, &scope, cancel)
                     .await?;
@@ -603,7 +622,9 @@ impl Backend {
                 let info = self.registry.get(repo)?.clone();
                 self.ensure_audit_job(&info.path, &job_id)?;
                 let saved = self.audits.provider_id(&job_id).flatten();
-                let (provider, api_key) = self.resolve_ai_provider(saved.as_deref())?;
+                let saved_model = self.audits.model(&job_id).flatten();
+                let (provider, api_key) =
+                    self.resolve_ai_provider(saved.as_deref(), saved_model.as_deref())?;
                 let sandbox = harness_sandbox_config(
                     &self.settings.auditor,
                     &self.settings.dockerfile,
@@ -892,11 +913,11 @@ impl Backend {
     fn resolve_ai_provider(
         &self,
         provider_id: Option<&str>,
+        model: Option<&str>,
     ) -> Result<(StoredProvider, String), BackendError> {
         let provider = self
             .settings
-            .resolve_provider(provider_id)
-            .cloned()
+            .resolve_provider_model(provider_id, model)
             .ok_or_else(|| {
                 BackendError::InvalidInput(
                     "No AI provider configured — add one in Settings".to_owned(),
@@ -909,11 +930,11 @@ impl Backend {
     fn resolve_agent_provider(
         &self,
         provider_id: Option<&str>,
+        model: Option<&str>,
     ) -> Result<(StoredProvider, String), BackendError> {
         let provider = self
             .settings
-            .resolve_provider(provider_id)
-            .cloned()
+            .resolve_provider_model(provider_id, model)
             .ok_or_else(|| {
                 BackendError::InvalidInput(
                     "The agent's provider was deleted — start a new run".to_owned(),

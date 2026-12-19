@@ -25,11 +25,18 @@ async fn persists_settings_and_preserves_omitted_secrets() {
                 id: Some("p1".to_owned()),
                 name: Some("Local".to_owned()),
                 base_url: Some("http://localhost:11434/v1".to_owned()),
-                model: Some("llama".to_owned()),
+                models: Some(vec![git_centola_types::ProviderModel {
+                    id: "llama".to_owned(),
+                    context_window: 8192,
+                    max_tokens: 1024,
+                }]),
                 api_key: Some("secret".to_owned()),
                 ..git_centola_types::ProviderPatch::default()
             }]),
-            active_provider_id: Some(Some("p1".to_owned())),
+            preferred_model: Some(Some(git_centola_types::ModelRef {
+                provider_id: "p1".to_owned(),
+                model_id: "llama".to_owned(),
+            })),
         }),
         github: Some(git_centola_types::GitHubPatch {
             token: Some("gh-secret".to_owned()),
@@ -75,7 +82,7 @@ async fn persists_settings_and_preserves_omitted_secrets() {
                 name: Some("Renamed".to_owned()),
                 ..git_centola_types::ProviderPatch::default()
             }]),
-            active_provider_id: None,
+            preferred_model: None,
         }),
         github: Some(git_centola_types::GitHubPatch {
             token: Some(String::new()),
@@ -100,7 +107,8 @@ async fn persists_settings_and_preserves_omitted_secrets() {
     assert!(!settings.github.has_token);
 
     let serialized = serde_json::to_string(&settings).expect("serialize");
-    assert!(!serialized.contains("secret"));
+    assert!(!serialized.contains("\"secret\""), "{serialized}");
+    assert!(!serialized.contains("gh-secret"), "{serialized}");
 
     #[cfg(unix)]
     {

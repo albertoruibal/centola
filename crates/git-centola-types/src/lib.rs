@@ -33,10 +33,10 @@ pub use sessions::{SessionKind, SessionState, SessionSummary, StoredSession};
 pub use settings::{
     AUDIT_DOCKERFILE, AgentSettings, AgentSettingsPatch, AiModelInfo, AiSettingsPatch, AuditRule,
     AuditRulePatch, CommitRule, CommitRulePatch, DEFAULT_DOCKERFILE, DiffView, ForgeInfo,
-    ForgeKind, ForgePreference, GitHubPatch, GitLabPatch, ProviderPatch, PublicAgentSettings,
-    PublicAiSettings, PublicGitHub, PublicGitLab, PublicProvider, PublicSettings, PublicUiSettings,
-    REVIEWER_DOCKERFILE, ReviewRule, ReviewRulePatch, ReviewSeverity, SandboxBackend,
-    SettingsPatch, Theme, UiSettingsPatch, default_ignore_globs,
+    ForgeKind, ForgePreference, GitHubPatch, GitLabPatch, ModelRef, ProviderModel, ProviderPatch,
+    PublicAgentSettings, PublicAiSettings, PublicGitHub, PublicGitLab, PublicProvider,
+    PublicSettings, PublicUiSettings, REVIEWER_DOCKERFILE, ReviewRule, ReviewRulePatch,
+    ReviewSeverity, SandboxBackend, SettingsPatch, Theme, UiSettingsPatch, default_ignore_globs,
 };
 
 pub(crate) fn is_false(value: &bool) -> bool {

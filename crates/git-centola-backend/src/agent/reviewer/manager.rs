@@ -76,6 +76,7 @@ impl ReviewManager {
             changes,
             rule: review_rule,
             provider_id,
+            model: (!provider.model.trim().is_empty()).then(|| provider.model.clone()),
             budget: 4096,
             token_drift: 1.0,
             batches: Vec::new(),
@@ -120,6 +121,11 @@ impl ReviewManager {
     pub fn provider_id(&self, id: &str) -> Option<Option<String>> {
         self.handle_for(id)
             .map(|handle| handle.snapshot().provider_id)
+    }
+
+    /// The model chosen when the session started (resolved again on resume).
+    pub fn model(&self, id: &str) -> Option<Option<String>> {
+        self.handle_for(id).map(|handle| handle.snapshot().model)
     }
 
     pub fn log(&self, id: &str, index: usize) -> Option<ReviewPromptStep> {

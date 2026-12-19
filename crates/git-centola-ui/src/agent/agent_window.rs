@@ -442,6 +442,7 @@ impl AgentWindowState {
         ui: &mut egui::Ui,
         diff: &mut DiffViewer,
         response: &mut AgentWindowResponse,
+        ai: &PublicAiSettings,
     ) -> Option<SessionAction> {
         let kind = self.kind;
         let action_bar_width = agent_action_bar_width(kind);
@@ -470,6 +471,7 @@ impl AgentWindowState {
                 auditor_actions: Vec::new(),
                 palette,
                 repos: &repos,
+                ai,
             };
             DockArea::new(&mut dock)
                 .id(egui::Id::unique(("agent-session-dock", kind.id_prefix())))
@@ -520,6 +522,7 @@ impl AgentWindowState {
         ctx: &egui::Context,
         diff: &mut DiffViewer,
         active_repo: Option<RepoId>,
+        ai: &PublicAiSettings,
     ) -> AgentWindowResponse {
         let mut response = AgentWindowResponse::default();
         if !self.open {
@@ -676,8 +679,6 @@ impl AgentWindowState {
                 )
                 .show(ui, |ui| {
                     ui.set_min_width(ui.available_width());
-                    let active_session = active
-                        .and_then(|index| self.sessions.get(index).map(|session| (index, session)));
                     egui::Sides::new().shrink_left().truncate().show(
                         ui,
                         |ui| {
@@ -688,7 +689,9 @@ impl AgentWindowState {
                             }
                         },
                         |ui| {
-                            if let Some((index, session)) = active_session {
+                            if let Some(index) = active
+                                && let Some(session) = self.sessions.get_mut(index)
+                            {
                                 if session.is_implementation() {
                                     let actions = session.show_footer_coder_actions(ui);
                                     response.coding_actions.extend(
@@ -700,7 +703,7 @@ impl AgentWindowState {
                                         actions.into_iter().map(|action| (session.id, action)),
                                     );
                                 } else {
-                                    let actions = session.show_footer_actions(ui);
+                                    let actions = session.show_footer_actions(ui, ai);
                                     response
                                         .session_actions
                                         .extend(actions.into_iter().map(|action| (index, action)));
@@ -719,7 +722,7 @@ impl AgentWindowState {
                 ui.set_min_height(ui.available_height());
                 action
             } else {
-                self.show_session_dock(ui, diff, &mut response)
+                self.show_session_dock(ui, diff, &mut response, ai)
             };
             match menu_action {
                 Some(SessionAction::NewSession) if kind.allows_new_session() => {
@@ -938,6 +941,7 @@ pub(super) struct AgentDockViewer<'a> {
     auditor_actions: Vec<(AgentKey, AuditorAction)>,
     palette: theme::Palette,
     repos: &'a [(RepoId, String)],
+    ai: &'a PublicAiSettings,
 }
 
 impl TabViewer for AgentDockViewer<'_> {
@@ -964,7 +968,7 @@ impl TabViewer for AgentDockViewer<'_> {
             let actions = {
                 let session = &mut self.sessions[index];
                 if let Some(auditor) = session.auditor.as_mut() {
-                    auditor.show(ui, repo)
+                    auditor.show(ui, repo, self.ai)
                 } else {
                     Vec::new()
                 }
@@ -984,7 +988,7 @@ impl TabViewer for AgentDockViewer<'_> {
             let actions = {
                 let session = &mut self.sessions[index];
                 if let Some(agent) = session.coder.as_mut() {
-                    agent.show_session(ui, true, &mut session.repo, repos)
+                    agent.show_session(ui, true, self.ai, &mut session.repo, repos)
                 } else {
                     Vec::new()
                 }

@@ -7,7 +7,8 @@ impl CentolaApp {
         let paths = AppPaths::discover()?;
         let settings = Settings::load(&paths).unwrap_or_default();
         let diff_view = settings.ui.diff_view;
-        let ai_available = settings.public().ai.is_configured();
+        let ai_settings = settings.public().ai;
+        let ai_available = ai_settings.is_configured();
         let ui_state_path = paths.state_dir().join("ui-state.json");
         let mut workspace = Workspace::load(&ui_state_path);
         let reviewer_restore_state = workspace.take_reviewer_restore();
@@ -53,6 +54,7 @@ impl CentolaApp {
             toasts: Toasts::default(),
             theme: settings.ui.theme,
             ai_available,
+            ai_settings,
             review_rule: settings.review.clone(),
             pending_theme: None,
             ui_state_path,

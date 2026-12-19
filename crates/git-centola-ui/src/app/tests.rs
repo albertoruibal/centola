@@ -72,6 +72,7 @@ fn app_with_workspace(workspace: Workspace) -> (CentolaApp, mpsc::Receiver<Comma
         toasts: Toasts::default(),
         theme: Theme::default(),
         ai_available: true,
+        ai_settings: PublicAiSettings::default(),
         review_rule: ReviewRule::default(),
         pending_theme: None,
         ui_state_path: state_dir.path().join("ui-state.json"),
@@ -632,6 +633,7 @@ fn review_with_ai_opens_a_reviewer_conversation_draft() {
         0,
         ReviewerAction::Start {
             prompt: "Review only security issues".to_owned(),
+            model: None,
         },
     );
 
@@ -643,6 +645,7 @@ fn review_with_ai_opens_a_reviewer_conversation_draft() {
         repo: command_repo,
         hash,
         provider_id,
+        model,
         rule,
     } = envelope.command
     else {
@@ -651,6 +654,7 @@ fn review_with_ai_opens_a_reviewer_conversation_draft() {
     assert_eq!(command_repo, repo.id);
     assert_eq!(hash, "abc123");
     assert_eq!(provider_id, None);
+    assert_eq!(model, None);
     let rule = rule.expect("the edited rule should be sent");
     assert_eq!(rule.instructions, "Review only security issues");
     assert_eq!(
@@ -699,6 +703,7 @@ fn failed_review_start_keeps_the_conversation_draft_editable() {
         0,
         ReviewerAction::Start {
             prompt: "edited rule".to_owned(),
+            model: None,
         },
     );
     let envelope = commands.try_recv().expect("review command");
@@ -1413,6 +1418,8 @@ fn merge_request_changes_start_a_review_and_add_an_agent_session() {
                 iid: 7,
                 rule: Some(rule.clone()),
                 key: None,
+                provider_id: None,
+                model: None,
             }),
             repo: Some(repo.id),
             kind: CommandKind::GetReviewChanges,
@@ -1446,6 +1453,7 @@ fn merge_request_changes_start_a_review_and_add_an_agent_session() {
             repo: repo.id,
             changes: Box::new(changes),
             provider_id: None,
+            model: None,
             rule: Some(rule),
         }
     );
@@ -1482,6 +1490,7 @@ fn merge_request_prompt_fetches_changes_with_the_edited_rule() {
         0,
         ReviewerAction::Start {
             prompt: "focus on races".to_owned(),
+            model: None,
         },
     );
 
@@ -1550,6 +1559,7 @@ fn compare_prompt_starts_a_review_with_the_edited_rule() {
         0,
         ReviewerAction::Start {
             prompt: "focus on tests".to_owned(),
+            model: None,
         },
     );
 
@@ -1667,6 +1677,7 @@ fn implementation_session_start_does_not_reopen_the_prompt_editor() {
                 CoderAction::Start {
                     mode: git_centola_types::AgentTaskMode::Build,
                     task: "build it".to_owned(),
+                    model: None,
                 },
             )],
             ..Default::default()
@@ -1683,6 +1694,7 @@ fn implementation_session_start_does_not_reopen_the_prompt_editor() {
             task: "build it".to_owned(),
             base_ref: None,
             provider_id: None,
+            model: None,
             network_allowed: None,
             test_command: None,
         }
@@ -1748,6 +1760,7 @@ fn fix_with_ai_prefills_the_coder_conversation() {
                 CoderAction::Start {
                     mode: git_centola_types::AgentTaskMode::Build,
                     task: "edited fix prompt".to_owned(),
+                    model: None,
                 },
             )],
             ..Default::default()
@@ -3527,4 +3540,69 @@ fn partial_commit_unstages_deselected_files_and_stages_selected_ones() {
             all: false,
         }
     );
+}
+
+#[test]
+fn chosen_model_is_sent_with_coder_and_reviewer_starts() {
+    use git_centola_types::ModelRef;
+
+    let model = ModelRef {
+        provider_id: "p1".to_owned(),
+        model_id: "coder-model".to_owned(),
+    };
+    let (mut app, mut commands) = app_with_workspace(Workspace::default());
+    let repo = RepoId(7);
+    app.coder.add_coder_session(repo, None);
+    let key = app.coder.sessions[0].id;
+    app.handle_coder_response(
+        &egui::Context::default(),
+        AgentWindowResponse {
+            coding_actions: vec![(
+                key,
+                CoderAction::Start {
+                    mode: git_centola_types::AgentTaskMode::Build,
+                    task: "build it".to_owned(),
+                    model: Some(model.clone()),
+                },
+            )],
+            ..Default::default()
+        },
+    );
+    let Command::StartAgentJob {
+        provider_id, model, ..
+    } = commands.try_recv().expect("start command").command
+    else {
+        panic!("expected a start agent job command");
+    };
+    assert_eq!(provider_id.as_deref(), Some("p1"));
+    assert_eq!(model.as_deref(), Some("coder-model"));
+
+    let reviewer_repo = RepoId(8);
+    app.open_review_prompt(
+        reviewer_repo,
+        ReviewStartTarget::Commit {
+            hash: "abc123".to_owned(),
+        },
+        "review".to_owned(),
+    );
+    let review_model = ModelRef {
+        provider_id: "p1".to_owned(),
+        model_id: "review-model".to_owned(),
+    };
+    app.handle_reviewer_action(
+        &egui::Context::default(),
+        0,
+        ReviewerAction::Start {
+            prompt: "review".to_owned(),
+            model: Some(review_model),
+        },
+    );
+    let Command::StartCommitReview {
+        provider_id, model, ..
+    } = commands.try_recv().expect("review command").command
+    else {
+        panic!("expected a start commit review command");
+    };
+    assert_eq!(provider_id.as_deref(), Some("p1"));
+    assert_eq!(model.as_deref(), Some("review-model"));
 }

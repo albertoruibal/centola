@@ -1,4 +1,4 @@
-use git_centola_types::{DiffRefs, ForgeKind, ReviewComment, ReviewJob};
+use git_centola_types::{DiffRefs, ForgeKind, ModelRef, ReviewComment, ReviewJob};
 
 mod changes;
 mod comments;
@@ -48,6 +48,7 @@ impl ReviewStartTarget {
 pub enum ReviewerAction {
     Start {
         prompt: String,
+        model: Option<ModelRef>,
     },
     Pause(String),
     Resume(String),

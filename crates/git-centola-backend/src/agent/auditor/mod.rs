@@ -43,6 +43,8 @@ pub struct StoredAuditSession {
     pub changes: Option<ReviewChanges>,
     pub rule: AuditRule,
     pub provider_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
     #[serde(default)]
     pub batches: Vec<Vec<String>>,
     #[serde(default)]

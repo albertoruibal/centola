@@ -87,7 +87,7 @@ impl CentolaApp {
             };
             let repo = self.coder.sessions[index].repo;
             let command = match action {
-                CoderAction::Start { mode, task } => {
+                CoderAction::Start { mode, task, model } => {
                     if self.ai_available {
                         let base_ref = self.coder.sessions[index]
                             .coder
@@ -104,7 +104,8 @@ impl CentolaApp {
                                 mode,
                                 task,
                                 base_ref,
-                                provider_id: None,
+                                provider_id: model.as_ref().map(|model| model.provider_id.clone()),
+                                model: model.as_ref().map(|model| model.model_id.clone()),
                                 network_allowed: None,
                                 test_command: None,
                             },
@@ -303,7 +304,7 @@ impl CentolaApp {
         };
         let repo = self.auditor.sessions[index].repo;
         match action {
-            AuditorAction::Start { scope, .. } => {
+            AuditorAction::Start { scope, model, .. } => {
                 if self.ai_available {
                     if let Some(auditor) = self.auditor.sessions[index].auditor.as_mut() {
                         auditor.job = None;
@@ -320,7 +321,8 @@ impl CentolaApp {
                         Command::StartAudit {
                             repo,
                             scope,
-                            provider_id: None,
+                            provider_id: model.as_ref().map(|model| model.provider_id.clone()),
+                            model: model.as_ref().map(|model| model.model_id.clone()),
                             rule: None,
                         },
                         Some(PendingTarget::AuditorStart { key }),
@@ -406,7 +408,7 @@ impl CentolaApp {
             .clone()
             .map(|session_id| PendingTarget::ReviewerSession { session_id });
         match action {
-            ReviewerAction::Start { prompt } => {
+            ReviewerAction::Start { prompt, model } => {
                 if !self.ai_available {
                     return;
                 }
@@ -420,6 +422,8 @@ impl CentolaApp {
                     return;
                 }
                 let key = session.id;
+                let provider_id = model.as_ref().map(|model| model.provider_id.clone());
+                let model_id = model.as_ref().map(|model| model.model_id.clone());
                 session.review_starting = true;
                 session.review_prompt = prompt.clone();
                 session.status = "Starting…".to_owned();
@@ -433,7 +437,8 @@ impl CentolaApp {
                             Command::StartCommitReview {
                                 repo,
                                 hash,
-                                provider_id: None,
+                                provider_id,
+                                model: model_id,
                                 rule: Some(rule),
                             },
                             Some(PendingTarget::ReviewerNewSession {
@@ -450,7 +455,8 @@ impl CentolaApp {
                                 repo,
                                 base,
                                 head,
-                                provider_id: None,
+                                provider_id,
+                                model: model_id,
                                 rule: Some(rule),
                             },
                             Some(PendingTarget::ReviewerNewSession {
@@ -467,6 +473,8 @@ impl CentolaApp {
                                 iid,
                                 rule: Some(rule),
                                 key: Some(key),
+                                provider_id,
+                                model: model_id,
                             }),
                         );
                     }

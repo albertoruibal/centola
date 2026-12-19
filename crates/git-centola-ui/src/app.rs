@@ -7,9 +7,9 @@ use eframe::egui;
 use egui_dock::{AllowedSplits, DockArea, DockState, TabViewer};
 use git_centola_backend::{AppPaths, Backend, RepoWatcher, Settings, Theme, run_dispatcher};
 use git_centola_types::{
-    Command, CommandEnvelope, CommandKind, ConflictResolution, Event, RefKind, RepoId, RequestId,
-    ResetMode, ReviewChanges, ReviewRule, SessionKind, SettingsPatch, StashEntry, UiSettingsPatch,
-    WorktreeInfo,
+    Command, CommandEnvelope, CommandKind, ConflictResolution, Event, PublicAiSettings, RefKind,
+    RepoId, RequestId, ResetMode, ReviewChanges, ReviewRule, SessionKind, SettingsPatch,
+    StashEntry, UiSettingsPatch, WorktreeInfo,
 };
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
@@ -103,6 +103,7 @@ pub struct CentolaApp {
     toasts: Toasts,
     theme: Theme,
     ai_available: bool,
+    ai_settings: PublicAiSettings,
     review_rule: ReviewRule,
     pending_theme: Option<Theme>,
     ui_state_path: PathBuf,
@@ -216,11 +217,17 @@ impl eframe::App for CentolaApp {
             }
         }
         if self.ai_available {
-            let reviewer_response = self.reviewer.show(&ctx, &mut self.diff_viewer, agent_repo);
+            let reviewer_response =
+                self.reviewer
+                    .show(&ctx, &mut self.diff_viewer, agent_repo, &self.ai_settings);
             self.handle_reviewer_response(&ctx, reviewer_response);
-            let coder_response = self.coder.show(&ctx, &mut self.diff_viewer, agent_repo);
+            let coder_response =
+                self.coder
+                    .show(&ctx, &mut self.diff_viewer, agent_repo, &self.ai_settings);
             self.handle_coder_response(&ctx, coder_response);
-            let auditor_response = self.auditor.show(&ctx, &mut self.diff_viewer, agent_repo);
+            let auditor_response =
+                self.auditor
+                    .show(&ctx, &mut self.diff_viewer, agent_repo, &self.ai_settings);
             self.handle_auditor_response(auditor_response);
         }
 

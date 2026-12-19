@@ -105,10 +105,17 @@ async fn proposes_and_applies_an_ai_conflict_fix() {
                             id: Some("p1".to_owned()),
                             name: Some("Local".to_owned()),
                             base_url: Some(format!("{base_url}/v1")),
-                            model: Some("model".to_owned()),
+                            models: Some(vec![git_centola_types::ProviderModel {
+                                id: "model".to_owned(),
+                                context_window: 8192,
+                                max_tokens: 1024,
+                            }]),
                             ..git_centola_types::ProviderPatch::default()
                         }]),
-                        active_provider_id: Some(Some("p1".to_owned())),
+                        preferred_model: Some(Some(git_centola_types::ModelRef {
+                            provider_id: "p1".to_owned(),
+                            model_id: "model".to_owned(),
+                        })),
                     }),
                     ..git_centola_types::SettingsPatch::default()
                 }),
