@@ -7,9 +7,9 @@ use serde::{Deserialize, Serialize};
 pub use git_centola_types::Theme;
 
 use git_centola_types::{
-    AUDIT_DOCKERFILE, AgentSettings, AuditRule, CommitRule, DiffView, ForgePreference,
+    AgentSettings, AuditRule, CommitRule, DEFAULT_DOCKERFILE, DiffView, ForgePreference,
     PublicAiSettings, PublicGitHub, PublicGitLab, PublicProvider, PublicSettings, PublicUiSettings,
-    REVIEWER_DOCKERFILE, ReviewRule, SettingsPatch,
+    ReviewRule, SandboxBackend, SettingsPatch, default_ignore_globs,
 };
 
 use crate::paths::AppPaths;
@@ -18,6 +18,11 @@ use crate::paths::AppPaths;
 #[serde(default)]
 pub struct Settings {
     pub ui: UiSettings,
+    pub sandbox_backend: SandboxBackend,
+    pub docker_network: bool,
+    pub dockerfile: String,
+    pub worktree_root: Option<PathBuf>,
+    pub ignore_globs: Vec<String>,
     pub ai: AiSettings,
     pub review: ReviewRule,
     pub audit: AuditRule,
@@ -32,23 +37,20 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        let reviewer = AgentSettings {
-            dockerfile: REVIEWER_DOCKERFILE.to_owned(),
-            ..AgentSettings::default()
-        };
-        let auditor = AgentSettings {
-            dockerfile: AUDIT_DOCKERFILE.to_owned(),
-            ..AgentSettings::default()
-        };
         Self {
             ui: UiSettings::default(),
+            sandbox_backend: SandboxBackend::Auto,
+            docker_network: false,
+            dockerfile: DEFAULT_DOCKERFILE.to_owned(),
+            worktree_root: None,
+            ignore_globs: default_ignore_globs(),
             ai: AiSettings::default(),
             review: ReviewRule::default(),
             audit: AuditRule::default(),
             commit: CommitRule::default(),
             agent: AgentSettings::default(),
-            reviewer,
-            auditor,
+            reviewer: AgentSettings::default(),
+            auditor: AgentSettings::default(),
             gitlab: GitLabSettings::default(),
             github: GitHubSettings::default(),
             forge: ForgePreference::default(),
@@ -57,15 +59,6 @@ impl Default for Settings {
 }
 
 fn apply_agent_patch(target: &mut AgentSettings, patch: git_centola_types::AgentSettingsPatch) {
-    if let Some(dockerfile) = patch.dockerfile {
-        target.dockerfile = dockerfile;
-    }
-    if let Some(sandbox_backend) = patch.sandbox_backend {
-        target.sandbox_backend = sandbox_backend;
-    }
-    if let Some(docker_network) = patch.docker_network {
-        target.docker_network = docker_network;
-    }
     if let Some(exec_timeout_ms) = patch.exec_timeout_ms {
         target.exec_timeout_ms = exec_timeout_ms;
     }
@@ -298,6 +291,21 @@ impl Settings {
 
     /// Merge a partial settings patch, preserving omitted secrets.
     pub fn apply_patch(&mut self, patch: SettingsPatch) {
+        if let Some(sandbox_backend) = patch.sandbox_backend {
+            self.sandbox_backend = sandbox_backend;
+        }
+        if let Some(docker_network) = patch.docker_network {
+            self.docker_network = docker_network;
+        }
+        if let Some(dockerfile) = patch.dockerfile {
+            self.dockerfile = dockerfile;
+        }
+        if let Some(worktree_root) = patch.worktree_root {
+            self.worktree_root = worktree_root;
+        }
+        if let Some(ignore_globs) = patch.ignore_globs {
+            self.ignore_globs = ignore_globs;
+        }
         let mut ui_theme = None;
         if let Some(ui) = patch.ui {
             ui_theme = ui.theme;
@@ -388,9 +396,6 @@ impl Settings {
             if let Some(severity_threshold) = review.severity_threshold {
                 self.review.severity_threshold = severity_threshold;
             }
-            if let Some(ignore_globs) = review.ignore_globs {
-                self.review.ignore_globs = ignore_globs;
-            }
             if let Some(max_comments) = review.max_comments {
                 self.review.max_comments = max_comments;
             }
@@ -407,9 +412,6 @@ impl Settings {
             }
             if let Some(severity_threshold) = audit.severity_threshold {
                 self.audit.severity_threshold = severity_threshold;
-            }
-            if let Some(ignore_globs) = audit.ignore_globs {
-                self.audit.ignore_globs = ignore_globs;
             }
             if let Some(max_findings) = audit.max_findings {
                 self.audit.max_findings = max_findings;
@@ -481,11 +483,20 @@ impl Settings {
         let gitlab_token = env_non_empty(&mut env, "CENTOLA_GITLAB_TOKEN");
         let github_token = env_non_empty(&mut env, "CENTOLA_GITHUB_TOKEN");
 
+        let mut review = self.review.clone();
+        review.ignore_globs.clear();
+        let mut audit = self.audit.clone();
+        audit.ignore_globs.clear();
         PublicSettings {
             ui: PublicUiSettings {
                 theme: self.ui.theme,
                 diff_view: self.ui.diff_view,
             },
+            sandbox_backend: self.sandbox_backend,
+            docker_network: self.docker_network,
+            dockerfile: self.dockerfile.clone(),
+            worktree_root: self.worktree_root.clone(),
+            ignore_globs: self.ignore_globs.clone(),
             ai: PublicAiSettings {
                 enabled: self.ai.enabled,
                 providers: self
@@ -506,8 +517,8 @@ impl Settings {
                     .collect(),
                 active_provider_id: self.ai.active_provider_id.clone(),
             },
-            review: self.review.clone(),
-            audit: self.audit.clone(),
+            review,
+            audit,
             commit: self.commit.clone(),
             agent: self.agent.clone(),
             reviewer: self.reviewer.clone(),
@@ -589,8 +600,8 @@ where
 #[cfg(test)]
 mod tests {
     use git_centola_types::{
-        AgentSettingsPatch, AiSettingsPatch, ForgePreference, GitHubPatch, ProviderPatch,
-        ReviewSeverity, SandboxBackend, UiSettingsPatch,
+        AiSettingsPatch, ForgePreference, GitHubPatch, ProviderPatch, ReviewSeverity,
+        SandboxBackend, UiSettingsPatch,
     };
 
     use super::*;
@@ -629,19 +640,21 @@ mod tests {
         let directory = tempfile::tempdir().expect("tempdir");
         let path = directory.path().join("config.json");
         let mut settings = Settings::default();
-        assert_eq!(settings.agent.sandbox_backend, SandboxBackend::Auto);
+        assert_eq!(settings.sandbox_backend, SandboxBackend::Auto);
 
+        assert!(settings.dockerfile.contains("shellcheck"));
         settings.apply_patch(SettingsPatch {
-            agent: Some(AgentSettingsPatch {
-                sandbox_backend: Some(SandboxBackend::WslContainer),
-                ..AgentSettingsPatch::default()
-            }),
+            sandbox_backend: Some(SandboxBackend::WslContainer),
+            docker_network: Some(true),
+            dockerfile: Some("FROM custom-image".to_owned()),
             ..SettingsPatch::default()
         });
         settings.save_to(&path).expect("save");
 
         let loaded = Settings::load_from(&path).expect("load");
-        assert_eq!(loaded.agent.sandbox_backend, SandboxBackend::WslContainer);
+        assert_eq!(loaded.sandbox_backend, SandboxBackend::WslContainer);
+        assert!(loaded.docker_network);
+        assert_eq!(loaded.dockerfile, "FROM custom-image");
     }
 
     #[test]
@@ -655,7 +668,7 @@ mod tests {
         .expect("write");
 
         let settings = Settings::load_from(&path).expect("load");
-        assert_eq!(settings.agent.sandbox_backend, SandboxBackend::Auto);
+        assert_eq!(settings.sandbox_backend, SandboxBackend::Auto);
     }
 
     #[test]
@@ -858,6 +871,7 @@ mod tests {
     fn partial_rule_patches_preserve_other_fields() {
         let mut settings = Settings::default();
         let original_review = settings.review.clone();
+        let original_ignore_globs = settings.ignore_globs.clone();
         let original_commit = settings.commit.clone();
 
         settings.apply_patch(SettingsPatch {
@@ -874,7 +888,7 @@ mod tests {
 
         assert_eq!(settings.review.max_comments, 7);
         assert_eq!(settings.review.instructions, original_review.instructions);
-        assert_eq!(settings.review.ignore_globs, original_review.ignore_globs);
+        assert_eq!(settings.ignore_globs, original_ignore_globs);
         assert_eq!(settings.commit.max_diff_chars, 999);
         assert_eq!(settings.commit.instructions, original_commit.instructions);
         assert_eq!(
@@ -917,29 +931,16 @@ mod tests {
     }
 
     #[test]
-    fn coder_reviewer_and_auditor_have_independent_dockerfiles() {
+    fn all_agents_share_the_default_dockerfile_with_auditor_tools() {
         let mut settings = Settings::default();
-        assert!(settings.agent.dockerfile.contains("shellcheck"));
-        assert!(settings.reviewer.dockerfile.contains("shellcheck"));
-        assert!(settings.auditor.dockerfile.contains("shellcheck"));
+        assert!(settings.dockerfile.contains("shellcheck"));
+        assert!(settings.dockerfile.contains("yamllint"));
         settings.apply_patch(SettingsPatch {
-            agent: Some(git_centola_types::AgentSettingsPatch {
-                dockerfile: Some("FROM coder-image".to_owned()),
-                ..git_centola_types::AgentSettingsPatch::default()
-            }),
-            reviewer: Some(git_centola_types::AgentSettingsPatch {
-                dockerfile: Some("FROM reviewer-image".to_owned()),
-                ..git_centola_types::AgentSettingsPatch::default()
-            }),
-            auditor: Some(git_centola_types::AgentSettingsPatch {
-                dockerfile: Some("FROM auditor-image".to_owned()),
-                ..git_centola_types::AgentSettingsPatch::default()
-            }),
+            dockerfile: Some("FROM shared-image".to_owned()),
             ..SettingsPatch::default()
         });
-        assert_eq!(settings.agent.dockerfile, "FROM coder-image");
-        assert_eq!(settings.reviewer.dockerfile, "FROM reviewer-image");
-        assert_eq!(settings.auditor.dockerfile, "FROM auditor-image");
+        assert_eq!(settings.dockerfile, "FROM shared-image");
+        assert_eq!(settings.public().dockerfile, "FROM shared-image");
     }
 
     #[test]

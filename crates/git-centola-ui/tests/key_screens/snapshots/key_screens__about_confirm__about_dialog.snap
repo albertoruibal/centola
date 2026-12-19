@@ -344,11 +344,11 @@ expression: tree
                   "children": [
                     {
                       "role": "TextRun",
-                      "value": "All three agents are optimized for small local models, run entirely on your machine, and each uses its own container image"
+                      "value": "All three agents are optimized for small local models, run entirely on your machine, and share one sandbox container image"
                     }
                   ],
                   "role": "Label",
-                  "value": "All three agents are optimized for small local models, run entirely on your machine, and each uses its own container image"
+                  "value": "All three agents are optimized for small local models, run entirely on your machine, and share one sandbox container image"
                 },
                 {
                   "children": [
@@ -461,11 +461,11 @@ expression: tree
                                   "children": [
                                     {
                                       "role": "TextRun",
-                                      "value": "Use its own Coder container image"
+                                      "value": "Run in the shared sandbox container image"
                                     }
                                   ],
                                   "role": "Label",
-                                  "value": "Use its own Coder container image"
+                                  "value": "Run in the shared sandbox container image"
                                 }
                               ],
                               "role": "GenericContainer"
@@ -600,11 +600,11 @@ expression: tree
                                   "children": [
                                     {
                                       "role": "TextRun",
-                                      "value": "Use its own Reviewer container image"
+                                      "value": "Run in the shared sandbox container image"
                                     }
                                   ],
                                   "role": "Label",
-                                  "value": "Use its own Reviewer container image"
+                                  "value": "Run in the shared sandbox container image"
                                 }
                               ],
                               "role": "GenericContainer"
@@ -735,11 +735,11 @@ expression: tree
                                   "children": [
                                     {
                                       "role": "TextRun",
-                                      "value": "Use its own Auditor container image"
+                                      "value": "Run in the shared sandbox container image"
                                     }
                                   ],
                                   "role": "Label",
-                                  "value": "Use its own Auditor container image"
+                                  "value": "Run in the shared sandbox container image"
                                 }
                               ],
                               "role": "GenericContainer"

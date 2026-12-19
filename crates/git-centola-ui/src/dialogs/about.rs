@@ -48,7 +48,7 @@ impl AboutDialog {
                 ui,
                 &palette,
                 "Agents",
-                "All three agents are optimized for small local models, run entirely on your machine, and each uses its own container image",
+                "All three agents are optimized for small local models, run entirely on your machine, and share one sandbox container image",
             );
             ui.add_space(2.0);
             agents(ui, &palette);
@@ -285,7 +285,7 @@ fn agents(ui: &mut egui::Ui, palette: &Palette) {
                     "Write code in a scratch worktree",
                     "Execute commands in a Docker container",
                     "Work in Plan or Build task modes",
-                    "Use its own Coder container image",
+                    "Run in the shared sandbox container image",
                     "Track todos per job",
                 ],
             },
@@ -304,7 +304,7 @@ fn agents(ui: &mut egui::Ui, palette: &Palette) {
                     "Review GitLab MRs and GitHub PRs",
                     "Review commits and branch diffs",
                     "Browse diffs and comments panels",
-                    "Use its own Reviewer container image",
+                    "Run in the shared sandbox container image",
                     "Post inline and file-level comments",
                 ],
             },
@@ -323,7 +323,7 @@ fn agents(ui: &mut egui::Ui, palette: &Palette) {
                     "Audit whole repositories or diffs",
                     "Report structured findings with evidence",
                     "Run static scanners in a sandbox",
-                    "Use its own Auditor container image",
+                    "Run in the shared sandbox container image",
                     "Export JSON, Markdown, or SARIF",
                 ],
             },

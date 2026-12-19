@@ -62,13 +62,14 @@ Centola uses XDG-style paths on every platform.
   after they finish.
 - Logs: `$XDG_STATE_HOME/centola/log/` (default `~/.local/state/...`).
 - UI layout: `$XDG_STATE_HOME/centola/ui-state.json`.
-- Agent sandbox (coder, reviewer, and auditor bash): each harness has its own
-  Containerfile setting; automatic selection among Docker,
-  Apple container (macOS 26+ on Apple silicon, after `container system
-  start`), and WSL containers
-  (Windows 11 with WSL 2.9.3+). The runtime can be pinned in Settings → AI
-  coder; Docker is preferred on Windows and WSL is used only when Docker is
-  unavailable.
+- Agent sandbox (coder, reviewer, and auditor bash): all agents share one
+  Containerfile, runtime, network setting, and worktree root under Settings → Sandbox. The
+  runtime is selected automatically among Docker, Apple container (macOS 26+
+  on Apple silicon, after `container system start`), and WSL containers
+  (Windows 11 with WSL 2.9.3+); it can be pinned in Settings → Sandbox. Docker
+  is preferred on Windows and WSL is used only when Docker is unavailable. The
+  default image includes the Auditor's static scanners. Ignore globs are shared
+  in Settings → General.
 
 Secrets are never echoed or logged; settings only expose `hasKey` / `hasToken`.
 

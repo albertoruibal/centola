@@ -93,15 +93,22 @@ impl Backend {
             } => {
                 let info = self.registry.get(repo)?.clone();
                 let (provider, api_key) = self.resolve_ai_provider(provider_id.as_deref())?;
-                let rule = resolve_review_rule(rule, &self.settings.review);
+                let rule =
+                    resolve_review_rule(rule, &self.settings.review, &self.settings.ignore_globs);
                 if changes.commit.is_none() && changes.compare.is_none() {
                     // Match the request-review route: make the head commit available
                     // before starting, then fail with an actionable error if it is not.
                     let _ = crate::forge_client::ensure_refs(&info.path, &changes, cancel).await;
                 }
-                let sandbox =
-                    review_sandbox_config(&self.settings.reviewer, self.review_sandbox_enabled)
-                        .await;
+                let sandbox = review_sandbox_config(
+                    &self.settings.reviewer,
+                    &self.settings.dockerfile,
+                    self.settings.sandbox_backend,
+                    self.settings.docker_network,
+                    self.settings.worktree_root.as_deref(),
+                    self.review_sandbox_enabled,
+                )
+                .await;
                 let job = self
                     .reviews
                     .start(
@@ -129,10 +136,17 @@ impl Backend {
                     &info.path, &hash, forge, cancel,
                 )
                 .await?;
-                let rule = resolve_review_rule(rule, &self.settings.review);
-                let sandbox =
-                    review_sandbox_config(&self.settings.reviewer, self.review_sandbox_enabled)
-                        .await;
+                let rule =
+                    resolve_review_rule(rule, &self.settings.review, &self.settings.ignore_globs);
+                let sandbox = review_sandbox_config(
+                    &self.settings.reviewer,
+                    &self.settings.dockerfile,
+                    self.settings.sandbox_backend,
+                    self.settings.docker_network,
+                    self.settings.worktree_root.as_deref(),
+                    self.review_sandbox_enabled,
+                )
+                .await;
                 let job = self
                     .reviews
                     .start(
@@ -161,10 +175,17 @@ impl Backend {
                     &info.path, &base, &head, false, forge, cancel,
                 )
                 .await?;
-                let rule = resolve_review_rule(rule, &self.settings.review);
-                let sandbox =
-                    review_sandbox_config(&self.settings.reviewer, self.review_sandbox_enabled)
-                        .await;
+                let rule =
+                    resolve_review_rule(rule, &self.settings.review, &self.settings.ignore_globs);
+                let sandbox = review_sandbox_config(
+                    &self.settings.reviewer,
+                    &self.settings.dockerfile,
+                    self.settings.sandbox_backend,
+                    self.settings.docker_network,
+                    self.settings.worktree_root.as_deref(),
+                    self.review_sandbox_enabled,
+                )
+                .await;
                 let job = self
                     .reviews
                     .start(
@@ -190,7 +211,7 @@ impl Backend {
             } => {
                 let info = self.registry.get(repo)?.clone();
                 let (provider, api_key) = self.resolve_ai_provider(provider_id.as_deref())?;
-                let runtime = resolve_runtime(self.settings.agent.sandbox_backend).await;
+                let runtime = resolve_runtime(self.settings.sandbox_backend).await;
                 self.next_agent_id = self.next_agent_id.wrapping_add(1);
                 let config = AgentRunConfig {
                     job_id: format!(
@@ -202,9 +223,13 @@ impl Backend {
                     base_ref: base_ref.unwrap_or_else(|| "HEAD".to_owned()),
                     mode,
                     task,
-                    worktree_root: self.settings.agent.worktree_root.clone(),
-                    dockerfile: self.settings.agent.dockerfile.clone(),
-                    network_allowed: network_allowed.unwrap_or(self.settings.agent.docker_network),
+                    worktree_root: self
+                        .settings
+                        .worktree_root
+                        .clone()
+                        .or_else(|| self.settings.agent.worktree_root.clone()),
+                    dockerfile: self.settings.dockerfile.clone(),
+                    network_allowed: network_allowed.unwrap_or(self.settings.docker_network),
                     use_docker: true,
                     runtime,
                     exec_timeout_ms: self.settings.agent.exec_timeout_ms,
@@ -224,7 +249,7 @@ impl Backend {
                         if matches!(&error, BackendError::SecretsInGitConfig(_)) {
                             return Err(error);
                         }
-                        let auto = self.settings.agent.sandbox_backend == SandboxBackend::Auto;
+                        let auto = self.settings.sandbox_backend == SandboxBackend::Auto;
                         if auto && cfg!(windows) && config.runtime == SandboxRuntime::Docker {
                             let mut wsl = config.clone();
                             wsl.runtime = SandboxRuntime::Wsl;
@@ -298,9 +323,15 @@ impl Backend {
                 let (provider, api_key) = self.resolve_ai_provider(saved.as_deref())?;
                 self.reviews
                     .set_comment_prefix(&job_id, &self.settings.review.comment_prefix);
-                let sandbox =
-                    review_sandbox_config(&self.settings.reviewer, self.review_sandbox_enabled)
-                        .await;
+                let sandbox = review_sandbox_config(
+                    &self.settings.reviewer,
+                    &self.settings.dockerfile,
+                    self.settings.sandbox_backend,
+                    self.settings.docker_network,
+                    self.settings.worktree_root.as_deref(),
+                    self.review_sandbox_enabled,
+                )
+                .await;
                 let job = self
                     .reviews
                     .resume(&info.path, &job_id, &provider, &api_key, sandbox)
@@ -317,9 +348,15 @@ impl Backend {
                 let (provider, api_key) = self.resolve_ai_provider(saved.as_deref())?;
                 self.reviews
                     .set_comment_prefix(&job_id, &self.settings.review.comment_prefix);
-                let sandbox =
-                    review_sandbox_config(&self.settings.reviewer, self.review_sandbox_enabled)
-                        .await;
+                let sandbox = review_sandbox_config(
+                    &self.settings.reviewer,
+                    &self.settings.dockerfile,
+                    self.settings.sandbox_backend,
+                    self.settings.docker_network,
+                    self.settings.worktree_root.as_deref(),
+                    self.review_sandbox_enabled,
+                )
+                .await;
                 let job = self
                     .reviews
                     .resume_at_step(
@@ -472,9 +509,17 @@ impl Backend {
                 let target = self
                     .resolve_audit_target(&info.path, &scope, cancel)
                     .await?;
-                let rule = resolve_audit_rule(rule, &self.settings.audit);
-                let sandbox =
-                    audit_sandbox_config(&self.settings.auditor, self.review_sandbox_enabled).await;
+                let rule =
+                    resolve_audit_rule(rule, &self.settings.audit, &self.settings.ignore_globs);
+                let sandbox = audit_sandbox_config(
+                    &self.settings.auditor,
+                    &self.settings.dockerfile,
+                    self.settings.sandbox_backend,
+                    self.settings.docker_network,
+                    self.settings.worktree_root.as_deref(),
+                    self.review_sandbox_enabled,
+                )
+                .await;
                 let job = self
                     .audits
                     .start(
@@ -553,8 +598,15 @@ impl Backend {
                 self.ensure_audit_job(&info.path, &job_id)?;
                 let saved = self.audits.provider_id(&job_id).flatten();
                 let (provider, api_key) = self.resolve_ai_provider(saved.as_deref())?;
-                let sandbox =
-                    audit_sandbox_config(&self.settings.auditor, self.review_sandbox_enabled).await;
+                let sandbox = audit_sandbox_config(
+                    &self.settings.auditor,
+                    &self.settings.dockerfile,
+                    self.settings.sandbox_backend,
+                    self.settings.docker_network,
+                    self.settings.worktree_root.as_deref(),
+                    self.review_sandbox_enabled,
+                )
+                .await;
                 let job = self
                     .audits
                     .resume(&info.path, &job_id, &provider, &api_key, sandbox)
@@ -888,24 +940,50 @@ impl Backend {
 
 async fn review_sandbox_config(
     settings: &git_centola_types::AgentSettings,
+    dockerfile: &str,
+    sandbox_backend: SandboxBackend,
+    docker_network: bool,
+    worktree_root: Option<&std::path::Path>,
     enabled: bool,
 ) -> ReviewSandboxConfig {
-    let runtime = resolve_runtime(settings.sandbox_backend).await;
-    let mut config = ReviewSandboxConfig::from_settings(settings, runtime);
+    let runtime = resolve_runtime(sandbox_backend).await;
+    let mut config =
+        ReviewSandboxConfig::from_settings(settings, dockerfile, runtime, docker_network);
+    if let Some(root) = worktree_root {
+        config.worktree_root = Some(root.to_path_buf());
+    }
     config.enabled = enabled;
     config
 }
 
-fn resolve_audit_rule(explicit: Option<AuditRule>, settings: &AuditRule) -> AuditRule {
-    explicit.unwrap_or_else(|| settings.clone())
+fn resolve_audit_rule(
+    explicit: Option<AuditRule>,
+    settings: &AuditRule,
+    ignore_globs: &[String],
+) -> AuditRule {
+    let mut rule = explicit.unwrap_or_else(|| settings.clone());
+    rule.ignore_globs = ignore_globs.to_vec();
+    rule
 }
 
 async fn audit_sandbox_config(
     settings: &git_centola_types::AgentSettings,
+    dockerfile: &str,
+    sandbox_backend: SandboxBackend,
+    docker_network: bool,
+    worktree_root: Option<&std::path::Path>,
     enabled: bool,
 ) -> crate::agent::engine::RunSandboxConfig {
-    let runtime = crate::agent::sandbox::resolve_runtime(settings.sandbox_backend).await;
-    let mut config = crate::agent::engine::RunSandboxConfig::from_settings(settings, runtime);
+    let runtime = crate::agent::sandbox::resolve_runtime(sandbox_backend).await;
+    let mut config = crate::agent::engine::RunSandboxConfig::from_settings(
+        settings,
+        dockerfile,
+        runtime,
+        docker_network,
+    );
+    if let Some(root) = worktree_root {
+        config.worktree_root = Some(root.to_path_buf());
+    }
     config.enabled = enabled;
     config
 }

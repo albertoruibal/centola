@@ -38,7 +38,18 @@ pub fn primary_icon_button(
     tooltip: &str,
     enabled: bool,
 ) -> Response {
-    icon_button(ui, icon, label, tooltip, enabled, true)
+    icon_button(ui, icon, label, tooltip, enabled, true, false)
+}
+
+/// A primary action button showing only its icon.
+pub fn compact_primary_icon_button(
+    ui: &mut egui::Ui,
+    icon: Icon,
+    label: &str,
+    tooltip: &str,
+    enabled: bool,
+) -> Response {
+    icon_button(ui, icon, label, tooltip, enabled, true, true)
 }
 
 /// A secondary dialog button with a leading icon.
@@ -49,7 +60,16 @@ pub fn secondary_icon_button(
     tooltip: &str,
     enabled: bool,
 ) -> Response {
-    icon_button(ui, icon, label, tooltip, enabled, false)
+    icon_button(ui, icon, label, tooltip, enabled, false, false)
+}
+
+pub fn primary_icon_button_width(ui: &egui::Ui, label: &str, compact: bool) -> f32 {
+    let base = 10.0 * 2.0 + 14.0;
+    if compact {
+        base
+    } else {
+        base + 6.0 + control_galley(ui, label).size().x
+    }
 }
 
 fn icon_button(
@@ -59,6 +79,7 @@ fn icon_button(
     tooltip: &str,
     enabled: bool,
     primary: bool,
+    compact: bool,
 ) -> Response {
     let palette = active_palette(ui);
     let font = control_font();
@@ -93,7 +114,8 @@ fn icon_button(
     let icon_size = 14.0;
     let padding = 10.0;
     let gap = 6.0;
-    let size = vec2(padding * 2.0 + icon_size + gap + galley.size().x, 28.0);
+    let width = padding * 2.0 + icon_size + if compact { 0.0 } else { gap + galley.size().x };
+    let size = vec2(width, 28.0);
     let sense = if enabled {
         Sense::click()
     } else {
@@ -108,14 +130,16 @@ fn icon_button(
         Vec2::splat(icon_size),
     );
     icons::paint(ui.painter(), icon_rect, icon, text_color);
-    ui.painter().galley(
-        pos2(
-            rect.left() + padding + icon_size + gap,
-            rect.center().y - galley.size().y / 2.0,
-        ),
-        galley,
-        text_color,
-    );
+    if !compact {
+        ui.painter().galley(
+            pos2(
+                rect.left() + padding + icon_size + gap,
+                rect.center().y - galley.size().y / 2.0,
+            ),
+            galley,
+            text_color,
+        );
+    }
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
     response.on_hover_text(tooltip)
 }
@@ -545,6 +569,43 @@ pub fn toolbar_button(
     tooltip: &str,
     enabled: bool,
 ) -> Response {
+    toolbar_button_impl(ui, icon, label, tooltip, enabled, false)
+}
+
+pub fn compact_toolbar_button(
+    ui: &mut egui::Ui,
+    icon: Icon,
+    label: &str,
+    tooltip: &str,
+    enabled: bool,
+) -> Response {
+    toolbar_button_impl(ui, icon, label, tooltip, enabled, true)
+}
+
+pub fn toolbar_button_width(ui: &egui::Ui, label: &str, compact: bool) -> f32 {
+    let base = 8.0 * 2.0 + 24.0;
+    if compact {
+        base
+    } else {
+        base + 6.0 + control_galley(ui, label).size().x
+    }
+}
+
+fn control_galley(ui: &egui::Ui, label: &str) -> std::sync::Arc<egui::Galley> {
+    let palette = active_palette(ui);
+    let font = control_font();
+    ui.painter()
+        .layout_no_wrap(label.to_owned(), font, palette.text_muted)
+}
+
+fn toolbar_button_impl(
+    ui: &mut egui::Ui,
+    icon: Icon,
+    label: &str,
+    tooltip: &str,
+    enabled: bool,
+    compact: bool,
+) -> Response {
     let palette = active_palette(ui);
     let sense = if enabled {
         Sense::click()
@@ -558,7 +619,8 @@ pub fn toolbar_button(
     let icon_size = 24.0;
     let padding = 8.0;
     let gap = 6.0;
-    let size = vec2(padding * 2.0 + icon_size + gap + galley.size().x, 30.0);
+    let width = padding * 2.0 + icon_size + if compact { 0.0 } else { gap + galley.size().x };
+    let size = vec2(width, 30.0);
     let (rect, response) = ui.allocate_exact_size(size, sense);
 
     let hovered = enabled && (response.hovered() || response.has_focus());
@@ -578,14 +640,16 @@ pub fn toolbar_button(
         Vec2::splat(icon_size),
     );
     icons::paint(ui.painter(), icon_rect, icon, color);
-    ui.painter().galley(
-        pos2(
-            rect.left() + padding + icon_size + gap,
-            rect.center().y - galley.size().y / 2.0,
-        ),
-        galley,
-        color,
-    );
+    if !compact {
+        ui.painter().galley(
+            pos2(
+                rect.left() + padding + icon_size + gap,
+                rect.center().y - galley.size().y / 2.0,
+            ),
+            galley,
+            color,
+        );
+    }
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
     response.on_hover_text(tooltip)
 }

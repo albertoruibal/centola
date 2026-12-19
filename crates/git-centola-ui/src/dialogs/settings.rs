@@ -21,6 +21,7 @@ const DIALOG_CHROME_HEIGHT: f32 = 200.0;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettingsTab {
     General,
+    Sandbox,
     Theme,
     Ai,
     Coder,
@@ -40,34 +41,20 @@ pub struct SettingsDialog {
     pub reviewer_instructions: String,
     pub reviewer_comment_prefix: String,
     pub reviewer_severity: ReviewSeverity,
-    pub reviewer_ignore_globs: String,
     pub reviewer_max_comments: u32,
     pub reviewer_batch_by_file: bool,
     pub reviewer_suggest_changes: bool,
-    pub reviewer_dockerfile: String,
-    pub reviewer_sandbox_backend: SandboxBackend,
-    pub reviewer_docker_network: bool,
     pub reviewer_exec_timeout_ms: u64,
-    pub reviewer_worktree_root: String,
     pub commit_instructions: String,
     pub include_history: bool,
     pub max_diff_chars: u32,
-    pub coder_dockerfile: String,
-    pub coder_sandbox_backend: SandboxBackend,
-    pub coder_docker_network: bool,
     pub coder_exec_timeout_ms: u64,
     pub coder_question_timeout_ms: u64,
-    pub coder_worktree_root: String,
     pub auditor_instructions: String,
     pub auditor_severity: AuditSeverity,
-    pub auditor_ignore_globs: String,
     pub auditor_max_findings: u32,
     pub auditor_batch_by_file: bool,
-    pub auditor_dockerfile: String,
-    pub auditor_sandbox_backend: SandboxBackend,
-    pub auditor_docker_network: bool,
     pub auditor_exec_timeout_ms: u64,
-    pub auditor_worktree_root: String,
     pub gitlab_base_url: String,
     pub gitlab_token: String,
     pub gitlab_has_token: bool,
@@ -77,6 +64,11 @@ pub struct SettingsDialog {
     pub forge: ForgePreference,
     pub theme: Theme,
     pub diff_view: DiffView,
+    pub sandbox_backend: SandboxBackend,
+    pub docker_network: bool,
+    pub dockerfile: String,
+    pub worktree_root: String,
+    pub ignore_globs: String,
     pub ai_enabled: bool,
     pub models: Vec<AiModelInfo>,
     pub models_for: Option<String>,
@@ -93,6 +85,7 @@ mod core;
 mod forge;
 mod general;
 mod provider;
+mod sandbox;
 #[cfg(test)]
 #[allow(clippy::field_reassign_with_default)]
 mod tests;

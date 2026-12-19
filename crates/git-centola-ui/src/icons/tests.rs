@@ -1,6 +1,6 @@
 use super::agent_button::{
     AGENT_SPINNER_SIZE, BUTTON_PADDING, LABEL_GAP, MARK_BUTTON_HEIGHT, MARK_SIZE,
-    labeled_button_layout, spinner_rect,
+    compact_button_layout, labeled_button_layout, spinner_rect,
 };
 use super::svg::{PathToken, tokenize_path};
 use super::*;
@@ -84,6 +84,16 @@ fn spinner_replaces_the_mark_in_place() {
     assert_eq!(spinner.width(), AGENT_SPINNER_SIZE);
     assert!(spinner.width() <= mark_rect.width());
     assert!(spinner.right() <= label_rect.left());
+}
+
+#[test]
+fn compact_button_centers_the_mark_without_a_label() {
+    let width = BUTTON_PADDING * 2.0 + MARK_SIZE;
+    let rect = Rect::from_min_size(pos2(0.0, 0.0), vec2(width, MARK_BUTTON_HEIGHT));
+    let mark_rect = compact_button_layout(rect);
+    assert_eq!(mark_rect.center(), rect.center());
+    assert!((mark_rect.width() - MARK_SIZE).abs() < 0.01);
+    assert!((mark_rect.height() - MARK_SIZE).abs() < 0.01);
 }
 
 #[test]

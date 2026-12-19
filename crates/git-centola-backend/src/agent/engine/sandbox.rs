@@ -18,12 +18,17 @@ pub struct RunSandboxConfig {
 }
 
 impl RunSandboxConfig {
-    pub fn from_settings(settings: &AgentSettings, runtime: SandboxRuntime) -> Self {
+    pub fn from_settings(
+        settings: &AgentSettings,
+        dockerfile: &str,
+        runtime: SandboxRuntime,
+        network_allowed: bool,
+    ) -> Self {
         Self {
             enabled: true,
-            dockerfile: settings.dockerfile.clone(),
+            dockerfile: dockerfile.to_owned(),
             runtime,
-            network_allowed: settings.docker_network,
+            network_allowed,
             exec_timeout_ms: settings.exec_timeout_ms,
             worktree_root: settings.worktree_root.clone(),
         }

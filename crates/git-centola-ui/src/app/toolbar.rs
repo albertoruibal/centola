@@ -26,6 +26,44 @@ impl CentolaApp {
         let viewport = ui.ctx().input(|input| input.viewport().clone());
         let maximized = viewport.maximized.unwrap_or(false);
         let fullscreen = viewport.fullscreen.unwrap_or(false);
+        let total_width = ui.available_width();
+        let spacing = ui.spacing().item_spacing.x;
+        let inset = if cfg!(target_os = "macos") {
+            MACOS_TRAFFIC_LIGHTS_INSET
+        } else {
+            8.0
+        };
+        let left_compact_width = if self.ai_available {
+            inset + 4.0 * icons::labeled_button_width(ui, "Centola", true) + 3.0 * spacing + 8.0
+        } else {
+            inset + icons::labeled_button_width(ui, "Centola", true) + 8.0
+        };
+        let search_width = 16.0
+            + 190.0
+            + 8.0
+            + 15.0
+            + if self.state.search.is_empty() {
+                0.0
+            } else {
+                16.0 + 8.0
+            };
+        let right_width = |compact: bool| {
+            let mut items = Vec::new();
+            if !cfg!(target_os = "macos") {
+                items.push(3.0 * 36.0 + 6.0);
+            }
+            items.extend([
+                controls::toolbar_button_width(ui, "Settings", compact),
+                controls::primary_icon_button_width(ui, "Commit", compact),
+                controls::toolbar_button_width(ui, "Terminal", compact),
+                controls::toolbar_button_width(ui, "Stash", compact),
+                controls::toolbar_button_width(ui, "Push", compact),
+                controls::toolbar_button_width(ui, "Pull", compact),
+                search_width,
+            ]);
+            items.iter().sum::<f32>() + (items.len() as f32 - 1.0) * spacing + 8.0 + 2.0 * spacing
+        };
+        let compact_right = right_width(false) + left_compact_width > total_width;
         let drag_response = ui.interact(
             ui.max_rect(),
             egui::Id::unique("centola-title-bar-drag"),
@@ -62,35 +100,82 @@ impl CentolaApp {
                     ui.add_space(6.0);
                 }
 
-                if controls::toolbar_button(ui, Icon::Settings, "Settings", "Settings", true)
-                    .clicked()
-                {
+                let settings = if compact_right {
+                    controls::compact_toolbar_button(
+                        ui,
+                        Icon::Settings,
+                        "Settings",
+                        "Settings",
+                        true,
+                    )
+                } else {
+                    controls::toolbar_button(ui, Icon::Settings, "Settings", "Settings", true)
+                };
+                if settings.clicked() {
                     self.open_settings();
                 }
                 ui.add_space(4.0);
-                if (has_repo
-                    && controls::primary_icon_button(ui, Icon::Commit, "Commit", "Commit", true)
-                        .clicked())
-                    || open_commit_key
-                {
+                let commit_clicked = if compact_right {
+                    has_repo
+                        && controls::compact_primary_icon_button(
+                            ui,
+                            Icon::Commit,
+                            "Commit",
+                            "Commit",
+                            true,
+                        )
+                        .clicked()
+                } else {
+                    has_repo
+                        && controls::primary_icon_button(ui, Icon::Commit, "Commit", "Commit", true)
+                            .clicked()
+                };
+                if commit_clicked || open_commit_key {
                     self.open_commit();
                 }
                 ui.add_space(4.0);
-                if controls::toolbar_button(ui, Icon::Terminal, "Terminal", "Terminal", has_repo)
-                    .clicked()
-                    && !terminal_open
-                {
+                let terminal = if compact_right {
+                    controls::compact_toolbar_button(
+                        ui,
+                        Icon::Terminal,
+                        "Terminal",
+                        "Terminal",
+                        has_repo,
+                    )
+                } else {
+                    controls::toolbar_button(ui, Icon::Terminal, "Terminal", "Terminal", has_repo)
+                };
+                if terminal.clicked() && !terminal_open {
                     self.start_terminal();
                 }
-                if controls::toolbar_button(ui, Icon::Stash, "Stash", "Stash changes", has_repo)
-                    .clicked()
-                {
+                let stash = if compact_right {
+                    controls::compact_toolbar_button(
+                        ui,
+                        Icon::Stash,
+                        "Stash",
+                        "Stash changes",
+                        has_repo,
+                    )
+                } else {
+                    controls::toolbar_button(ui, Icon::Stash, "Stash", "Stash changes", has_repo)
+                };
+                if stash.clicked() {
                     self.open_stash();
                 }
-                if controls::toolbar_button(ui, Icon::Push, "Push", "Push", has_repo).clicked() {
+                let push_button = if compact_right {
+                    controls::compact_toolbar_button(ui, Icon::Push, "Push", "Push", has_repo)
+                } else {
+                    controls::toolbar_button(ui, Icon::Push, "Push", "Push", has_repo)
+                };
+                if push_button.clicked() {
                     push = true;
                 }
-                if controls::toolbar_button(ui, Icon::Pull, "Pull", "Pull", has_repo).clicked() {
+                let pull_button = if compact_right {
+                    controls::compact_toolbar_button(ui, Icon::Pull, "Pull", "Pull", has_repo)
+                } else {
+                    controls::toolbar_button(ui, Icon::Pull, "Pull", "Pull", has_repo)
+                };
+                if pull_button.clicked() {
                     pull = true;
                 }
                 egui::Frame::new()
@@ -141,14 +226,30 @@ impl CentolaApp {
                         });
                     });
 
+                let available = ui.available_width();
+                let logo_full = icons::labeled_button_width(ui, "Centola", false);
+                let coder_full = icons::labeled_button_width(ui, "Coder", false);
+                let coder_compact = icons::labeled_button_width(ui, "Coder", true);
+                let reviewer_full = icons::labeled_button_width(ui, "Reviewer", false);
+                let reviewer_compact = icons::labeled_button_width(ui, "Reviewer", true);
+                let auditor_full = icons::labeled_button_width(ui, "Auditor", false);
+                let auditor_compact = icons::labeled_button_width(ui, "Auditor", true);
+                let cluster = |logo: f32, coder: f32, reviewer: f32, auditor: f32| {
+                    inset + logo + coder + reviewer + auditor + spacing * 3.0 + 8.0
+                };
+                let compact_agents = self.ai_available
+                    && cluster(logo_full, coder_full, reviewer_full, auditor_full) > available;
+                let compact_logo = if self.ai_available {
+                    compact_agents
+                        && cluster(logo_full, coder_compact, reviewer_compact, auditor_compact)
+                            > available
+                } else {
+                    inset + logo_full + 8.0 > available
+                };
+
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    let inset = if cfg!(target_os = "macos") {
-                        MACOS_TRAFFIC_LIGHTS_INSET
-                    } else {
-                        8.0
-                    };
                     ui.add_space(inset);
-                    if icons::logo_button(ui, "About Centola").clicked() {
+                    if icons::logo_button(ui, "About Centola", compact_logo).clicked() {
                         self.dialogs.about.start();
                     }
                     if self.ai_available {
@@ -158,7 +259,9 @@ impl CentolaApp {
                         } else {
                             "Centola Coder"
                         };
-                        if icons::coder_button(ui, coder_running, coder_tooltip).clicked() {
+                        if icons::coder_button(ui, coder_running, coder_tooltip, compact_agents)
+                            .clicked()
+                        {
                             self.toggle_coder();
                         }
                         let review_running = self.reviewer.has_running_reviewer();
@@ -167,7 +270,14 @@ impl CentolaApp {
                         } else {
                             "Centola Reviewer"
                         };
-                        if icons::reviewer_button(ui, review_running, reviewer_tooltip).clicked() {
+                        if icons::reviewer_button(
+                            ui,
+                            review_running,
+                            reviewer_tooltip,
+                            compact_agents,
+                        )
+                        .clicked()
+                        {
                             self.toggle_reviewer();
                         }
                         let audit_running = self.auditor.has_running_auditor();
@@ -176,7 +286,9 @@ impl CentolaApp {
                         } else {
                             "Centola Auditor"
                         };
-                        if icons::auditor_button(ui, audit_running, auditor_tooltip).clicked() {
+                        if icons::auditor_button(ui, audit_running, auditor_tooltip, compact_agents)
+                            .clicked()
+                        {
                             self.toggle_auditor();
                         }
                         ui.add_space(8.0);

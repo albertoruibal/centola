@@ -763,6 +763,74 @@ fn toolbar_shows_independent_coder_and_reviewer_buttons() {
 }
 
 #[test]
+fn toolbar_compacts_agent_labels_when_space_is_tight() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let labeled_agent_min = 36.0 + 1.0;
+    let mut saw_labeled_agents = false;
+    for width in [1600.0_f32, 1280.0, 1100.0, 960.0] {
+        let mut workspace = Workspace::default();
+        workspace.open_path(PathBuf::from("/tmp/repo"));
+        workspace.set_active(0);
+        let (mut app, _commands) = app_with_workspace(workspace);
+        app.state.repo = Some(repo("/tmp/repo", 7));
+        let mut harness = Harness::builder()
+            .with_size([width, 120.0])
+            .allow_missing_glyphs()
+            .with_accessibility_check(false)
+            .build_ui_state(|ui, app: &mut CentolaApp| app.toolbar(ui), app);
+        harness.run();
+
+        let logo = harness.get_by_label("Centola").rect();
+        let coder = harness.get_by_label("Coder").rect();
+        let reviewer = harness.get_by_label("Reviewer").rect();
+        let auditor = harness.get_by_label("Auditor").rect();
+        let search = harness.get_by_role(egui::accesskit::Role::TextInput).rect();
+        let settings = harness.get_by_label("Settings").rect();
+        let close = harness.get_by_label("Close").rect();
+
+        for (name, rect) in [
+            ("Centola", logo),
+            ("Coder", coder),
+            ("Reviewer", reviewer),
+            ("Auditor", auditor),
+            ("Settings", settings),
+            ("Close", close),
+        ] {
+            assert!(rect.left() >= 0.0, "{name} at {rect:?} for width {width}");
+            assert!(
+                rect.right() <= width,
+                "{name} at {rect:?} for width {width}"
+            );
+        }
+        assert!(logo.right() <= coder.left(), "width {width}");
+        assert!(coder.right() <= reviewer.left(), "width {width}");
+        assert!(reviewer.right() <= auditor.left(), "width {width}");
+        assert!(
+            auditor.right() <= search.left(),
+            "agent buttons overlap the toolbar search at width {width}: {auditor:?} vs {search:?}"
+        );
+
+        if width == 1280.0 {
+            assert!(logo.width() > labeled_agent_min);
+            assert!(coder.width() < labeled_agent_min);
+            assert!(reviewer.width() < labeled_agent_min);
+            assert!(auditor.width() < labeled_agent_min);
+        }
+        if coder.width() > labeled_agent_min {
+            saw_labeled_agents = true;
+            assert!(logo.width() > labeled_agent_min);
+            assert!(reviewer.width() > labeled_agent_min);
+            assert!(auditor.width() > labeled_agent_min);
+        }
+        if width == 960.0 {
+            assert!(settings.width() <= 40.5);
+        }
+    }
+    assert!(saw_labeled_agents);
+}
+
+#[test]
 fn agent_toggles_do_nothing_when_ai_is_disabled() {
     let (mut app, _commands) = app_with_workspace(Workspace::default());
     app.ai_available = false;

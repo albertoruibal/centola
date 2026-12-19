@@ -12,12 +12,23 @@ pub enum ReviewSeverity {
     Error,
 }
 
+/// Files excluded from AI review and audit by default.
+pub fn default_ignore_globs() -> Vec<String> {
+    vec![
+        "**/dist/**".to_owned(),
+        "**/node_modules/**".to_owned(),
+        "**/*.lock".to_owned(),
+        "**/*.min.js".to_owned(),
+    ]
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ReviewRule {
     pub instructions: String,
     pub comment_prefix: String,
     pub severity_threshold: ReviewSeverity,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ignore_globs: Vec<String>,
     pub max_comments: u32,
     pub batch_by_file: bool,
@@ -47,12 +58,7 @@ impl Default for ReviewRule {
                 .to_owned(),
             comment_prefix: String::new(),
             severity_threshold: ReviewSeverity::Info,
-            ignore_globs: vec![
-                "**/dist/**".to_owned(),
-                "**/node_modules/**".to_owned(),
-                "**/*.lock".to_owned(),
-                "**/*.min.js".to_owned(),
-            ],
+            ignore_globs: Vec::new(),
             max_comments: 0,
             batch_by_file: true,
             suggest_changes: false,
@@ -87,6 +93,7 @@ impl Default for CommitRule {
 pub struct AuditRule {
     pub instructions: String,
     pub severity_threshold: crate::agent::auditor::AuditSeverity,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ignore_globs: Vec<String>,
     pub max_findings: u32,
     pub batch_by_file: bool,
@@ -103,36 +110,29 @@ impl Default for AuditRule {
                            style-only findings."
                 .to_owned(),
             severity_threshold: crate::agent::auditor::AuditSeverity::Info,
-            ignore_globs: vec![
-                "**/dist/**".to_owned(),
-                "**/node_modules/**".to_owned(),
-                "**/*.lock".to_owned(),
-                "**/*.min.js".to_owned(),
-            ],
+            ignore_globs: Vec::new(),
             max_findings: 0,
             batch_by_file: true,
         }
     }
 }
 
-/// Default Auditor image: the shared shell tooling plus common static, secret,
-/// and configuration scanners. Dependency/CVE databases are not baked in; use
-/// an explicit network-enabled run or a custom image with an offline database.
-pub const AUDIT_DOCKERFILE: &str = r#"FROM debian:stable-slim
+/// Default sandbox image with the `bash` and `timeout` the sandbox preflights,
+/// common review and text tools, and the Auditor's static, secret, and
+/// configuration scanners (`bandit`, `checksec`, `cppcheck`, `flawfinder`,
+/// `git-secrets`, `gitleaks`, `graudit`, `lua-check`, `shellcheck`,
+/// `yamllint`). Dependency/CVE databases are not baked in; use an explicit
+/// network-enabled run or a custom image with an offline database.
+pub const DEFAULT_DOCKERFILE: &str = r#"FROM debian:stable-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates diffutils file git jq patch procps python3 \
     ripgrep sed shellcheck yamllint \
+    bandit checksec cppcheck flawfinder git-secrets gitleaks graudit lua-check \
  && rm -rf /var/lib/apt/lists/*
 "#;
 
-/// Default Reviewer image. Kept separate from the Coder and Auditor images so
-/// each harness can be configured independently.
-pub const REVIEWER_DOCKERFILE: &str = r#"FROM debian:stable-slim
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates diffutils file git jq patch procps python3 \
-    ripgrep sed shellcheck yamllint \
- && rm -rf /var/lib/apt/lists/*
-"#;
+pub const AUDIT_DOCKERFILE: &str = DEFAULT_DOCKERFILE;
+pub const REVIEWER_DOCKERFILE: &str = DEFAULT_DOCKERFILE;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -165,32 +165,15 @@ impl SandboxBackend {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AgentSettings {
-    /// Containerfile built at job start and used as the agent's shell image.
-    pub dockerfile: String,
-    pub sandbox_backend: SandboxBackend,
-    pub docker_network: bool,
     pub exec_timeout_ms: u64,
     pub question_timeout_ms: u64,
     /// Parent directory for scratch worktrees; `None` = system temp dir.
     pub worktree_root: Option<PathBuf>,
 }
 
-/// Default image with the `bash` and `timeout` the sandbox preflights, plus
-/// common review and text tools (`git`, `rg`, `sed`, `diffutils`, `patch`,
-/// `jq`, `python3`, `file`, `procps`, `shellcheck`, `yamllint`).
-pub const DEFAULT_DOCKERFILE: &str = r#"FROM debian:stable-slim
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates diffutils file git jq patch procps python3 \
-    ripgrep sed shellcheck yamllint \
- && rm -rf /var/lib/apt/lists/*
-"#;
-
 impl Default for AgentSettings {
     fn default() -> Self {
         Self {
-            dockerfile: DEFAULT_DOCKERFILE.to_owned(),
-            sandbox_backend: SandboxBackend::Auto,
-            docker_network: false,
             exec_timeout_ms: 120_000,
             question_timeout_ms: 0,
             worktree_root: None,
@@ -205,12 +188,6 @@ pub type PublicAgentSettings = AgentSettings;
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AgentSettingsPatch {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub dockerfile: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub sandbox_backend: Option<SandboxBackend>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub docker_network: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub exec_timeout_ms: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -382,6 +359,11 @@ pub struct PublicUiSettings {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PublicSettings {
     pub ui: PublicUiSettings,
+    pub sandbox_backend: SandboxBackend,
+    pub docker_network: bool,
+    pub dockerfile: String,
+    pub worktree_root: Option<PathBuf>,
+    pub ignore_globs: Vec<String>,
     pub ai: PublicAiSettings,
     pub review: ReviewRule,
     pub audit: AuditRule,
@@ -404,8 +386,6 @@ pub struct ReviewRulePatch {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub severity_threshold: Option<ReviewSeverity>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub ignore_globs: Option<Vec<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub max_comments: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub batch_by_file: Option<bool>,
@@ -420,8 +400,6 @@ pub struct AuditRulePatch {
     pub instructions: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub severity_threshold: Option<crate::agent::auditor::AuditSeverity>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub ignore_globs: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_findings: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -444,6 +422,20 @@ pub struct CommitRulePatch {
 pub struct SettingsPatch {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ui: Option<UiSettingsPatch>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sandbox_backend: Option<SandboxBackend>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub docker_network: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dockerfile: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "double_option"
+    )]
+    pub worktree_root: Option<Option<PathBuf>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ignore_globs: Option<Vec<String>>,
     /// Legacy alias for `ui.theme`; ignored when `ui.theme` is present.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub theme: Option<Theme>,
@@ -586,10 +578,18 @@ mod tests {
     fn default_coder_image_installs_review_tools() {
         assert!(DEFAULT_DOCKERFILE.starts_with("FROM debian:stable-slim\n"));
         for tool in [
+            "bandit",
+            "checksec",
+            "cppcheck",
             "diffutils",
             "file",
+            "flawfinder",
             "git",
+            "git-secrets",
+            "gitleaks",
+            "graudit",
             "jq",
+            "lua-check",
             "patch",
             "procps",
             "python3",

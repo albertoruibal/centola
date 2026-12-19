@@ -1,6 +1,5 @@
 ---
 source: crates/git-centola-backend/src/agent/reviewer/tests.rs
-assertion_line: 1294
 expression: stored
 ---
 {
@@ -80,12 +79,6 @@ expression: stored
   "rule": {
     "batch_by_file": true,
     "comment_prefix": "",
-    "ignore_globs": [
-      "**/dist/**",
-      "**/node_modules/**",
-      "**/*.lock",
-      "**/*.min.js"
-    ],
     "instructions": "You are a careful senior reviewer. Focus on correctness, security, and maintainability. Point to concrete lines and explain the risk. Avoid style nitpicks unless they hide a bug.",
     "max_comments": 0,
     "severity_threshold": "info"

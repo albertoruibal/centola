@@ -7,28 +7,44 @@ pub(super) const BUTTON_PADDING: f32 = 6.0;
 pub(super) const LABEL_GAP: f32 = 6.0;
 
 /// Toolbar button for the Centola window: the mark followed by its name.
-pub fn logo_button(ui: &mut egui::Ui, tooltip: &str) -> Response {
-    labeled_button(ui, paint_logo, "Centola", false, tooltip)
+pub fn logo_button(ui: &mut egui::Ui, tooltip: &str, compact: bool) -> Response {
+    labeled_button(ui, paint_logo, "Centola", false, tooltip, compact)
 }
 
 /// Toolbar button for the Centola Coder window (green mark).
-pub fn coder_button(ui: &mut egui::Ui, busy: bool, tooltip: &str) -> Response {
-    labeled_button(ui, paint_coder_logo, "Coder", busy, tooltip)
+pub fn coder_button(ui: &mut egui::Ui, busy: bool, tooltip: &str, compact: bool) -> Response {
+    labeled_button(ui, paint_coder_logo, "Coder", busy, tooltip, compact)
 }
 
 /// Toolbar button for the Centola Reviewer window (blue glasses mark).
-pub fn reviewer_button(ui: &mut egui::Ui, busy: bool, tooltip: &str) -> Response {
-    labeled_button(ui, paint_reviewer_logo, "Reviewer", busy, tooltip)
+pub fn reviewer_button(ui: &mut egui::Ui, busy: bool, tooltip: &str, compact: bool) -> Response {
+    labeled_button(ui, paint_reviewer_logo, "Reviewer", busy, tooltip, compact)
 }
 
 /// Toolbar button for the Centola Auditor window (amber inspection mark).
-pub fn auditor_button(ui: &mut egui::Ui, busy: bool, tooltip: &str) -> Response {
-    labeled_button(ui, paint_auditor_logo, "Auditor", busy, tooltip)
+pub fn auditor_button(ui: &mut egui::Ui, busy: bool, tooltip: &str, compact: bool) -> Response {
+    labeled_button(ui, paint_auditor_logo, "Auditor", busy, tooltip, compact)
 }
 
 /// Backwards-compatible alias for the reviewer button.
-pub fn agent_button(ui: &mut egui::Ui, busy: bool, tooltip: &str) -> Response {
-    reviewer_button(ui, busy, tooltip)
+pub fn agent_button(ui: &mut egui::Ui, busy: bool, tooltip: &str, compact: bool) -> Response {
+    reviewer_button(ui, busy, tooltip, compact)
+}
+
+/// Width taken by a labeled toolbar button, with or without its text label.
+pub fn labeled_button_width(ui: &egui::Ui, label: &str, compact: bool) -> f32 {
+    let base = BUTTON_PADDING * 2.0 + MARK_SIZE;
+    if compact {
+        base
+    } else {
+        base + LABEL_GAP + label_galley(ui, label).size().x
+    }
+}
+
+fn label_galley(ui: &egui::Ui, label: &str) -> std::sync::Arc<egui::Galley> {
+    let font = egui::FontId::new(theme::CONTROL_FONT_SIZE, theme::semibold_family());
+    ui.painter()
+        .layout_no_wrap(label.to_owned(), font, Color32::PLACEHOLDER)
 }
 
 /// Toolbar button with a Centola mark and a text label. The spinner takes the
@@ -39,19 +55,21 @@ fn labeled_button(
     label: &str,
     busy: bool,
     tooltip: &str,
+    compact: bool,
 ) -> Response {
-    let font = egui::FontId::new(theme::CONTROL_FONT_SIZE, theme::semibold_family());
-    let galley = ui
-        .painter()
-        .layout_no_wrap(label.to_owned(), font, Color32::PLACEHOLDER);
-    let width = BUTTON_PADDING * 2.0 + MARK_SIZE + LABEL_GAP + galley.size().x;
+    let galley = label_galley(ui, label);
+    let width = labeled_button_width(ui, label, compact);
     let (rect, response) = ui.allocate_exact_size(vec2(width, MARK_BUTTON_HEIGHT), Sense::click());
     let visuals = *ui.style().interact(&response);
     if response.hovered() || response.has_focus() {
         ui.painter()
             .rect_filled(rect.shrink(2.0), 4.0, visuals.bg_fill);
     }
-    let (mark_rect, label_rect) = labeled_button_layout(rect, galley.size());
+    let mark_rect = if compact {
+        compact_button_layout(rect)
+    } else {
+        labeled_button_layout(rect, galley.size()).0
+    };
     if busy {
         ui.place(
             spinner_rect(mark_rect),
@@ -62,13 +80,21 @@ fn labeled_button(
     } else {
         paint(ui.painter(), mark_rect);
     }
-    ui.painter()
-        .galley(label_rect.left_top(), galley, visuals.fg_stroke.color);
+    if !compact {
+        let (_, label_rect) = labeled_button_layout(rect, galley.size());
+        ui.painter()
+            .galley(label_rect.left_top(), galley, visuals.fg_stroke.color);
+    }
     if response.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
     response.on_hover_text(tooltip)
+}
+
+/// The mark rect of a compact button, centered in its square hit area.
+pub(super) fn compact_button_layout(rect: Rect) -> Rect {
+    Rect::from_center_size(rect.center(), Vec2::splat(MARK_SIZE))
 }
 
 /// Splits a labeled button into its mark and label rectangles.

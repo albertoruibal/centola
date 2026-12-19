@@ -28,8 +28,8 @@ Each harness provisions a scratch git worktree outside the user's checkout
 | Coder | `centola/coder-<run-id>` | `<worktree root>/centola-coder-<run-id>` | Selected base ref |
 | Auditor | `centola/audit-<run-id>` | `<worktree root>/centola-audit-<run-id>` | Audit revision or diff head |
 
-The worktree root comes from `agent.worktree_root` in settings (default: the
-system temp directory). All shared file, search, and git tools operate on the
+The worktree root comes from the shared `worktree_root` sandbox setting
+(default: the system temp directory). All shared file, search, and git tools operate on the
 worktree, including uncommitted edits, and `bash` mounts the same worktree at
 `/workspace` plus the repository's `.git` read-only.
 
@@ -65,7 +65,7 @@ configured result budget.
 ### Sandbox
 
 The coder starts a per-run sandbox (Docker, Apple container, or WSL container)
-from the configured Dockerfile. If the auto-selected container runtime cannot
+from the shared Dockerfile in Settings → Sandbox. If the auto-selected container runtime cannot
 start, the coder may fall back to a structured-tools-only run. The reviewer
 requires the sandbox: if image build or sandbox startup fails, review startup
 fails with an actionable error and the scratch worktree is discarded. The
@@ -79,8 +79,8 @@ include `git`. Before starting a sandbox (and when resuming), the backend scans
 the exposed repo-local git config and refuses to start if it finds
 credential-bearing URLs, authorization headers, or token-like keys/values; the
 error names the affected keys without printing the values. Remove credentials
-from `.git/config` and retry. `agent.docker_network` enables network access
-when a session grants it.
+from `.git/config` and retry. The common `docker_network` setting enables
+network access when a session grants it.
 
 ## Reviewer harness
 
@@ -125,7 +125,9 @@ The coder provisions a scratch git worktree on branch `centola/coder-<run>`
 and runs a tool loop that ends with `finish` (`agent/coder/run.rs:8`). The
 human then reviews the worktree diff and merges or discards it. The default
 image is Debian slim with `git`, `ripgrep` (`rg`), `sed`, `diffutils`, `patch`,
-`jq`, `python3`, `file`, `procps`, `shellcheck`, and `yamllint` installed.
+`jq`, `python3`, `file`, `procps`, `shellcheck`, `yamllint`, and the Auditor's
+static scanners (`bandit`, `checksec`, `cppcheck`, `flawfinder`, `git-secrets`,
+`gitleaks`, `graudit`, and `lua-check`) installed.
 
 ### Task modes
 
@@ -195,9 +197,10 @@ rather than executed twice.
 ## Auditor harness
 
 The Auditor runs read-only audits over a whole repository at a revision or over
-a commit/branch/request diff. It has its own `auditor` Containerfile setting
-(separate from the Coder's `agent` image and the Reviewer's `reviewer` image);
-the default image includes static shell/configuration scanners, and dependency
+a commit/branch/request diff. It shares the sandbox Containerfile with the
+Coder and Reviewer; the default image includes static, secret, and configuration
+scanners (`bandit`, `checksec`, `cppcheck`, `flawfinder`, `git-secrets`,
+`gitleaks`, `graudit`, `lua-check`, `shellcheck`, `yamllint`), and dependency
 CVE databases require an explicit network-enabled run or a custom image.
 
 The model inspects files with the shared worktree tools and calls

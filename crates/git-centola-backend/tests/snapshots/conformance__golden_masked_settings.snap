@@ -9,6 +9,16 @@ expression: settings
       "theme": "system",
       "diff_view": "unified"
     },
+    "sandbox_backend": "auto",
+    "docker_network": false,
+    "dockerfile": "FROM debian:stable-slim\nRUN apt-get update && apt-get install -y --no-install-recommends \\\n    ca-certificates diffutils file git jq patch procps python3 \\\n    ripgrep sed shellcheck yamllint \\\n    bandit checksec cppcheck flawfinder git-secrets gitleaks graudit lua-check \\\n && rm -rf /var/lib/apt/lists/*\n",
+    "worktree_root": null,
+    "ignore_globs": [
+      "**/dist/**",
+      "**/node_modules/**",
+      "**/*.lock",
+      "**/*.min.js"
+    ],
     "ai": {
       "enabled": true,
       "providers": [
@@ -30,24 +40,12 @@ expression: settings
       "instructions": "You are a careful senior reviewer. Focus on correctness, security, and maintainability. Point to concrete lines and explain the risk. Avoid style nitpicks unless they hide a bug.",
       "comment_prefix": "",
       "severity_threshold": "info",
-      "ignore_globs": [
-        "**/dist/**",
-        "**/node_modules/**",
-        "**/*.lock",
-        "**/*.min.js"
-      ],
       "max_comments": 0,
       "batch_by_file": true
     },
     "audit": {
       "instructions": "You are a thorough security auditor. Focus on exploitable vulnerabilities, authentication and authorization flaws, injection, insecure deserialization, path traversal, unsafe command execution, credential exposure, weak cryptography, dependency and supply-chain risk, and unsafe configuration. Report only issues you can substantiate with concrete evidence. Avoid speculative or style-only findings.",
       "severity_threshold": "info",
-      "ignore_globs": [
-        "**/dist/**",
-        "**/node_modules/**",
-        "**/*.lock",
-        "**/*.min.js"
-      ],
       "max_findings": 0,
       "batch_by_file": true
     },
@@ -57,25 +55,16 @@ expression: settings
       "max_diff_chars": 12000
     },
     "agent": {
-      "dockerfile": "FROM debian:stable-slim\nRUN apt-get update && apt-get install -y --no-install-recommends \\\n    ca-certificates diffutils file git jq patch procps python3 \\\n    ripgrep sed shellcheck yamllint \\\n && rm -rf /var/lib/apt/lists/*\n",
-      "sandbox_backend": "auto",
-      "docker_network": false,
       "exec_timeout_ms": 120000,
       "question_timeout_ms": 0,
       "worktree_root": null
     },
     "reviewer": {
-      "dockerfile": "FROM debian:stable-slim\nRUN apt-get update && apt-get install -y --no-install-recommends \\\n    ca-certificates diffutils file git jq patch procps python3 \\\n    ripgrep sed shellcheck yamllint \\\n && rm -rf /var/lib/apt/lists/*\n",
-      "sandbox_backend": "auto",
-      "docker_network": false,
       "exec_timeout_ms": 120000,
       "question_timeout_ms": 0,
       "worktree_root": null
     },
     "auditor": {
-      "dockerfile": "FROM debian:stable-slim\nRUN apt-get update && apt-get install -y --no-install-recommends \\\n    ca-certificates diffutils file git jq patch procps python3 \\\n    ripgrep sed shellcheck yamllint \\\n && rm -rf /var/lib/apt/lists/*\n",
-      "sandbox_backend": "auto",
-      "docker_network": false,
       "exec_timeout_ms": 120000,
       "question_timeout_ms": 0,
       "worktree_root": null

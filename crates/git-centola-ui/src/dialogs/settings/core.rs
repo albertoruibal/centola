@@ -13,6 +13,15 @@ impl SettingsDialog {
     pub fn load(&mut self, settings: PublicSettings) {
         self.theme = settings.ui.theme;
         self.diff_view = settings.ui.diff_view;
+        self.sandbox_backend = settings.sandbox_backend;
+        self.docker_network = settings.docker_network;
+        self.dockerfile = settings.dockerfile;
+        self.worktree_root = settings
+            .worktree_root
+            .as_ref()
+            .map(|path| path.display().to_string())
+            .unwrap_or_default();
+        self.ignore_globs = settings.ignore_globs.join("\n");
         self.ai_enabled = settings.ai.enabled;
         self.providers = settings
             .ai
@@ -25,51 +34,22 @@ impl SettingsDialog {
         self.reviewer_instructions = review.instructions;
         self.reviewer_comment_prefix = review.comment_prefix;
         self.reviewer_severity = review.severity_threshold;
-        self.reviewer_ignore_globs = review.ignore_globs.join("\n");
         self.reviewer_max_comments = review.max_comments;
         self.reviewer_batch_by_file = review.batch_by_file;
         self.reviewer_suggest_changes = review.suggest_changes;
-        self.reviewer_dockerfile = settings.reviewer.dockerfile;
-        self.reviewer_sandbox_backend = settings.reviewer.sandbox_backend;
-        self.reviewer_docker_network = settings.reviewer.docker_network;
         self.reviewer_exec_timeout_ms = settings.reviewer.exec_timeout_ms;
-        self.reviewer_worktree_root = settings
-            .reviewer
-            .worktree_root
-            .as_ref()
-            .map(|path| path.display().to_string())
-            .unwrap_or_default();
         let commit: CommitRule = settings.commit;
         self.commit_instructions = commit.instructions;
         self.include_history = commit.include_history;
         self.max_diff_chars = commit.max_diff_chars;
-        self.coder_dockerfile = settings.agent.dockerfile;
-        self.coder_sandbox_backend = settings.agent.sandbox_backend;
-        self.coder_docker_network = settings.agent.docker_network;
         self.coder_exec_timeout_ms = settings.agent.exec_timeout_ms;
         self.coder_question_timeout_ms = settings.agent.question_timeout_ms;
-        self.coder_worktree_root = settings
-            .agent
-            .worktree_root
-            .as_ref()
-            .map(|path| path.display().to_string())
-            .unwrap_or_default();
         let audit: AuditRule = settings.audit;
         self.auditor_instructions = audit.instructions;
         self.auditor_severity = audit.severity_threshold;
-        self.auditor_ignore_globs = audit.ignore_globs.join("\n");
         self.auditor_max_findings = audit.max_findings;
         self.auditor_batch_by_file = audit.batch_by_file;
-        self.auditor_dockerfile = settings.auditor.dockerfile;
-        self.auditor_sandbox_backend = settings.auditor.sandbox_backend;
-        self.auditor_docker_network = settings.auditor.docker_network;
         self.auditor_exec_timeout_ms = settings.auditor.exec_timeout_ms;
-        self.auditor_worktree_root = settings
-            .auditor
-            .worktree_root
-            .as_ref()
-            .map(|path| path.display().to_string())
-            .unwrap_or_default();
         self.gitlab_base_url = settings.gitlab.base_url;
         self.gitlab_has_token = settings.gitlab.has_token;
         self.gitlab_token.clear();
@@ -81,7 +61,8 @@ impl SettingsDialog {
             && matches!(
                 self.tab,
                 Some(
-                    SettingsTab::Ai
+                    SettingsTab::Sandbox
+                        | SettingsTab::Ai
                         | SettingsTab::Coder
                         | SettingsTab::Reviewer
                         | SettingsTab::Auditor
@@ -155,6 +136,20 @@ impl SettingsDialog {
                 theme: Some(self.theme),
                 diff_view: Some(self.diff_view),
             }),
+            sandbox_backend: Some(self.sandbox_backend),
+            docker_network: Some(self.docker_network),
+            dockerfile: Some(self.dockerfile.clone()),
+            worktree_root: Some(
+                (!self.worktree_root.trim().is_empty())
+                    .then(|| PathBuf::from(self.worktree_root.trim())),
+            ),
+            ignore_globs: Some(
+                self.ignore_globs
+                    .lines()
+                    .map(|line| line.trim().to_owned())
+                    .filter(|line| !line.is_empty())
+                    .collect(),
+            ),
             theme: Some(self.theme),
             ai: Some(AiSettingsPatch {
                 enabled: Some(self.ai_enabled),
@@ -165,38 +160,18 @@ impl SettingsDialog {
                 instructions: Some(self.reviewer_instructions.clone()),
                 comment_prefix: Some(self.reviewer_comment_prefix.clone()),
                 severity_threshold: Some(self.reviewer_severity),
-                ignore_globs: Some(
-                    self.reviewer_ignore_globs
-                        .lines()
-                        .map(|line| line.trim().to_owned())
-                        .filter(|line| !line.is_empty())
-                        .collect(),
-                ),
                 max_comments: Some(self.reviewer_max_comments),
                 batch_by_file: Some(self.reviewer_batch_by_file),
                 suggest_changes: Some(self.reviewer_suggest_changes),
             }),
             reviewer: Some(AgentSettingsPatch {
-                dockerfile: Some(self.reviewer_dockerfile.clone()),
-                sandbox_backend: Some(self.reviewer_sandbox_backend),
-                docker_network: Some(self.reviewer_docker_network),
                 exec_timeout_ms: Some(self.reviewer_exec_timeout_ms),
                 question_timeout_ms: None,
-                worktree_root: Some(
-                    (!self.reviewer_worktree_root.trim().is_empty())
-                        .then(|| PathBuf::from(self.reviewer_worktree_root.trim())),
-                ),
+                worktree_root: None,
             }),
             audit: Some(AuditRulePatch {
                 instructions: Some(self.auditor_instructions.clone()),
                 severity_threshold: Some(self.auditor_severity),
-                ignore_globs: Some(
-                    self.auditor_ignore_globs
-                        .lines()
-                        .map(|line| line.trim().to_owned())
-                        .filter(|line| !line.is_empty())
-                        .collect(),
-                ),
                 max_findings: Some(self.auditor_max_findings),
                 batch_by_file: Some(self.auditor_batch_by_file),
             }),
@@ -206,26 +181,14 @@ impl SettingsDialog {
                 max_diff_chars: Some(self.max_diff_chars),
             }),
             agent: Some(AgentSettingsPatch {
-                dockerfile: Some(self.coder_dockerfile.clone()),
-                sandbox_backend: Some(self.coder_sandbox_backend),
-                docker_network: Some(self.coder_docker_network),
                 exec_timeout_ms: Some(self.coder_exec_timeout_ms),
                 question_timeout_ms: Some(self.coder_question_timeout_ms),
-                worktree_root: Some(
-                    (!self.coder_worktree_root.trim().is_empty())
-                        .then(|| PathBuf::from(self.coder_worktree_root.trim())),
-                ),
+                worktree_root: None,
             }),
             auditor: Some(AgentSettingsPatch {
-                dockerfile: Some(self.auditor_dockerfile.clone()),
-                sandbox_backend: Some(self.auditor_sandbox_backend),
-                docker_network: Some(self.auditor_docker_network),
                 exec_timeout_ms: Some(self.auditor_exec_timeout_ms),
                 question_timeout_ms: None,
-                worktree_root: Some(
-                    (!self.auditor_worktree_root.trim().is_empty())
-                        .then(|| PathBuf::from(self.auditor_worktree_root.trim())),
-                ),
+                worktree_root: None,
             }),
             gitlab: Some(GitLabPatch {
                 base_url: Some(self.gitlab_base_url.clone()),
@@ -256,6 +219,7 @@ impl SettingsDialog {
                     (SettingsTab::General, "General"),
                     (SettingsTab::Theme, "Theme"),
                     (SettingsTab::Forge, "Git hosting"),
+                    (SettingsTab::Sandbox, "AI sandbox"),
                     (SettingsTab::Ai, "AI providers"),
                     (SettingsTab::Commit, "AI commit"),
                     (SettingsTab::Coder, "AI coder"),
@@ -267,7 +231,8 @@ impl SettingsDialog {
                     self.ai_enabled
                         || !matches!(
                             *tab,
-                            SettingsTab::Ai
+                            SettingsTab::Sandbox
+                                | SettingsTab::Ai
                                 | SettingsTab::Coder
                                 | SettingsTab::Reviewer
                                 | SettingsTab::Auditor
@@ -300,6 +265,7 @@ impl SettingsDialog {
                             ui.set_min_height(body_height);
                             match self.tab.unwrap_or(SettingsTab::General) {
                                 SettingsTab::General => self.show_general(ui),
+                                SettingsTab::Sandbox => self.show_sandbox(ui),
                                 SettingsTab::Ai => self.show_ai(ui, &mut actions),
                                 SettingsTab::Coder => self.show_coder(ui),
                                 SettingsTab::Reviewer => self.show_reviewer(ui),
