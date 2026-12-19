@@ -132,15 +132,7 @@ pub struct AuditFinding {
     pub in_diff: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AuditJobState {
-    Running,
-    Paused,
-    Done,
-    Error,
-    Cancelled,
-}
+pub type AuditJobState = crate::agent::RunJobState;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

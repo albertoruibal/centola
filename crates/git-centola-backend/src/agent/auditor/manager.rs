@@ -1,11 +1,10 @@
 use super::*;
-use std::fs;
-
 use crate::LockExt;
 
-use crate::agent::model_log::load_prompt_journal;
-use crate::agent::sandbox::build_image;
-use crate::agent::sessions::{self, now_ms, read};
+use crate::agent::engine::registry;
+use crate::agent::engine::sandbox::start_run_sandbox;
+use crate::agent::sandbox::Sandbox;
+use crate::agent::sessions::now_ms;
 use crate::agent::workspace::AgentWorkspace;
 
 pub struct AuditManager {
@@ -32,62 +31,15 @@ impl AuditManager {
 
     /// Reload persisted audit sessions after a backend restart.
     pub fn restore(&self) -> Result<(), BackendError> {
-        let Ok(entries) = fs::read_dir(&self.sessions_dir) else {
-            return Ok(());
-        };
-        for entry in entries.flatten() {
-            let name = entry.file_name();
-            let Some(name) = name.to_str() else {
-                continue;
-            };
-            let Some(id) = name.strip_suffix(".json") else {
-                continue;
-            };
-            let Some(stored) = read(&self.sessions_dir, id) else {
-                continue;
-            };
-            if stored.kind() != Some(git_centola_types::SessionKind::Auditor) {
-                continue;
-            }
-            let Some(mut session) = from_stored_session(&stored) else {
-                continue;
-            };
-            if matches!(session.job.state, AuditJobState::Running) {
-                session.job.state = AuditJobState::Paused;
-                session.job.error = None;
-            }
-            let journal = load_prompt_journal(&self.sessions_dir, id);
-            if let Some((prompts, _)) = &journal {
-                session.job.prompts = prompts.clone();
-            }
-            let handle = Arc::new(JobHandle::new(session, self.sessions_dir.clone(), journal));
-            self.jobs.lock_or_recover().insert(id.to_owned(), handle);
-        }
-        Ok(())
+        registry::restore(&self.sessions_dir, &self.jobs)
     }
 
     fn live(&self, id: &str) -> Option<Arc<JobHandle>> {
-        self.jobs.lock_or_recover().get(id).cloned()
+        registry::live(&self.jobs, id)
     }
 
     fn handle_for(&self, id: &str) -> Option<Arc<JobHandle>> {
-        if let Some(handle) = self.live(id) {
-            return Some(handle);
-        }
-        let stored = read(&self.sessions_dir, id)?;
-        if stored.kind() != Some(git_centola_types::SessionKind::Auditor) {
-            return None;
-        }
-        let mut session = from_stored_session(&stored)?;
-        let journal = load_prompt_journal(&self.sessions_dir, id);
-        if let Some((prompts, _)) = &journal {
-            session.job.prompts = prompts.clone();
-        }
-        let handle = Arc::new(JobHandle::new(session, self.sessions_dir.clone(), journal));
-        self.jobs
-            .lock_or_recover()
-            .insert(id.to_owned(), handle.clone());
-        Some(handle)
+        registry::load_handle(&self.sessions_dir, &self.jobs, id)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -140,7 +92,7 @@ impl AuditManager {
                 scope,
                 state: AuditJobState::Running,
                 batch_index: 0,
-                batch_total: session_batch_total(&worktree),
+                batch_total: 1,
                 batch_step: 0,
                 trace: Vec::new(),
                 prompts: Vec::new(),
@@ -172,19 +124,7 @@ impl AuditManager {
     }
 
     fn insert(&self, handle: Arc<JobHandle>) {
-        let id = handle.snapshot().id;
-        let mut jobs = self.jobs.lock_or_recover();
-        jobs.insert(id, handle);
-        if jobs.len() > MAX_LIVE_JOBS {
-            let removable = jobs.iter().find_map(|(key, value)| {
-                let state = value.snapshot().job.state;
-                (!matches!(state, AuditJobState::Running | AuditJobState::Paused))
-                    .then(|| key.clone())
-            });
-            if let Some(key) = removable {
-                jobs.remove(&key);
-            }
-        }
+        registry::insert(&self.jobs, handle);
     }
 
     pub fn status(&self, id: &str) -> Option<AuditJob> {
@@ -206,39 +146,12 @@ impl AuditManager {
     }
 
     pub fn pause(&self, id: &str) -> bool {
-        let Some(handle) = self.live(id) else {
-            return false;
-        };
-        if handle.snapshot().job.state != AuditJobState::Running {
-            return false;
-        }
-        handle.control.stop(false);
-        {
-            let mut record = handle.record.lock_or_recover();
-            record.job.state = AuditJobState::Paused;
-        }
-        handle.persist();
-        true
+        self.live(id).is_some_and(|handle| registry::pause(&handle))
     }
 
     pub fn cancel(&self, id: &str) -> bool {
-        let Some(handle) = self.live(id) else {
-            return false;
-        };
-        if !matches!(
-            handle.snapshot().job.state,
-            AuditJobState::Running | AuditJobState::Paused
-        ) {
-            return false;
-        }
-        handle.control.stop(true);
-        {
-            let mut record = handle.record.lock_or_recover();
-            record.job.state = AuditJobState::Cancelled;
-            record.checkpoint = None;
-        }
-        handle.persist();
-        true
+        self.live(id)
+            .is_some_and(|handle| registry::cancel(&handle, true))
     }
 
     pub async fn resume(
@@ -291,18 +204,12 @@ impl AuditManager {
                 return Err(error);
             }
         };
-        handle.control.reset_for_resume();
-        handle.control.bump_generation();
+        registry::prepare_resume(&handle, provider);
         {
             let mut record = handle.record.lock_or_recover();
-            record.job.state = AuditJobState::Running;
-            record.job.error = None;
             record.job.stalled_batch = None;
             record.worktree = Some(worktree);
             record.sandbox = Some(config);
-            if record.provider_id.is_none() && !provider.id.is_empty() {
-                record.provider_id = Some(provider.id.clone());
-            }
         }
         handle.persist();
         spawn_run(
@@ -315,76 +222,14 @@ impl AuditManager {
     }
 
     pub fn list_sessions(&self, repo_path: &Path) -> Vec<AuditSession> {
-        let mut sessions = Vec::new();
-        let mut seen = HashSet::new();
-        if let Ok(entries) = fs::read_dir(&self.sessions_dir) {
-            for entry in entries.flatten() {
-                let name = entry.file_name();
-                let Some(name) = name.to_str() else {
-                    continue;
-                };
-                let Some(id) = name.strip_suffix(".json") else {
-                    continue;
-                };
-                let Some(stored) = read(&self.sessions_dir, id) else {
-                    continue;
-                };
-                if stored.kind() != Some(git_centola_types::SessionKind::Auditor) {
-                    continue;
-                }
-                let Some(session) = from_stored_session(&stored) else {
-                    continue;
-                };
-                if session.repo_path == repo_path {
-                    seen.insert(session.id.clone());
-                    sessions.push(public_session(&session));
-                }
-            }
-        }
-        for handle in self.jobs.lock_or_recover().values() {
-            let session = handle.snapshot();
-            if session.repo_path == repo_path && seen.insert(session.id.clone()) {
-                sessions.push(public_session(&session));
-            }
-        }
-        sessions.sort_by_key(|session| std::cmp::Reverse(session.updated_at));
-        sessions
+        registry::sessions_for_repo(&self.sessions_dir, &self.jobs, repo_path)
+            .iter()
+            .map(public_session)
+            .collect()
     }
 
     pub fn summaries_for_repo(&self, repo_path: &Path) -> Vec<git_centola_types::SessionSummary> {
-        let mut out = Vec::new();
-        if let Ok(entries) = fs::read_dir(&self.sessions_dir) {
-            for entry in entries.flatten() {
-                let name = entry.file_name();
-                let Some(name) = name.to_str() else {
-                    continue;
-                };
-                let Some(id) = name.strip_suffix(".json") else {
-                    continue;
-                };
-                let Some(stored) = read(&self.sessions_dir, id) else {
-                    continue;
-                };
-                if stored.kind() != Some(git_centola_types::SessionKind::Auditor) {
-                    continue;
-                }
-                let Some(session) = from_stored_session(&stored) else {
-                    continue;
-                };
-                if session.repo_path == repo_path {
-                    out.push(summary_from_session(&session));
-                }
-            }
-        }
-        let known: HashSet<String> = out.iter().map(|summary| summary.id.clone()).collect();
-        for handle in self.jobs.lock_or_recover().values() {
-            let session = handle.snapshot();
-            if session.repo_path == repo_path && !known.contains(&session.id) {
-                out.push(summary_from_session(&session));
-            }
-        }
-        out.sort_by_key(|session| std::cmp::Reverse(session.updated_at));
-        out
+        registry::summaries_for_repo(&self.sessions_dir, &self.jobs, repo_path)
     }
 
     pub fn load_session(&self, repo_path: &Path, id: &str) -> Option<AuditSessionView> {
@@ -400,40 +245,11 @@ impl AuditManager {
     }
 
     pub async fn delete(&self, repo_path: &Path, id: &str) -> bool {
-        if let Some(handle) = self.live(id) {
-            let session = handle.snapshot();
-            if session.repo_path != repo_path || session.job.state == AuditJobState::Running {
-                return false;
-            }
-            let deleted = sessions::delete(&self.sessions_dir, id);
-            if deleted {
-                self.jobs.lock_or_recover().remove(id);
-                if let Some(worktree) = session.worktree {
-                    let _ = worktree.discard().await;
-                }
-            }
-            return deleted;
-        }
-        let stored = read(&self.sessions_dir, id);
-        let worktree = stored
-            .as_ref()
-            .filter(|session| session.repo_path == repo_path)
-            .and_then(from_stored_session)
-            .and_then(|session| session.worktree);
-        let deleted = stored.is_some_and(|session| {
-            session.repo_path == repo_path
-                && session.kind() == Some(git_centola_types::SessionKind::Auditor)
-                && sessions::delete(&self.sessions_dir, id)
-        });
-        if deleted && let Some(worktree) = worktree {
-            let _ = worktree.discard().await;
-        }
-        deleted
+        registry::delete_session(&self.sessions_dir, &self.jobs, repo_path, id).await
     }
 
     pub fn repo_of(&self, id: &str) -> Option<PathBuf> {
-        self.handle_for(id)
-            .map(|handle| handle.with_record(|record| record.repo_path.clone()))
+        registry::repo_of(&self.sessions_dir, &self.jobs, id)
     }
 
     pub fn export_report(
@@ -448,48 +264,11 @@ impl AuditManager {
     }
 
     pub fn shutdown(&self) {
-        for handle in self.jobs.lock_or_recover().values() {
-            handle.control.token().cancel();
-        }
+        registry::shutdown(&self.jobs);
     }
 
     fn new_session_id(&self) -> String {
-        for index in 1.. {
-            let id = format!("aud{:x}{:x}", now_ms(), index);
-            if read(&self.sessions_dir, &id).is_none()
-                && !self.jobs.lock_or_recover().contains_key(&id)
-            {
-                return id;
-            }
-        }
-        unreachable!("audit session id space exhausted")
-    }
-}
-
-fn summary_from_session(session: &StoredAuditSession) -> git_centola_types::SessionSummary {
-    git_centola_types::SessionSummary {
-        id: session.id.clone(),
-        kind: git_centola_types::SessionKind::Auditor,
-        title: session.title(),
-        state: audit_session_state(session.job.state),
-        updated_at: session.updated_at,
-        review: None,
-        coder: None,
-        auditor: Some(lean_job(&session.job)),
-    }
-}
-
-fn session_batch_total(_worktree: &AgentWorkspace) -> u32 {
-    1
-}
-
-fn audit_session_state(state: AuditJobState) -> git_centola_types::SessionState {
-    match state {
-        AuditJobState::Running => git_centola_types::SessionState::Running,
-        AuditJobState::Paused => git_centola_types::SessionState::Paused,
-        AuditJobState::Done => git_centola_types::SessionState::Done,
-        AuditJobState::Error => git_centola_types::SessionState::Error,
-        AuditJobState::Cancelled => git_centola_types::SessionState::Cancelled,
+        registry::new_session_id(&self.sessions_dir, &self.jobs, "aud")
     }
 }
 
@@ -560,21 +339,7 @@ async fn start_sandbox(
     worktree: &AgentWorkspace,
     config: &crate::agent::engine::RunSandboxConfig,
 ) -> Result<Option<Sandbox>, BackendError> {
-    if !config.enabled {
-        return Ok(None);
-    }
-    let image = build_image(config.runtime, &config.dockerfile).await?;
-    let git_dir = session.repo_path.join(".git");
-    Sandbox::start(
-        config.runtime,
-        &session.id,
-        &worktree.root,
-        &git_dir,
-        &image,
-        config.network_allowed,
-    )
-    .await
-    .map(Some)
+    start_run_sandbox(&session.id, &session.repo_path, worktree, config).await
 }
 
 fn spawn_run(
@@ -583,20 +348,13 @@ fn spawn_run(
     api_key: String,
     sandbox: Option<Sandbox>,
 ) {
-    let token = handle.token();
-    let generation = handle.generation();
-    tokio::spawn(async move {
-        if let Err(error) = run_audit(
-            handle.clone(),
-            provider,
-            api_key,
-            token,
-            generation,
-            sandbox,
-        )
-        .await
-        {
-            finish_with_error(&handle, error, generation);
-        }
-    });
+    crate::agent::engine::run::spawn_run(
+        handle,
+        provider,
+        api_key,
+        sandbox,
+        |handle, provider, api_key, token, generation, sandbox| {
+            run_audit(handle, provider, api_key, token, generation, sandbox)
+        },
+    );
 }

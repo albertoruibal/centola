@@ -1,5 +1,3 @@
-use std::time::{Duration, Instant};
-
 use eframe::egui;
 use git_centola_types::{
     AgentAnswer, AgentJob, AgentJobState, AgentPromptStep, AgentTaskMode, AgentTodoStatus,
@@ -7,8 +5,6 @@ use git_centola_types::{
 };
 
 use crate::widgets::diff::DiffViewer;
-
-const POLL_INTERVAL: Duration = Duration::from_millis(500);
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum CoderPanel {
@@ -37,8 +33,7 @@ pub struct CoderState {
     pub starting: bool,
     pub loaded: bool,
     pub answer_text: String,
-    last_poll: Instant,
-    refresh_requested: bool,
+    poll: super::controls::PollState,
     log_loading: bool,
     diff_loading: bool,
     history_loading: bool,
@@ -68,8 +63,7 @@ impl Default for CoderState {
             starting: false,
             loaded: false,
             answer_text: String::new(),
-            last_poll: Instant::now(),
-            refresh_requested: false,
+            poll: super::controls::PollState::default(),
             log_loading: false,
             diff_loading: false,
             history_loading: false,
@@ -219,7 +213,7 @@ impl CoderState {
             self.diff_for = None;
             self.diff_selected = 0;
             self.diff_viewer.reset();
-            self.refresh_requested = true;
+            self.poll.request_refresh();
             self.history_loading = true;
             self.pending_history_job = Some(job.id.clone());
             actions.push(CoderAction::LoadHistory(job.id.clone()));
@@ -229,12 +223,7 @@ impl CoderState {
             job.state,
             AgentJobState::Running | AgentJobState::AwaitingInput { .. }
         );
-        if live {
-            ui.ctx().request_repaint_after(POLL_INTERVAL);
-        }
-        if (live && self.last_poll.elapsed() >= POLL_INTERVAL) || self.refresh_requested {
-            self.last_poll = Instant::now();
-            self.refresh_requested = false;
+        if self.poll.due(ui, live) {
             actions.push(CoderAction::Poll(job.id.clone()));
         }
 
@@ -431,14 +420,7 @@ impl CoderState {
                     status.push_str(" · ");
                     status.push_str(&crate::agent::format_duration_ms(job.llm_duration_ms));
                 }
-                let response = crate::widgets::controls::secondary_icon_button(
-                    ui,
-                    crate::icons::Icon::Document,
-                    &status,
-                    "Open model log",
-                    true,
-                );
-                if response.clicked() {
+                if super::controls::model_log_button(ui, &status) {
                     actions.push(CoderAction::OpenLog {
                         job: Box::new(job.clone()),
                         prompts: self.prompts.clone(),
@@ -682,7 +664,7 @@ impl CoderState {
                 self.upsert(job.clone());
                 self.selected = Some(job.id.clone());
                 self.starting = false;
-                self.refresh_requested = false;
+                self.poll.clear_refresh();
                 if matches!(
                     job.state,
                     AgentJobState::Done { .. }
@@ -731,7 +713,7 @@ impl CoderState {
             | CommandResult::AgentAnswered { .. }
             | CommandResult::AgentCancelled { .. } => {
                 self.starting = false;
-                self.refresh_requested = true;
+                self.poll.request_refresh();
                 true
             }
             CommandResult::AgentDiscarded { .. } | CommandResult::AgentMerged { .. } => {

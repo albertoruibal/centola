@@ -8,14 +8,15 @@ Centola runs three model-driven harnesses in `crates/git-centola-backend/src/age
 | Coder | Centola Coder | Task-driven edits in a scratch worktree, executed in a container | `agent/coder/` |
 | Auditor | Centola Auditor | Read-only security audit of a repository or diff with structured findings | `agent/auditor/` |
 
-All three harnesses share the worktree tool layer in `agent/harness/`, the
-execution primitives in `agent/engine/` (run control, sandbox config, budgets,
-and loop guards),
+All three harnesses share the worktree tool layer in `agent/harness/`
 (`HarnessToolContext`, `common_tool_definitions`, `execute_common`), the
-OpenAI-compatible client (`ai.rs::chat_completion`), the provider registry,
-the prompt journal, the session store, and the loop guards in
-`engine/loop_utils.rs`. Harness-specific tools are composed on top of the
-shared set (`agent/reviewer/tools.rs`, `agent/coder/tools/definitions.rs`).
+execution infrastructure in `agent/engine/` (run control, sandbox startup,
+generic run handles and persistence, the session registry, the batch tool loop,
+budgets, and loop guards), the OpenAI-compatible client
+(`ai.rs::chat_completion`), the provider registry, the prompt journal, the
+session store, and the loop guards in `engine/loop_utils.rs`.
+Harness-specific tools are composed on top of the shared set
+(`agent/reviewer/tools.rs`, `agent/coder/tools/definitions.rs`).
 
 ## Shared worktrees
 
@@ -188,6 +189,10 @@ rather than executed twice.
 | `chat_completion` | `ai/completion.rs:212` | One streaming or non-streaming model call; returns content, reasoning, tool calls, usage, and finish reason. |
 | `common_tool_definitions` | `agent/harness/definitions.rs:5` | Shared tool catalogue exposed to both harnesses. |
 | `execute_common` | `agent/harness/mod.rs:32` | Dispatch one shared worktree tool call; returns `None` for harness-specific tools. |
+| `RunHandle` / `RunSession` | `agent/engine/run.rs` | Shared persisted run state, prompt journal sync, checkpoints, cancellation, and error finalization. |
+| `run_batch` / `run_batches` | `agent/engine/batch.rs` | Shared batch tool loop and outer batch state machine for the Reviewer and Auditor; harnesses supply prompts, tools, reporting, and wording. |
+| `RunRegistry` helpers | `agent/engine/registry.rs` | Shared session loading, listing, summaries, deletion, restore, pause/cancel/resume lifecycle, and live-job eviction. |
+| `start_run_sandbox` | `agent/engine/sandbox.rs` | Start a harness sandbox for a provisioned scratch worktree. |
 | `provision_kind` | `agent/workspace.rs:79` | Create the scratch worktree and branch for the coder or reviewer. |
 | `prune_messages` | `engine/loop_utils.rs:180` | Condense older messages until they fit the context budget. |
 | `round_signature` / `repeats_cycle` | `engine/loop_utils.rs:72` | Detect repeated and alternating tool-call rounds. |

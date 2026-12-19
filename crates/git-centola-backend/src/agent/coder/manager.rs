@@ -3,7 +3,8 @@ use crate::LockExt;
 
 use git_centola_types::{SessionKind, SessionState, SessionSummary};
 
-use crate::agent::sandbox::{Sandbox, build_image};
+use crate::agent::engine::sandbox::start_run_sandbox;
+use crate::agent::sandbox::Sandbox;
 
 /// In-memory job registry beside `ReviewManager`. Persistence/resume after a
 /// backend restart is wired through `sessions.rs` in the next step.
@@ -560,21 +561,15 @@ pub(super) async fn start_agent_sandbox(
     config: &AgentRunConfig,
     workspace: &AgentWorkspace,
 ) -> Result<Option<Sandbox>, BackendError> {
-    if !config.use_docker {
-        return Ok(None);
-    }
-    let image = build_image(config.runtime, &config.dockerfile).await?;
-    Ok(Some(
-        Sandbox::start(
-            config.runtime,
-            &config.job_id,
-            &workspace.root,
-            &config.worktree_git_dir(),
-            &image,
-            config.network_allowed,
-        )
-        .await?,
-    ))
+    let sandbox = crate::agent::engine::RunSandboxConfig {
+        enabled: config.use_docker,
+        dockerfile: config.dockerfile.clone(),
+        runtime: config.runtime,
+        network_allowed: config.network_allowed,
+        exec_timeout_ms: config.exec_timeout_ms,
+        worktree_root: config.worktree_root.clone(),
+    };
+    start_run_sandbox(&config.job_id, &config.repo, workspace, &sandbox).await
 }
 
 fn spawn_agent(

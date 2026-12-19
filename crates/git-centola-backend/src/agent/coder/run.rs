@@ -1,4 +1,5 @@
 use super::*;
+use crate::agent::engine::run::{prompt_step, push_segment};
 
 pub(super) fn job_repo(config: &AgentRunConfig) -> PathBuf {
     config.repo.clone()
@@ -196,7 +197,6 @@ pub(super) async fn run_agent_loop(
         handle.persist();
 
         let request = build_request(provider, &messages, limit_ask, config.mode);
-        let prompt_text = serde_json::to_string(&request).unwrap_or_default();
         let started = Instant::now();
         let result = chat_completion(
             provider,
@@ -218,31 +218,18 @@ pub(super) async fn run_agent_loop(
             Err(error) => return failed_state(handle, &chat_error(error)),
         };
         let mut segments = Vec::new();
-        if !result.reasoning.is_empty() {
-            segments.push(ReviewOutputSegment {
-                kind: ReviewOutputKind::Reasoning,
-                text: result.reasoning.clone(),
-            });
-        }
-        if !result.content.is_empty() {
-            segments.push(ReviewOutputSegment {
-                kind: ReviewOutputKind::Content,
-                text: result.content.clone(),
-            });
-        }
-        handle.push_prompt(AgentPromptStep {
-            batch_index: 0,
-            step: step as u32,
-            text: prompt_text.clone(),
-            chars: prompt_text.chars().count() as u32,
-            truncated: false,
-            duration_ms,
-            prompt_tokens: result.usage.as_ref().map(|usage| usage.prompt_tokens),
-            completion_tokens: result.usage.as_ref().map(|usage| usage.completion_tokens),
-            usage_estimated: false,
-            nudges,
-            segments,
-        });
+        push_segment(
+            &mut segments,
+            ReviewOutputKind::Reasoning,
+            &result.reasoning,
+        );
+        push_segment(&mut segments, ReviewOutputKind::Content, &result.content);
+        let mut prompt = prompt_step(0, step as u32, &request, nudges);
+        prompt.duration_ms = duration_ms;
+        prompt.prompt_tokens = result.usage.as_ref().map(|usage| usage.prompt_tokens);
+        prompt.completion_tokens = result.usage.as_ref().map(|usage| usage.completion_tokens);
+        prompt.segments = segments;
+        handle.push_prompt(prompt);
         handle.append_assistant_turn(result.content.clone(), step as u32);
 
         if result.tool_calls.is_empty() {

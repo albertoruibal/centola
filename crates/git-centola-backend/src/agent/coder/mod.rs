@@ -10,8 +10,7 @@ use tokio_util::sync::CancellationToken;
 
 use git_centola_types::{
     AgentAnswer, AgentJob, AgentJobState, AgentPromptStep, AgentQuestion, AgentTaskMode, AgentTodo,
-    AgentTodoStatus, AgentTurn, AgentTurnRole, ReviewOutputKind, ReviewOutputSegment,
-    ReviewTraceStep, StoredSession,
+    AgentTodoStatus, AgentTurn, AgentTurnRole, ReviewOutputKind, ReviewTraceStep, StoredSession,
 };
 
 use crate::agent::coder::tools::{
@@ -80,12 +79,6 @@ pub struct AgentRunConfig {
     pub question_timeout_ms: u64,
     pub provider_id: Option<String>,
     pub limits: AgentLimits,
-}
-
-impl AgentRunConfig {
-    fn worktree_git_dir(&self) -> PathBuf {
-        self.repo.join(".git")
-    }
 }
 
 pub struct AgentDeps {

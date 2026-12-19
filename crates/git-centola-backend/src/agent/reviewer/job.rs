@@ -1,74 +1,8 @@
 use super::*;
-use crate::LockExt;
 
-pub(super) type SummaryCache = Arc<Mutex<HashMap<String, (PathBuf, ReviewSession)>>>;
-
-pub(super) struct JobHandle {
-    pub(super) record: Mutex<StoredReviewSession>,
-    pub(super) control: crate::agent::engine::RunControl,
-    pub(super) comment_seq: AtomicU64,
-    pub(super) sessions_dir: PathBuf,
-    pub(super) journaled: Mutex<Vec<ReviewPromptStep>>,
-    pub(super) journal_lines: AtomicU64,
-    pub(super) summaries: SummaryCache,
-}
+pub(super) type JobHandle = RunHandle<StoredReviewSession>;
 
 impl JobHandle {
-    pub(super) fn new(
-        mut session: StoredReviewSession,
-        sessions_dir: PathBuf,
-        summaries: SummaryCache,
-        journal: Option<(Vec<ReviewPromptStep>, u64)>,
-    ) -> Self {
-        let comment_seq = next_comment_seq(&session.job.comments);
-        let (journaled, journal_lines) = match journal {
-            Some((prompts, lines)) => {
-                session.job.prompts = prompts.clone();
-                (prompts, lines)
-            }
-            None => (Vec::new(), 0),
-        };
-        Self {
-            record: Mutex::new(session),
-            control: crate::agent::engine::RunControl::new(),
-            comment_seq: AtomicU64::new(comment_seq),
-            sessions_dir,
-            journaled: Mutex::new(journaled),
-            journal_lines: AtomicU64::new(journal_lines),
-            summaries,
-        }
-    }
-
-    pub(super) fn snapshot(&self) -> StoredReviewSession {
-        self.record.lock_or_recover().clone()
-    }
-
-    /// Read one field without cloning the full session. Reviews grow large, so
-    /// the hot paths must not copy every prompt and tool result just to inspect
-    /// a counter or a batch index.
-    pub(super) fn with_record<T>(&self, read: impl FnOnce(&StoredReviewSession) -> T) -> T {
-        let record = self.record.lock_or_recover();
-        read(&record)
-    }
-
-    pub(super) fn batch_index(&self) -> u32 {
-        self.with_record(|record| record.job.batch_index)
-    }
-
-    pub(super) fn prompt(&self, index: usize) -> Option<ReviewPromptStep> {
-        self.with_record(|record| record.job.prompts.get(index).cloned())
-    }
-
-    pub(super) fn budget_context(&self) -> (usize, u32, u32) {
-        self.with_record(|record| {
-            (
-                effective_budget(record),
-                record.job.batch_index,
-                record.job.batch_total,
-            )
-        })
-    }
-
     pub(super) fn batch_plan(&self) -> (usize, usize) {
         self.with_record(|record| {
             (
@@ -84,65 +18,5 @@ impl JobHandle {
 
     pub(super) fn comments_len(&self) -> usize {
         self.with_record(|record| record.job.comments.len())
-    }
-
-    pub(super) fn summary(&self) -> (PathBuf, ReviewSession) {
-        let record = self.record.lock_or_recover();
-        (record.repo_path.clone(), public_session(&record))
-    }
-
-    pub(super) fn persist(&self) {
-        let (stored, prompts, summary) = {
-            let mut record = self.record.lock_or_recover();
-            record.updated_at = now_ms();
-            let summary = (record.repo_path.clone(), public_session(&record));
-            // Prompt texts live in the journal, not the session file. Move them
-            // out while serializing so a long review does not serialize every
-            // request (which grows with the whole conversation) just to drop it.
-            let prompts = std::mem::take(&mut record.job.prompts);
-            let mut stored = to_stored_session(&record);
-            record.job.prompts = prompts;
-            if let Some(stored) = stored.as_mut() {
-                drop_prompts(stored);
-            }
-            let prompts = record.job.prompts.clone();
-            (stored, prompts, summary)
-        };
-        let id = summary.1.id.clone();
-        let sessions_dir = self.sessions_dir.clone();
-        let summaries = Arc::clone(&self.summaries);
-        let write_all = move || {
-            if let Some(stored) = &stored {
-                let _ = write(&sessions_dir, stored);
-            }
-            let mut journaled = self.journaled.lock_or_recover();
-            let mut journal_lines = self.journal_lines.load(Ordering::Relaxed);
-            sync_prompt_journal(
-                &sessions_dir,
-                &id,
-                &prompts,
-                &mut journaled,
-                &mut journal_lines,
-            );
-            self.journal_lines.store(journal_lines, Ordering::Relaxed);
-            summaries.lock_or_recover().insert(id, summary);
-        };
-        run_blocking(write_all);
-    }
-
-    pub(super) fn token(&self) -> CancellationToken {
-        self.control.token()
-    }
-
-    pub(super) fn generation(&self) -> u64 {
-        self.control.generation()
-    }
-
-    pub(super) fn stop(&self, cancelled: bool) {
-        self.control.stop(cancelled);
-    }
-
-    pub(super) fn running(&self) -> bool {
-        self.record.lock_or_recover().job.state == ReviewJobState::Running
     }
 }

@@ -6,7 +6,6 @@ pub(super) fn lean_job(job: ReviewJob) -> ReviewJob {
 }
 
 pub(super) fn lean_job_ref(job: &ReviewJob) -> ReviewJob {
-    let last = job.prompts.len().saturating_sub(1);
     ReviewJob {
         id: job.id.clone(),
         instructions: job.instructions.clone(),
@@ -15,38 +14,7 @@ pub(super) fn lean_job_ref(job: &ReviewJob) -> ReviewJob {
         batch_total: job.batch_total,
         batch_step: job.batch_step,
         trace: job.trace.clone(),
-        prompts: job
-            .prompts
-            .iter()
-            .enumerate()
-            .map(|(index, prompt)| ReviewPromptStep {
-                batch_index: prompt.batch_index,
-                step: prompt.step,
-                text: String::new(),
-                chars: prompt.chars,
-                truncated: prompt.truncated,
-                duration_ms: prompt.duration_ms,
-                prompt_tokens: prompt.prompt_tokens,
-                completion_tokens: prompt.completion_tokens,
-                usage_estimated: prompt.usage_estimated,
-                nudges: prompt.nudges,
-                // The renderer only needs to know whether a step produced any
-                // output before fetching it on demand. Keep a text-free copy of
-                // the segments as that marker instead of the full response.
-                segments: if index == last {
-                    prompt.segments.clone()
-                } else {
-                    prompt
-                        .segments
-                        .iter()
-                        .map(|segment| ReviewOutputSegment {
-                            kind: segment.kind,
-                            text: String::new(),
-                        })
-                        .collect()
-                },
-            })
-            .collect(),
+        prompts: lean_prompt_steps(&job.prompts),
         llm_duration_ms: job.llm_duration_ms,
         comments: job.comments.clone(),
         error: job.error.clone(),
@@ -168,7 +136,7 @@ pub(super) fn sync_comments(
                 next[index].stage = stage;
             }
         } else {
-            let seq = handle.comment_seq.fetch_add(1, Ordering::SeqCst) + 1;
+            let seq = next_comment_seq(&next) + 1;
             comment.id = format!("c{seq}");
             comment.stage = stage;
             by_key.insert(key, next.len());
@@ -177,28 +145,4 @@ pub(super) fn sync_comments(
     }
     record.job.comments = next.clone();
     next
-}
-
-pub(super) fn finish_with_error(handle: &JobHandle, error: BackendError, generation: u64) {
-    if handle.generation() != generation {
-        return;
-    }
-    let paused = handle.control.is_paused();
-    let cancelled = handle.control.is_cancelled();
-    {
-        let mut record = handle.record.lock_or_recover();
-        if paused {
-            record.job.state = ReviewJobState::Paused;
-        } else if cancelled || matches!(error, BackendError::Cancelled) {
-            record.job.state = ReviewJobState::Cancelled;
-        } else {
-            record.job.state = ReviewJobState::Error;
-            record.job.error = Some(error.to_string());
-        }
-    }
-    handle.persist();
-}
-
-pub(super) fn now_duration_ms(started: u64) -> u64 {
-    now_ms().saturating_sub(started)
 }

@@ -24,6 +24,56 @@ pub(super) async fn run_review(
     result
 }
 
+struct ReviewLoop;
+
+impl crate::agent::engine::batch::BatchLoopSpec<StoredReviewSession> for ReviewLoop {
+    type Harness = ReviewBatchHarness;
+
+    fn plan(&self, handle: &JobHandle, provider: &StoredProvider) -> (usize, usize) {
+        plan_review(handle, provider);
+        handle.batch_plan()
+    }
+
+    fn prepare(&self, handle: &JobHandle, index: usize) -> bool {
+        prepare_batch_checkpoint(handle, index)
+    }
+
+    fn harness(
+        &self,
+        handle: &JobHandle,
+        batch_index: usize,
+        batch_total: usize,
+    ) -> Result<ReviewBatchHarness, BackendError> {
+        let session = handle.snapshot();
+        let indices = handle
+            .with_record(|record| record.batches.get(batch_index).cloned().unwrap_or_default());
+        let batch = indices
+            .iter()
+            .filter_map(|index| session.changes.files.get(*index).cloned())
+            .collect();
+        let Some(worktree) = session.worktree.clone() else {
+            return Err(BackendError::InvalidInput(
+                "The review worktree is missing — resume the review to recreate it.".to_owned(),
+            ));
+        };
+        Ok(ReviewBatchHarness {
+            changes: session.changes,
+            rule: session.rule,
+            batch,
+            worktree,
+            batch_index,
+            batch_total,
+        })
+    }
+
+    fn after_batch(&self, handle: &JobHandle, comments: Vec<ReviewComment>) -> bool {
+        sync_comments(handle, comments, ReviewCommentStage::Parsed);
+        handle.persist();
+        let max_comments = handle.max_comments();
+        max_comments > 0 && handle.comments_len() >= max_comments
+    }
+}
+
 async fn run_review_loop(
     handle: Arc<JobHandle>,
     provider: StoredProvider,
@@ -35,68 +85,35 @@ async fn run_review_loop(
     if handle.generation() != generation {
         return Ok(());
     }
-    plan_review(&handle, &provider);
-
-    let (start, total) = handle.batch_plan();
-
-    for index in start..total {
-        if handle.generation() != generation
-            || handle.control.is_cancelled()
-            || handle.control.is_paused()
+    let changes = handle.with_record(|record| record.changes.clone());
+    let head_ref = changes.diff_refs.head_sha.trim().to_owned();
+    let available = !head_ref.is_empty()
+        && match crate::forge_client::has_commit(
+            handle
+                .with_record(|record| record.repo_path.clone())
+                .as_path(),
+            &head_ref,
+            &cancel,
+        )
+        .await
         {
-            return Ok(());
-        }
-        let indices = {
-            let mut record = handle.record.lock_or_recover();
-            record.job.batch_index = (index + 1) as u32;
-            record.job.batch_step = 0;
-            record.batches.get(index).cloned().unwrap_or_default()
+            Ok(value) => value,
+            Err(BackendError::Cancelled) => return Err(BackendError::Cancelled),
+            Err(_) => false,
         };
-
-        if prepare_batch_checkpoint(&handle, index) {
-            continue;
-        }
-        let outcome = run_batch(&handle, &provider, &api_key, &cancel, indices, sandbox).await?;
-        if handle.generation() != generation
-            || handle.control.is_cancelled()
-            || handle.control.is_paused()
-        {
-            return Ok(());
-        }
-        if !outcome.1 {
-            let mut record = handle.record.lock_or_recover();
-            record.job.state = ReviewJobState::Paused;
-            record.job.stalled_batch = Some(record.job.batch_index);
-            record.job.error = None;
-            drop(record);
-            handle.persist();
-            return Ok(());
-        }
-        {
-            let mut record = handle.record.lock_or_recover();
-            record.checkpoint = None;
-        }
-        sync_comments(&handle, outcome.0, ReviewCommentStage::Parsed);
-        handle.persist();
-        let max_comments = handle.max_comments();
-        if max_comments > 0 && handle.comments_len() >= max_comments {
-            break;
-        }
+    if !available {
+        return Err(super::missing_head_error(&changes));
     }
-
-    if handle.generation() != generation
-        || handle.control.is_cancelled()
-        || handle.control.is_paused()
-    {
-        return Ok(());
-    }
-    {
-        let mut record = handle.record.lock_or_recover();
-        record.job.state = ReviewJobState::Done;
-        record.checkpoint = None;
-    }
-    handle.persist();
-    Ok(())
+    crate::agent::engine::batch::run_batches(
+        &ReviewLoop,
+        &handle,
+        &provider,
+        &api_key,
+        &cancel,
+        sandbox,
+        generation,
+    )
+    .await
 }
 
 pub(super) fn prepare_batch_checkpoint(handle: &JobHandle, index: usize) -> bool {
@@ -154,11 +171,11 @@ pub(super) fn checkpoint_from_logged_batch(
         .filter(|prompt| prompt.batch_index as usize == batch_index)
         .max_by_key(|prompt| prompt.step)?;
     let messages = messages_from_prompt(&last.text)?;
-    Some(BatchCheckpoint {
-        batch_index: batch_index.saturating_sub(1),
+    Some(BatchCheckpoint::new(
+        batch_index.saturating_sub(1),
         messages,
-        step: last.step as usize,
-    })
+        last.step as usize,
+    ))
 }
 
 pub(super) fn plan_review(handle: &JobHandle, provider: &StoredProvider) {

@@ -23,51 +23,7 @@ pub struct AgentSession {
 }
 
 impl AgentSession {
-    pub fn with_job(repo: RepoId, changes: ReviewChanges, job: ReviewJob) -> Self {
-        let review_prompt = job.instructions.clone();
-        Self {
-            id: AgentKey::default(),
-            repo,
-            repo_path: PathBuf::new(),
-            changes,
-            job: Some(job),
-            coder: None,
-            auditor: None,
-            selected_file: 0,
-            panel: ReviewerPanelTab::Diff,
-            show_hidden_comments: false,
-            pending_save: false,
-            status: String::new(),
-            review_prompt,
-            pending_review: None,
-            review_starting: false,
-        }
-    }
-
-    pub fn from_view(repo: RepoId, view: ReviewSessionView) -> Self {
-        let review_prompt = view.job.instructions.clone();
-        Self {
-            id: AgentKey::default(),
-            repo,
-            repo_path: PathBuf::new(),
-            changes: view.changes,
-            job: Some(view.job),
-            coder: None,
-            auditor: None,
-            selected_file: 0,
-            panel: ReviewerPanelTab::Diff,
-            show_hidden_comments: false,
-            pending_save: false,
-            status: format!("loaded session {}", view.session.id),
-            review_prompt,
-            pending_review: None,
-            review_starting: false,
-        }
-    }
-
-    /// A new review draft waiting for its initial prompt in the Conversation
-    /// tab.
-    pub fn new_pending_review(repo: RepoId, target: ReviewStartTarget, prompt: String) -> Self {
+    fn base(repo: RepoId) -> Self {
         Self {
             id: AgentKey::default(),
             repo,
@@ -77,13 +33,45 @@ impl AgentSession {
             coder: None,
             auditor: None,
             selected_file: 0,
-            panel: ReviewerPanelTab::Conversation,
+            panel: ReviewerPanelTab::Diff,
             show_hidden_comments: false,
             pending_save: false,
             status: String::new(),
+            review_prompt: String::new(),
+            pending_review: None,
+            review_starting: false,
+        }
+    }
+
+    pub fn with_job(repo: RepoId, changes: ReviewChanges, job: ReviewJob) -> Self {
+        let review_prompt = job.instructions.clone();
+        Self {
+            changes,
+            job: Some(job),
+            review_prompt,
+            ..Self::base(repo)
+        }
+    }
+
+    pub fn from_view(repo: RepoId, view: ReviewSessionView) -> Self {
+        let review_prompt = view.job.instructions.clone();
+        Self {
+            changes: view.changes,
+            job: Some(view.job),
+            status: format!("loaded session {}", view.session.id),
+            review_prompt,
+            ..Self::base(repo)
+        }
+    }
+
+    /// A new review draft waiting for its initial prompt in the Conversation
+    /// tab.
+    pub fn new_pending_review(repo: RepoId, target: ReviewStartTarget, prompt: String) -> Self {
+        Self {
+            panel: ReviewerPanelTab::Conversation,
             review_prompt: prompt,
             pending_review: Some(target),
-            review_starting: false,
+            ..Self::base(repo)
         }
     }
 
@@ -104,21 +92,8 @@ impl AgentSession {
         let mut agent = CoderState::default();
         agent.mode = AgentTaskMode::Build;
         Self {
-            id: AgentKey::default(),
-            repo,
-            repo_path: PathBuf::new(),
-            changes: placeholder_changes(),
-            job: None,
             coder: Some(agent),
-            auditor: None,
-            selected_file: 0,
-            panel: ReviewerPanelTab::Diff,
-            show_hidden_comments: false,
-            pending_save: false,
-            status: String::new(),
-            review_prompt: String::new(),
-            pending_review: None,
-            review_starting: false,
+            ..Self::base(repo)
         }
     }
 
@@ -131,41 +106,15 @@ impl AgentSession {
         agent.loaded = true;
         agent.status = format!("restored agent session {}", job.id);
         Self {
-            id: AgentKey::default(),
-            repo,
-            repo_path: PathBuf::new(),
-            changes: placeholder_changes(),
-            job: None,
             coder: Some(agent),
-            auditor: None,
-            selected_file: 0,
-            panel: ReviewerPanelTab::Diff,
-            show_hidden_comments: false,
-            pending_save: false,
-            status: String::new(),
-            review_prompt: String::new(),
-            pending_review: None,
-            review_starting: false,
+            ..Self::base(repo)
         }
     }
 
     pub fn new_auditor(repo: RepoId) -> Self {
         Self {
-            id: AgentKey::default(),
-            repo,
-            repo_path: PathBuf::new(),
-            changes: placeholder_changes(),
-            job: None,
-            coder: None,
             auditor: Some(AuditorState::default()),
-            selected_file: 0,
-            panel: ReviewerPanelTab::Diff,
-            show_hidden_comments: false,
-            pending_save: false,
-            status: String::new(),
-            review_prompt: String::new(),
-            pending_review: None,
-            review_starting: false,
+            ..Self::base(repo)
         }
     }
 
@@ -174,21 +123,8 @@ impl AgentSession {
         auditor.status = format!("loaded audit session {}", job.id);
         auditor.job = Some(job);
         Self {
-            id: AgentKey::default(),
-            repo,
-            repo_path: PathBuf::new(),
-            changes: placeholder_changes(),
-            job: None,
-            coder: None,
             auditor: Some(auditor),
-            selected_file: 0,
-            panel: ReviewerPanelTab::Diff,
-            show_hidden_comments: false,
-            pending_save: false,
-            status: String::new(),
-            review_prompt: String::new(),
-            pending_review: None,
-            review_starting: false,
+            ..Self::base(repo)
         }
     }
 
@@ -441,6 +377,7 @@ impl AgentSession {
     /// Must be called from a right-to-left layout so the buttons line up with
     /// the dialog's bottom-right edge.
     pub(super) fn show_footer_actions(&self, ui: &mut egui::Ui) -> Vec<ReviewerAction> {
+        use super::controls::{RunControl, run_control_button};
         use crate::widgets::controls;
 
         let mut actions = Vec::new();
@@ -484,33 +421,18 @@ impl AgentSession {
         }
         if let Some(job) = &self.job {
             let toggle = match job.state {
-                ReviewJobState::Running => Some((
-                    crate::icons::Icon::Pause,
-                    "Pause",
-                    "Pause review",
-                    ReviewerAction::Pause(job.id.clone()),
-                )),
+                ReviewJobState::Running => {
+                    Some((RunControl::Pause, ReviewerAction::Pause(job.id.clone())))
+                }
                 ReviewJobState::Paused | ReviewJobState::Error | ReviewJobState::Cancelled => {
-                    Some((
-                        crate::icons::Icon::Play,
-                        "Resume",
-                        "Resume review",
-                        ReviewerAction::Resume(job.id.clone()),
-                    ))
+                    Some((RunControl::Resume, ReviewerAction::Resume(job.id.clone())))
                 }
                 ReviewJobState::Done => None,
             };
-            if let Some((toggle_icon, toggle_label, toggle_tooltip, toggle_action)) = toggle {
-                let response = controls::secondary_icon_button(
-                    ui,
-                    toggle_icon,
-                    toggle_label,
-                    toggle_tooltip,
-                    true,
-                );
-                if response.clicked() {
-                    actions.push(toggle_action);
-                }
+            if let Some((control, action)) = toggle
+                && run_control_button(ui, control, "review")
+            {
+                actions.push(action);
             }
         }
         if is_merge_request {
@@ -552,7 +474,7 @@ impl AgentSession {
     /// reverse of their visual order: Merge/Discard, then Cancel, then
     /// Pause/Resume on the far left of the group.
     pub(super) fn show_footer_coder_actions(&self, ui: &mut egui::Ui) -> Vec<CoderAction> {
-        use crate::widgets::controls;
+        use super::controls::{RunControl, run_control_button};
         use git_centola_types::AgentJobState;
 
         let mut actions = Vec::new();
@@ -562,62 +484,34 @@ impl AgentSession {
         let Some(job) = agent.selected_job().or_else(|| agent.jobs.last()) else {
             return actions;
         };
-        let button = |ui: &mut egui::Ui, icon, label: &str, tooltip: &str| {
-            controls::secondary_icon_button(ui, icon, label, tooltip, true).clicked()
-        };
 
         match &job.state {
             AgentJobState::Done { .. } => {
-                if button(
-                    ui,
-                    crate::icons::Icon::Close,
-                    "Discard",
-                    "Discard the agent worktree",
-                ) {
+                if run_control_button(ui, RunControl::Discard, "the agent worktree") {
                     actions.push(CoderAction::Discard(job.id.clone()));
                 }
-                if button(
-                    ui,
-                    crate::icons::Icon::Branch,
-                    "Merge…",
-                    "Merge the agent result",
-                ) {
+                if run_control_button(ui, RunControl::Merge, "the agent result") {
                     actions.push(CoderAction::Merge(job.id.clone()));
                 }
             }
             AgentJobState::Paused { .. } => {
-                if button(
-                    ui,
-                    crate::icons::Icon::Close,
-                    "Discard",
-                    "Discard the agent worktree",
-                ) {
+                if run_control_button(ui, RunControl::Discard, "the agent worktree") {
                     actions.push(CoderAction::Discard(job.id.clone()));
                 }
-                if button(ui, crate::icons::Icon::Play, "Resume", "Resume agent") {
+                if run_control_button(ui, RunControl::Resume, "agent") {
                     actions.push(CoderAction::Resume(job.id.clone()));
                 }
             }
             AgentJobState::Cancelled { .. } | AgentJobState::Failed { .. } => {
-                if button(
-                    ui,
-                    crate::icons::Icon::Close,
-                    "Discard",
-                    "Discard the agent worktree",
-                ) {
+                if run_control_button(ui, RunControl::Discard, "the agent worktree") {
                     actions.push(CoderAction::Discard(job.id.clone()));
                 }
             }
             AgentJobState::Running | AgentJobState::AwaitingInput { .. } => {
-                if button(
-                    ui,
-                    crate::icons::Icon::Close,
-                    "Cancel",
-                    "Cancel the agent run",
-                ) {
+                if run_control_button(ui, RunControl::Cancel, "the agent run") {
                     actions.push(CoderAction::Cancel(job.id.clone()));
                 }
-                if button(ui, crate::icons::Icon::Pause, "Pause", "Pause agent") {
+                if run_control_button(ui, RunControl::Pause, "agent") {
                     actions.push(CoderAction::Pause(job.id.clone()));
                 }
             }
@@ -724,19 +618,11 @@ impl AgentSession {
                         format!("batch {} appears stalled", batch.max(1)),
                     );
                 }
-                if let Some(status) = &status {
-                    let response = crate::widgets::controls::secondary_icon_button(
-                        ui,
-                        crate::icons::Icon::Document,
-                        status,
-                        "Open model log",
-                        true,
-                    );
-                    if response.clicked()
-                        && let Some(job) = &self.job
-                    {
-                        actions.push(ReviewerAction::OpenLog(Box::new(job.clone())));
-                    }
+                if let Some(status) = &status
+                    && controls::model_log_button(ui, status)
+                    && let Some(job) = &self.job
+                {
+                    actions.push(ReviewerAction::OpenLog(Box::new(job.clone())));
                 }
             },
         );

@@ -183,39 +183,45 @@ impl AgentWindowState {
     /// Add a new implementation session, or focus an existing tab that already
     /// owns the restored agent job.
     pub fn add_coder_session(&mut self, repo: RepoId, job: Option<AgentJob>) -> AgentKey {
-        self.notice.clear();
-        if let Some(job) = job.as_ref()
-            && let Some(index) = self.coder_job_session_index(repo, &job.id)
-        {
-            self.set_active_index(index);
-            self.open = true;
-            return self.sessions[index].id;
-        }
-        let session = match job {
-            Some(job) => AgentSession::new_coder_with_job(repo, job),
-            None => AgentSession::new_coder(repo),
-        };
-        self.add_session(session);
-        self.sessions
-            .last()
-            .map(|session| session.id)
-            .unwrap_or_default()
+        self.add_job_session(
+            repo,
+            job,
+            |window, repo, job| window.coder_job_session_index(repo, &job.id),
+            |repo, job| match job {
+                Some(job) => AgentSession::new_coder_with_job(repo, job),
+                None => AgentSession::new_coder(repo),
+            },
+        )
     }
 
     pub fn add_auditor_session(&mut self, repo: RepoId, job: Option<AuditJob>) -> AgentKey {
+        self.add_job_session(
+            repo,
+            job,
+            |window, repo, job| window.auditor_job_session_index(repo, job.id.as_str()),
+            |repo, job| match job {
+                Some(job) => AgentSession::new_auditor_with_job(repo, job),
+                None => AgentSession::new_auditor(repo),
+            },
+        )
+    }
+
+    fn add_job_session<J>(
+        &mut self,
+        repo: RepoId,
+        job: Option<J>,
+        existing: impl FnOnce(&Self, RepoId, &J) -> Option<usize>,
+        create: impl FnOnce(RepoId, Option<J>) -> AgentSession,
+    ) -> AgentKey {
         self.notice.clear();
         if let Some(job) = job.as_ref()
-            && let Some(index) = self.auditor_job_session_index(repo, &job.id)
+            && let Some(index) = existing(self, repo, job)
         {
             self.set_active_index(index);
             self.open = true;
             return self.sessions[index].id;
         }
-        let session = match job {
-            Some(job) => AgentSession::new_auditor_with_job(repo, job),
-            None => AgentSession::new_auditor(repo),
-        };
-        self.add_session(session);
+        self.add_session(create(repo, job));
         self.sessions
             .last()
             .map(|session| session.id)

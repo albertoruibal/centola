@@ -1,6 +1,7 @@
 use crate::LockExt;
+use std::collections::VecDeque;
 use std::process::Command as ProcessCommand;
-use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -8,6 +9,10 @@ use tokio::net::TcpListener;
 
 use super::*;
 use crate::agent::tools::ToolCall;
+use crate::engine::loop_utils::{
+    MAX_REPEAT_ROUNDS, MAX_SIGNATURE_OCCURRENCES, looks_repeated, prune_messages, repeats_cycle,
+    round_signature, signature_occurrences,
+};
 use git_centola_types::{DiffRefs, ForgeKind, ReviewRequest};
 
 fn git(cwd: &Path, args: &[&str]) -> String {

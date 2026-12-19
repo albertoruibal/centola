@@ -218,15 +218,7 @@ pub struct ReviewPromptStep {
     pub segments: Vec<ReviewOutputSegment>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ReviewJobState {
-    Running,
-    Paused,
-    Done,
-    Error,
-    Cancelled,
-}
+pub type ReviewJobState = crate::agent::RunJobState;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

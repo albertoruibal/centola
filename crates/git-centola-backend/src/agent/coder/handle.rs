@@ -11,8 +11,7 @@ pub(super) struct AgentRecord {
     history: Vec<AgentTurn>,
     pending_prompts: VecDeque<String>,
     /// Prompt-journal cache, shared with review sessions.
-    journaled: Vec<AgentPromptStep>,
-    journal_lines: u64,
+    journal: crate::agent::engine::run::JournalCache,
 }
 
 /// Shared live state for one agent job. The loop updates it; the manager and
@@ -50,8 +49,7 @@ impl AgentHandle {
                 messages: Vec::new(),
                 history: Vec::new(),
                 pending_prompts: VecDeque::new(),
-                journaled: Vec::new(),
-                journal_lines: 0,
+                journal: crate::agent::engine::run::JournalCache::default(),
             }),
             control: crate::agent::engine::RunControl::new(),
             answer: Mutex::new(None),
@@ -299,8 +297,8 @@ impl AgentHandle {
     /// a restart, so the next persist continues append-only.
     pub(super) fn set_journal(&self, prompts: Vec<AgentPromptStep>, journal_lines: u64) {
         let mut record = self.lock_record();
-        record.journaled = prompts.clone();
-        record.journal_lines = journal_lines;
+        record.journal =
+            crate::agent::engine::run::JournalCache::new(prompts.clone(), journal_lines);
         record.job.llm_duration_ms = prompts
             .iter()
             .map(|prompt| prompt.duration_ms)
@@ -347,17 +345,9 @@ impl AgentHandle {
             content,
         };
         let _ = sessions::write(&self.sessions_dir, &session);
-        let mut journaled = std::mem::take(&mut record.journaled);
-        let mut journal_lines = record.journal_lines;
-        crate::agent::model_log::sync_prompt_journal(
-            &self.sessions_dir,
-            &self.job_id,
-            &prompts,
-            &mut journaled,
-            &mut journal_lines,
-        );
-        record.journaled = journaled;
-        record.journal_lines = journal_lines;
+        record
+            .journal
+            .sync(&self.sessions_dir, &self.job_id, &prompts);
         record.prompts = prompts;
     }
 }

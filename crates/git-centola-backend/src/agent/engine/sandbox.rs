@@ -3,7 +3,9 @@ use std::path::PathBuf;
 use git_centola_types::AgentSettings;
 use serde::{Deserialize, Serialize};
 
-use crate::agent::sandbox::SandboxRuntime;
+use crate::agent::sandbox::{Sandbox, SandboxRuntime, build_image};
+use crate::agent::workspace::AgentWorkspace;
+use crate::error::BackendError;
 
 /// Frozen sandbox settings for a scratch-worktree run.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -49,4 +51,28 @@ impl RunSandboxConfig {
     pub fn worktree_root(&self) -> Option<&std::path::Path> {
         self.worktree_root.as_deref()
     }
+}
+
+/// Start the configured scratch-worktree sandbox for any harness.
+pub(crate) async fn start_run_sandbox(
+    id: &str,
+    repo_path: &std::path::Path,
+    worktree: &AgentWorkspace,
+    config: &RunSandboxConfig,
+) -> Result<Option<Sandbox>, BackendError> {
+    if !config.enabled {
+        return Ok(None);
+    }
+    let image = build_image(config.runtime, &config.dockerfile).await?;
+    let git_dir = repo_path.join(".git");
+    Sandbox::start(
+        config.runtime,
+        id,
+        &worktree.root,
+        &git_dir,
+        &image,
+        config.network_allowed,
+    )
+    .await
+    .map(Some)
 }

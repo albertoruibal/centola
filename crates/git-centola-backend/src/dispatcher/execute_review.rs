@@ -100,7 +100,7 @@ impl Backend {
                     // before starting, then fail with an actionable error if it is not.
                     let _ = crate::forge_client::ensure_refs(&info.path, &changes, cancel).await;
                 }
-                let sandbox = review_sandbox_config(
+                let sandbox = harness_sandbox_config(
                     &self.settings.reviewer,
                     &self.settings.dockerfile,
                     self.settings.sandbox_backend,
@@ -139,7 +139,7 @@ impl Backend {
                 .await?;
                 let rule =
                     resolve_review_rule(rule, &self.settings.review, &self.settings.ignore_globs);
-                let sandbox = review_sandbox_config(
+                let sandbox = harness_sandbox_config(
                     &self.settings.reviewer,
                     &self.settings.dockerfile,
                     self.settings.sandbox_backend,
@@ -179,7 +179,7 @@ impl Backend {
                 .await?;
                 let rule =
                     resolve_review_rule(rule, &self.settings.review, &self.settings.ignore_globs);
-                let sandbox = review_sandbox_config(
+                let sandbox = harness_sandbox_config(
                     &self.settings.reviewer,
                     &self.settings.dockerfile,
                     self.settings.sandbox_backend,
@@ -326,7 +326,7 @@ impl Backend {
                 let (provider, api_key) = self.resolve_ai_provider(saved.as_deref())?;
                 self.reviews
                     .set_comment_prefix(&job_id, &self.settings.review.comment_prefix);
-                let sandbox = review_sandbox_config(
+                let sandbox = harness_sandbox_config(
                     &self.settings.reviewer,
                     &self.settings.dockerfile,
                     self.settings.sandbox_backend,
@@ -352,7 +352,7 @@ impl Backend {
                 let (provider, api_key) = self.resolve_ai_provider(saved.as_deref())?;
                 self.reviews
                     .set_comment_prefix(&job_id, &self.settings.review.comment_prefix);
-                let sandbox = review_sandbox_config(
+                let sandbox = harness_sandbox_config(
                     &self.settings.reviewer,
                     &self.settings.dockerfile,
                     self.settings.sandbox_backend,
@@ -516,7 +516,7 @@ impl Backend {
                     .await?;
                 let rule =
                     resolve_audit_rule(rule, &self.settings.audit, &self.settings.ignore_globs);
-                let sandbox = audit_sandbox_config(
+                let sandbox = harness_sandbox_config(
                     &self.settings.auditor,
                     &self.settings.dockerfile,
                     self.settings.sandbox_backend,
@@ -604,7 +604,7 @@ impl Backend {
                 self.ensure_audit_job(&info.path, &job_id)?;
                 let saved = self.audits.provider_id(&job_id).flatten();
                 let (provider, api_key) = self.resolve_ai_provider(saved.as_deref())?;
-                let sandbox = audit_sandbox_config(
+                let sandbox = harness_sandbox_config(
                     &self.settings.auditor,
                     &self.settings.dockerfile,
                     self.settings.sandbox_backend,
@@ -945,7 +945,7 @@ impl Backend {
     }
 }
 
-async fn review_sandbox_config(
+async fn harness_sandbox_config(
     settings: &git_centola_types::AgentSettings,
     dockerfile: &str,
     sandbox_backend: SandboxBackend,
@@ -973,28 +973,4 @@ fn resolve_audit_rule(
     let mut rule = explicit.unwrap_or_else(|| settings.clone());
     rule.ignore_globs = ignore_globs.to_vec();
     rule
-}
-
-async fn audit_sandbox_config(
-    settings: &git_centola_types::AgentSettings,
-    dockerfile: &str,
-    sandbox_backend: SandboxBackend,
-    docker_network: bool,
-    exec_timeout_ms: u64,
-    worktree_root: Option<&std::path::Path>,
-    enabled: bool,
-) -> crate::agent::engine::RunSandboxConfig {
-    let runtime = crate::agent::sandbox::resolve_runtime(sandbox_backend).await;
-    let mut config = crate::agent::engine::RunSandboxConfig::from_settings(
-        settings,
-        dockerfile,
-        runtime,
-        docker_network,
-    );
-    config.exec_timeout_ms = exec_timeout_ms;
-    if let Some(root) = worktree_root {
-        config.worktree_root = Some(root.to_path_buf());
-    }
-    config.enabled = enabled;
-    config
 }

@@ -1,15 +1,15 @@
 use crate::LockExt;
-use std::fs;
 
 use super::*;
 
-use crate::agent::sandbox::{Sandbox, build_image};
+use crate::agent::engine::registry;
+use crate::agent::engine::sandbox::start_run_sandbox;
+use crate::agent::sandbox::Sandbox;
 use crate::agent::workspace::{AgentWorkspace, WorkspaceKind};
 
 pub struct ReviewManager {
     jobs: Mutex<HashMap<String, Arc<JobHandle>>>,
     sessions_dir: PathBuf,
-    summaries: SummaryCache,
 }
 
 impl std::fmt::Debug for ReviewManager {
@@ -26,7 +26,6 @@ impl ReviewManager {
         Self {
             jobs: Mutex::new(HashMap::new()),
             sessions_dir,
-            summaries: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 
@@ -35,47 +34,15 @@ impl ReviewManager {
     }
 
     fn live(&self, id: &str) -> Option<Arc<JobHandle>> {
-        self.jobs.lock_or_recover().get(id).cloned()
+        registry::live(&self.jobs, id)
     }
 
     fn insert(&self, handle: Arc<JobHandle>) {
-        let id = handle.snapshot().id;
-        let mut jobs = self.jobs.lock_or_recover();
-        jobs.insert(id, handle);
-        if jobs.len() > MAX_LIVE_JOBS {
-            let removable = jobs.iter().find_map(|(key, value)| {
-                let state = value.snapshot().job.state;
-                (!matches!(state, ReviewJobState::Running | ReviewJobState::Paused))
-                    .then(|| key.clone())
-            });
-            if let Some(key) = removable {
-                jobs.remove(&key);
-            }
-        }
+        registry::insert(&self.jobs, handle);
     }
 
     fn handle_for(&self, id: &str) -> Option<Arc<JobHandle>> {
-        if let Some(handle) = self.live(id) {
-            return Some(handle);
-        }
-        let stored = read(&self.sessions_dir, id)?;
-        let mut session = from_stored_session(&stored)?;
-        let journal = load_prompt_journal(&self.sessions_dir, id);
-        if let Some((prompts, _)) = &journal {
-            session.job.prompts = prompts.clone();
-        }
-        let summary = public_session(&session);
-        self.summaries
-            .lock_or_recover()
-            .insert(id.to_owned(), (session.repo_path.clone(), summary));
-        let handle = Arc::new(JobHandle::new(
-            session,
-            self.sessions_dir.clone(),
-            Arc::clone(&self.summaries),
-            journal,
-        ));
-        self.insert(handle.clone());
-        Some(handle)
+        registry::load_handle(&self.sessions_dir, &self.jobs, id)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -138,12 +105,7 @@ impl ReviewManager {
                 return Err(error);
             }
         };
-        let handle = Arc::new(JobHandle::new(
-            session,
-            self.sessions_dir.clone(),
-            Arc::clone(&self.summaries),
-            None,
-        ));
+        let handle = Arc::new(JobHandle::new(session, self.sessions_dir.clone(), None));
         self.insert(handle.clone());
         handle.persist();
         spawn_run(handle, provider.clone(), api_key.to_owned(), sandbox);
@@ -173,38 +135,12 @@ impl ReviewManager {
     }
 
     pub fn pause(&self, id: &str) -> bool {
-        let Some(handle) = self.live(id) else {
-            return false;
-        };
-        if !handle.running() {
-            return false;
-        }
-        handle.control.bump_generation();
-        {
-            let mut record = handle.record.lock_or_recover();
-            record.job.state = ReviewJobState::Paused;
-        }
-        handle.stop(false);
-        handle.persist();
-        true
+        self.live(id).is_some_and(|handle| registry::pause(&handle))
     }
 
     pub fn cancel(&self, id: &str) -> bool {
-        let Some(handle) = self.live(id) else {
-            return false;
-        };
-        if !handle.running() {
-            return false;
-        }
-        handle.control.bump_generation();
-        {
-            let mut record = handle.record.lock_or_recover();
-            record.job.state = ReviewJobState::Cancelled;
-            record.checkpoint = None;
-        }
-        handle.stop(true);
-        handle.persist();
-        true
+        self.live(id)
+            .is_some_and(|handle| registry::cancel(&handle, false))
     }
 
     /// Update the comment prefix used by a persisted or live review. Returns
@@ -283,18 +219,12 @@ impl ReviewManager {
                 return Err(error);
             }
         };
-        handle.control.bump_generation();
-        handle.control.reset_for_resume();
+        registry::prepare_resume(&handle, provider);
         {
             let mut record = handle.record.lock_or_recover();
-            record.job.state = ReviewJobState::Running;
-            record.job.error = None;
             record.job.stalled_batch = None;
             record.worktree = Some(worktree);
             record.sandbox = Some(sandbox_config);
-            if record.provider_id.is_none() && !provider.id.is_empty() {
-                record.provider_id = Some(provider.id.clone());
-            }
         }
         handle.persist();
         spawn_run(
@@ -373,11 +303,11 @@ impl ReviewManager {
                 .job
                 .trace
                 .retain(|item| !(item.batch_index as usize == batch && item.step as usize > step));
-            record.checkpoint = Some(BatchCheckpoint {
-                batch_index: batch.saturating_sub(1),
+            record.checkpoint = Some(BatchCheckpoint::new(
+                batch.saturating_sub(1),
                 messages,
                 step,
-            });
+            ));
             record.job.state = ReviewJobState::Running;
             record.job.error = None;
             record.job.stalled_batch = None;
@@ -399,69 +329,15 @@ impl ReviewManager {
     }
 
     pub fn list_sessions(&self, repo_path: &Path) -> Vec<ReviewSession> {
-        let mut sessions: Vec<ReviewSession> = Vec::new();
-        if let Ok(entries) = fs::read_dir(&self.sessions_dir) {
-            for entry in entries.flatten() {
-                let name = entry.file_name();
-                let Some(name) = name.to_str() else {
-                    continue;
-                };
-                let Some(id) = name.strip_suffix(".json") else {
-                    continue;
-                };
-                let cached = self.summaries.lock_or_recover().get(id).cloned();
-                if let Some((cached_repo, session)) = cached {
-                    if cached_repo == repo_path {
-                        sessions.push(session);
-                    }
-                    continue;
-                }
-                let Some(stored) = read(&self.sessions_dir, id) else {
-                    continue;
-                };
-                let Some(stored_session) = from_stored_session(&stored) else {
-                    continue;
-                };
-                let summary = public_session(&stored_session);
-                self.summaries.lock_or_recover().insert(
-                    id.to_owned(),
-                    (stored_session.repo_path.clone(), summary.clone()),
-                );
-                if stored_session.repo_path == repo_path {
-                    sessions.push(summary);
-                }
-            }
-        }
-        let known: HashSet<String> = sessions.iter().map(|session| session.id.clone()).collect();
-        let live: Vec<ReviewSession> = self
-            .jobs
-            .lock_or_recover()
-            .values()
-            .filter_map(|handle| {
-                let (repo, session) = handle.summary();
-                (repo == repo_path && !known.contains(&session.id)).then_some(session)
-            })
-            .collect();
-        sessions.extend(live);
-        sessions.sort_by_key(|session| std::cmp::Reverse(session.updated_at));
-        sessions
+        registry::sessions_for_repo(&self.sessions_dir, &self.jobs, repo_path)
+            .iter()
+            .map(public_session)
+            .collect()
     }
 
     /// Build unified saved-session rows for the review harness.
     pub fn summaries_for_repo(&self, repo_path: &Path) -> Vec<git_centola_types::SessionSummary> {
-        self.list_sessions(repo_path)
-            .into_iter()
-            .map(|session| git_centola_types::SessionSummary {
-                id: session.id.clone(),
-                kind: git_centola_types::SessionKind::Reviewer,
-                title: session.title.clone(),
-                state: review_session_state(session.state),
-                updated_at: session.updated_at,
-                review: Some(session),
-                coder: None,
-                auditor: None,
-            })
-            .collect()
+        registry::summaries_for_repo(&self.sessions_dir, &self.jobs, repo_path)
     }
 
     pub fn load_session(&self, repo_path: &Path, id: &str) -> Option<ReviewSessionView> {
@@ -502,50 +378,15 @@ impl ReviewManager {
     }
 
     pub async fn delete(&self, repo_path: &Path, id: &str) -> bool {
-        if let Some(handle) = self.live(id) {
-            let session = handle.snapshot();
-            if session.repo_path != repo_path || session.job.state == ReviewJobState::Running {
-                return false;
-            }
-            let deleted = crate::agent::sessions::delete(&self.sessions_dir, id);
-            if deleted {
-                self.jobs.lock_or_recover().remove(id);
-                self.summaries.lock_or_recover().remove(id);
-                if let Some(worktree) = session.worktree {
-                    let _ = worktree.discard().await;
-                }
-            }
-            return deleted;
-        }
-        let stored = crate::agent::sessions::read(&self.sessions_dir, id);
-        let worktree = stored
-            .as_ref()
-            .filter(|session| session.repo_path == repo_path)
-            .and_then(from_stored_session)
-            .and_then(|session| session.worktree);
-        let deleted = stored.is_some_and(|session| {
-            session.repo_path == repo_path && crate::agent::sessions::delete(&self.sessions_dir, id)
-        });
-        if deleted {
-            self.summaries.lock_or_recover().remove(id);
-            if let Some(worktree) = worktree {
-                let _ = worktree.discard().await;
-            }
-        }
-        deleted
+        registry::delete_session(&self.sessions_dir, &self.jobs, repo_path, id).await
     }
 
     pub fn repo_of(&self, id: &str) -> Option<PathBuf> {
-        if let Some(handle) = self.live(id) {
-            return Some(handle.snapshot().repo_path);
-        }
-        review_job_repo(&self.sessions_dir, id)
+        registry::repo_of(&self.sessions_dir, &self.jobs, id)
     }
 
     pub fn shutdown(&self) {
-        for handle in self.jobs.lock_or_recover().values() {
-            handle.control.token().cancel();
-        }
+        registry::shutdown(&self.jobs);
     }
 
     fn lean_job(&self, handle: &Arc<JobHandle>) -> ReviewJob {
@@ -554,15 +395,7 @@ impl ReviewManager {
     }
 
     fn new_session_id(&self) -> String {
-        for index in 1.. {
-            let id = format!("rev{:x}{:x}", now_ms(), index);
-            if read(&self.sessions_dir, &id).is_none()
-                && !self.jobs.lock_or_recover().contains_key(&id)
-            {
-                return id;
-            }
-        }
-        unreachable!("session id space exhausted")
+        registry::new_session_id(&self.sessions_dir, &self.jobs, "rev")
     }
 
     async fn ensure_head(
@@ -580,16 +413,6 @@ impl ReviewManager {
             return Ok(());
         }
         Err(super::missing_head_error(changes))
-    }
-}
-
-fn review_session_state(state: ReviewJobState) -> git_centola_types::SessionState {
-    match state {
-        ReviewJobState::Running => git_centola_types::SessionState::Running,
-        ReviewJobState::Paused => git_centola_types::SessionState::Paused,
-        ReviewJobState::Done => git_centola_types::SessionState::Done,
-        ReviewJobState::Error => git_centola_types::SessionState::Error,
-        ReviewJobState::Cancelled => git_centola_types::SessionState::Cancelled,
     }
 }
 
@@ -648,21 +471,7 @@ async fn start_review_sandbox_with_worktree(
     worktree: &AgentWorkspace,
     config: &ReviewSandboxConfig,
 ) -> Result<Option<Sandbox>, BackendError> {
-    if !config.enabled {
-        return Ok(None);
-    }
-    let image = build_image(config.runtime, &config.dockerfile).await?;
-    let git_dir = repo_path.join(".git");
-    Sandbox::start(
-        config.runtime,
-        id,
-        &worktree.root,
-        &git_dir,
-        &image,
-        config.network_allowed,
-    )
-    .await
-    .map(Some)
+    start_run_sandbox(id, repo_path, worktree, config).await
 }
 
 pub(super) fn spawn_run(
@@ -671,20 +480,13 @@ pub(super) fn spawn_run(
     api_key: String,
     sandbox: Option<Sandbox>,
 ) {
-    let token = handle.token();
-    let generation = handle.generation();
-    tokio::spawn(async move {
-        if let Err(error) = run_review(
-            handle.clone(),
-            provider,
-            api_key,
-            token,
-            generation,
-            sandbox,
-        )
-        .await
-        {
-            finish_with_error(&handle, error, generation);
-        }
-    });
+    crate::agent::engine::run::spawn_run(
+        handle,
+        provider,
+        api_key,
+        sandbox,
+        |handle, provider, api_key, token, generation, sandbox| {
+            run_review(handle, provider, api_key, token, generation, sandbox)
+        },
+    );
 }

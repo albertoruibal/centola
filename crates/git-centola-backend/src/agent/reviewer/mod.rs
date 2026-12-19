@@ -1,41 +1,31 @@
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use git_centola_types::{
     ReviewChanges, ReviewComment, ReviewCommentStage, ReviewCommentStatus, ReviewFile, ReviewJob,
-    ReviewJobState, ReviewOutputKind, ReviewOutputSegment, ReviewPromptStep, ReviewRule,
-    ReviewSession, ReviewSessionView, ReviewTraceStep,
+    ReviewJobState, ReviewPromptStep, ReviewRule, ReviewSession, ReviewSessionView,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
+use crate::agent::engine::run::{
+    BatchCheckpoint as EngineCheckpoint, RunHandle, lean_prompt_steps,
+};
 use crate::agent::reviewer::comments::comment_from_tool;
 use crate::agent::sandbox::Sandbox;
-use crate::agent::sessions::{now_ms, read, write};
+use crate::agent::sessions::{now_ms, read};
 use crate::agent::tools::{
     ChatMessage, MAX_TOKEN_DRIFT, estimate_tokens, matches_any_glob, message_tokens,
-    messages_tokens, summarize_result,
+    messages_tokens,
 };
 use crate::agent::workspace::AgentWorkspace;
-use crate::ai::{ChatError, CompletionResult, CompletionUsage, chat_completion};
 use crate::config::StoredProvider;
-use crate::engine::loop_utils::{
-    MAX_REPEAT_PERIOD, MAX_REPEAT_ROUNDS, MAX_SIGNATURE_OCCURRENCES, call_key, looks_repeated,
-    messages_from_prompt, prune_messages, repeats_cycle, round_signature, signature_occurrences,
-    to_wire,
-};
+use crate::engine::loop_utils::messages_from_prompt;
 use crate::error::BackendError;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BatchCheckpoint {
-    pub batch_index: usize,
-    pub messages: Vec<ChatMessage>,
-    pub step: usize,
-}
+pub type BatchCheckpoint = EngineCheckpoint;
 
 /// Frozen runtime settings for the reviewer's worktree and sandbox.
 pub use crate::agent::engine::RunSandboxConfig as ReviewSandboxConfig;
@@ -75,42 +65,36 @@ fn default_drift() -> f64 {
     1.0
 }
 
-fn to_stored_session(session: &StoredReviewSession) -> Option<git_centola_types::StoredSession> {
-    let value = serde_json::to_value(session).ok()?;
-    let mut object = value.as_object()?.clone();
-    let id = object.remove("id")?.as_str()?.to_owned();
-    let repo_path = object.remove("repoPath")?.as_str()?.to_owned();
-    let created_at = object.remove("createdAt")?.as_u64()?;
-    let updated_at = object.remove("updatedAt")?.as_u64()?;
-    object.insert("kind".to_owned(), Value::String("review".to_owned()));
-    Some(git_centola_types::StoredSession {
-        id,
-        repo_path: PathBuf::from(repo_path),
-        created_at,
-        updated_at,
-        content: object,
-    })
-}
-
-fn from_stored_session(stored: &git_centola_types::StoredSession) -> Option<StoredReviewSession> {
-    let mut object = stored.content.clone();
-    object.insert("id".to_owned(), Value::String(stored.id.clone()));
-    object.insert(
-        "repoPath".to_owned(),
-        Value::String(stored.repo_path.to_string_lossy().into_owned()),
-    );
-    object.insert("createdAt".to_owned(), Value::from(stored.created_at));
-    object.insert("updatedAt".to_owned(), Value::from(stored.updated_at));
-    serde_json::from_value(Value::Object(object)).ok()
-}
-
-fn run_blocking(task: impl FnOnce()) {
-    match tokio::runtime::Handle::try_current() {
-        Ok(handle) if handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => {
-            tokio::task::block_in_place(task);
+crate::agent::engine::run::impl_run_session!(
+    StoredReviewSession,
+    git_centola_types::SessionKind::Reviewer,
+    |session: &StoredReviewSession| git_centola_types::SessionSummary {
+        id: session.id.clone(),
+        kind: git_centola_types::SessionKind::Reviewer,
+        title: session.changes.mr.title.clone(),
+        state: crate::agent::engine::run::session_state(session.job.state),
+        updated_at: session.updated_at,
+        review: Some(public_session(session)),
+        coder: None,
+        auditor: None,
+    },
+    fn record_token_drift(&mut self, drift: f64) {
+        if drift.is_finite() && drift > self.token_drift {
+            self.token_drift = drift.min(MAX_TOKEN_DRIFT);
         }
-        _ => task(),
     }
+);
+
+#[cfg(test)]
+fn to_stored_session(session: &StoredReviewSession) -> Option<git_centola_types::StoredSession> {
+    use crate::agent::engine::run::RunSession as _;
+    session.to_stored()
+}
+
+#[cfg(test)]
+fn from_stored_session(stored: &git_centola_types::StoredSession) -> Option<StoredReviewSession> {
+    use crate::agent::engine::run::RunSession as _;
+    StoredReviewSession::from_stored(stored)
 }
 
 /// The repository a review job (live or persisted) belongs to.
@@ -158,5 +142,3 @@ use job::*;
 use run::*;
 use session::*;
 use tools::*;
-
-use crate::agent::model_log::*;

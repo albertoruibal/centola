@@ -116,6 +116,7 @@ mod agent_session;
 mod agent_window;
 mod auditor;
 pub mod coder;
+mod controls;
 mod reviewer;
 mod saved_sessions;
 #[cfg(test)]

@@ -1,12 +1,9 @@
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
 
 use eframe::egui;
 use git_centola_types::{
     AuditJob, AuditJobState, AuditReportFormat, AuditScope, AuditSessionView, AuditSeverity, RepoId,
 };
-
-const POLL_INTERVAL: Duration = Duration::from_millis(800);
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum AuditScopeKind {
@@ -57,7 +54,7 @@ pub struct AuditorState {
     pub status: String,
     pub starting: bool,
     pub export_path: String,
-    last_poll: Instant,
+    poll: super::controls::PollState,
 }
 
 impl Default for AuditorState {
@@ -72,7 +69,7 @@ impl Default for AuditorState {
             status: String::new(),
             starting: false,
             export_path: "audit-report.json".to_owned(),
-            last_poll: Instant::now(),
+            poll: super::controls::PollState::default(),
         }
     }
 }
@@ -160,15 +157,7 @@ impl AuditorState {
                         ui.colored_label(palette.danger, error);
                     }
                     let status = format!("Audit {:?} · {} prompts", job.state, job.prompts.len());
-                    if crate::widgets::controls::secondary_icon_button(
-                        ui,
-                        crate::icons::Icon::Document,
-                        &status,
-                        "Open model log",
-                        true,
-                    )
-                    .clicked()
-                    {
+                    if super::controls::model_log_button(ui, &status) {
                         actions.push(AuditorAction::OpenLog(Box::new(job.clone())));
                     }
                 }
@@ -381,16 +370,12 @@ impl AuditorState {
             });
 
         if let Some(job) = self.job.as_ref()
-            && job.state == AuditJobState::Running
+            && self.poll.due(ui, job.state == AuditJobState::Running)
         {
-            ui.ctx().request_repaint_after(POLL_INTERVAL);
-            if self.last_poll.elapsed() >= POLL_INTERVAL {
-                self.last_poll = Instant::now();
-                actions.push(AuditorAction::Status {
-                    repo,
-                    job_id: job.id.clone(),
-                });
-            }
+            actions.push(AuditorAction::Status {
+                repo,
+                job_id: job.id.clone(),
+            });
         }
         actions
     }
@@ -400,21 +385,14 @@ impl AuditorState {
         ui: &mut egui::Ui,
         repo: RepoId,
     ) -> Vec<AuditorAction> {
-        use crate::widgets::controls;
+        use super::controls::{RunControl, run_control_button};
 
         let mut actions = Vec::new();
         let Some(job) = &self.job else {
             return actions;
         };
         if matches!(job.state, AuditJobState::Running | AuditJobState::Paused)
-            && controls::secondary_icon_button(
-                ui,
-                crate::icons::Icon::Close,
-                "Cancel",
-                "Cancel audit",
-                true,
-            )
-            .clicked()
+            && run_control_button(ui, RunControl::Cancel, "audit")
         {
             actions.push(AuditorAction::Cancel {
                 repo,
@@ -423,15 +401,7 @@ impl AuditorState {
         }
         match job.state {
             AuditJobState::Running => {
-                if controls::secondary_icon_button(
-                    ui,
-                    crate::icons::Icon::Pause,
-                    "Pause",
-                    "Pause audit",
-                    true,
-                )
-                .clicked()
-                {
+                if run_control_button(ui, RunControl::Pause, "audit") {
                     actions.push(AuditorAction::Pause {
                         repo,
                         job_id: job.id.clone(),
@@ -439,15 +409,7 @@ impl AuditorState {
                 }
             }
             AuditJobState::Paused | AuditJobState::Error => {
-                if controls::secondary_icon_button(
-                    ui,
-                    crate::icons::Icon::Play,
-                    "Resume",
-                    "Resume audit",
-                    true,
-                )
-                .clicked()
-                {
+                if run_control_button(ui, RunControl::Resume, "audit") {
                     actions.push(AuditorAction::Resume {
                         repo,
                         job_id: job.id.clone(),

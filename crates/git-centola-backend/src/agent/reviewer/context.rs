@@ -1,13 +1,6 @@
 use super::*;
 use crate::LockExt;
 
-pub(super) fn chat_error(error: ChatError) -> BackendError {
-    match error {
-        ChatError::Backend(error) => error,
-        ChatError::ContextOverflow { message, .. } => BackendError::Upstream(message),
-    }
-}
-
 pub(super) fn handle_add_comment(
     handle: &JobHandle,
     rule: &ReviewRule,
@@ -33,7 +26,7 @@ pub(super) fn handle_add_comment(
             result.hint.as_deref().unwrap_or("invalid arguments")
         );
     };
-    let seq = handle.comment_seq.fetch_add(1, Ordering::SeqCst) + 1;
+    let seq = handle.with_record(|record| next_comment_seq(&record.job.comments)) + 1;
     comment.id = format!("c{seq}");
     batch_comments.push(comment.clone());
     sync_comments(handle, vec![comment.clone()], ReviewCommentStage::Parsed);
@@ -44,127 +37,6 @@ pub(super) fn handle_add_comment(
     match result.hint {
         Some(hint) => format!("comment added for {}{anchor} ({hint})", comment.file_path),
         None => format!("comment added for {}{anchor}", comment.file_path),
-    }
-}
-
-pub(super) fn push_segment(
-    segments: &mut Vec<ReviewOutputSegment>,
-    kind: ReviewOutputKind,
-    text: &str,
-) {
-    if text.is_empty() {
-        return;
-    }
-    if let Some(last) = segments.last_mut()
-        && last.kind == kind
-    {
-        last.text.push_str(text);
-        return;
-    }
-    segments.push(ReviewOutputSegment {
-        kind,
-        text: text.to_owned(),
-    });
-}
-
-pub(super) fn record_prompt(
-    handle: &JobHandle,
-    step: usize,
-    request: &Value,
-    nudges: u32,
-) -> usize {
-    let text = serde_json::to_string_pretty(request).unwrap_or_default();
-    let chars = text.chars().count();
-    let entry = ReviewPromptStep {
-        batch_index: handle.batch_index(),
-        step: step as u32,
-        text,
-        chars: chars as u32,
-        truncated: false,
-        duration_ms: 0,
-        prompt_tokens: None,
-        completion_tokens: None,
-        usage_estimated: false,
-        nudges,
-        segments: Vec::new(),
-    };
-    let mut record = handle.record.lock_or_recover();
-    record.job.prompts.push(entry);
-    record.job.prompts.len() - 1
-}
-
-pub(super) fn remove_prompt(handle: &JobHandle, index: usize) {
-    let mut record = handle.record.lock_or_recover();
-    if index < record.job.prompts.len() {
-        record.job.prompts.remove(index);
-    }
-}
-
-/// LLM busy time already spent in the current batch, derived from the prompt
-/// journal rather than a loop counter so a resumed batch keeps its spent time.
-pub(super) fn record_llm_ms(handle: &JobHandle) -> u64 {
-    let batch_index = handle.batch_index();
-    handle.with_record(|record| {
-        record
-            .job
-            .prompts
-            .iter()
-            .filter(|prompt| prompt.batch_index == batch_index)
-            .map(|prompt| prompt.duration_ms)
-            .sum()
-    })
-}
-
-pub(super) fn record_usage(
-    handle: &JobHandle,
-    index: usize,
-    started: u64,
-    result: &CompletionResult,
-    messages: &[ChatMessage],
-    segments: Vec<ReviewOutputSegment>,
-) {
-    let duration = now_duration_ms(started);
-    let (prompt_tokens, completion_tokens, usage_estimated) = match result.usage {
-        Some(CompletionUsage {
-            prompt_tokens,
-            completion_tokens,
-        }) => (prompt_tokens, completion_tokens, false),
-        None => (
-            messages_tokens(messages).min(u32::MAX as usize) as u32,
-            estimate_tokens(&result.content).min(u32::MAX as usize) as u32,
-            true,
-        ),
-    };
-    let mut record = handle.record.lock_or_recover();
-    if let Some(entry) = record.job.prompts.get_mut(index) {
-        entry.duration_ms = duration;
-        entry.prompt_tokens = Some(prompt_tokens);
-        entry.completion_tokens = Some(completion_tokens);
-        entry.usage_estimated = usage_estimated;
-        if segments.is_empty() {
-            if !result.reasoning.is_empty() {
-                entry.segments.push(ReviewOutputSegment {
-                    kind: ReviewOutputKind::Reasoning,
-                    text: result.reasoning.clone(),
-                });
-            }
-            if !result.content.is_empty() {
-                entry.segments.push(ReviewOutputSegment {
-                    kind: ReviewOutputKind::Content,
-                    text: result.content.clone(),
-                });
-            }
-        } else {
-            entry.segments = segments;
-        }
-    }
-    record.job.llm_duration_ms = record.job.llm_duration_ms.saturating_add(duration);
-    if let Some(usage) = result.usage {
-        let estimate = messages_tokens(messages).max(1) as f64;
-        let drift = f64::from(usage.prompt_tokens) / estimate;
-        if drift.is_finite() && drift > record.token_drift {
-            record.token_drift = drift.min(MAX_TOKEN_DRIFT);
-        }
     }
 }
 
