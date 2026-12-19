@@ -5,6 +5,7 @@ use super::*;
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AgentWindowKind {
     Coder,
+    Auditor,
     #[default]
     Reviewer,
 }
@@ -13,6 +14,7 @@ impl AgentWindowKind {
     pub fn title(self) -> &'static str {
         match self {
             AgentWindowKind::Coder => "Coder",
+            AgentWindowKind::Auditor => "Auditor",
             AgentWindowKind::Reviewer => "Reviewer",
         }
     }
@@ -20,6 +22,7 @@ impl AgentWindowKind {
     pub fn saved_sessions_title(self) -> &'static str {
         match self {
             AgentWindowKind::Coder => "Coder saved sessions",
+            AgentWindowKind::Auditor => "Auditor saved sessions",
             AgentWindowKind::Reviewer => "Reviewer saved sessions",
         }
     }
@@ -27,6 +30,7 @@ impl AgentWindowKind {
     pub fn id_prefix(self) -> &'static str {
         match self {
             AgentWindowKind::Coder => "coder",
+            AgentWindowKind::Auditor => "auditor",
             AgentWindowKind::Reviewer => "reviewer",
         }
     }
@@ -36,6 +40,9 @@ impl AgentWindowKind {
             AgentWindowKind::Coder => {
                 "No coder sessions yet. Start a new session to describe a task."
             }
+            AgentWindowKind::Auditor => {
+                "No audits yet. Start a new audit to scan a revision or diff."
+            }
             AgentWindowKind::Reviewer => {
                 "No reviews yet. Review a merge request, commit, or branch compare to open one here."
             }
@@ -43,7 +50,7 @@ impl AgentWindowKind {
     }
 
     pub(super) fn allows_new_session(self) -> bool {
-        matches!(self, AgentWindowKind::Coder)
+        matches!(self, AgentWindowKind::Coder | AgentWindowKind::Auditor)
     }
 }
 
@@ -102,6 +109,7 @@ pub struct AgentWindowResponse {
     pub close_sessions: Vec<AgentKey>,
     pub session_actions: Vec<(usize, ReviewerAction)>,
     pub coding_actions: Vec<(AgentKey, CoderAction)>,
+    pub auditor_actions: Vec<(AgentKey, AuditorAction)>,
     /// Request the backend agent jobs for this repo so each can be shown as
     /// its own tab.
     pub load_coder_jobs: Option<RepoId>,
@@ -112,6 +120,13 @@ impl AgentWindowState {
     pub fn coder() -> Self {
         Self {
             kind: AgentWindowKind::Coder,
+            ..Self::default()
+        }
+    }
+
+    pub fn auditor() -> Self {
+        Self {
+            kind: AgentWindowKind::Auditor,
             ..Self::default()
         }
     }
@@ -185,6 +200,36 @@ impl AgentWindowState {
             .last()
             .map(|session| session.id)
             .unwrap_or_default()
+    }
+
+    pub fn add_auditor_session(&mut self, repo: RepoId, job: Option<AuditJob>) -> AgentKey {
+        self.notice.clear();
+        if let Some(job) = job.as_ref()
+            && let Some(index) = self.auditor_job_session_index(repo, &job.id)
+        {
+            self.set_active_index(index);
+            self.open = true;
+            return self.sessions[index].id;
+        }
+        let session = match job {
+            Some(job) => AgentSession::new_auditor_with_job(repo, job),
+            None => AgentSession::new_auditor(repo),
+        };
+        self.add_session(session);
+        self.sessions
+            .last()
+            .map(|session| session.id)
+            .unwrap_or_default()
+    }
+
+    fn auditor_job_session_index(&self, repo: RepoId, job_id: &str) -> Option<usize> {
+        self.sessions.iter().position(|session| {
+            session.repo == repo
+                && session
+                    .auditor
+                    .as_ref()
+                    .is_some_and(|auditor| auditor.job_id() == Some(job_id))
+        })
     }
 
     fn coder_job_session_index(&self, repo: RepoId, job_id: &str) -> Option<usize> {
@@ -352,6 +397,12 @@ impl AgentWindowState {
             .any(|session| session.coder.as_ref().is_some_and(CoderState::is_busy))
     }
 
+    pub fn has_running_auditor(&self) -> bool {
+        self.sessions
+            .iter()
+            .any(|session| session.auditor.as_ref().is_some_and(AuditorState::is_busy))
+    }
+
     pub(super) fn open_repo_entries(&self) -> Vec<(RepoId, String)> {
         let mut entries: Vec<(RepoId, String)> = Vec::new();
         for repo in self.open_repos.iter().chain(self.repos.iter()) {
@@ -402,7 +453,7 @@ impl AgentWindowState {
         let active_before = self.active;
         let palette = *theme::active_palette(ui);
         let repos = self.open_repo_entries();
-        let (actions, coding_actions) = {
+        let (actions, coding_actions, auditor_actions) = {
             let mut viewer = AgentDockViewer {
                 kind,
                 sessions: &mut self.sessions,
@@ -410,6 +461,7 @@ impl AgentWindowState {
                 diff,
                 actions: Vec::new(),
                 coding_actions: Vec::new(),
+                auditor_actions: Vec::new(),
                 palette,
                 repos: &repos,
             };
@@ -428,6 +480,7 @@ impl AgentWindowState {
             (
                 std::mem::take(&mut viewer.actions),
                 std::mem::take(&mut viewer.coding_actions),
+                std::mem::take(&mut viewer.auditor_actions),
             )
         };
         self.dock = dock;
@@ -452,6 +505,7 @@ impl AgentWindowState {
         }
         response.session_actions.extend(actions);
         response.coding_actions.extend(coding_actions);
+        response.auditor_actions.extend(auditor_actions);
         action
     }
 
@@ -512,10 +566,11 @@ impl AgentWindowState {
         let base_pos = ctx.content_rect().center() - egui::vec2(500.0, 350.0);
         let default_pos = match kind {
             AgentWindowKind::Coder => base_pos - egui::vec2(28.0, 28.0),
-            AgentWindowKind::Reviewer => base_pos,
+            AgentWindowKind::Auditor | AgentWindowKind::Reviewer => base_pos,
         };
         let window_name = match kind {
             AgentWindowKind::Coder => "coder window",
+            AgentWindowKind::Auditor => "auditor window",
             AgentWindowKind::Reviewer => "reviewer window",
         };
         let mut window = egui::Window::new(window_name)
@@ -545,6 +600,9 @@ impl AgentWindowState {
                     AgentWindowKind::Coder => {
                         crate::icons::paint_coder_logo(ui.painter(), logo_rect)
                     }
+                    AgentWindowKind::Auditor => {
+                        crate::icons::paint_auditor_logo(ui.painter(), logo_rect)
+                    }
                     AgentWindowKind::Reviewer => {
                         crate::icons::paint_reviewer_logo(ui.painter(), logo_rect)
                     }
@@ -558,6 +616,7 @@ impl AgentWindowState {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let close_tooltip = match kind {
                         AgentWindowKind::Coder => "Hide coder window",
+                        AgentWindowKind::Auditor => "Hide auditor window",
                         AgentWindowKind::Reviewer => "Hide reviewer window",
                     };
                     let close =
@@ -629,6 +688,11 @@ impl AgentWindowState {
                                     response.coding_actions.extend(
                                         actions.into_iter().map(|action| (session.id, action)),
                                     );
+                                } else if session.is_auditor() {
+                                    let actions = session.show_footer_auditor_actions(ui);
+                                    response.auditor_actions.extend(
+                                        actions.into_iter().map(|action| (session.id, action)),
+                                    );
                                 } else {
                                     let actions = session.show_footer_actions(ui);
                                     response
@@ -657,7 +721,14 @@ impl AgentWindowState {
                         .or(self.saved_repo)
                         .or_else(|| self.open_repos.first().map(|repo| repo.id));
                     if let Some(repo) = repo {
-                        self.add_coder_session(repo, None);
+                        match kind {
+                            AgentWindowKind::Auditor => {
+                                self.add_auditor_session(repo, None);
+                            }
+                            _ => {
+                                self.add_coder_session(repo, None);
+                            }
+                        }
                     } else {
                         self.notice = "Open a repository first.".to_owned();
                     }
@@ -858,6 +929,7 @@ pub(super) struct AgentDockViewer<'a> {
     diff: &'a mut DiffViewer,
     actions: Vec<(usize, ReviewerAction)>,
     coding_actions: Vec<(AgentKey, CoderAction)>,
+    auditor_actions: Vec<(AgentKey, AuditorAction)>,
     palette: theme::Palette,
     repos: &'a [(RepoId, String)],
 }
@@ -881,6 +953,26 @@ impl TabViewer for AgentDockViewer<'_> {
             return;
         };
         *self.active = Some(index);
+        if self.sessions[index].is_auditor() {
+            let repo = self.sessions[index].repo;
+            let actions = {
+                let session = &mut self.sessions[index];
+                if let Some(auditor) = session.auditor.as_mut() {
+                    auditor.show(ui, repo)
+                } else {
+                    Vec::new()
+                }
+            };
+            let status = self.sessions[index]
+                .auditor
+                .as_ref()
+                .map(|auditor| auditor.status.clone())
+                .unwrap_or_default();
+            self.sessions[index].status = status;
+            self.auditor_actions
+                .extend(actions.into_iter().map(|action| (*tab, action)));
+            return;
+        }
         if self.sessions[index].is_implementation() {
             let repos = self.repos;
             let actions = {

@@ -8,6 +8,7 @@ pub struct AgentSession {
     pub job: Option<ReviewJob>,
     /// Present for implementation sessions driven by the coding-agent harness.
     pub coder: Option<CoderState>,
+    pub auditor: Option<AuditorState>,
     pub selected_file: usize,
     pub panel: ReviewerPanelTab,
     pub show_hidden_comments: bool,
@@ -31,6 +32,7 @@ impl AgentSession {
             changes,
             job: Some(job),
             coder: None,
+            auditor: None,
             selected_file: 0,
             panel: ReviewerPanelTab::Diff,
             show_hidden_comments: false,
@@ -51,6 +53,7 @@ impl AgentSession {
             changes: view.changes,
             job: Some(view.job),
             coder: None,
+            auditor: None,
             selected_file: 0,
             panel: ReviewerPanelTab::Diff,
             show_hidden_comments: false,
@@ -72,6 +75,7 @@ impl AgentSession {
             changes: placeholder_changes(),
             job: None,
             coder: None,
+            auditor: None,
             selected_file: 0,
             panel: ReviewerPanelTab::Conversation,
             show_hidden_comments: false,
@@ -106,6 +110,7 @@ impl AgentSession {
             changes: placeholder_changes(),
             job: None,
             coder: Some(agent),
+            auditor: None,
             selected_file: 0,
             panel: ReviewerPanelTab::Diff,
             show_hidden_comments: false,
@@ -132,6 +137,50 @@ impl AgentSession {
             changes: placeholder_changes(),
             job: None,
             coder: Some(agent),
+            auditor: None,
+            selected_file: 0,
+            panel: ReviewerPanelTab::Diff,
+            show_hidden_comments: false,
+            pending_save: false,
+            status: String::new(),
+            review_prompt: String::new(),
+            pending_review: None,
+            review_starting: false,
+        }
+    }
+
+    pub fn new_auditor(repo: RepoId) -> Self {
+        Self {
+            id: AgentKey::default(),
+            repo,
+            repo_path: PathBuf::new(),
+            changes: placeholder_changes(),
+            job: None,
+            coder: None,
+            auditor: Some(AuditorState::default()),
+            selected_file: 0,
+            panel: ReviewerPanelTab::Diff,
+            show_hidden_comments: false,
+            pending_save: false,
+            status: String::new(),
+            review_prompt: String::new(),
+            pending_review: None,
+            review_starting: false,
+        }
+    }
+
+    pub fn new_auditor_with_job(repo: RepoId, job: AuditJob) -> Self {
+        let mut auditor = AuditorState::default();
+        auditor.status = format!("loaded audit session {}", job.id);
+        auditor.job = Some(job);
+        Self {
+            id: AgentKey::default(),
+            repo,
+            repo_path: PathBuf::new(),
+            changes: placeholder_changes(),
+            job: None,
+            coder: None,
+            auditor: Some(auditor),
             selected_file: 0,
             panel: ReviewerPanelTab::Diff,
             show_hidden_comments: false,
@@ -230,10 +279,15 @@ impl AgentSession {
         self.review_starting
             || self.running_job_id().is_some()
             || self.coder.as_ref().is_some_and(CoderState::is_busy)
+            || self.auditor.as_ref().is_some_and(AuditorState::is_busy)
     }
 
     pub fn is_implementation(&self) -> bool {
         self.coder.is_some()
+    }
+
+    pub fn is_auditor(&self) -> bool {
+        self.auditor.is_some()
     }
 
     pub fn is_merge_request(&self) -> bool {
@@ -251,6 +305,9 @@ impl AgentSession {
     }
 
     pub fn tab_label(&self) -> String {
+        if let Some(auditor) = &self.auditor {
+            return auditor.tab_label();
+        }
         if let Some(agent) = &self.coder {
             return agent.tab_label();
         }
@@ -567,6 +624,13 @@ impl AgentSession {
         }
 
         actions
+    }
+
+    pub(super) fn show_footer_auditor_actions(&self, ui: &mut egui::Ui) -> Vec<AuditorAction> {
+        self.auditor
+            .as_ref()
+            .map(|auditor| auditor.show_footer_actions(ui, self.repo))
+            .unwrap_or_default()
     }
 
     fn review_status(&self) -> Option<String> {

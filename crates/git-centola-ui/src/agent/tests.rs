@@ -383,6 +383,40 @@ fn agent_window_renders_the_active_session() {
 }
 
 #[test]
+fn auditor_window_uses_the_shared_session_shell() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut window = AgentWindowState::auditor();
+    window.open = true;
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (AgentWindowState, DiffViewer)| {
+                let _ = state.0.show(ui.ctx(), &mut state.1, Some(RepoId(1)));
+            },
+            (window, DiffViewer::default()),
+        );
+    harness.run_steps(2);
+
+    assert!(harness.query_by_label("Auditor").is_some());
+    assert!(harness.query_by_label("centola auditor window").is_none());
+    let area = harness
+        .ctx
+        .memory(|memory| memory.area_rect(egui::Id::unique(("centola-session-window", "auditor"))))
+        .expect("auditor window uses the shared session area id");
+    assert!(area.width() >= 520.0);
+
+    harness.get_by_label("New session").click();
+    harness.run_steps(2);
+    let window = &harness.state().0;
+    assert_eq!(window.sessions.len(), 1);
+    assert!(window.sessions[0].is_auditor());
+    assert_eq!(window.sessions[0].tab_label(), "New audit");
+}
+
+#[test]
 fn agent_window_keeps_its_height_when_switching_panel_tabs() {
     use egui_kittest::Harness;
 

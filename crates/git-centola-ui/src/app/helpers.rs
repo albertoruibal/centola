@@ -5,6 +5,7 @@ pub(super) fn session_matches_window(kind: SessionKind, window: AgentWindowKind)
         (kind, window),
         (SessionKind::Reviewer, AgentWindowKind::Reviewer)
             | (SessionKind::Coder, AgentWindowKind::Coder)
+            | (SessionKind::Auditor, AgentWindowKind::Auditor)
     )
 }
 
@@ -160,11 +161,12 @@ pub(super) enum PendingTarget {
     CoderWindow {
         key: AgentKey,
     },
-    AuditorStart,
-    AuditorList {
-        repo: RepoId,
+    AuditorStart {
+        key: AgentKey,
     },
-    AuditorJob,
+    AuditorJob {
+        key: AgentKey,
+    },
     CoderJobList {
         repo: RepoId,
     },

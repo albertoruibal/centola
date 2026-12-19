@@ -539,10 +539,12 @@ fn dock_new_session_icon_adds_an_implementation_session() {
 fn session_action_icons_match_the_window_kind() {
     for (kind, has_new_session) in [
         (AgentWindowKind::Coder, true),
+        (AgentWindowKind::Auditor, true),
         (AgentWindowKind::Reviewer, false),
     ] {
         let mut window = match kind {
             AgentWindowKind::Coder => AgentWindowState::coder(),
+            AgentWindowKind::Auditor => AgentWindowState::auditor(),
             AgentWindowKind::Reviewer => AgentWindowState::reviewer(),
         };
         window.add_session(AgentSession::with_job(

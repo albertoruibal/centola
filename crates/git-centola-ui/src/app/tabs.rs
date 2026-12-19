@@ -136,9 +136,6 @@ impl CentolaApp {
     pub(in crate::app) fn toggle_auditor(&mut self) {
         if self.ai_available {
             self.auditor.open = !self.auditor.open;
-            if self.auditor.open {
-                self.auditor.loaded = false;
-            }
         }
     }
 

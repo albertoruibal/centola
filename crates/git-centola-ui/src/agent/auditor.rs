@@ -3,8 +3,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui;
 use git_centola_types::{
-    AuditJob, AuditJobState, AuditReportFormat, AuditScope, AuditSession, AuditSessionView,
-    AuditSeverity, RepoId,
+    AuditJob, AuditJobState, AuditReportFormat, AuditScope, AuditSessionView, AuditSeverity, RepoId,
 };
 
 const POLL_INTERVAL: Duration = Duration::from_millis(800);
@@ -23,18 +22,7 @@ pub enum AuditorAction {
         repo: RepoId,
         scope: AuditScope,
     },
-    Refresh {
-        repo: RepoId,
-    },
-    Load {
-        repo: RepoId,
-        job_id: String,
-    },
     Status {
-        repo: RepoId,
-        job_id: String,
-    },
-    Delete {
         repo: RepoId,
         job_id: String,
     },
@@ -59,38 +47,30 @@ pub enum AuditorAction {
 }
 
 pub struct AuditorState {
-    pub open: bool,
     pub scope_kind: AuditScopeKind,
     pub rev: String,
     pub hash: String,
     pub base: String,
     pub head: String,
     pub job: Option<AuditJob>,
-    pub sessions: Vec<AuditSession>,
     pub status: String,
     pub starting: bool,
-    pub loaded: bool,
     pub export_path: String,
-    pub sessions_repo: Option<RepoId>,
     last_poll: Instant,
 }
 
 impl Default for AuditorState {
     fn default() -> Self {
         Self {
-            open: false,
             scope_kind: AuditScopeKind::Repository,
             rev: "HEAD".to_owned(),
             hash: String::new(),
             base: String::new(),
             head: String::new(),
             job: None,
-            sessions: Vec::new(),
             status: String::new(),
             starting: false,
-            loaded: false,
             export_path: "audit-report.json".to_owned(),
-            sessions_repo: None,
             last_poll: Instant::now(),
         }
     }
@@ -103,6 +83,21 @@ impl AuditorState {
                 .job
                 .as_ref()
                 .is_some_and(|job| job.state == AuditJobState::Running)
+    }
+
+    pub fn is_busy(&self) -> bool {
+        self.has_running_auditor()
+    }
+
+    pub fn tab_label(&self) -> String {
+        self.job
+            .as_ref()
+            .map(|job| job.scope.summary())
+            .unwrap_or_else(|| "New audit".to_owned())
+    }
+
+    pub fn job_id(&self) -> Option<&str> {
+        self.job.as_ref().map(|job| job.id.as_str())
     }
 
     pub fn apply_job(&mut self, job: AuditJob) {
@@ -135,46 +130,43 @@ impl AuditorState {
         }
     }
 
-    pub fn show(&mut self, ctx: &egui::Context, repo: Option<RepoId>) -> Vec<AuditorAction> {
-        if !self.open {
-            return Vec::new();
-        }
+    pub(super) fn show(&mut self, ui: &mut egui::Ui, repo: RepoId) -> Vec<AuditorAction> {
         let mut actions = Vec::new();
-        let mut open = self.open;
-        egui::Window::new("centola auditor window")
-            .id(egui::Id::unique("centola-auditor-window"))
-            .open(&mut open)
-            .default_size(egui::vec2(1040.0, 720.0))
-            .min_size(egui::vec2(620.0, 440.0))
-            .show(ctx, |ui| {
-                let palette = crate::theme::active_palette(ui);
-                ui.horizontal(|ui| {
-                    let (logo_rect, _) =
-                        ui.allocate_exact_size(egui::vec2(28.0, 28.0), egui::Sense::hover());
-                    crate::icons::paint_auditor_logo(ui.painter(), logo_rect);
-                    ui.add_space(4.0);
-                    ui.label(
-                        egui::RichText::new("Auditor")
-                            .font(egui::FontId::new(16.0, crate::theme::semibold_family()))
-                            .color(palette.text),
-                    );
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if !self.status.is_empty() {
-                            ui.weak(&self.status);
-                        }
-                    });
-                });
-                ui.separator();
-                let Some(repo) = repo else {
-                    ui.weak("Open a repository to run a security audit.");
-                    return;
-                };
-                if !self.loaded || self.sessions_repo != Some(repo) {
-                    self.sessions_repo = Some(repo);
-                    self.loaded = true;
-                    actions.push(AuditorAction::Refresh { repo });
-                }
+        let palette = crate::theme::active_palette(ui);
 
+        let summary = self.job.as_ref().map(|job| {
+            format!(
+                "{} · {:?} · batch {}/{} · {} finding(s)",
+                job.scope.summary(),
+                job.state,
+                job.batch_index,
+                job.batch_total.max(1),
+                job.findings.len()
+            )
+        });
+        egui::Sides::new().shrink_left().truncate().show(
+            ui,
+            |ui| {
+                if let Some(summary) = &summary {
+                    ui.add(egui::Label::new(egui::RichText::new(summary).weak()).truncate());
+                } else {
+                    ui.weak("New audit");
+                }
+            },
+            |ui| {
+                if let Some(job) = &self.job
+                    && let Some(error) = &job.error
+                {
+                    ui.colored_label(palette.danger, error);
+                }
+            },
+        );
+        ui.add_space(4.0);
+
+        egui::ScrollArea::vertical()
+            .id_salt(ui.scope_id().with("auditor-body"))
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
                 ui.label(
                     egui::RichText::new("New audit")
                         .font(egui::FontId::new(13.0, crate::theme::semibold_family()))
@@ -182,7 +174,7 @@ impl AuditorState {
                 );
                 ui.horizontal_wrapped(|ui| {
                     ui.label("Scope");
-                    egui::ComboBox::from_id_salt("auditor-scope-kind")
+                    egui::ComboBox::from_id_salt(ui.scope_id().with("auditor-scope-kind"))
                         .selected_text(match self.scope_kind {
                             AuditScopeKind::Repository => "Whole repository",
                             AuditScopeKind::Commit => "Commit diff",
@@ -255,117 +247,21 @@ impl AuditorState {
                             self.status = "Starting audit…".to_owned();
                             actions.push(AuditorAction::Start { repo, scope });
                         } else {
-                            self.status = "Enter the commit/ref fields for this scope.".to_owned();
+                            self.status =
+                                "Enter the commit/ref fields for this scope.".to_owned();
                         }
                     }
                 });
-                ui.add_space(4.0);
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(
-                        egui::RichText::new("Sessions")
-                            .font(egui::FontId::new(13.0, crate::theme::semibold_family()))
-                            .color(palette.text),
-                    );
-                    if ui.button("Refresh").clicked() {
-                        actions.push(AuditorAction::Refresh { repo });
-                    }
-                    if let Some(job) = self.job.clone() {
-                        match job.state {
-                            AuditJobState::Running => {
-                                if ui.button("Pause").clicked() {
-                                    actions.push(AuditorAction::Pause {
-                                        repo,
-                                        job_id: job.id.clone(),
-                                    });
-                                }
-                            }
-                            AuditJobState::Paused | AuditJobState::Error
-                                if ui.button("Resume").clicked() =>
-                            {
-                                actions.push(AuditorAction::Resume {
-                                    repo,
-                                    job_id: job.id.clone(),
-                                });
-                            }
-                            _ => {}
-                        }
-                        if matches!(
-                            job.state,
-                            AuditJobState::Running | AuditJobState::Paused
-                        ) && ui.button("Cancel").clicked()
-                        {
-                            actions.push(AuditorAction::Cancel {
-                                repo,
-                                job_id: job.id.clone(),
-                            });
-                        }
-                    }
-                });
-                if !self.sessions.is_empty() {
-                    egui::ScrollArea::horizontal()
-                        .id_salt("auditor-sessions")
-                        .max_height(86.0)
-                        .show(ui, |ui| {
-                            ui.horizontal_wrapped(|ui| {
-                                for session in self.sessions.clone() {
-                                    ui.group(|ui| {
-                                        ui.horizontal(|ui| {
-                                            ui.label(format!(
-                                                "{} · {:?}",
-                                                session.scope.summary(),
-                                                session.state
-                                            ));
-                                            if ui.small_button("Open").clicked() {
-                                                actions.push(AuditorAction::Load {
-                                                    repo,
-                                                    job_id: session.id.clone(),
-                                                });
-                                            }
-                                            if ui.small_button("Delete").clicked() {
-                                                actions.push(AuditorAction::Delete {
-                                                    repo,
-                                                    job_id: session.id.clone(),
-                                                });
-                                            }
-                                        });
-                                        ui.weak(format!(
-                                            "{} finding(s) · {} · {}",
-                                            session.finding_count,
-                                            crate::agent::reviewer::format_timestamp(session.updated_at),
-                                            session.id
-                                        ));
-                                    });
-                                }
-                            });
-                        });
-                }
                 ui.separator();
 
                 let Some(job) = self.job.clone() else {
-                    ui.weak("No audit selected. Start an audit above or open a saved audit session.");
+                    ui.weak("No audit selected. Configure a scope and start an audit.");
                     return;
                 };
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(
-                        egui::RichText::new(format!(
-                            "{} · {:?} · batch {}/{}",
-                            job.scope.summary(),
-                            job.state,
-                            job.batch_index,
-                            job.batch_total.max(1)
-                        ))
-                        .font(egui::FontId::new(13.0, crate::theme::semibold_family())),
-                    );
-                    ui.label(format!("{} finding(s)", job.findings.len()));
-                    if let Some(error) = &job.error {
-                        ui.colored_label(palette.danger, error);
-                    }
-                });
-                ui.horizontal_wrapped(|ui| {
                     ui.label("Export to");
                     ui.add(
-                        egui::TextEdit::singleline(&mut self.export_path)
-                            .desired_width(220.0),
+                        egui::TextEdit::singleline(&mut self.export_path).desired_width(220.0),
                     );
                     let base = self.export_path.trim().to_owned();
                     if ui.button("JSON").clicked() {
@@ -409,86 +305,144 @@ impl AuditorState {
                     }
                 });
                 ui.separator();
+
                 let mut findings = job.findings.clone();
                 findings.sort_by_key(|finding| std::cmp::Reverse(finding.severity));
                 if findings.is_empty() {
                     ui.weak("No findings reported yet.");
                 }
-                egui::ScrollArea::vertical()
-                    .id_salt("auditor-findings")
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        for finding in findings {
-                            let color = severity_color(finding.severity, palette);
-                            egui::Frame::new()
-                                .fill(palette.panel)
-                                .stroke(egui::Stroke::new(1.0, palette.border))
-                                .corner_radius(egui::CornerRadius::same(8))
-                                .inner_margin(egui::Margin::symmetric(10, 8))
-                                .show(ui, |ui| {
-                                    ui.horizontal_wrapped(|ui| {
-                                        ui.colored_label(
-                                            color,
-                                            egui::RichText::new(finding.severity.label()).strong(),
-                                        );
-                                        ui.label(
-                                            egui::RichText::new(&finding.title).strong(),
-                                        );
-                                        ui.weak(format!(
-                                            "{} · {}",
-                                            finding.category,
-                                            finding
-                                                .cwe
-                                                .as_deref()
-                                                .unwrap_or("")
-                                        ));
-                                    });
-                                    let location = match (finding.line_start, finding.line_end) {
-                                        (Some(start), Some(end)) if end != start => {
-                                            format!("{}:{start}-{end}", finding.file_path)
-                                        }
-                                        (Some(start), _) => {
-                                            format!("{}:{start}", finding.file_path)
-                                        }
-                                        _ => finding.file_path.clone(),
-                                    };
-                                    ui.weak(format!(
-                                        "{location} · confidence {:?}{}",
-                                        finding.confidence,
-                                        if finding.in_diff { " · changed line" } else { "" }
-                                    ));
-                                    ui.add_space(3.0);
-                                    ui.label(format!("Evidence: {}", finding.evidence));
-                                    ui.label(format!("Impact: {}", finding.impact));
-                                    ui.label(format!("Remediation: {}", finding.remediation));
-                                    if ui.small_button("Copy fix task").clicked() {
-                                        let task = format!(
-                                            "Fix this security finding.\n\nTitle: {}\nSeverity: {}\nFile: {}\nEvidence: {}\nImpact: {}\nRemediation: {}",
-                                            finding.title,
-                                            finding.severity.label(),
-                                            location,
-                                            finding.evidence,
-                                            finding.impact,
-                                            finding.remediation
-                                        );
-                                        ui.ctx().copy_text(task);
-                                        self.status = "copied fix task to clipboard".to_owned();
-                                    }
-                                });
-                            ui.add_space(4.0);
-                        }
-                    });
-                if self.has_running_auditor()
-                    && self.last_poll.elapsed() >= POLL_INTERVAL
-                {
-                    self.last_poll = Instant::now();
-                    actions.push(AuditorAction::Status {
-                        repo,
-                        job_id: job.id,
-                    });
+                for finding in findings {
+                    let color = severity_color(finding.severity, palette);
+                    egui::Frame::new()
+                        .fill(palette.panel)
+                        .stroke(egui::Stroke::new(1.0, palette.border))
+                        .corner_radius(egui::CornerRadius::same(8))
+                        .inner_margin(egui::Margin::symmetric(10, 8))
+                        .show(ui, |ui| {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.colored_label(
+                                    color,
+                                    egui::RichText::new(finding.severity.label()).strong(),
+                                );
+                                ui.label(egui::RichText::new(&finding.title).strong());
+                                ui.weak(format!(
+                                    "{} · {}",
+                                    finding.category,
+                                    finding.cwe.as_deref().unwrap_or("")
+                                ));
+                            });
+                            let location = match (finding.line_start, finding.line_end) {
+                                (Some(start), Some(end)) if end != start => {
+                                    format!("{}:{start}-{end}", finding.file_path)
+                                }
+                                (Some(start), _) => {
+                                    format!("{}:{start}", finding.file_path)
+                                }
+                                _ => finding.file_path.clone(),
+                            };
+                            ui.weak(format!(
+                                "{location} · confidence {:?}{}",
+                                finding.confidence,
+                                if finding.in_diff { " · changed line" } else { "" }
+                            ));
+                            ui.add_space(3.0);
+                            ui.label(format!("Evidence: {}", finding.evidence));
+                            ui.label(format!("Impact: {}", finding.impact));
+                            ui.label(format!("Remediation: {}", finding.remediation));
+                            if ui.small_button("Copy fix task").clicked() {
+                                let task = format!(
+                                    "Fix this security finding.\n\nTitle: {}\nSeverity: {}\nFile: {}\nEvidence: {}\nImpact: {}\nRemediation: {}",
+                                    finding.title,
+                                    finding.severity.label(),
+                                    location,
+                                    finding.evidence,
+                                    finding.impact,
+                                    finding.remediation
+                                );
+                                ui.ctx().copy_text(task);
+                                self.status = "copied fix task to clipboard".to_owned();
+                            }
+                        });
+                    ui.add_space(4.0);
                 }
             });
-        self.open = open;
+
+        if let Some(job) = self.job.as_ref()
+            && job.state == AuditJobState::Running
+        {
+            ui.ctx().request_repaint_after(POLL_INTERVAL);
+            if self.last_poll.elapsed() >= POLL_INTERVAL {
+                self.last_poll = Instant::now();
+                actions.push(AuditorAction::Status {
+                    repo,
+                    job_id: job.id.clone(),
+                });
+            }
+        }
+        actions
+    }
+
+    pub(super) fn show_footer_actions(
+        &self,
+        ui: &mut egui::Ui,
+        repo: RepoId,
+    ) -> Vec<AuditorAction> {
+        use crate::widgets::controls;
+
+        let mut actions = Vec::new();
+        let Some(job) = &self.job else {
+            return actions;
+        };
+        if matches!(job.state, AuditJobState::Running | AuditJobState::Paused)
+            && controls::secondary_icon_button(
+                ui,
+                crate::icons::Icon::Close,
+                "Cancel",
+                "Cancel audit",
+                true,
+            )
+            .clicked()
+        {
+            actions.push(AuditorAction::Cancel {
+                repo,
+                job_id: job.id.clone(),
+            });
+        }
+        match job.state {
+            AuditJobState::Running => {
+                if controls::secondary_icon_button(
+                    ui,
+                    crate::icons::Icon::Pause,
+                    "Pause",
+                    "Pause audit",
+                    true,
+                )
+                .clicked()
+                {
+                    actions.push(AuditorAction::Pause {
+                        repo,
+                        job_id: job.id.clone(),
+                    });
+                }
+            }
+            AuditJobState::Paused | AuditJobState::Error => {
+                if controls::secondary_icon_button(
+                    ui,
+                    crate::icons::Icon::Play,
+                    "Resume",
+                    "Resume audit",
+                    true,
+                )
+                .clicked()
+                {
+                    actions.push(AuditorAction::Resume {
+                        repo,
+                        job_id: job.id.clone(),
+                    });
+                }
+            }
+            AuditJobState::Done | AuditJobState::Cancelled => {}
+        }
         actions
     }
 }

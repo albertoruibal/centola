@@ -68,7 +68,7 @@ fn app_with_workspace(workspace: Workspace) -> (CentolaApp, mpsc::Receiver<Comma
         dialogs: Dialogs::default(),
         coder: AgentWindowState::coder(),
         reviewer: AgentWindowState::reviewer(),
-        auditor: AuditorState::default(),
+        auditor: AgentWindowState::auditor(),
         toasts: Toasts::default(),
         theme: Theme::default(),
         ai_available: true,

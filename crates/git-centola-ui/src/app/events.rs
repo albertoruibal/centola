@@ -4,6 +4,7 @@ impl CentolaApp {
     pub(in crate::app) fn window(&self, kind: AgentWindowKind) -> &AgentWindowState {
         match kind {
             AgentWindowKind::Coder => &self.coder,
+            AgentWindowKind::Auditor => &self.auditor,
             AgentWindowKind::Reviewer => &self.reviewer,
         }
     }
@@ -11,6 +12,7 @@ impl CentolaApp {
     pub(in crate::app) fn window_mut(&mut self, kind: AgentWindowKind) -> &mut AgentWindowState {
         match kind {
             AgentWindowKind::Coder => &mut self.coder,
+            AgentWindowKind::Auditor => &mut self.auditor,
             AgentWindowKind::Reviewer => &mut self.reviewer,
         }
     }
@@ -311,16 +313,32 @@ impl CentolaApp {
                     agent.starting = false;
                 }
             }
-            PendingTarget::AuditorStart => {
-                self.auditor.starting = false;
-                self.auditor.status = message.to_owned();
+            PendingTarget::AuditorStart { key } => {
+                if let Some(index) = self.auditor.index_of_key(key) {
+                    if let Some(auditor) = self.auditor.sessions[index].auditor.as_mut() {
+                        auditor.starting = false;
+                        auditor.status = message.to_owned();
+                    }
+                    let status = self.auditor.sessions[index]
+                        .auditor
+                        .as_ref()
+                        .map(|auditor| auditor.status.clone())
+                        .unwrap_or_default();
+                    self.auditor.sessions[index].status = status;
+                }
             }
-            PendingTarget::AuditorList { .. } => {
-                self.auditor.loaded = true;
-                self.auditor.status = message.to_owned();
-            }
-            PendingTarget::AuditorJob => {
-                self.auditor.status = message.to_owned();
+            PendingTarget::AuditorJob { key } => {
+                if let Some(index) = self.auditor.index_of_key(key) {
+                    if let Some(auditor) = self.auditor.sessions[index].auditor.as_mut() {
+                        auditor.status = message.to_owned();
+                    }
+                    let status = self.auditor.sessions[index]
+                        .auditor
+                        .as_ref()
+                        .map(|auditor| auditor.status.clone())
+                        .unwrap_or_default();
+                    self.auditor.sessions[index].status = status;
+                }
             }
             PendingTarget::SavedSessions { kind, .. } => {
                 self.window_mut(kind).saved_status = message.to_owned();
@@ -375,53 +393,103 @@ impl CentolaApp {
 
         match result {
             R::AuditStarted { job } | R::AuditStatus { job } | R::AuditResumed { job } => {
-                self.auditor.apply_job(job.clone());
+                let key = match target.as_ref() {
+                    Some(PendingTarget::AuditorStart { key })
+                    | Some(PendingTarget::AuditorJob { key }) => Some(*key),
+                    _ => None,
+                };
+                if let Some(index) = key.and_then(|key| self.auditor.index_of_key(key)) {
+                    if let Some(auditor) = self.auditor.sessions[index].auditor.as_mut() {
+                        auditor.apply_job(job.clone());
+                    }
+                    let status = self.auditor.sessions[index]
+                        .auditor
+                        .as_ref()
+                        .map(|auditor| auditor.status.clone())
+                        .unwrap_or_default();
+                    self.auditor.sessions[index].status = status;
+                }
                 return;
             }
             R::AuditLog { .. } => return,
             R::AuditLogExported { path, bytes } | R::AuditReportExported { path, bytes } => {
-                self.auditor.status = format!("exported {} bytes to {}", bytes, path.display());
+                let status = format!("exported {} bytes to {}", bytes, path.display());
+                if let Some(PendingTarget::AuditorJob { key }) = target.as_ref()
+                    && let Some(index) = self.auditor.index_of_key(*key)
+                {
+                    if let Some(auditor) = self.auditor.sessions[index].auditor.as_mut() {
+                        auditor.status = status;
+                    }
+                    let status = self.auditor.sessions[index]
+                        .auditor
+                        .as_ref()
+                        .map(|auditor| auditor.status.clone())
+                        .unwrap_or_default();
+                    self.auditor.sessions[index].status = status;
+                }
                 self.state.notice = Some(format!("exported audit report to {}", path.display()));
                 return;
             }
             R::AuditPaused { paused } => {
                 if !*paused {
-                    self.auditor.status = "could not pause audit".to_owned();
+                    let message = "could not pause audit".to_owned();
+                    if let Some(PendingTarget::AuditorJob { key }) = target.as_ref()
+                        && let Some(index) = self.auditor.index_of_key(*key)
+                    {
+                        if let Some(auditor) = self.auditor.sessions[index].auditor.as_mut() {
+                            auditor.status = message;
+                        }
+                        let status = self.auditor.sessions[index]
+                            .auditor
+                            .as_ref()
+                            .map(|auditor| auditor.status.clone())
+                            .unwrap_or_default();
+                        self.auditor.sessions[index].status = status;
+                    }
                 }
                 return;
             }
             R::AuditCancelled { cancelled } => {
                 if !*cancelled {
-                    self.auditor.status = "could not cancel audit".to_owned();
+                    let message = "could not cancel audit".to_owned();
+                    if let Some(PendingTarget::AuditorJob { key }) = target.as_ref()
+                        && let Some(index) = self.auditor.index_of_key(*key)
+                    {
+                        if let Some(auditor) = self.auditor.sessions[index].auditor.as_mut() {
+                            auditor.status = message;
+                        }
+                        let status = self.auditor.sessions[index]
+                            .auditor
+                            .as_ref()
+                            .map(|auditor| auditor.status.clone())
+                            .unwrap_or_default();
+                        self.auditor.sessions[index].status = status;
+                    }
                 }
                 return;
             }
-            R::AuditSessions { sessions } => {
-                if let Some(PendingTarget::AuditorList { repo }) = target.as_ref()
-                    && self
-                        .auditor
-                        .sessions_repo
-                        .is_none_or(|selected| selected == *repo)
-                {
-                    self.auditor.sessions_repo = Some(*repo);
-                    self.auditor.sessions = sessions.clone();
-                    self.auditor.status = format!("{} audit session(s)", sessions.len());
-                    self.auditor.loaded = true;
-                }
-                return;
-            }
+            R::AuditSessions { .. } => return,
             R::AuditSessionLoaded { view } => {
-                self.auditor.apply_view(view.clone());
-                self.auditor.open = true;
+                if let Some(PendingTarget::AuditorJob { key } | PendingTarget::AuditorStart { key }) =
+                    target.as_ref()
+                    && let Some(index) = self.auditor.index_of_key(*key)
+                {
+                    if let Some(auditor) = self.auditor.sessions[index].auditor.as_mut() {
+                        auditor.apply_view(view.clone());
+                    }
+                    let status = self.auditor.sessions[index]
+                        .auditor
+                        .as_ref()
+                        .map(|auditor| auditor.status.clone())
+                        .unwrap_or_default();
+                    self.auditor.sessions[index].status = status;
+                    self.auditor.open = true;
+                    self.auditor.set_active_index(index);
+                }
                 self.persist_workspace();
                 return;
             }
-            R::AuditSessionDeleted { .. } => {
-                if let Some(PendingTarget::AuditorList { repo }) = target.as_ref() {
-                    self.auditor.sessions_repo = Some(*repo);
-                }
-                return;
-            }
+            R::AuditSessionDeleted { .. } => return,
             _ => {}
         }
 
@@ -696,14 +764,25 @@ impl CentolaApp {
                 Some(PendingTarget::CoderWindow { key }),
             );
         }
-        if let Some(job) = self.auditor.job.as_ref()
-            && job.state == git_centola_types::AuditJobState::Running
-            && let Some(repo) = self.auditor.sessions_repo.or_else(|| self.repo_id())
-        {
-            self.send(Command::AuditStatus {
-                repo,
-                job_id: job.id.clone(),
-            });
+        let audit_polls: Vec<(RepoId, AgentKey, String)> = self
+            .auditor
+            .sessions
+            .iter()
+            .filter_map(|session| {
+                let job_id = session.auditor.as_ref()?.job_id()?.to_owned();
+                let running = session
+                    .auditor
+                    .as_ref()
+                    .and_then(|auditor| auditor.job.as_ref())
+                    .is_some_and(|job| job.state == git_centola_types::AuditJobState::Running);
+                running.then_some((session.repo, session.id, job_id))
+            })
+            .collect();
+        for (repo, key, job_id) in audit_polls {
+            self.send_with(
+                Command::AuditStatus { repo, job_id },
+                Some(PendingTarget::AuditorJob { key }),
+            );
         }
     }
 }

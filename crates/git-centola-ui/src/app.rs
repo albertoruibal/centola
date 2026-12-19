@@ -20,7 +20,7 @@ use crate::agent::{
     MergeRequestAction, PersistedAgentSession, ReviewStartTarget, ReviewerAction, ReviewerPanelTab,
     TABLE_SPACING, table_cell, table_row,
 };
-use crate::agent::{AuditorAction, AuditorState, CoderAction};
+use crate::agent::{AuditorAction, CoderAction};
 use crate::dates;
 use crate::dialogs::{ConfirmIntent, DialogAction, Dialogs, NameMode, PromptIntent};
 use crate::host;
@@ -99,7 +99,7 @@ pub struct CentolaApp {
     dialogs: Dialogs,
     coder: AgentWindowState,
     reviewer: AgentWindowState,
-    auditor: AuditorState,
+    auditor: AgentWindowState,
     toasts: Toasts,
     theme: Theme,
     ai_available: bool,
@@ -207,12 +207,7 @@ impl eframe::App for CentolaApp {
             .iter()
             .filter_map(|tab| tab.repo.clone())
             .collect();
-        if self.ai_available {
-            let audit_repo = self.repo_id();
-            let audit_actions = self.auditor.show(&ctx, audit_repo);
-            self.handle_auditor_actions(audit_actions);
-        }
-        for window in [&mut self.coder, &mut self.reviewer] {
+        for window in [&mut self.coder, &mut self.reviewer, &mut self.auditor] {
             window.open_repos = open_repos.clone();
             if let Some(repo) = &self.state.repo
                 && !window.open_repos.iter().any(|open| open.id == repo.id)
@@ -225,6 +220,8 @@ impl eframe::App for CentolaApp {
             self.handle_reviewer_response(&ctx, reviewer_response);
             let coder_response = self.coder.show(&ctx, &mut self.diff_viewer, agent_repo);
             self.handle_coder_response(&ctx, coder_response);
+            let auditor_response = self.auditor.show(&ctx, &mut self.diff_viewer, agent_repo);
+            self.handle_auditor_response(auditor_response);
         }
 
         let actions = self.dialogs.show_all(ui.ctx(), self.ai_available);
