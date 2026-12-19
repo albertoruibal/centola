@@ -41,8 +41,8 @@ async fn run_review_loop(
 
     for index in start..total {
         if handle.generation() != generation
-            || handle.cancelled.load(Ordering::SeqCst)
-            || handle.paused.load(Ordering::SeqCst)
+            || handle.control.is_cancelled()
+            || handle.control.is_paused()
         {
             return Ok(());
         }
@@ -58,8 +58,8 @@ async fn run_review_loop(
         }
         let outcome = run_batch(&handle, &provider, &api_key, &cancel, indices, sandbox).await?;
         if handle.generation() != generation
-            || handle.cancelled.load(Ordering::SeqCst)
-            || handle.paused.load(Ordering::SeqCst)
+            || handle.control.is_cancelled()
+            || handle.control.is_paused()
         {
             return Ok(());
         }
@@ -85,8 +85,8 @@ async fn run_review_loop(
     }
 
     if handle.generation() != generation
-        || handle.cancelled.load(Ordering::SeqCst)
-        || handle.paused.load(Ordering::SeqCst)
+        || handle.control.is_cancelled()
+        || handle.control.is_paused()
     {
         return Ok(());
     }
@@ -247,14 +247,6 @@ pub(super) fn batch_file_indices(
         vec![(0..files.len()).collect()]
     } else {
         batches
-    }
-}
-
-pub(super) fn output_reserve_for(window: usize, provider: &StoredProvider) -> usize {
-    if provider.max_tokens > 0 {
-        provider.max_tokens as usize
-    } else {
-        ((window as f64) * OUTPUT_RESERVE_FRACTION).floor() as usize
     }
 }
 

@@ -115,7 +115,7 @@ pub(super) async fn run_batch(
     let mut typo_read_failures = 0usize;
 
     loop {
-        if handle.cancelled.load(Ordering::SeqCst) || handle.paused.load(Ordering::SeqCst) {
+        if handle.control.is_cancelled() || handle.control.is_paused() {
             return Ok((batch_comments, false));
         }
         if batch_limits_hit(step, record_llm_ms(handle)) {
@@ -155,7 +155,7 @@ pub(super) async fn run_batch(
         let mut stream_retries = 0usize;
         let mut streaming = true;
         loop {
-            if handle.cancelled.load(Ordering::SeqCst) || handle.paused.load(Ordering::SeqCst) {
+            if handle.control.is_cancelled() || handle.control.is_paused() {
                 return Ok((batch_comments, false));
             }
             let (budget, job_batch_index, job_batch_total) = handle.budget_context();
@@ -373,7 +373,7 @@ pub(super) async fn run_batch(
         }
         let mut finished = false;
         for call in &result.tool_calls {
-            if handle.cancelled.load(Ordering::SeqCst) || handle.paused.load(Ordering::SeqCst) {
+            if handle.control.is_cancelled() || handle.control.is_paused() {
                 return Ok((batch_comments, false));
             }
             let started = now_ms();

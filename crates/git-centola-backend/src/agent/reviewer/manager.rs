@@ -179,7 +179,7 @@ impl ReviewManager {
         if !handle.running() {
             return false;
         }
-        handle.bump_generation();
+        handle.control.bump_generation();
         {
             let mut record = handle.record.lock_or_recover();
             record.job.state = ReviewJobState::Paused;
@@ -196,7 +196,7 @@ impl ReviewManager {
         if !handle.running() {
             return false;
         }
-        handle.bump_generation();
+        handle.control.bump_generation();
         {
             let mut record = handle.record.lock_or_recover();
             record.job.state = ReviewJobState::Cancelled;
@@ -283,10 +283,8 @@ impl ReviewManager {
                 return Err(error);
             }
         };
-        handle.bump_generation();
-        handle.paused.store(false, Ordering::SeqCst);
-        handle.cancelled.store(false, Ordering::SeqCst);
-        handle.replace_token();
+        handle.control.bump_generation();
+        handle.control.reset_for_resume();
         {
             let mut record = handle.record.lock_or_recover();
             record.job.state = ReviewJobState::Running;
@@ -388,10 +386,8 @@ impl ReviewManager {
             record.worktree = Some(worktree);
             record.sandbox = Some(sandbox_config);
         }
-        handle.bump_generation();
-        handle.paused.store(false, Ordering::SeqCst);
-        handle.cancelled.store(false, Ordering::SeqCst);
-        handle.replace_token();
+        handle.control.bump_generation();
+        handle.control.reset_for_resume();
         handle.persist();
         spawn_run(
             handle.clone(),
@@ -547,7 +543,7 @@ impl ReviewManager {
 
     pub fn shutdown(&self) {
         for handle in self.jobs.lock_or_recover().values() {
-            handle.token().cancel();
+            handle.control.token().cancel();
         }
     }
 

@@ -25,9 +25,7 @@ pub struct AgentHandle {
     pub(super) sessions_dir: PathBuf,
     pub(super) workspace: AgentWorkspace,
     pub(super) record: Mutex<AgentRecord>,
-    pub(super) paused: AtomicBool,
-    pub(super) cancelled: AtomicBool,
-    pub(super) cancel: Mutex<CancellationToken>,
+    pub(super) control: crate::agent::engine::RunControl,
     pub(super) answer: Mutex<Option<oneshot::Sender<AgentAnswer>>>,
 }
 
@@ -55,9 +53,7 @@ impl AgentHandle {
                 journaled: Vec::new(),
                 journal_lines: 0,
             }),
-            paused: AtomicBool::new(false),
-            cancelled: AtomicBool::new(false),
-            cancel: Mutex::new(CancellationToken::new()),
+            control: crate::agent::engine::RunControl::new(),
             answer: Mutex::new(None),
         }
     }
@@ -180,30 +176,27 @@ impl AgentHandle {
     }
 
     pub fn pause(&self) {
-        self.paused.store(true, Ordering::SeqCst);
+        self.control.pause();
     }
 
     pub fn is_paused(&self) -> bool {
-        self.paused.load(Ordering::SeqCst)
+        self.control.is_paused()
     }
 
     pub fn cancel(&self) {
-        self.cancelled.store(true, Ordering::SeqCst);
-        self.cancel.lock_or_recover().cancel();
+        self.control.cancel();
     }
 
     pub fn is_cancelled(&self) -> bool {
-        self.cancelled.load(Ordering::SeqCst)
+        self.control.is_cancelled()
     }
 
     pub fn cancel_token(&self) -> CancellationToken {
-        self.cancel.lock_or_recover().clone()
+        self.control.token()
     }
 
     pub fn reset_for_resume(&self) {
-        self.paused.store(false, Ordering::SeqCst);
-        self.cancelled.store(false, Ordering::SeqCst);
-        *self.cancel.lock_or_recover() = CancellationToken::new();
+        self.control.reset_for_resume();
         self.answer.lock_or_recover().take();
     }
 

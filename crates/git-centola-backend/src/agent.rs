@@ -1,4 +1,5 @@
 pub mod coder;
+pub mod engine;
 pub(crate) mod git_config;
 pub mod harness;
 pub(crate) mod model_log;

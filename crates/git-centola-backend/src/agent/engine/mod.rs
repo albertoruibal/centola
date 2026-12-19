@@ -1,0 +1,11 @@
+//! Shared execution primitives used by the Reviewer, Coder, and Auditor
+//! harnesses. Harness-specific prompts, state machines, and reporting tools
+//! stay in their own modules.
+
+pub mod budget;
+pub mod control;
+pub mod guards;
+pub mod sandbox;
+
+pub use control::RunControl;
+pub use sandbox::RunSandboxConfig;

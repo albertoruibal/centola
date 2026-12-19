@@ -183,8 +183,8 @@ pub(super) fn finish_with_error(handle: &JobHandle, error: BackendError, generat
     if handle.generation() != generation {
         return;
     }
-    let paused = handle.paused.load(Ordering::SeqCst);
-    let cancelled = handle.cancelled.load(Ordering::SeqCst);
+    let paused = handle.control.is_paused();
+    let cancelled = handle.control.is_cancelled();
     {
         let mut record = handle.record.lock_or_recover();
         if paused {

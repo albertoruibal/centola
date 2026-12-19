@@ -5,11 +5,8 @@ pub(super) type SummaryCache = Arc<Mutex<HashMap<String, (PathBuf, ReviewSession
 
 pub(super) struct JobHandle {
     pub(super) record: Mutex<StoredReviewSession>,
-    pub(super) paused: AtomicBool,
-    pub(super) cancelled: AtomicBool,
-    pub(super) cancel: Mutex<CancellationToken>,
+    pub(super) control: crate::agent::engine::RunControl,
     pub(super) comment_seq: AtomicU64,
-    pub(super) generation: AtomicU64,
     pub(super) sessions_dir: PathBuf,
     pub(super) journaled: Mutex<Vec<ReviewPromptStep>>,
     pub(super) journal_lines: AtomicU64,
@@ -33,11 +30,8 @@ impl JobHandle {
         };
         Self {
             record: Mutex::new(session),
-            paused: AtomicBool::new(false),
-            cancelled: AtomicBool::new(false),
-            cancel: Mutex::new(CancellationToken::new()),
+            control: crate::agent::engine::RunControl::new(),
             comment_seq: AtomicU64::new(comment_seq),
-            generation: AtomicU64::new(0),
             sessions_dir,
             journaled: Mutex::new(journaled),
             journal_lines: AtomicU64::new(journal_lines),
@@ -137,30 +131,15 @@ impl JobHandle {
     }
 
     pub(super) fn token(&self) -> CancellationToken {
-        self.cancel.lock_or_recover().clone()
-    }
-
-    pub(super) fn replace_token(&self) -> CancellationToken {
-        let token = CancellationToken::new();
-        *self.cancel.lock_or_recover() = token.clone();
-        token
+        self.control.token()
     }
 
     pub(super) fn generation(&self) -> u64 {
-        self.generation.load(Ordering::SeqCst)
-    }
-
-    pub(super) fn bump_generation(&self) -> u64 {
-        self.generation.fetch_add(1, Ordering::SeqCst) + 1
+        self.control.generation()
     }
 
     pub(super) fn stop(&self, cancelled: bool) {
-        if cancelled {
-            self.cancelled.store(true, Ordering::SeqCst);
-        } else {
-            self.paused.store(true, Ordering::SeqCst);
-        }
-        self.token().cancel();
+        self.control.stop(cancelled);
     }
 
     pub(super) fn running(&self) -> bool {

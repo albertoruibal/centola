@@ -1,20 +1,19 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
 
 use git_centola_types::{
-    AgentSettings, ReviewChanges, ReviewComment, ReviewCommentStage, ReviewCommentStatus,
-    ReviewFile, ReviewJob, ReviewJobState, ReviewOutputKind, ReviewOutputSegment, ReviewPromptStep,
-    ReviewRule, ReviewSession, ReviewSessionView, ReviewTraceStep,
+    ReviewChanges, ReviewComment, ReviewCommentStage, ReviewCommentStatus, ReviewFile, ReviewJob,
+    ReviewJobState, ReviewOutputKind, ReviewOutputSegment, ReviewPromptStep, ReviewRule,
+    ReviewSession, ReviewSessionView, ReviewTraceStep,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
 use crate::agent::reviewer::comments::comment_from_tool;
-use crate::agent::sandbox::{Sandbox, SandboxRuntime};
+use crate::agent::sandbox::Sandbox;
 use crate::agent::sessions::{now_ms, read, write};
 use crate::agent::tools::{
     ChatMessage, MAX_TOKEN_DRIFT, estimate_tokens, matches_any_glob, message_tokens,
@@ -39,45 +38,7 @@ pub struct BatchCheckpoint {
 }
 
 /// Frozen runtime settings for the reviewer's worktree and sandbox.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ReviewSandboxConfig {
-    pub enabled: bool,
-    pub dockerfile: String,
-    pub runtime: SandboxRuntime,
-    pub network_allowed: bool,
-    pub exec_timeout_ms: u64,
-    pub worktree_root: Option<PathBuf>,
-}
-
-impl ReviewSandboxConfig {
-    pub fn from_settings(settings: &AgentSettings, runtime: SandboxRuntime) -> Self {
-        Self {
-            enabled: true,
-            dockerfile: settings.dockerfile.clone(),
-            runtime,
-            network_allowed: settings.docker_network,
-            exec_timeout_ms: settings.exec_timeout_ms,
-            worktree_root: settings.worktree_root.clone(),
-        }
-    }
-
-    #[cfg(test)]
-    pub fn disabled(root: Option<PathBuf>) -> Self {
-        Self {
-            enabled: false,
-            dockerfile: String::new(),
-            runtime: SandboxRuntime::Docker,
-            network_allowed: false,
-            exec_timeout_ms: 120_000,
-            worktree_root: root,
-        }
-    }
-
-    pub fn worktree_root(&self) -> Option<&Path> {
-        self.worktree_root.as_deref()
-    }
-}
+pub use crate::agent::engine::RunSandboxConfig as ReviewSandboxConfig;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
