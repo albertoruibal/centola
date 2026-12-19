@@ -152,7 +152,7 @@ expression: tree
                                   "children": [
                                     {
                                       "role": "TextRun",
-                                      "value": "Branches & stas…"
+                                      "value": "Branches & stashes"
                                     }
                                   ],
                                   "role": "Label",
@@ -202,7 +202,7 @@ expression: tree
                                   "children": [
                                     {
                                       "role": "TextRun",
-                                      "value": "Conflict resolu…"
+                                      "value": "Conflict resolution"
                                     }
                                   ],
                                   "role": "Label",
@@ -282,7 +282,7 @@ expression: tree
                                   "children": [
                                     {
                                       "role": "TextRun",
-                                      "value": "AI commit messa…"
+                                      "value": "AI commit messages"
                                     }
                                   ],
                                   "role": "Label",
@@ -307,7 +307,7 @@ expression: tree
                                   "children": [
                                     {
                                       "role": "TextRun",
-                                      "value": "AI conflict fix…"
+                                      "value": "AI conflict fixes"
                                     }
                                   ],
                                   "role": "Label",
@@ -394,11 +394,11 @@ expression: tree
                                       "children": [
                                         {
                                           "role": "TextRun",
-                                          "value": "Edits code and runs "
+                                          "value": "Edits code and runs commands in a "
                                         },
                                         {
                                           "role": "TextRun",
-                                          "value": "commands in a worktree"
+                                          "value": "worktree"
                                         }
                                       ],
                                       "role": "Label",
@@ -533,11 +533,11 @@ expression: tree
                                       "children": [
                                         {
                                           "role": "TextRun",
-                                          "value": "Reviews changes and "
+                                          "value": "Reviews changes and proposes "
                                         },
                                         {
                                           "role": "TextRun",
-                                          "value": "proposes comments"
+                                          "value": "comments"
                                         }
                                       ],
                                       "role": "Label",
@@ -672,11 +672,7 @@ expression: tree
                                       "children": [
                                         {
                                           "role": "TextRun",
-                                          "value": "Audits code for security "
-                                        },
-                                        {
-                                          "role": "TextRun",
-                                          "value": "findings"
+                                          "value": "Audits code for security findings"
                                         }
                                       ],
                                       "role": "Label",

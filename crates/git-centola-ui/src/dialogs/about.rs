@@ -29,7 +29,7 @@ impl AboutDialog {
         }
         let mut close = false;
         let response = super::show_modal(ctx, egui::Id::unique("about-dialog"), |ui| {
-            ui.set_width(700.0);
+            ui.set_width(840.0);
             ui.spacing_mut().item_spacing = egui::vec2(10.0, 6.0);
             let palette = *active_palette(ui);
 
