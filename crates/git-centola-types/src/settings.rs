@@ -121,14 +121,39 @@ impl Default for AuditRule {
 /// common review and text tools, and the Auditor's static, secret, and
 /// configuration scanners (`bandit`, `checksec`, `cppcheck`, `flawfinder`,
 /// `git-secrets`, `gitleaks`, `graudit`, `lua-check`, `shellcheck`,
-/// `yamllint`). Dependency/CVE databases are not baked in; use an explicit
-/// network-enabled run or a custom image with an offline database.
+/// `yamllint`). Commented Rust, Java, and Node toolchain examples are included
+/// for customizing the image. Dependency/CVE databases are not baked in; use
+/// an explicit network-enabled run or a custom image with an offline database.
 pub const DEFAULT_DOCKERFILE: &str = r#"FROM debian:stable-slim
+
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates diffutils file git jq patch procps python3 \
-    ripgrep sed shellcheck yamllint \
-    bandit checksec cppcheck flawfinder git-secrets gitleaks graudit lua-check \
+    bash ca-certificates curl diffutils file git jq patch procps python3 \
+    ripgrep sed \
  && rm -rf /var/lib/apt/lists/*
+
+# Security audit tools (static, secret, and configuration scanners)
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    bandit checksec cppcheck flawfinder git-secrets gitleaks graudit lua-check \
+    shellcheck yamllint \
+ && rm -rf /var/lib/apt/lists/*
+
+# Rust toolchain (uncomment to install via rustup)
+# ENV RUSTUP_HOME=/usr/local/rustup \
+#     CARGO_HOME=/usr/local/cargo \
+#     PATH=/usr/local/cargo/bin:$PATH
+# RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+#       | sh -s -- -y --no-modify-path \
+#  && chmod -R a+rwX /usr/local/cargo /usr/local/rustup
+
+# Java (uncomment to install)
+# RUN apt-get update && apt-get install -y --no-install-recommends \
+#       default-jdk-headless \
+#  && rm -rf /var/lib/apt/lists/*
+
+# Node.js (uncomment to install)
+# RUN curl -fsSL https://deb.nodesource.com/setup_lts.x | bash - \
+#  && apt-get install -y --no-install-recommends nodejs \
+#  && rm -rf /var/lib/apt/lists/*
 "#;
 
 pub const AUDIT_DOCKERFILE: &str = DEFAULT_DOCKERFILE;
@@ -600,6 +625,10 @@ mod tests {
         ] {
             assert!(DEFAULT_DOCKERFILE.contains(tool), "missing {tool}");
         }
+        assert!(DEFAULT_DOCKERFILE.contains("# Security audit tools"));
+        assert!(DEFAULT_DOCKERFILE.contains("# Rust toolchain (uncomment to install via rustup)"));
+        assert!(DEFAULT_DOCKERFILE.contains("# Java (uncomment to install)"));
+        assert!(DEFAULT_DOCKERFILE.contains("# Node.js (uncomment to install)"));
     }
 
     #[test]

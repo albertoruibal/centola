@@ -127,7 +127,8 @@ human then reviews the worktree diff and merges or discards it. The default
 image is Debian slim with `git`, `ripgrep` (`rg`), `sed`, `diffutils`, `patch`,
 `jq`, `python3`, `file`, `procps`, `shellcheck`, `yamllint`, and the Auditor's
 static scanners (`bandit`, `checksec`, `cppcheck`, `flawfinder`, `git-secrets`,
-`gitleaks`, `graudit`, and `lua-check`) installed.
+`gitleaks`, `graudit`, and `lua-check`) installed. The default Containerfile
+also carries commented Rust, Java, and Node toolchain examples.
 
 ### Task modes
 
