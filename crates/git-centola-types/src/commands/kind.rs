@@ -110,6 +110,17 @@ pub enum CommandKind {
     CancelAgent,
     DiscardAgent,
     MergeAgentResult,
+    StartAudit,
+    AuditStatus,
+    AuditLog,
+    ExportAuditLog,
+    ExportAuditReport,
+    PauseAudit,
+    ResumeAudit,
+    CancelAudit,
+    ListAuditSessions,
+    LoadAuditSession,
+    DeleteAuditSession,
     ListAgentSessions,
     ListReviewSessions,
     ListSavedSessions,
@@ -233,6 +244,17 @@ impl CommandKind {
         Self::CancelAgent,
         Self::DiscardAgent,
         Self::MergeAgentResult,
+        Self::StartAudit,
+        Self::AuditStatus,
+        Self::AuditLog,
+        Self::ExportAuditLog,
+        Self::ExportAuditReport,
+        Self::PauseAudit,
+        Self::ResumeAudit,
+        Self::CancelAudit,
+        Self::ListAuditSessions,
+        Self::LoadAuditSession,
+        Self::DeleteAuditSession,
         Self::ListAgentSessions,
         Self::ListReviewSessions,
         Self::ListSavedSessions,
@@ -356,6 +378,17 @@ impl CommandKind {
             Self::CancelAgent => "cancel agent",
             Self::DiscardAgent => "discard agent",
             Self::MergeAgentResult => "merge agent result",
+            Self::StartAudit => "start audit",
+            Self::AuditStatus => "audit status",
+            Self::AuditLog => "audit log",
+            Self::ExportAuditLog => "export audit log",
+            Self::ExportAuditReport => "export audit report",
+            Self::PauseAudit => "pause audit",
+            Self::ResumeAudit => "resume audit",
+            Self::CancelAudit => "cancel audit",
+            Self::ListAuditSessions => "list audit sessions",
+            Self::LoadAuditSession => "load audit session",
+            Self::DeleteAuditSession => "delete audit session",
             Self::ListAgentSessions => "list agent sessions",
             Self::ListReviewSessions => "list review sessions",
             Self::ListSavedSessions => "list saved sessions",
@@ -439,6 +472,14 @@ impl CommandKind {
                 | Self::DiscardAgent
                 | Self::MergeAgentResult
                 | Self::ExportReviewLog
+                | Self::StartAudit
+                | Self::ExportAuditLog
+                | Self::ExportAuditReport
+                | Self::PauseAudit
+                | Self::ResumeAudit
+                | Self::CancelAudit
+                | Self::LoadAuditSession
+                | Self::DeleteAuditSession
                 | Self::SaveReviewSessionComments
                 | Self::DeleteReviewSession
                 | Self::DeleteSavedSession

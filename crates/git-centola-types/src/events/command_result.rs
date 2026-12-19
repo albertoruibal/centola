@@ -308,6 +308,41 @@ pub enum CommandResult {
     ReviewFileContents {
         contents: crate::models::FileContents,
     },
+    AuditStarted {
+        job: crate::agent::auditor::AuditJob,
+    },
+    AuditStatus {
+        job: crate::agent::auditor::AuditJob,
+    },
+    AuditLog {
+        prompt: crate::agent::auditor::AuditPromptStep,
+    },
+    AuditLogExported {
+        path: PathBuf,
+        bytes: u64,
+    },
+    AuditReportExported {
+        path: PathBuf,
+        bytes: u64,
+    },
+    AuditPaused {
+        paused: bool,
+    },
+    AuditResumed {
+        job: crate::agent::auditor::AuditJob,
+    },
+    AuditCancelled {
+        cancelled: bool,
+    },
+    AuditSessions {
+        sessions: Vec<crate::agent::auditor::AuditSession>,
+    },
+    AuditSessionLoaded {
+        view: crate::agent::auditor::AuditSessionView,
+    },
+    AuditSessionDeleted {
+        deleted: bool,
+    },
     AgentStarted {
         job: AgentJob,
     },
@@ -462,6 +497,17 @@ impl CommandResult {
             Self::ReviewSessionDeleted { .. } => ResultKind::ReviewSessionDeleted,
             Self::ReviewPosted { .. } => ResultKind::ReviewPosted,
             Self::ReviewFileContents { .. } => ResultKind::ReviewFileContents,
+            Self::AuditStarted { .. } => ResultKind::AuditStarted,
+            Self::AuditStatus { .. } => ResultKind::AuditStatus,
+            Self::AuditLog { .. } => ResultKind::AuditLog,
+            Self::AuditLogExported { .. } => ResultKind::AuditLogExported,
+            Self::AuditReportExported { .. } => ResultKind::AuditReportExported,
+            Self::AuditPaused { .. } => ResultKind::AuditPaused,
+            Self::AuditResumed { .. } => ResultKind::AuditResumed,
+            Self::AuditCancelled { .. } => ResultKind::AuditCancelled,
+            Self::AuditSessions { .. } => ResultKind::AuditSessions,
+            Self::AuditSessionLoaded { .. } => ResultKind::AuditSessionLoaded,
+            Self::AuditSessionDeleted { .. } => ResultKind::AuditSessionDeleted,
             Self::AgentStarted { .. } => ResultKind::AgentStarted,
             Self::AgentStatus { .. } => ResultKind::AgentStatus,
             Self::AgentLog { .. } => ResultKind::AgentLog,

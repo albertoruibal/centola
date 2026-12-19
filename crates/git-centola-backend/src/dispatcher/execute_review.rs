@@ -1,9 +1,9 @@
 use super::*;
 
-use git_centola_types::SandboxBackend;
+use git_centola_types::{AuditRule, AuditScope, SandboxBackend};
 
 use crate::StoredProvider;
-use crate::agent::reviewer::ReviewSandboxConfig;
+use crate::agent::engine::RunSandboxConfig as ReviewSandboxConfig;
 use crate::agent::sandbox::{SandboxRuntime, resolve_runtime};
 
 impl Backend {
@@ -100,7 +100,8 @@ impl Backend {
                     let _ = crate::forge_client::ensure_refs(&info.path, &changes, cancel).await;
                 }
                 let sandbox =
-                    review_sandbox_config(&self.settings.agent, self.review_sandbox_enabled).await;
+                    review_sandbox_config(&self.settings.reviewer, self.review_sandbox_enabled)
+                        .await;
                 let job = self
                     .reviews
                     .start(
@@ -130,7 +131,8 @@ impl Backend {
                 .await?;
                 let rule = resolve_review_rule(rule, &self.settings.review);
                 let sandbox =
-                    review_sandbox_config(&self.settings.agent, self.review_sandbox_enabled).await;
+                    review_sandbox_config(&self.settings.reviewer, self.review_sandbox_enabled)
+                        .await;
                 let job = self
                     .reviews
                     .start(
@@ -161,7 +163,8 @@ impl Backend {
                 .await?;
                 let rule = resolve_review_rule(rule, &self.settings.review);
                 let sandbox =
-                    review_sandbox_config(&self.settings.agent, self.review_sandbox_enabled).await;
+                    review_sandbox_config(&self.settings.reviewer, self.review_sandbox_enabled)
+                        .await;
                 let job = self
                     .reviews
                     .start(
@@ -296,7 +299,8 @@ impl Backend {
                 self.reviews
                     .set_comment_prefix(&job_id, &self.settings.review.comment_prefix);
                 let sandbox =
-                    review_sandbox_config(&self.settings.agent, self.review_sandbox_enabled).await;
+                    review_sandbox_config(&self.settings.reviewer, self.review_sandbox_enabled)
+                        .await;
                 let job = self
                     .reviews
                     .resume(&info.path, &job_id, &provider, &api_key, sandbox)
@@ -314,7 +318,8 @@ impl Backend {
                 self.reviews
                     .set_comment_prefix(&job_id, &self.settings.review.comment_prefix);
                 let sandbox =
-                    review_sandbox_config(&self.settings.agent, self.review_sandbox_enabled).await;
+                    review_sandbox_config(&self.settings.reviewer, self.review_sandbox_enabled)
+                        .await;
                 let job = self
                     .reviews
                     .resume_at_step(
@@ -456,6 +461,135 @@ impl Backend {
                 self.agents.discard(&job_id).await?;
                 Ok(CommandResult::AgentMerged { merged: true })
             }
+            Command::StartAudit {
+                repo,
+                scope,
+                provider_id,
+                rule,
+            } => {
+                let info = self.registry.get(repo)?.clone();
+                let (provider, api_key) = self.resolve_ai_provider(provider_id.as_deref())?;
+                let target = self
+                    .resolve_audit_target(&info.path, &scope, cancel)
+                    .await?;
+                let rule = resolve_audit_rule(rule, &self.settings.audit);
+                let sandbox =
+                    audit_sandbox_config(&self.settings.auditor, self.review_sandbox_enabled).await;
+                let job = self
+                    .audits
+                    .start(
+                        info.path,
+                        scope,
+                        target,
+                        &provider,
+                        &api_key,
+                        Some(rule),
+                        sandbox,
+                        cancel,
+                    )
+                    .await?;
+                Ok(CommandResult::AuditStarted { job })
+            }
+            Command::AuditStatus { repo, job_id } => {
+                let info = self.registry.get(repo)?.clone();
+                self.ensure_audit_job(&info.path, &job_id)?;
+                let job = self
+                    .audits
+                    .status(&job_id)
+                    .ok_or_else(|| BackendError::InvalidInput("Unknown audit job".to_owned()))?;
+                Ok(CommandResult::AuditStatus { job })
+            }
+            Command::AuditLog {
+                repo,
+                job_id,
+                index,
+            } => {
+                let info = self.registry.get(repo)?.clone();
+                self.ensure_audit_job(&info.path, &job_id)?;
+                let prompt = self
+                    .audits
+                    .log(&job_id, index as usize)
+                    .ok_or_else(|| BackendError::InvalidInput("Unknown audit log".to_owned()))?;
+                Ok(CommandResult::AuditLog { prompt })
+            }
+            Command::ExportAuditLog { repo, job_id, path } => {
+                let info = self.registry.get(repo)?.clone();
+                self.ensure_audit_job(&info.path, &job_id)?;
+                let session = self
+                    .audits
+                    .export(&job_id)
+                    .ok_or_else(|| BackendError::InvalidInput("Unknown audit job".to_owned()))?;
+                let json = serde_json::to_string_pretty(&session)?;
+                std::fs::write(&path, json.as_bytes())?;
+                Ok(CommandResult::AuditLogExported {
+                    path,
+                    bytes: json.len() as u64,
+                })
+            }
+            Command::ExportAuditReport {
+                repo,
+                job_id,
+                format,
+                path,
+            } => {
+                let info = self.registry.get(repo)?.clone();
+                self.ensure_audit_job(&info.path, &job_id)?;
+                let report = self.audits.export_report(&job_id, format)?;
+                std::fs::write(&path, report.as_bytes())?;
+                Ok(CommandResult::AuditReportExported {
+                    path,
+                    bytes: report.len() as u64,
+                })
+            }
+            Command::PauseAudit { repo, job_id } => {
+                let info = self.registry.get(repo)?.clone();
+                self.ensure_audit_job(&info.path, &job_id)?;
+                Ok(CommandResult::AuditPaused {
+                    paused: self.audits.pause(&job_id),
+                })
+            }
+            Command::ResumeAudit { repo, job_id } => {
+                let info = self.registry.get(repo)?.clone();
+                self.ensure_audit_job(&info.path, &job_id)?;
+                let saved = self.audits.provider_id(&job_id).flatten();
+                let (provider, api_key) = self.resolve_ai_provider(saved.as_deref())?;
+                let sandbox =
+                    audit_sandbox_config(&self.settings.auditor, self.review_sandbox_enabled).await;
+                let job = self
+                    .audits
+                    .resume(&info.path, &job_id, &provider, &api_key, sandbox)
+                    .await?;
+                Ok(CommandResult::AuditResumed { job })
+            }
+            Command::CancelAudit { repo, job_id } => {
+                let info = self.registry.get(repo)?.clone();
+                self.ensure_audit_job(&info.path, &job_id)?;
+                Ok(CommandResult::AuditCancelled {
+                    cancelled: self.audits.cancel(&job_id),
+                })
+            }
+            Command::ListAuditSessions { repo } => {
+                let info = self.registry.get(repo)?.clone();
+                Ok(CommandResult::AuditSessions {
+                    sessions: self.audits.list_sessions(&info.path),
+                })
+            }
+            Command::LoadAuditSession { repo, session_id } => {
+                let info = self.registry.get(repo)?.clone();
+                let view = self
+                    .audits
+                    .load_session(&info.path, &session_id)
+                    .ok_or_else(|| {
+                        BackendError::InvalidInput("Unknown audit session".to_owned())
+                    })?;
+                Ok(CommandResult::AuditSessionLoaded { view })
+            }
+            Command::DeleteAuditSession { repo, session_id } => {
+                let info = self.registry.get(repo)?.clone();
+                Ok(CommandResult::AuditSessionDeleted {
+                    deleted: self.audits.delete(&info.path, &session_id).await,
+                })
+            }
             Command::ListAgentSessions { repo } => {
                 let info = self.registry.get(repo)?.clone();
                 Ok(CommandResult::AgentSessions {
@@ -472,6 +606,7 @@ impl Backend {
                 let info = self.registry.get(repo)?.clone();
                 let mut sessions = self.reviews.summaries_for_repo(&info.path);
                 sessions.extend(self.agents.summaries_for_repo(&info.path));
+                sessions.extend(self.audits.summaries_for_repo(&info.path));
                 sessions.sort_by(|left, right| {
                     right
                         .updated_at
@@ -495,6 +630,9 @@ impl Backend {
                         } else {
                             crate::agent::sessions::delete(&sessions_dir, &id)
                         }
+                    }
+                    Some(git_centola_types::SessionKind::Auditor) => {
+                        self.audits.delete(&info.path, &id).await
                     }
                     None => false,
                 };
@@ -595,6 +733,103 @@ impl Backend {
             _ => unreachable!("command routed to execute_review"),
         }
     }
+    async fn resolve_audit_target(
+        &self,
+        path: &Path,
+        scope: &AuditScope,
+        cancel: &CancellationToken,
+    ) -> Result<crate::agent::auditor::AuditTarget, BackendError> {
+        use crate::agent::auditor::AuditTarget;
+        match scope {
+            AuditScope::Repository { rev } => {
+                let rev = if rev.trim().is_empty() {
+                    "HEAD"
+                } else {
+                    rev.trim()
+                };
+                let output = crate::exec::run_git_checked(
+                    path,
+                    &[
+                        "rev-parse".to_owned(),
+                        "--verify".to_owned(),
+                        format!("{rev}^{{commit}}"),
+                    ],
+                    cancel,
+                )
+                .await?;
+                let head_sha = output.stdout.trim().to_owned();
+                if head_sha.is_empty() {
+                    return Err(BackendError::InvalidInput(format!(
+                        "Cannot resolve audit revision {rev}"
+                    )));
+                }
+                Ok(AuditTarget {
+                    head_sha,
+                    changes: None,
+                })
+            }
+            AuditScope::Commit { hash } => {
+                let (forge, _) = self.forge_target(path, None, cancel).await?;
+                let changes = crate::agent::reviewer::target::review_changes_for_commit(
+                    path, hash, forge, cancel,
+                )
+                .await?;
+                let head_sha = changes.diff_refs.head_sha.trim().to_owned();
+                if head_sha.is_empty() {
+                    return Err(BackendError::InvalidInput(
+                        "The audited commit head is missing".to_owned(),
+                    ));
+                }
+                Ok(AuditTarget {
+                    head_sha,
+                    changes: Some(changes),
+                })
+            }
+            AuditScope::Compare { base, head } => {
+                let (forge, _) = self.forge_target(path, None, cancel).await?;
+                let changes = crate::agent::reviewer::target::review_changes_for_compare(
+                    path, base, head, false, forge, cancel,
+                )
+                .await?;
+                let head_sha = changes.diff_refs.head_sha.trim().to_owned();
+                if head_sha.is_empty() {
+                    return Err(BackendError::InvalidInput(
+                        "The audited comparison head is missing".to_owned(),
+                    ));
+                }
+                Ok(AuditTarget {
+                    head_sha,
+                    changes: Some(changes),
+                })
+            }
+            AuditScope::Request { iid, forge: forced } => {
+                if *iid < 1 {
+                    return Err(BackendError::InvalidInput(
+                        "Missing request number".to_owned(),
+                    ));
+                }
+                let (kind, origin) = self.forge_target(path, *forced, cancel).await?;
+                let account = crate::forge_client::ForgeAccount::from_settings(
+                    &self.settings,
+                    kind,
+                    origin.as_deref(),
+                );
+                let changes = crate::forge_client::get_changes(&account, *iid, cancel).await?;
+                let _ = crate::forge_client::ensure_refs(path, &changes, cancel).await;
+                let head_sha = changes.diff_refs.head_sha.trim().to_owned();
+                if head_sha.is_empty() {
+                    return Err(BackendError::InvalidInput(
+                        "The audited change request head is missing".to_owned(),
+                    ));
+                }
+                Ok(AuditTarget {
+                    head_sha,
+                    changes: Some(changes),
+                })
+            }
+        }
+    }
+
     fn resolve_ai_provider(
         &self,
         provider_id: Option<&str>,
@@ -642,6 +877,13 @@ impl Backend {
         }
         Ok(())
     }
+
+    fn ensure_audit_job(&self, repo_path: &Path, job_id: &str) -> Result<(), BackendError> {
+        if self.audits.repo_of(job_id).as_deref() != Some(repo_path) {
+            return Err(BackendError::InvalidInput("Unknown audit job".to_owned()));
+        }
+        Ok(())
+    }
 }
 
 async fn review_sandbox_config(
@@ -650,6 +892,20 @@ async fn review_sandbox_config(
 ) -> ReviewSandboxConfig {
     let runtime = resolve_runtime(settings.sandbox_backend).await;
     let mut config = ReviewSandboxConfig::from_settings(settings, runtime);
+    config.enabled = enabled;
+    config
+}
+
+fn resolve_audit_rule(explicit: Option<AuditRule>, settings: &AuditRule) -> AuditRule {
+    explicit.unwrap_or_else(|| settings.clone())
+}
+
+async fn audit_sandbox_config(
+    settings: &git_centola_types::AgentSettings,
+    enabled: bool,
+) -> crate::agent::engine::RunSandboxConfig {
+    let runtime = crate::agent::sandbox::resolve_runtime(settings.sandbox_backend).await;
+    let mut config = crate::agent::engine::RunSandboxConfig::from_settings(settings, runtime);
     config.enabled = enabled;
     config
 }

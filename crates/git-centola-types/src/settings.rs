@@ -82,6 +82,58 @@ impl Default for CommitRule {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AuditRule {
+    pub instructions: String,
+    pub severity_threshold: crate::agent::auditor::AuditSeverity,
+    pub ignore_globs: Vec<String>,
+    pub max_findings: u32,
+    pub batch_by_file: bool,
+}
+
+impl Default for AuditRule {
+    fn default() -> Self {
+        Self {
+            instructions: "You are a thorough security auditor. Focus on exploitable vulnerabilities, \
+                           authentication and authorization flaws, injection, insecure deserialization, \
+                           path traversal, unsafe command execution, credential exposure, weak cryptography, \
+                           dependency and supply-chain risk, and unsafe configuration. Report only \
+                           issues you can substantiate with concrete evidence. Avoid speculative or \
+                           style-only findings."
+                .to_owned(),
+            severity_threshold: crate::agent::auditor::AuditSeverity::Info,
+            ignore_globs: vec![
+                "**/dist/**".to_owned(),
+                "**/node_modules/**".to_owned(),
+                "**/*.lock".to_owned(),
+                "**/*.min.js".to_owned(),
+            ],
+            max_findings: 0,
+            batch_by_file: true,
+        }
+    }
+}
+
+/// Default Auditor image: the shared shell tooling plus common static, secret,
+/// and configuration scanners. Dependency/CVE databases are not baked in; use
+/// an explicit network-enabled run or a custom image with an offline database.
+pub const AUDIT_DOCKERFILE: &str = r#"FROM debian:stable-slim
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates diffutils file git jq patch procps python3 \
+    ripgrep sed shellcheck yamllint \
+ && rm -rf /var/lib/apt/lists/*
+"#;
+
+/// Default Reviewer image. Kept separate from the Coder and Auditor images so
+/// each harness can be configured independently.
+pub const REVIEWER_DOCKERFILE: &str = r#"FROM debian:stable-slim
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates diffutils file git jq patch procps python3 \
+    ripgrep sed shellcheck yamllint \
+ && rm -rf /var/lib/apt/lists/*
+"#;
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SandboxBackend {
@@ -332,8 +384,11 @@ pub struct PublicSettings {
     pub ui: PublicUiSettings,
     pub ai: PublicAiSettings,
     pub review: ReviewRule,
+    pub audit: AuditRule,
     pub commit: CommitRule,
     pub agent: PublicAgentSettings,
+    pub reviewer: PublicAgentSettings,
+    pub auditor: PublicAgentSettings,
     pub gitlab: PublicGitLab,
     pub github: PublicGitHub,
     pub forge: ForgePreference,
@@ -360,6 +415,21 @@ pub struct ReviewRulePatch {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
+pub struct AuditRulePatch {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub instructions: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub severity_threshold: Option<crate::agent::auditor::AuditSeverity>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ignore_globs: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_findings: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub batch_by_file: Option<bool>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct CommitRulePatch {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub instructions: Option<String>,
@@ -382,9 +452,15 @@ pub struct SettingsPatch {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub review: Option<ReviewRulePatch>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub audit: Option<AuditRulePatch>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub commit: Option<CommitRulePatch>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agent: Option<AgentSettingsPatch>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reviewer: Option<AgentSettingsPatch>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auditor: Option<AgentSettingsPatch>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gitlab: Option<GitLabPatch>,
     #[serde(skip_serializing_if = "Option::is_none")]

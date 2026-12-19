@@ -40,6 +40,10 @@ fn is_agent_session(session: &StoredSession) -> bool {
     session.kind() == Some(SessionKind::Coder)
 }
 
+fn is_audit_session(session: &StoredSession) -> bool {
+    session.kind() == Some(SessionKind::Auditor)
+}
+
 fn agent_resumable(session: &StoredSession) -> bool {
     session.content.get("state").and_then(Value::as_str) == Some("paused")
         && session
@@ -116,12 +120,15 @@ pub fn list(dir: &Path, repo_path: &Path) -> Vec<StoredSession> {
 pub fn prune(dir: &Path, repo_path: &Path) {
     let mut reviews = 0usize;
     let mut agents = 0usize;
+    let mut audits = 0usize;
     let mut others = 0usize;
     for session in list(dir, repo_path) {
         let bucket = if is_review_session(&session) {
             &mut reviews
         } else if is_agent_session(&session) {
             &mut agents
+        } else if is_audit_session(&session) {
+            &mut audits
         } else {
             &mut others
         };
@@ -132,7 +139,7 @@ pub fn prune(dir: &Path, repo_path: &Path) {
             if is_agent_session(&session) && agent_resumable(&session) {
                 continue;
             }
-            if is_review_session(&session)
+            if (is_review_session(&session) || is_audit_session(&session))
                 && let Some(worktree) = session.content.get("worktree").and_then(|value| {
                     serde_json::from_value::<crate::agent::workspace::AgentWorkspace>(value.clone())
                         .ok()

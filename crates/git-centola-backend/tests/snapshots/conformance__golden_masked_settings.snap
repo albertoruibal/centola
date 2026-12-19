@@ -39,12 +39,40 @@ expression: settings
       "max_comments": 0,
       "batch_by_file": true
     },
+    "audit": {
+      "instructions": "You are a thorough security auditor. Focus on exploitable vulnerabilities, authentication and authorization flaws, injection, insecure deserialization, path traversal, unsafe command execution, credential exposure, weak cryptography, dependency and supply-chain risk, and unsafe configuration. Report only issues you can substantiate with concrete evidence. Avoid speculative or style-only findings.",
+      "severity_threshold": "info",
+      "ignore_globs": [
+        "**/dist/**",
+        "**/node_modules/**",
+        "**/*.lock",
+        "**/*.min.js"
+      ],
+      "max_findings": 0,
+      "batch_by_file": true
+    },
     "commit": {
       "instructions": "Write a clear, conventional commit message for the staged changes. Use the imperative mood in the subject line, keep it under 72 characters, and add a short body only when the change needs explaining. Describe what changed and why.",
       "include_history": true,
       "max_diff_chars": 12000
     },
     "agent": {
+      "dockerfile": "FROM debian:stable-slim\nRUN apt-get update && apt-get install -y --no-install-recommends \\\n    ca-certificates diffutils file git jq patch procps python3 \\\n    ripgrep sed shellcheck yamllint \\\n && rm -rf /var/lib/apt/lists/*\n",
+      "sandbox_backend": "auto",
+      "docker_network": false,
+      "exec_timeout_ms": 120000,
+      "question_timeout_ms": 0,
+      "worktree_root": null
+    },
+    "reviewer": {
+      "dockerfile": "FROM debian:stable-slim\nRUN apt-get update && apt-get install -y --no-install-recommends \\\n    ca-certificates diffutils file git jq patch procps python3 \\\n    ripgrep sed shellcheck yamllint \\\n && rm -rf /var/lib/apt/lists/*\n",
+      "sandbox_backend": "auto",
+      "docker_network": false,
+      "exec_timeout_ms": 120000,
+      "question_timeout_ms": 0,
+      "worktree_root": null
+    },
+    "auditor": {
       "dockerfile": "FROM debian:stable-slim\nRUN apt-get update && apt-get install -y --no-install-recommends \\\n    ca-certificates diffutils file git jq patch procps python3 \\\n    ripgrep sed shellcheck yamllint \\\n && rm -rf /var/lib/apt/lists/*\n",
       "sandbox_backend": "auto",
       "docker_network": false,

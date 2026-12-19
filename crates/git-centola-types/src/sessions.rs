@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::agent::AgentJob;
+use crate::agent::auditor::AuditJob;
 use crate::agent::reviewer::ReviewSession;
 
 /// Which harness produced a persisted session. Reviewer and coder sessions
@@ -16,6 +17,8 @@ pub enum SessionKind {
     Reviewer,
     #[serde(rename = "agent", alias = "coder")]
     Coder,
+    #[serde(rename = "audit", alias = "auditor")]
+    Auditor,
 }
 
 impl SessionKind {
@@ -23,6 +26,7 @@ impl SessionKind {
         match self {
             Self::Reviewer => "review",
             Self::Coder => "agent",
+            Self::Auditor => "audit",
         }
     }
 
@@ -30,6 +34,7 @@ impl SessionKind {
         match value {
             "review" | "reviewer" => Some(Self::Reviewer),
             "agent" | "coder" => Some(Self::Coder),
+            "audit" | "auditor" => Some(Self::Auditor),
             _ => None,
         }
     }
@@ -103,6 +108,8 @@ pub struct SessionSummary {
         skip_serializing_if = "Option::is_none"
     )]
     pub coder: Option<AgentJob>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auditor: Option<AuditJob>,
 }
 
 impl StoredSession {

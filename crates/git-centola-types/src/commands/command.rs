@@ -483,6 +483,55 @@ pub enum Command {
         repo: RepoId,
         job_id: String,
     },
+    StartAudit {
+        repo: RepoId,
+        scope: AuditScope,
+        provider_id: Option<String>,
+        rule: Option<AuditRule>,
+    },
+    AuditStatus {
+        repo: RepoId,
+        job_id: String,
+    },
+    AuditLog {
+        repo: RepoId,
+        job_id: String,
+        index: u32,
+    },
+    ExportAuditLog {
+        repo: RepoId,
+        job_id: String,
+        path: PathBuf,
+    },
+    ExportAuditReport {
+        repo: RepoId,
+        job_id: String,
+        format: AuditReportFormat,
+        path: PathBuf,
+    },
+    PauseAudit {
+        repo: RepoId,
+        job_id: String,
+    },
+    ResumeAudit {
+        repo: RepoId,
+        job_id: String,
+    },
+    CancelAudit {
+        repo: RepoId,
+        job_id: String,
+    },
+    ListAuditSessions {
+        repo: RepoId,
+    },
+    LoadAuditSession {
+        repo: RepoId,
+        session_id: String,
+    },
+    DeleteAuditSession {
+        repo: RepoId,
+        session_id: String,
+    },
     ListAgentSessions {
         repo: RepoId,
     },
@@ -640,6 +689,17 @@ impl Command {
             Self::CancelAgent { .. } => CommandKind::CancelAgent,
             Self::DiscardAgent { .. } => CommandKind::DiscardAgent,
             Self::MergeAgentResult { .. } => CommandKind::MergeAgentResult,
+            Self::StartAudit { .. } => CommandKind::StartAudit,
+            Self::AuditStatus { .. } => CommandKind::AuditStatus,
+            Self::AuditLog { .. } => CommandKind::AuditLog,
+            Self::ExportAuditLog { .. } => CommandKind::ExportAuditLog,
+            Self::ExportAuditReport { .. } => CommandKind::ExportAuditReport,
+            Self::PauseAudit { .. } => CommandKind::PauseAudit,
+            Self::ResumeAudit { .. } => CommandKind::ResumeAudit,
+            Self::CancelAudit { .. } => CommandKind::CancelAudit,
+            Self::ListAuditSessions { .. } => CommandKind::ListAuditSessions,
+            Self::LoadAuditSession { .. } => CommandKind::LoadAuditSession,
+            Self::DeleteAuditSession { .. } => CommandKind::DeleteAuditSession,
             Self::ListAgentSessions { .. } => CommandKind::ListAgentSessions,
             Self::ListReviewSessions { .. } => CommandKind::ListReviewSessions,
             Self::ListSavedSessions { .. } => CommandKind::ListSavedSessions,

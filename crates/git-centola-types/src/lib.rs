@@ -6,6 +6,10 @@ pub mod sessions;
 pub mod settings;
 pub mod time;
 
+pub use agent::auditor::{
+    AuditConfidence, AuditFinding, AuditJob, AuditJobState, AuditPromptStep, AuditReportFormat,
+    AuditScope, AuditSession, AuditSessionView, AuditSeverity,
+};
 pub use agent::reviewer::{
     CompareMode, DiffRefs, ReviewChanges, ReviewComment, ReviewCommentStage, ReviewCommentStatus,
     ReviewCommitInfo, ReviewCompareInfo, ReviewFile, ReviewJob, ReviewJobState, ReviewOutputKind,
@@ -27,11 +31,12 @@ pub use models::{
 };
 pub use sessions::{SessionKind, SessionState, SessionSummary, StoredSession};
 pub use settings::{
-    AgentSettings, AgentSettingsPatch, AiModelInfo, AiSettingsPatch, CommitRule, CommitRulePatch,
-    DEFAULT_DOCKERFILE, DiffView, ForgeInfo, ForgeKind, ForgePreference, GitHubPatch, GitLabPatch,
-    ProviderPatch, PublicAgentSettings, PublicAiSettings, PublicGitHub, PublicGitLab,
-    PublicProvider, PublicSettings, PublicUiSettings, ReviewRule, ReviewRulePatch, ReviewSeverity,
-    SandboxBackend, SettingsPatch, Theme, UiSettingsPatch,
+    AUDIT_DOCKERFILE, AgentSettings, AgentSettingsPatch, AiModelInfo, AiSettingsPatch, AuditRule,
+    AuditRulePatch, CommitRule, CommitRulePatch, DEFAULT_DOCKERFILE, DiffView, ForgeInfo,
+    ForgeKind, ForgePreference, GitHubPatch, GitLabPatch, ProviderPatch, PublicAgentSettings,
+    PublicAiSettings, PublicGitHub, PublicGitLab, PublicProvider, PublicSettings, PublicUiSettings,
+    REVIEWER_DOCKERFILE, ReviewRule, ReviewRulePatch, ReviewSeverity, SandboxBackend,
+    SettingsPatch, Theme, UiSettingsPatch,
 };
 
 pub(crate) fn is_false(value: &bool) -> bool {

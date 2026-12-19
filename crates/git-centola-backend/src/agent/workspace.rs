@@ -11,6 +11,8 @@ const CODER_BRANCH_PREFIX: &str = "centola/coder-";
 const CODER_WORKTREE_PREFIX: &str = "centola-coder-";
 const REVIEW_BRANCH_PREFIX: &str = "centola/review-";
 const REVIEW_WORKTREE_PREFIX: &str = "centola-review-";
+const AUDIT_BRANCH_PREFIX: &str = "centola/audit-";
+const AUDIT_WORKTREE_PREFIX: &str = "centola-audit-";
 const DEFAULT_COMMIT_MESSAGE: &str = "centola agent: snapshot";
 const FALLBACK_AUTHOR_NAME: &str = "Centola Agent";
 const FALLBACK_AUTHOR_EMAIL: &str = "agent@local";
@@ -20,6 +22,7 @@ const FALLBACK_AUTHOR_EMAIL: &str = "agent@local";
 pub enum WorkspaceKind {
     Coder,
     Reviewer,
+    Auditor,
 }
 
 impl WorkspaceKind {
@@ -27,6 +30,7 @@ impl WorkspaceKind {
         match self {
             WorkspaceKind::Coder => CODER_BRANCH_PREFIX,
             WorkspaceKind::Reviewer => REVIEW_BRANCH_PREFIX,
+            WorkspaceKind::Auditor => AUDIT_BRANCH_PREFIX,
         }
     }
 
@@ -34,6 +38,7 @@ impl WorkspaceKind {
         match self {
             WorkspaceKind::Coder => CODER_WORKTREE_PREFIX,
             WorkspaceKind::Reviewer => REVIEW_WORKTREE_PREFIX,
+            WorkspaceKind::Auditor => AUDIT_WORKTREE_PREFIX,
         }
     }
 }

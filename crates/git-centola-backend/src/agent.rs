@@ -1,3 +1,4 @@
+pub mod auditor;
 pub mod coder;
 pub mod engine;
 pub(crate) mod git_config;

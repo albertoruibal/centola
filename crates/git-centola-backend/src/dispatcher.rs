@@ -35,6 +35,7 @@ pub struct Backend {
     activity: ActivityTracker,
     reviews: crate::agent::reviewer::ReviewManager,
     agents: crate::agent::coder::AgentManager,
+    audits: crate::agent::auditor::AuditManager,
     next_agent_id: u64,
     review_sandbox_enabled: bool,
 }
@@ -47,13 +48,16 @@ impl Backend {
         let sessions_dir = paths.sessions_dir();
         let agents = crate::agent::coder::AgentManager::new(sessions_dir.clone());
         let _ = agents.restore();
+        let audits = crate::agent::auditor::AuditManager::new(sessions_dir.clone());
+        let _ = audits.restore();
         Ok(Self {
             paths,
             settings,
             registry: RepositoryRegistry::default(),
             activity: ActivityTracker::default(),
-            reviews: crate::agent::reviewer::ReviewManager::new(sessions_dir),
+            reviews: crate::agent::reviewer::ReviewManager::new(sessions_dir.clone()),
             agents,
+            audits,
             next_agent_id: 0,
             review_sandbox_enabled: true,
         })
@@ -183,7 +187,18 @@ impl Backend {
             | Command::SaveSession { .. }
             | Command::TestAi { .. }
             | Command::UpdateSettings { .. } => self.execute_settings(command, cancel).await,
-            Command::AgentDiff { .. }
+            Command::StartAudit { .. }
+            | Command::AuditStatus { .. }
+            | Command::AuditLog { .. }
+            | Command::ExportAuditLog { .. }
+            | Command::ExportAuditReport { .. }
+            | Command::PauseAudit { .. }
+            | Command::ResumeAudit { .. }
+            | Command::CancelAudit { .. }
+            | Command::ListAuditSessions { .. }
+            | Command::LoadAuditSession { .. }
+            | Command::DeleteAuditSession { .. }
+            | Command::AgentDiff { .. }
             | Command::AgentHistory { .. }
             | Command::AgentLog { .. }
             | Command::AgentStatus { .. }
@@ -228,6 +243,7 @@ impl Backend {
             )),
             Command::Shutdown => {
                 self.reviews.shutdown();
+                self.audits.shutdown();
                 Ok(CommandResult::Shutdown)
             }
             _ => Err(BackendError::InvalidInput(

@@ -7,23 +7,74 @@ use serde::{Deserialize, Serialize};
 pub use git_centola_types::Theme;
 
 use git_centola_types::{
-    AgentSettings, CommitRule, DiffView, ForgePreference, PublicAiSettings, PublicGitHub,
-    PublicGitLab, PublicProvider, PublicSettings, PublicUiSettings, ReviewRule, SettingsPatch,
+    AUDIT_DOCKERFILE, AgentSettings, AuditRule, CommitRule, DiffView, ForgePreference,
+    PublicAiSettings, PublicGitHub, PublicGitLab, PublicProvider, PublicSettings, PublicUiSettings,
+    REVIEWER_DOCKERFILE, ReviewRule, SettingsPatch,
 };
 
 use crate::paths::AppPaths;
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub ui: UiSettings,
     pub ai: AiSettings,
     pub review: ReviewRule,
+    pub audit: AuditRule,
     pub commit: CommitRule,
     pub agent: AgentSettings,
+    pub reviewer: AgentSettings,
+    pub auditor: AgentSettings,
     pub gitlab: GitLabSettings,
     pub github: GitHubSettings,
     pub forge: ForgePreference,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        let reviewer = AgentSettings {
+            dockerfile: REVIEWER_DOCKERFILE.to_owned(),
+            ..AgentSettings::default()
+        };
+        let auditor = AgentSettings {
+            dockerfile: AUDIT_DOCKERFILE.to_owned(),
+            ..AgentSettings::default()
+        };
+        Self {
+            ui: UiSettings::default(),
+            ai: AiSettings::default(),
+            review: ReviewRule::default(),
+            audit: AuditRule::default(),
+            commit: CommitRule::default(),
+            agent: AgentSettings::default(),
+            reviewer,
+            auditor,
+            gitlab: GitLabSettings::default(),
+            github: GitHubSettings::default(),
+            forge: ForgePreference::default(),
+        }
+    }
+}
+
+fn apply_agent_patch(target: &mut AgentSettings, patch: git_centola_types::AgentSettingsPatch) {
+    if let Some(dockerfile) = patch.dockerfile {
+        target.dockerfile = dockerfile;
+    }
+    if let Some(sandbox_backend) = patch.sandbox_backend {
+        target.sandbox_backend = sandbox_backend;
+    }
+    if let Some(docker_network) = patch.docker_network {
+        target.docker_network = docker_network;
+    }
+    if let Some(exec_timeout_ms) = patch.exec_timeout_ms {
+        target.exec_timeout_ms = exec_timeout_ms;
+    }
+    if let Some(question_timeout_ms) = patch.question_timeout_ms {
+        target.question_timeout_ms = question_timeout_ms;
+    }
+    if let Some(worktree_root) = patch.worktree_root {
+        target.worktree_root = worktree_root;
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -350,25 +401,31 @@ impl Settings {
                 self.review.suggest_changes = suggest_changes;
             }
         }
+        if let Some(audit) = patch.audit {
+            if let Some(instructions) = audit.instructions {
+                self.audit.instructions = instructions;
+            }
+            if let Some(severity_threshold) = audit.severity_threshold {
+                self.audit.severity_threshold = severity_threshold;
+            }
+            if let Some(ignore_globs) = audit.ignore_globs {
+                self.audit.ignore_globs = ignore_globs;
+            }
+            if let Some(max_findings) = audit.max_findings {
+                self.audit.max_findings = max_findings;
+            }
+            if let Some(batch_by_file) = audit.batch_by_file {
+                self.audit.batch_by_file = batch_by_file;
+            }
+        }
         if let Some(agent) = patch.agent {
-            if let Some(dockerfile) = agent.dockerfile {
-                self.agent.dockerfile = dockerfile;
-            }
-            if let Some(sandbox_backend) = agent.sandbox_backend {
-                self.agent.sandbox_backend = sandbox_backend;
-            }
-            if let Some(docker_network) = agent.docker_network {
-                self.agent.docker_network = docker_network;
-            }
-            if let Some(exec_timeout_ms) = agent.exec_timeout_ms {
-                self.agent.exec_timeout_ms = exec_timeout_ms;
-            }
-            if let Some(question_timeout_ms) = agent.question_timeout_ms {
-                self.agent.question_timeout_ms = question_timeout_ms;
-            }
-            if let Some(worktree_root) = agent.worktree_root {
-                self.agent.worktree_root = worktree_root;
-            }
+            apply_agent_patch(&mut self.agent, agent);
+        }
+        if let Some(reviewer) = patch.reviewer {
+            apply_agent_patch(&mut self.reviewer, reviewer);
+        }
+        if let Some(auditor) = patch.auditor {
+            apply_agent_patch(&mut self.auditor, auditor);
         }
         if let Some(commit) = patch.commit {
             if let Some(instructions) = commit.instructions {
@@ -450,8 +507,11 @@ impl Settings {
                 active_provider_id: self.ai.active_provider_id.clone(),
             },
             review: self.review.clone(),
+            audit: self.audit.clone(),
             commit: self.commit.clone(),
             agent: self.agent.clone(),
+            reviewer: self.reviewer.clone(),
+            auditor: self.auditor.clone(),
             gitlab: PublicGitLab {
                 base_url: self.gitlab.base_url.clone(),
                 has_token: !self.gitlab.token.is_empty() || gitlab_token.is_some(),
@@ -854,6 +914,32 @@ mod tests {
 
         assert_eq!(settings.ai.providers[0].id, "p1");
         assert_eq!(settings.ai.active_provider_id.as_deref(), Some("p1"));
+    }
+
+    #[test]
+    fn coder_reviewer_and_auditor_have_independent_dockerfiles() {
+        let mut settings = Settings::default();
+        assert!(settings.agent.dockerfile.contains("shellcheck"));
+        assert!(settings.reviewer.dockerfile.contains("shellcheck"));
+        assert!(settings.auditor.dockerfile.contains("shellcheck"));
+        settings.apply_patch(SettingsPatch {
+            agent: Some(git_centola_types::AgentSettingsPatch {
+                dockerfile: Some("FROM coder-image".to_owned()),
+                ..git_centola_types::AgentSettingsPatch::default()
+            }),
+            reviewer: Some(git_centola_types::AgentSettingsPatch {
+                dockerfile: Some("FROM reviewer-image".to_owned()),
+                ..git_centola_types::AgentSettingsPatch::default()
+            }),
+            auditor: Some(git_centola_types::AgentSettingsPatch {
+                dockerfile: Some("FROM auditor-image".to_owned()),
+                ..git_centola_types::AgentSettingsPatch::default()
+            }),
+            ..SettingsPatch::default()
+        });
+        assert_eq!(settings.agent.dockerfile, "FROM coder-image");
+        assert_eq!(settings.reviewer.dockerfile, "FROM reviewer-image");
+        assert_eq!(settings.auditor.dockerfile, "FROM auditor-image");
     }
 
     #[test]

@@ -419,6 +419,7 @@ impl AgentManager {
                     updated_at,
                     review: None,
                     coder: Some(job),
+                    auditor: None,
                 }
             })
             .collect()

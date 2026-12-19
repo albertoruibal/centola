@@ -120,6 +120,17 @@ command cannot land without an entry here.
 | `resume review at step` | ResumeReviewAtStep |
 | `cancel review` | CancelReview |
 | `list review sessions` | ListReviewSessions |
+| `start audit` | StartAudit |
+| `audit status` | AuditStatus |
+| `audit log` | AuditLog |
+| `export audit log` | ExportAuditLog |
+| `export audit report` | ExportAuditReport |
+| `pause audit` | PauseAudit |
+| `resume audit` | ResumeAudit |
+| `cancel audit` | CancelAudit |
+| `list audit sessions` | ListAuditSessions |
+| `load audit session` | LoadAuditSession |
+| `delete audit session` | DeleteAuditSession |
 | `list saved sessions` | ListSavedSessions |
 | `delete saved session` | DeleteSavedSession |
 | `load review session` | LoadReviewSession |

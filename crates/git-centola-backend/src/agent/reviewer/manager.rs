@@ -459,6 +459,7 @@ impl ReviewManager {
                 updated_at: session.updated_at,
                 review: Some(session),
                 coder: None,
+                auditor: None,
             })
             .collect()
     }
