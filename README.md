@@ -63,7 +63,7 @@ Centola uses XDG-style paths on every platform.
 - Logs: `$XDG_STATE_HOME/centola/log/` (default `~/.local/state/...`).
 - UI layout: `$XDG_STATE_HOME/centola/ui-state.json`.
 - Agent sandbox (coder, reviewer, and auditor bash): all agents share one
-  Containerfile, runtime, network setting, and worktree root under Settings → Sandbox. The
+  Containerfile, runtime, network setting, shell timeout, and worktree root under Settings → Sandbox. The
   runtime is selected automatically among Docker, Apple container (macOS 26+
   on Apple silicon, after `container system start`), and WSL containers
   (Windows 11 with WSL 2.9.3+); it can be pinned in Settings → Sandbox. Docker

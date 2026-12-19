@@ -6,7 +6,6 @@ impl SettingsDialog {
             ui,
             "AI review rules decide how the AI reviews changes and how its comments are reported.",
         );
-        self.show_reviewer_sandbox(ui);
         ui.add_space(4.0);
         ui.label("Reviewer instructions");
         ui.add(
@@ -52,13 +51,5 @@ impl SettingsDialog {
             "Propose code suggestions (GitLab suggestions / GitHub suggested changes)",
             &mut self.reviewer_suggest_changes,
         );
-    }
-
-    pub(in crate::dialogs::settings) fn show_reviewer_sandbox(&mut self, ui: &mut egui::Ui) {
-        ui.add_space(8.0);
-        ui.separator();
-        field_row(ui, "Shell timeout (seconds)", |ui| {
-            ui.add(egui::DragValue::new(&mut self.reviewer_exec_timeout_ms).range(1..=3600));
-        });
     }
 }

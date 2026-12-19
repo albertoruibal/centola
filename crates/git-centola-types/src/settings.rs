@@ -387,6 +387,7 @@ pub struct PublicSettings {
     pub sandbox_backend: SandboxBackend,
     pub docker_network: bool,
     pub dockerfile: String,
+    pub exec_timeout_ms: u64,
     pub worktree_root: Option<PathBuf>,
     pub ignore_globs: Vec<String>,
     pub ai: PublicAiSettings,
@@ -453,6 +454,8 @@ pub struct SettingsPatch {
     pub docker_network: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dockerfile: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub exec_timeout_ms: Option<u64>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",

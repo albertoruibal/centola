@@ -16,6 +16,7 @@ impl SettingsDialog {
         self.sandbox_backend = settings.sandbox_backend;
         self.docker_network = settings.docker_network;
         self.dockerfile = settings.dockerfile;
+        self.exec_timeout_ms = settings.exec_timeout_ms;
         self.worktree_root = settings
             .worktree_root
             .as_ref()
@@ -37,19 +38,16 @@ impl SettingsDialog {
         self.reviewer_max_comments = review.max_comments;
         self.reviewer_batch_by_file = review.batch_by_file;
         self.reviewer_suggest_changes = review.suggest_changes;
-        self.reviewer_exec_timeout_ms = settings.reviewer.exec_timeout_ms;
         let commit: CommitRule = settings.commit;
         self.commit_instructions = commit.instructions;
         self.include_history = commit.include_history;
         self.max_diff_chars = commit.max_diff_chars;
-        self.coder_exec_timeout_ms = settings.agent.exec_timeout_ms;
         self.coder_question_timeout_ms = settings.agent.question_timeout_ms;
         let audit: AuditRule = settings.audit;
         self.auditor_instructions = audit.instructions;
         self.auditor_severity = audit.severity_threshold;
         self.auditor_max_findings = audit.max_findings;
         self.auditor_batch_by_file = audit.batch_by_file;
-        self.auditor_exec_timeout_ms = settings.auditor.exec_timeout_ms;
         self.gitlab_base_url = settings.gitlab.base_url;
         self.gitlab_has_token = settings.gitlab.has_token;
         self.gitlab_token.clear();
@@ -139,6 +137,7 @@ impl SettingsDialog {
             sandbox_backend: Some(self.sandbox_backend),
             docker_network: Some(self.docker_network),
             dockerfile: Some(self.dockerfile.clone()),
+            exec_timeout_ms: Some(self.exec_timeout_ms),
             worktree_root: Some(
                 (!self.worktree_root.trim().is_empty())
                     .then(|| PathBuf::from(self.worktree_root.trim())),
@@ -165,7 +164,7 @@ impl SettingsDialog {
                 suggest_changes: Some(self.reviewer_suggest_changes),
             }),
             reviewer: Some(AgentSettingsPatch {
-                exec_timeout_ms: Some(self.reviewer_exec_timeout_ms),
+                exec_timeout_ms: None,
                 question_timeout_ms: None,
                 worktree_root: None,
             }),
@@ -181,12 +180,12 @@ impl SettingsDialog {
                 max_diff_chars: Some(self.max_diff_chars),
             }),
             agent: Some(AgentSettingsPatch {
-                exec_timeout_ms: Some(self.coder_exec_timeout_ms),
+                exec_timeout_ms: None,
                 question_timeout_ms: Some(self.coder_question_timeout_ms),
                 worktree_root: None,
             }),
             auditor: Some(AgentSettingsPatch {
-                exec_timeout_ms: Some(self.auditor_exec_timeout_ms),
+                exec_timeout_ms: None,
                 question_timeout_ms: None,
                 worktree_root: None,
             }),
@@ -219,8 +218,8 @@ impl SettingsDialog {
                     (SettingsTab::General, "General"),
                     (SettingsTab::Theme, "Theme"),
                     (SettingsTab::Forge, "Git hosting"),
-                    (SettingsTab::Sandbox, "AI sandbox"),
                     (SettingsTab::Ai, "AI providers"),
+                    (SettingsTab::Sandbox, "AI sandbox"),
                     (SettingsTab::Commit, "AI commit"),
                     (SettingsTab::Coder, "AI coder"),
                     (SettingsTab::Reviewer, "AI reviewer"),

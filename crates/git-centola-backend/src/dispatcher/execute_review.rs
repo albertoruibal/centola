@@ -105,6 +105,7 @@ impl Backend {
                     &self.settings.dockerfile,
                     self.settings.sandbox_backend,
                     self.settings.docker_network,
+                    self.settings.exec_timeout_ms,
                     self.settings.worktree_root.as_deref(),
                     self.review_sandbox_enabled,
                 )
@@ -143,6 +144,7 @@ impl Backend {
                     &self.settings.dockerfile,
                     self.settings.sandbox_backend,
                     self.settings.docker_network,
+                    self.settings.exec_timeout_ms,
                     self.settings.worktree_root.as_deref(),
                     self.review_sandbox_enabled,
                 )
@@ -182,6 +184,7 @@ impl Backend {
                     &self.settings.dockerfile,
                     self.settings.sandbox_backend,
                     self.settings.docker_network,
+                    self.settings.exec_timeout_ms,
                     self.settings.worktree_root.as_deref(),
                     self.review_sandbox_enabled,
                 )
@@ -232,7 +235,7 @@ impl Backend {
                     network_allowed: network_allowed.unwrap_or(self.settings.docker_network),
                     use_docker: true,
                     runtime,
-                    exec_timeout_ms: self.settings.agent.exec_timeout_ms,
+                    exec_timeout_ms: self.settings.exec_timeout_ms,
                     tool_result_chars: provider.tool_result_chars as usize,
                     test_command,
                     question_timeout_ms: self.settings.agent.question_timeout_ms,
@@ -328,6 +331,7 @@ impl Backend {
                     &self.settings.dockerfile,
                     self.settings.sandbox_backend,
                     self.settings.docker_network,
+                    self.settings.exec_timeout_ms,
                     self.settings.worktree_root.as_deref(),
                     self.review_sandbox_enabled,
                 )
@@ -353,6 +357,7 @@ impl Backend {
                     &self.settings.dockerfile,
                     self.settings.sandbox_backend,
                     self.settings.docker_network,
+                    self.settings.exec_timeout_ms,
                     self.settings.worktree_root.as_deref(),
                     self.review_sandbox_enabled,
                 )
@@ -516,6 +521,7 @@ impl Backend {
                     &self.settings.dockerfile,
                     self.settings.sandbox_backend,
                     self.settings.docker_network,
+                    self.settings.exec_timeout_ms,
                     self.settings.worktree_root.as_deref(),
                     self.review_sandbox_enabled,
                 )
@@ -603,6 +609,7 @@ impl Backend {
                     &self.settings.dockerfile,
                     self.settings.sandbox_backend,
                     self.settings.docker_network,
+                    self.settings.exec_timeout_ms,
                     self.settings.worktree_root.as_deref(),
                     self.review_sandbox_enabled,
                 )
@@ -943,12 +950,14 @@ async fn review_sandbox_config(
     dockerfile: &str,
     sandbox_backend: SandboxBackend,
     docker_network: bool,
+    exec_timeout_ms: u64,
     worktree_root: Option<&std::path::Path>,
     enabled: bool,
 ) -> ReviewSandboxConfig {
     let runtime = resolve_runtime(sandbox_backend).await;
     let mut config =
         ReviewSandboxConfig::from_settings(settings, dockerfile, runtime, docker_network);
+    config.exec_timeout_ms = exec_timeout_ms;
     if let Some(root) = worktree_root {
         config.worktree_root = Some(root.to_path_buf());
     }
@@ -971,6 +980,7 @@ async fn audit_sandbox_config(
     dockerfile: &str,
     sandbox_backend: SandboxBackend,
     docker_network: bool,
+    exec_timeout_ms: u64,
     worktree_root: Option<&std::path::Path>,
     enabled: bool,
 ) -> crate::agent::engine::RunSandboxConfig {
@@ -981,6 +991,7 @@ async fn audit_sandbox_config(
         runtime,
         docker_network,
     );
+    config.exec_timeout_ms = exec_timeout_ms;
     if let Some(root) = worktree_root {
         config.worktree_root = Some(root.to_path_buf());
     }

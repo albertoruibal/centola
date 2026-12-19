@@ -44,6 +44,15 @@ impl SettingsDialog {
              a task needs to fetch dependencies; the model can then reach the network.",
         );
         ui.add_space(10.0);
+        field_row(ui, "Shell timeout (seconds)", |ui| {
+            ui.add(egui::DragValue::new(&mut self.exec_timeout_ms).range(1..=3600));
+        });
+        hint(
+            ui,
+            "Maximum time each sandbox shell command may run, shared by the coder, reviewer, and \
+             auditor.",
+        );
+        ui.add_space(10.0);
         field_row(ui, "Worktree root", |ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut self.worktree_root)

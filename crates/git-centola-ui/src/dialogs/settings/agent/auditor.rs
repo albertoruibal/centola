@@ -38,8 +38,5 @@ impl SettingsDialog {
             "Batch files to fit small context windows",
             &mut self.auditor_batch_by_file,
         );
-        field_row(ui, "Shell timeout (seconds)", |ui| {
-            ui.add(egui::DragValue::new(&mut self.auditor_exec_timeout_ms).range(1..=3600));
-        });
     }
 }

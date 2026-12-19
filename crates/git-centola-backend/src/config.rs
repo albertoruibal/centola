@@ -21,6 +21,7 @@ pub struct Settings {
     pub sandbox_backend: SandboxBackend,
     pub docker_network: bool,
     pub dockerfile: String,
+    pub exec_timeout_ms: u64,
     pub worktree_root: Option<PathBuf>,
     pub ignore_globs: Vec<String>,
     pub ai: AiSettings,
@@ -42,6 +43,7 @@ impl Default for Settings {
             sandbox_backend: SandboxBackend::Auto,
             docker_network: false,
             dockerfile: DEFAULT_DOCKERFILE.to_owned(),
+            exec_timeout_ms: 120_000,
             worktree_root: None,
             ignore_globs: default_ignore_globs(),
             ai: AiSettings::default(),
@@ -300,6 +302,9 @@ impl Settings {
         if let Some(dockerfile) = patch.dockerfile {
             self.dockerfile = dockerfile;
         }
+        if let Some(exec_timeout_ms) = patch.exec_timeout_ms {
+            self.exec_timeout_ms = exec_timeout_ms;
+        }
         if let Some(worktree_root) = patch.worktree_root {
             self.worktree_root = worktree_root;
         }
@@ -495,6 +500,7 @@ impl Settings {
             sandbox_backend: self.sandbox_backend,
             docker_network: self.docker_network,
             dockerfile: self.dockerfile.clone(),
+            exec_timeout_ms: self.exec_timeout_ms,
             worktree_root: self.worktree_root.clone(),
             ignore_globs: self.ignore_globs.clone(),
             ai: PublicAiSettings {
