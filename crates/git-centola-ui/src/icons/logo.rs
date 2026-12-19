@@ -7,6 +7,11 @@ pub fn paint_logo(painter: &egui::Painter, rect: Rect) {
 }
 
 pub(super) fn paint_logo_colored(painter: &egui::Painter, rect: Rect, accent: Color32) {
+    paint_logo_body(painter, rect, accent);
+    paint_logo_eyes(painter, rect);
+}
+
+fn paint_logo_body(painter: &egui::Painter, rect: Rect, accent: Color32) {
     let scale = rect.width().min(rect.height()) / 64.0;
     let point = |x: f32, y: f32| {
         pos2(
@@ -14,8 +19,6 @@ pub(super) fn paint_logo_colored(painter: &egui::Painter, rect: Rect, accent: Co
             rect.top() + rect.height() * y / 64.0,
         )
     };
-    let light = Color32::from_rgb(255, 236, 236);
-    let dark = Color32::from_rgb(24, 27, 34);
     let leg_stroke = Stroke::new((2.6 * scale).max(1.0), accent);
     let claw_stroke = Stroke::new((2.8 * scale).max(1.0), accent);
 
@@ -87,6 +90,18 @@ pub(super) fn paint_logo_colored(painter: &egui::Painter, rect: Rect, accent: Co
         vec![point(37.0, 31.0), point(39.0, 25.0)],
         Stroke::new((2.0 * scale).max(1.0), accent),
     ));
+}
+
+fn paint_logo_eyes(painter: &egui::Painter, rect: Rect) {
+    let scale = rect.width().min(rect.height()) / 64.0;
+    let point = |x: f32, y: f32| {
+        pos2(
+            rect.left() + rect.width() * x / 64.0,
+            rect.top() + rect.height() * y / 64.0,
+        )
+    };
+    let light = Color32::from_rgb(255, 236, 236);
+    let dark = Color32::from_rgb(24, 27, 34);
     for eye in [(25.0, 24.0), (39.0, 24.0)] {
         painter.circle_filled(point(eye.0, eye.1), 3.0 * scale, light);
         painter.circle_filled(point(eye.0, eye.1), 1.3 * scale, dark);
@@ -158,7 +173,7 @@ pub fn paint_reviewer_logo(painter: &egui::Painter, rect: Rect) {
 /// Paint the auditor mark: an amber centola mascot wearing a snow hat,
 /// representing security inspection.
 pub fn paint_auditor_logo(painter: &egui::Painter, rect: Rect) {
-    paint_logo_colored(painter, rect, Color32::from_rgb(245, 166, 35));
+    paint_logo_body(painter, rect, Color32::from_rgb(245, 166, 35));
     let scale = rect.width().min(rect.height()) / 64.0;
     let point = |x: f32, y: f32| {
         pos2(
@@ -168,34 +183,38 @@ pub fn paint_auditor_logo(painter: &egui::Painter, rect: Rect) {
     };
     let frame_color = Color32::from_rgb(24, 27, 34);
     let snow = Color32::from_rgb(244, 249, 255);
-    let icy = Color32::from_rgb(96, 160, 220);
+    let icy = Color32::from_rgb(36, 74, 128);
     let outline = Stroke::new((1.8 * scale).max(1.0), frame_color);
+    let hat_scale = 1.18;
+    let hat_point =
+        |x: f32, y: f32| point(32.0 + (x - 32.0) * hat_scale, 24.0 + (y - 24.0) * hat_scale);
 
     painter.add(egui::Shape::convex_polygon(
         vec![
-            point(27.0, 28.5),
-            point(29.0, 19.0),
-            point(30.5, 16.5),
-            point(33.5, 16.5),
-            point(35.0, 19.0),
-            point(37.0, 28.5),
+            hat_point(27.0, 28.5),
+            hat_point(29.0, 19.0),
+            hat_point(30.5, 16.5),
+            hat_point(33.5, 16.5),
+            hat_point(35.0, 19.0),
+            hat_point(37.0, 28.5),
         ],
         icy,
         outline,
     ));
     for (top, bottom) in [(29.6, 27.0), (32.0, 32.0), (34.4, 27.0)] {
         painter.add(egui::Shape::line(
-            vec![point(top, 17.5), point(bottom, 27.5)],
+            vec![hat_point(top, 17.5), hat_point(bottom, 27.5)],
             Stroke::new((1.1 * scale).max(1.0), snow.gamma_multiply(0.7)),
         ));
     }
-    let brim = Rect::from_min_max(point(22.5, 27.5), point(41.5, 31.5));
-    let brim_rounding = egui::CornerRadius::same((2.0 * scale) as u8);
+    let brim = Rect::from_min_max(hat_point(22.5, 27.5), hat_point(41.5, 31.5));
+    let brim_rounding = egui::CornerRadius::same((2.2 * scale) as u8);
     painter.rect_filled(brim, brim_rounding, snow);
     painter.rect_stroke(brim, brim_rounding, outline, egui::StrokeKind::Inside);
-    let pom = point(32.0, 13.5);
-    painter.circle_filled(pom, 3.3 * scale, snow);
-    painter.circle_stroke(pom, 3.3 * scale, outline);
+    let pom = hat_point(32.0, 13.5);
+    painter.circle_filled(pom, 3.9 * scale, snow);
+    painter.circle_stroke(pom, 3.9 * scale, outline);
+    paint_logo_eyes(painter, rect);
 }
 
 /// Backwards-compatible alias for the reviewer mark.
