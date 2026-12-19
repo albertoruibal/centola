@@ -1,13 +1,16 @@
 # Harness function reference
 
-Centola runs two model-driven harnesses in `crates/git-centola-backend/src/agent/`:
+Centola runs three model-driven harnesses in `crates/git-centola-backend/src/agent/`:
 
 | Harness | Window | Scope | Entry point |
 | --- | --- | --- | --- |
 | Reviewer | Centola Reviewer | Review of a merge request, pull request, commit, or branch diff in a scratch worktree | `agent/reviewer/` |
 | Coder | Centola Coder | Task-driven edits in a scratch worktree, executed in a container | `agent/coder/` |
+| Auditor | Centola Auditor | Read-only security audit of a repository or diff with structured findings | `agent/auditor/` |
 
-Both harnesses share the worktree tool layer in `agent/harness/`
+All three harnesses share the worktree tool layer in `agent/harness/`, the
+execution primitives in `agent/engine/` (run control, sandbox config, budgets,
+and loop guards),
 (`HarnessToolContext`, `common_tool_definitions`, `execute_common`), the
 OpenAI-compatible client (`ai.rs::chat_completion`), the provider registry,
 the prompt journal, the session store, and the loop guards in
@@ -23,6 +26,7 @@ Each harness provisions a scratch git worktree outside the user's checkout
 | --- | --- | --- | --- |
 | Reviewer | `centola/review-<session-id>` | `<worktree root>/centola-review-<session-id>` | Reviewed head commit |
 | Coder | `centola/coder-<run-id>` | `<worktree root>/centola-coder-<run-id>` | Selected base ref |
+| Auditor | `centola/audit-<run-id>` | `<worktree root>/centola-audit-<run-id>` | Audit revision or diff head |
 
 The worktree root comes from `agent.worktree_root` in settings (default: the
 system temp directory). All shared file, search, and git tools operate on the
@@ -187,3 +191,18 @@ rather than executed twice.
 | `truncate_head_tail` | `agent/tools.rs:180` | Clamp long tool results while keeping both ends. |
 | Session store | `agent/sessions.rs` | Persist review and coder sessions, transcripts, worktree metadata, and prompt journals. |
 | Model log | `agent/model_log.rs` | Shared prompt/response journal rendered by both harness windows. |
+
+## Auditor harness
+
+The Auditor runs read-only audits over a whole repository at a revision or over
+a commit/branch/request diff. It has its own `auditor` Containerfile setting
+(separate from the Coder's `agent` image and the Reviewer's `reviewer` image);
+the default image includes static shell/configuration scanners, and dependency
+CVE databases require an explicit network-enabled run or a custom image.
+
+The model inspects files with the shared worktree tools and calls
+`report_finding` (severity, category/CWE, file/line, evidence, impact,
+remediation, confidence) and `finish_batch`. Findings are validated against the
+frozen worktree, deduplicated by fingerprint, redacted for credential-shaped
+values, persisted with the session, and exported as JSON, Markdown, or SARIF.
+The Auditor never writes, commits, merges, or posts to a forge.

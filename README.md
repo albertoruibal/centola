@@ -12,7 +12,8 @@ file-level conflict resolution, submodules, worktrees, an embedded terminal, and
 multiple repositories in tabs.
 Its agents provide forge-agnostic (GitLab / GitHub) review of merge
 requests, pull requests, individual commits, and branch diffs in the Centola
-Reviewer window, plus a coding-agent harness in the Centola Coder window.
+Reviewer window, a coding-agent harness in the Centola Coder window, and a
+read-only security Auditor in the Centola Auditor window.
 
 ![Centola: commit graph, branches, and commit details](docs/centola.png)
 
@@ -61,7 +62,8 @@ Centola uses XDG-style paths on every platform.
   after they finish.
 - Logs: `$XDG_STATE_HOME/centola/log/` (default `~/.local/state/...`).
 - UI layout: `$XDG_STATE_HOME/centola/ui-state.json`.
-- Agent sandbox (coder and reviewer bash): automatic selection among Docker,
+- Agent sandbox (coder, reviewer, and auditor bash): each harness has its own
+  Containerfile setting; automatic selection among Docker,
   Apple container (macOS 26+ on Apple silicon, after `container system
   start`), and WSL containers
   (Windows 11 with WSL 2.9.3+). The runtime can be pinned in Settings → AI
