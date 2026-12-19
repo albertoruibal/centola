@@ -533,11 +533,7 @@ expression: tree
                                       "children": [
                                         {
                                           "role": "TextRun",
-                                          "value": "Reviews changes and proposes "
-                                        },
-                                        {
-                                          "role": "TextRun",
-                                          "value": "comments"
+                                          "value": "Reviews changes and proposes comments"
                                         }
                                       ],
                                       "role": "Label",

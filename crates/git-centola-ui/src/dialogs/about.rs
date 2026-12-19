@@ -7,6 +7,7 @@ use crate::widgets::controls;
 const CODER_COLOR: egui::Color32 = egui::Color32::from_rgb(76, 195, 138);
 const REVIEWER_COLOR: egui::Color32 = egui::Color32::from_rgb(74, 144, 255);
 const AUDITOR_COLOR: egui::Color32 = egui::Color32::from_rgb(245, 166, 35);
+const AGENT_LOGO_SIZE: f32 = 56.0;
 const GITHUB_URL: &str = "https://github.com/albertoruibal/centola";
 const EGUI_URL: &str = "https://github.com/emilk/egui";
 const ALACRITTY_URL: &str = "https://github.com/alacritty/alacritty";
@@ -29,7 +30,7 @@ impl AboutDialog {
         }
         let mut close = false;
         let response = super::show_modal(ctx, egui::Id::unique("about-dialog"), |ui| {
-            ui.set_width(840.0);
+            ui.set_width(960.0);
             ui.spacing_mut().item_spacing = egui::vec2(10.0, 6.0);
             let palette = *active_palette(ui);
 
@@ -269,66 +270,90 @@ fn feature_card(
 fn agents(ui: &mut egui::Ui, palette: &Palette) {
     let gap = 10.0;
     let card_width = (ui.available_width() - gap * 2.0) / 3.0;
+    let inner_width = (card_width - 30.0).max(0.0);
+    let summary_width = (inner_width - AGENT_LOGO_SIZE - 7.0).max(0.0);
+    let item_width = (inner_width - 10.0 - 7.0).max(0.0);
+    let cards = [
+        AgentCard {
+            name: "Coder",
+            badge: "alpha",
+            color: CODER_COLOR,
+            summary: "Edits code and runs commands in a worktree",
+            paint: icons::paint_coder_logo,
+            items: &[
+                "Write code in a scratch worktree",
+                "Execute commands in a Docker container",
+                "Work in Plan or Build task modes",
+                "Run in the shared sandbox container image",
+                "Track todos per job",
+            ],
+        },
+        AgentCard {
+            name: "Reviewer",
+            badge: "beta",
+            color: REVIEWER_COLOR,
+            summary: "Reviews changes and proposes comments",
+            paint: icons::paint_reviewer_logo,
+            items: &[
+                "Review GitLab MRs and GitHub PRs",
+                "Review commits and branch diffs",
+                "Browse diffs and comments panels",
+                "Run in the shared sandbox container image",
+                "Post inline and file-level comments",
+            ],
+        },
+        AgentCard {
+            name: "Auditor",
+            badge: "alpha",
+            color: AUDITOR_COLOR,
+            summary: "Audits code for security findings",
+            paint: icons::paint_auditor_logo,
+            items: &[
+                "Audit whole repositories or diffs",
+                "Report structured findings with evidence",
+                "Run static scanners in a sandbox",
+                "Run in the shared sandbox container image",
+                "Export JSON, Markdown, or SARIF",
+            ],
+        },
+    ];
+    let summary_height = cards
+        .iter()
+        .map(|card| {
+            text_height(
+                ui,
+                card.summary,
+                egui::FontId::proportional(11.5),
+                summary_width,
+            )
+        })
+        .fold(0.0, f32::max);
+    let item_count = cards.iter().map(|card| card.items.len()).max().unwrap_or(0);
+    let item_heights: Vec<f32> = (0..item_count)
+        .map(|index| {
+            17.0_f32.max(
+                cards
+                    .iter()
+                    .filter_map(|card| card.items.get(index))
+                    .map(|item| text_height(ui, item, egui::FontId::proportional(12.0), item_width))
+                    .fold(0.0_f32, f32::max),
+            )
+        })
+        .collect();
+
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = gap;
-        agent_card(
-            ui,
-            palette,
-            card_width,
-            AgentCard {
-                name: "Coder",
-                badge: "alpha",
-                color: CODER_COLOR,
-                summary: "Edits code and runs commands in a worktree",
-                paint: icons::paint_coder_logo,
-                items: &[
-                    "Write code in a scratch worktree",
-                    "Execute commands in a Docker container",
-                    "Work in Plan or Build task modes",
-                    "Run in the shared sandbox container image",
-                    "Track todos per job",
-                ],
-            },
-        );
-        agent_card(
-            ui,
-            palette,
-            card_width,
-            AgentCard {
-                name: "Reviewer",
-                badge: "beta",
-                color: REVIEWER_COLOR,
-                summary: "Reviews changes and proposes comments",
-                paint: icons::paint_reviewer_logo,
-                items: &[
-                    "Review GitLab MRs and GitHub PRs",
-                    "Review commits and branch diffs",
-                    "Browse diffs and comments panels",
-                    "Run in the shared sandbox container image",
-                    "Post inline and file-level comments",
-                ],
-            },
-        );
-        agent_card(
-            ui,
-            palette,
-            card_width,
-            AgentCard {
-                name: "Auditor",
-                badge: "alpha",
-                color: AUDITOR_COLOR,
-                summary: "Audits code for security findings",
-                paint: icons::paint_auditor_logo,
-                items: &[
-                    "Audit whole repositories or diffs",
-                    "Report structured findings with evidence",
-                    "Run static scanners in a sandbox",
-                    "Run in the shared sandbox container image",
-                    "Export JSON, Markdown, or SARIF",
-                ],
-            },
-        );
+        for card in &cards {
+            agent_card(ui, palette, card_width, card, summary_height, &item_heights);
+        }
     });
+}
+
+fn text_height(ui: &egui::Ui, text: &str, font: egui::FontId, wrap_width: f32) -> f32 {
+    ui.painter()
+        .layout(text.to_owned(), font, egui::Color32::WHITE, wrap_width)
+        .size()
+        .y
 }
 
 struct AgentCard<'a> {
@@ -340,7 +365,14 @@ struct AgentCard<'a> {
     items: &'a [&'a str],
 }
 
-fn agent_card(ui: &mut egui::Ui, palette: &Palette, width: f32, card: AgentCard<'_>) {
+fn agent_card(
+    ui: &mut egui::Ui,
+    palette: &Palette,
+    width: f32,
+    card: &AgentCard<'_>,
+    summary_height: f32,
+    item_heights: &[f32],
+) {
     egui::Frame::new()
         .fill(palette.panel)
         .stroke(egui::Stroke::new(1.0, card.color.gamma_multiply(0.5)))
@@ -351,11 +383,13 @@ fn agent_card(ui: &mut egui::Ui, palette: &Palette, width: f32, card: AgentCard<
                 ui.set_width((width - 30.0).max(0.0));
                 ui.spacing_mut().item_spacing = egui::vec2(7.0, 4.0);
                 ui.horizontal(|ui| {
-                    let (logo_rect, _) =
-                        ui.allocate_exact_size(egui::vec2(42.0, 42.0), egui::Sense::hover());
+                    let (logo_rect, _) = ui.allocate_exact_size(
+                        egui::vec2(AGENT_LOGO_SIZE, AGENT_LOGO_SIZE),
+                        egui::Sense::hover(),
+                    );
                     ui.painter()
-                        .rect_filled(logo_rect, 12.0, card.color.gamma_multiply(0.16));
-                    (card.paint)(ui.painter(), logo_rect.shrink(7.0));
+                        .rect_filled(logo_rect, 14.0, card.color.gamma_multiply(0.16));
+                    (card.paint)(ui.painter(), logo_rect.shrink(8.0));
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing = egui::vec2(7.0, 2.0);
                         ui.horizontal(|ui| {
@@ -371,11 +405,22 @@ fn agent_card(ui: &mut egui::Ui, palette: &Palette, width: f32, card: AgentCard<
                                 .size(11.5)
                                 .color(palette.text_muted),
                         );
+                        let inner_width = (width - 30.0).max(0.0);
+                        let summary_width = (inner_width - AGENT_LOGO_SIZE - 7.0).max(0.0);
+                        let summary_line_height = text_height(
+                            ui,
+                            card.summary,
+                            egui::FontId::proportional(11.5),
+                            summary_width,
+                        );
+                        ui.add_space((summary_height - summary_line_height).max(0.0));
                     });
                 });
                 ui.add_space(3.0);
-                for item in card.items {
+                for (index, item) in card.items.iter().enumerate() {
+                    let row_height = item_heights.get(index).copied().unwrap_or(17.0);
                     ui.horizontal_top(|ui| {
+                        ui.set_min_height(row_height);
                         let (bullet, _) =
                             ui.allocate_exact_size(egui::vec2(10.0, 17.0), egui::Sense::hover());
                         ui.painter().circle_filled(
