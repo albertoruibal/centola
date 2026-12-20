@@ -27,6 +27,43 @@ fn settings_save_emits_a_patch_and_keeps_the_dialog_open() {
 }
 
 #[test]
+fn settings_save_stays_enabled_when_firecrawl_needs_setup() {
+    let mut dialog = SettingsDialog::default();
+    dialog.start(Theme::Dark);
+    dialog.loaded = true;
+    dialog.firecrawl_enabled = true;
+    dialog.docker_network = false;
+    dialog.firecrawl_api_key.clear();
+    dialog.dockerfile = "FROM custom-image\n".to_owned();
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 900.0])
+        .allow_missing_glyphs()
+        .build_ui_state(
+            |ui, state: &mut (SettingsDialog, Vec<DialogAction>)| {
+                state.1.extend(state.0.show(ui.ctx()));
+            },
+            (dialog, Vec::new()),
+        );
+    harness.run();
+
+    harness.get_by_label("Save").click();
+    harness.run();
+
+    let [DialogAction::UpdateSettings { patch }] = harness.state().1.as_slice() else {
+        panic!("expected one settings patch");
+    };
+    assert_eq!(patch.dockerfile.as_deref(), Some("FROM custom-image\n"));
+    assert_eq!(
+        patch
+            .function_plugins
+            .as_ref()
+            .and_then(|plugins| plugins.firecrawl.as_ref())
+            .and_then(|firecrawl| firecrawl.enabled),
+        Some(true)
+    );
+}
+
+#[test]
 fn settings_toggle_hides_ai_tabs_and_disables_ai() {
     let mut dialog = SettingsDialog::default();
     dialog.start(Theme::Dark);

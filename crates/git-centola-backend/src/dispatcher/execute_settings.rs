@@ -17,7 +17,6 @@ impl Backend {
                     .and_then(|review| review.comment_prefix.clone());
                 let mut next = self.settings.clone();
                 next.apply_patch(*patch);
-                next.validate().map_err(BackendError::InvalidInput)?;
                 self.settings = next;
                 self.settings.save(&self.paths)?;
                 if let Some(prefix) = comment_prefix {

@@ -325,10 +325,7 @@ impl SettingsDialog {
         let close = false;
         ui.add_space(8.0);
         crate::dialogs::footer_bar(ui, &status, |ui| {
-            let plugins_valid = !self.firecrawl_enabled
-                || (self.docker_network
-                    && (self.firecrawl_has_api_key || !self.firecrawl_api_key.trim().is_empty()));
-            if controls_primary_enabled(ui, self.loaded && plugins_valid, "Save") {
+            if controls_primary_enabled(ui, self.loaded, "Save") {
                 self.status = "Saving…".to_owned();
                 self.saving = true;
                 actions.push(DialogAction::UpdateSettings {

@@ -123,6 +123,50 @@ async fn persists_settings_and_preserves_omitted_secrets() {
 }
 
 #[tokio::test]
+async fn persists_firecrawl_and_dockerfile_before_firecrawl_is_usable() {
+    let home = tempfile::tempdir().expect("home");
+    let mut first = backend(home.path());
+    let cancel = CancellationToken::new();
+
+    first
+        .execute(
+            Command::UpdateSettings {
+                patch: Box::new(git_centola_types::SettingsPatch {
+                    dockerfile: Some("FROM custom-image\n".to_owned()),
+                    docker_network: Some(false),
+                    function_plugins: Some(git_centola_types::FunctionPluginsPatch {
+                        firecrawl: Some(git_centola_types::FirecrawlPluginPatch {
+                            enabled: Some(true),
+                            url: Some("http://localhost:3002/".to_owned()),
+                            api_key: Some("fc-secret".to_owned()),
+                        }),
+                    }),
+                    ..git_centola_types::SettingsPatch::default()
+                }),
+            },
+            &cancel,
+        )
+        .await
+        .expect("update settings");
+
+    let mut reloaded = backend(home.path());
+    let CommandResult::SettingsLoaded { settings } = reloaded
+        .execute(Command::GetSettings, &cancel)
+        .await
+        .expect("reload settings")
+    else {
+        panic!("expected settings loaded");
+    };
+    assert_eq!(settings.dockerfile, "FROM custom-image\n");
+    assert!(settings.function_plugins.firecrawl.enabled);
+    assert_eq!(
+        settings.function_plugins.firecrawl.url,
+        "http://localhost:3002"
+    );
+    assert!(settings.function_plugins.firecrawl.has_api_key);
+}
+
+#[tokio::test]
 async fn resolves_forge_from_preference_origin_and_tokens() {
     let fixture = Fixture::new();
     fixture.write("README.md", "base\n");
