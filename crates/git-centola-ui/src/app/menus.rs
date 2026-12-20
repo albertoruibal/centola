@@ -210,13 +210,6 @@ impl CentolaApp {
                 });
                 ui.close();
             }
-            if ui.button("Force remove").clicked() {
-                actions.push(UiAction::RemoveWorktree {
-                    path: path.clone(),
-                    force: true,
-                });
-                ui.close();
-            }
         }
     }
 

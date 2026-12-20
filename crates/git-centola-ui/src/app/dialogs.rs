@@ -441,7 +441,14 @@ impl CentolaApp {
                             self.send(Command::StashDrop { repo, selector });
                         }
                         ConfirmIntent::RemoveWorktree { path, force } => {
-                            self.send(Command::RemoveWorktree { repo, path, force });
+                            self.send_with(
+                                Command::RemoveWorktree {
+                                    repo,
+                                    path: path.clone(),
+                                    force,
+                                },
+                                Some(PendingTarget::RemoveWorktree { path, force }),
+                            );
                         }
                         ConfirmIntent::HardReset { target } => {
                             self.send(Command::Reset {

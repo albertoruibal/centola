@@ -3077,7 +3077,7 @@ fn worktree_row_opens_a_context_menu_on_right_click() {
     assert!(harness.query_by_label("Open").is_some());
     assert!(harness.query_by_label("Copy path").is_some());
     assert!(harness.query_by_label("Remove").is_some());
-    assert!(harness.query_by_label("Force remove").is_some());
+    assert!(harness.query_by_label("Force remove").is_none());
 }
 
 #[test]
@@ -3934,6 +3934,99 @@ fn a_forced_unmerged_branch_delete_does_not_offer_another_confirmation() {
 
     assert!(!app.dialogs.confirm.open);
     assert!(app.state.error.is_some());
+}
+
+fn failed_worktree_remove(app: &mut CentolaApp, force: bool) {
+    let request_id = RequestId(10);
+    app.pending.insert(
+        request_id,
+        PendingRequest {
+            target: Some(PendingTarget::RemoveWorktree {
+                path: PathBuf::from("/tmp/wt"),
+                force,
+            }),
+            repo: app.state.repo.as_ref().map(|repo| repo.id),
+            kind: CommandKind::RemoveWorktree,
+            label: None,
+        },
+    );
+    app.event_tx
+        .try_send(Event::CommandFailed {
+            request_id,
+            command: CommandKind::RemoveWorktree,
+            error: git_centola_types::ErrorPayload::new(
+                "worktree_remove_needs_force",
+                "fatal: '/tmp/wt' contains modified or untracked files, use --force to delete it",
+                "fatal: '/tmp/wt' contains modified or untracked files, use --force to delete it\n",
+            ),
+        })
+        .expect("queue failed worktree remove");
+    app.drain_events(&egui::Context::default());
+}
+
+#[test]
+fn a_failed_worktree_remove_offers_a_force_remove() {
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, _commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+
+    failed_worktree_remove(&mut app, false);
+
+    assert!(app.dialogs.confirm.open);
+    assert_eq!(app.dialogs.confirm.title, "Worktree not clean");
+    assert_eq!(
+        app.dialogs.confirm.intent,
+        Some(ConfirmIntent::RemoveWorktree {
+            path: PathBuf::from("/tmp/wt"),
+            force: true,
+        })
+    );
+    assert!(app.state.error.is_none());
+}
+
+#[test]
+fn a_forced_worktree_remove_does_not_offer_another_confirmation() {
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, _commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+
+    failed_worktree_remove(&mut app, true);
+
+    assert!(!app.dialogs.confirm.open);
+    assert!(app.state.error.is_some());
+}
+
+#[test]
+fn confirming_a_force_worktree_remove_sends_force_remove() {
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, mut commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+
+    app.handle_dialog_actions(
+        &egui::Context::default(),
+        vec![DialogAction::Confirm(ConfirmIntent::RemoveWorktree {
+            path: PathBuf::from("/tmp/wt"),
+            force: true,
+        })],
+    );
+
+    assert_eq!(
+        commands
+            .try_recv()
+            .expect("remove worktree command")
+            .command,
+        Command::RemoveWorktree {
+            repo: RepoId(7),
+            path: PathBuf::from("/tmp/wt"),
+            force: true,
+        }
+    );
 }
 
 #[test]

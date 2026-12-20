@@ -106,6 +106,18 @@ impl CentolaApp {
                 }
                 _ => None,
             };
+            let force_worktree_remove = match (&event, pending.as_ref()) {
+                (
+                    Event::CommandFailed { error, .. },
+                    Some(PendingRequest {
+                        target: Some(PendingTarget::RemoveWorktree { path, force }),
+                        ..
+                    }),
+                ) if error.code == "worktree_remove_needs_force" && !*force => {
+                    Some((path.clone(), error.message.clone()))
+                }
+                _ => None,
+            };
             let rebase_conflict = match (&event, pending.as_ref()) {
                 (
                     Event::CommandFailed { error, .. },
@@ -200,6 +212,25 @@ impl CentolaApp {
                             force: true,
                             remote: false,
                         },
+                    );
+                }
+                if let Some((path, message)) = force_worktree_remove
+                    && !self.dialogs.confirm.open
+                {
+                    self.state.error = None;
+                    self.dialogs.confirm.ask(
+                        "Worktree not clean",
+                        format!(
+                            "{message}\n\nWorktree {} has modified or untracked files. Force remove it anyway?",
+                            path.display()
+                        ),
+                        "Force remove",
+                        true,
+                        Some(
+                            "Force-removing the worktree discards uncommitted changes and untracked files in it."
+                                .to_owned(),
+                        ),
+                        ConfirmIntent::RemoveWorktree { path, force: true },
                     );
                 }
                 if let Some((key, job_id, message)) = rebase_conflict

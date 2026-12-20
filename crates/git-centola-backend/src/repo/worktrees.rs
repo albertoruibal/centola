@@ -81,8 +81,17 @@ pub async fn remove_worktree(
         args.push("--force".to_owned());
     }
     args.push(worktree_path);
-    run_git_checked(path, &args, cancel).await?;
-    Ok(())
+    match run_git_checked(path, &args, cancel).await {
+        Ok(_) => Ok(()),
+        Err(BackendError::Git(git))
+            if !force
+                && (git.stderr.contains("contains modified or untracked files")
+                    || git.message.contains("contains modified or untracked files")) =>
+        {
+            Err(BackendError::WorktreeRemoveNeedsForce(git))
+        }
+        Err(error) => Err(error),
+    }
 }
 
 pub async fn prune_worktrees(

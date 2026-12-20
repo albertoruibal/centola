@@ -30,6 +30,8 @@ pub enum BackendError {
     SecretsInGitConfig(Vec<String>),
     #[error("push rejected: {}", .0.message)]
     PushRejected(GitError),
+    #[error("cannot remove worktree: {}", .0.message)]
+    WorktreeRemoveNeedsForce(GitError),
     #[error("operation cancelled")]
     Cancelled,
     #[error("HTTP request failed: {}", describe_http_error(.0))]
@@ -113,6 +115,15 @@ impl From<BackendError> for ErrorPayload {
                     format!("{}\nexit code: {}", git.stderr, git.code)
                 },
             ),
+            BackendError::WorktreeRemoveNeedsForce(git) => Self::new(
+                "worktree_remove_needs_force",
+                git.message,
+                if git.stderr.is_empty() {
+                    format!("exit code: {}", git.code)
+                } else {
+                    format!("{}\nexit code: {}", git.stderr, git.code)
+                },
+            ),
             BackendError::Cancelled => Self::new("cancelled", "operation cancelled", String::new()),
             BackendError::Http(error) => {
                 let message = describe_http_error(&error);
@@ -141,5 +152,16 @@ mod tests {
         ));
         let payload: ErrorPayload = error.into();
         assert_eq!(payload.code, "branch_not_fully_merged");
+    }
+
+    #[test]
+    fn maps_worktree_removal_force_errors() {
+        let error = BackendError::WorktreeRemoveNeedsForce(GitError::new(
+            1,
+            "fatal: '/tmp/wt' contains modified or untracked files, use --force to delete it",
+            "fatal: '/tmp/wt' contains modified or untracked files, use --force to delete it\n",
+        ));
+        let payload: ErrorPayload = error.into();
+        assert_eq!(payload.code, "worktree_remove_needs_force");
     }
 }

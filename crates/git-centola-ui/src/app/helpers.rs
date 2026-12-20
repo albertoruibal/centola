@@ -197,6 +197,10 @@ pub(super) enum PendingTarget {
         remote: bool,
         force: bool,
     },
+    RemoveWorktree {
+        path: PathBuf,
+        force: bool,
+    },
     CopyComment,
     WorkspaceRepo,
     CompareDialog,
