@@ -199,6 +199,7 @@ pub struct Workspace {
     /// Coder agent jobs whose tabs the user closed, so reopening a repository
     /// or restarting the app does not bring them back.
     closed_coder_jobs: HashSet<String>,
+    sidebar_collapsed: bool,
 }
 
 impl Default for Workspace {
@@ -210,6 +211,7 @@ impl Default for Workspace {
             next_tab_id: 0,
             agent: PersistedAgentWindow::default(),
             closed_coder_jobs: HashSet::new(),
+            sidebar_collapsed: false,
         }
     }
 }
@@ -226,6 +228,8 @@ struct PersistedWorkspace {
     agent: PersistedAgentWindow,
     #[serde(default, rename = "closed_agent_jobs", alias = "closed_coder_jobs")]
     closed_coder_jobs: Vec<String>,
+    #[serde(default)]
+    sidebar_collapsed: bool,
 }
 
 #[derive(Serialize, Deserialize)]

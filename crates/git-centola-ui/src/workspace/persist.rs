@@ -41,6 +41,7 @@ impl Workspace {
             repo_dock,
             agent: persisted.agent,
             closed_coder_jobs: persisted.closed_coder_jobs.into_iter().collect(),
+            sidebar_collapsed: persisted.sidebar_collapsed,
         };
         workspace.sync_dock_active();
         workspace
@@ -55,6 +56,14 @@ impl Workspace {
     /// Store the current open agent sessions for the next save.
     pub fn set_agent_state(&mut self, agent: PersistedAgentWindow) {
         self.agent = agent;
+    }
+
+    pub fn sidebar_collapsed(&self) -> bool {
+        self.sidebar_collapsed
+    }
+
+    pub fn set_sidebar_collapsed(&mut self, collapsed: bool) {
+        self.sidebar_collapsed = collapsed;
     }
 
     /// Whether the user closed this coder agent job's tab, so listing the
@@ -97,6 +106,7 @@ impl Workspace {
                 .collect(),
             agent: self.agent.clone(),
             closed_coder_jobs,
+            sidebar_collapsed: self.sidebar_collapsed,
         };
         let bytes = serde_json::to_vec_pretty(&persisted)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;

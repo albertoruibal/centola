@@ -430,7 +430,21 @@ fn loads_a_workspace_without_agent_state() {
 
     let mut loaded = Workspace::load(&path);
     assert!(loaded.tabs().is_empty());
+    assert!(!loaded.sidebar_collapsed());
     assert!(loaded.take_reviewer_restore().sessions.is_empty());
+}
+
+#[test]
+fn persists_collapsed_sidebar() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let path = directory.path().join("ui-state.json");
+    let mut workspace = Workspace::default();
+    assert!(!workspace.sidebar_collapsed());
+    workspace.set_sidebar_collapsed(true);
+    workspace.save(&path).expect("save");
+
+    let loaded = Workspace::load(&path);
+    assert!(loaded.sidebar_collapsed());
 }
 
 #[test]

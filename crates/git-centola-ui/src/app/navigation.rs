@@ -12,7 +12,9 @@ pub(in crate::app) enum AppPage {
 }
 
 pub(super) const SIDEBAR_WIDTH: f32 = 176.0;
+pub(super) const SIDEBAR_COLLAPSED_WIDTH: f32 = 56.0;
 const NAV_ROW_HEIGHT: f32 = 34.0;
+const SIDEBAR_TOGGLE_HEIGHT: f32 = 30.0;
 
 enum NavIcon {
     Glyph(Icon),
@@ -43,28 +45,44 @@ impl CentolaApp {
         self.navigate_to(page);
     }
 
+    pub(in crate::app) fn sidebar_width(&self) -> f32 {
+        if self.workspace.sidebar_collapsed() {
+            SIDEBAR_COLLAPSED_WIDTH
+        } else {
+            SIDEBAR_WIDTH
+        }
+    }
+
     pub(in crate::app) fn sidebar(&mut self, ui: &mut egui::Ui) {
         let palette = *theme::active_palette(ui);
+        let collapsed = self.workspace.sidebar_collapsed();
         ui.spacing_mut().item_spacing = egui::vec2(0.0, 4.0);
-        ui.add_space(6.0);
+        ui.add_space(4.0);
+        if sidebar_toggle(ui, &palette, collapsed) {
+            self.workspace.set_sidebar_collapsed(!collapsed);
+            self.persist_workspace();
+        }
+        ui.add_space(if collapsed { 6.0 } else { 10.0 });
 
         let mut selected = None;
         if nav_item(
             ui,
             &palette,
-            AppPage::History,
             "Git history",
             NavIcon::Glyph(Icon::History),
             self.page == AppPage::History,
             false,
+            collapsed,
         ) {
             selected = Some(AppPage::History);
         }
 
         if self.ai_available {
-            ui.add_space(14.0);
-            section_label(ui, &palette, "AGENTS");
-            ui.add_space(2.0);
+            ui.add_space(if collapsed { 8.0 } else { 14.0 });
+            if !collapsed {
+                section_label(ui, &palette, "AGENTS");
+                ui.add_space(2.0);
+            }
             let agents = [
                 (
                     AppPage::Coder,
@@ -86,7 +104,15 @@ impl CentolaApp {
                 ),
             ];
             for (page, label, icon, running) in agents {
-                if nav_item(ui, &palette, page, label, icon, self.page == page, running) {
+                if nav_item(
+                    ui,
+                    &palette,
+                    label,
+                    icon,
+                    self.page == page,
+                    running,
+                    collapsed,
+                ) {
                     selected = Some(page);
                 }
             }
@@ -99,22 +125,22 @@ impl CentolaApp {
         if nav_item(
             ui,
             &palette,
-            AppPage::Settings,
             "Settings",
             NavIcon::Glyph(Icon::Settings),
             self.page == AppPage::Settings,
             false,
+            collapsed,
         ) {
             selected = Some(AppPage::Settings);
         }
         if nav_item(
             ui,
             &palette,
-            AppPage::About,
             "About",
             NavIcon::Paint(icons::paint_logo),
             self.page == AppPage::About,
             false,
+            collapsed,
         ) {
             selected = Some(AppPage::About);
         }
@@ -138,14 +164,61 @@ fn section_label(ui: &mut egui::Ui, palette: &theme::Palette, label: &str) {
     });
 }
 
+fn sidebar_toggle(ui: &mut egui::Ui, palette: &theme::Palette, collapsed: bool) -> bool {
+    let label = if collapsed {
+        "Expand sidebar"
+    } else {
+        "Collapse sidebar"
+    };
+    let width = ui.available_width();
+    let (rect, response) = ui.allocate_exact_size(
+        egui::vec2(width, SIDEBAR_TOGGLE_HEIGHT),
+        egui::Sense::click(),
+    );
+    let response = response.on_hover_text(label);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.to_owned()));
+    let painter = ui.painter();
+    if response.hovered() {
+        painter.rect_filled(rect, 7.0, palette.hover);
+    }
+    let foreground = if response.hovered() {
+        palette.text
+    } else {
+        palette.text_muted
+    };
+    let icon_x = if collapsed {
+        rect.center().x
+    } else {
+        rect.left() + 19.0
+    };
+    let icon_rect =
+        egui::Rect::from_center_size(egui::pos2(icon_x, rect.center().y), egui::vec2(20.0, 20.0));
+    let icon = if collapsed {
+        Icon::ChevronRight
+    } else {
+        Icon::ChevronLeft
+    };
+    icons::paint(painter, icon_rect, icon, foreground);
+    if !collapsed {
+        painter.text(
+            egui::pos2(rect.left() + 38.0, rect.center().y),
+            egui::Align2::LEFT_CENTER,
+            label,
+            egui::FontId::proportional(12.5),
+            foreground,
+        );
+    }
+    response.clicked()
+}
+
 fn nav_item(
     ui: &mut egui::Ui,
     palette: &theme::Palette,
-    _page: AppPage,
     label: &str,
     icon: NavIcon,
     selected: bool,
     running: bool,
+    collapsed: bool,
 ) -> bool {
     let width = ui.available_width();
     let (rect, response) =
@@ -168,27 +241,33 @@ fn nav_item(
     } else {
         palette.text_muted
     };
-    let icon_rect = egui::Rect::from_center_size(
-        egui::pos2(rect.left() + 19.0, rect.center().y),
-        egui::vec2(20.0, 20.0),
-    );
+    let icon_x = if collapsed {
+        rect.center().x
+    } else {
+        rect.left() + 19.0
+    };
+    let icon_rect =
+        egui::Rect::from_center_size(egui::pos2(icon_x, rect.center().y), egui::vec2(20.0, 20.0));
     match icon {
         NavIcon::Glyph(glyph) => icons::paint(painter, icon_rect, glyph, foreground),
         NavIcon::Paint(paint) => paint(painter, icon_rect),
     }
-    painter.text(
-        egui::pos2(rect.left() + 38.0, rect.center().y),
-        egui::Align2::LEFT_CENTER,
-        label,
-        egui::FontId::proportional(13.5),
-        foreground,
-    );
-    if running {
-        painter.circle_filled(
-            egui::pos2(rect.right() - 12.0, rect.center().y),
-            3.0,
-            palette.accent,
+    if !collapsed {
+        painter.text(
+            egui::pos2(rect.left() + 38.0, rect.center().y),
+            egui::Align2::LEFT_CENTER,
+            label,
+            egui::FontId::proportional(13.5),
+            foreground,
         );
+    }
+    if running {
+        let center = if collapsed {
+            egui::pos2(icon_rect.center().x + 9.0, icon_rect.center().y - 9.0)
+        } else {
+            egui::pos2(rect.right() - 12.0, rect.center().y)
+        };
+        painter.circle_filled(center, 3.0, palette.accent);
     }
     response.clicked()
 }

@@ -201,7 +201,7 @@ impl eframe::App for CentolaApp {
 
         egui::Panel::left("app-sidebar")
             .resizable(false)
-            .exact_size(SIDEBAR_WIDTH)
+            .exact_size(self.sidebar_width())
             .frame(
                 egui::Frame::new()
                     .fill(palette.panel)
