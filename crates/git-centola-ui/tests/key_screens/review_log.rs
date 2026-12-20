@@ -121,7 +121,7 @@ fn review_log_offers_output_when_a_step_has_output() {
 }
 
 #[test]
-fn agent_model_log_opens_in_its_own_window_without_download() {
+fn agent_model_log_opens_in_its_own_window_with_download() {
     let job = AgentJob {
         id: "agent-1".to_owned(),
         title: String::new(),
@@ -157,10 +157,10 @@ fn agent_model_log_opens_in_its_own_window_without_download() {
         .allow_missing_glyphs()
         .with_accessibility_check(false)
         .build_ui_state(
-            |ui, dialog: &mut ReviewLogDialog| {
-                dialog.show(ui.ctx());
+            |ui, state: &mut (ReviewLogDialog, Vec<DialogAction>)| {
+                state.1.extend(state.0.show(ui.ctx()));
             },
-            dialog,
+            (dialog, Vec::new()),
         );
     harness.run();
 
@@ -168,8 +168,8 @@ fn agent_model_log_opens_in_its_own_window_without_download() {
     assert!(harness.query_by_label_contains("read_file").is_some());
     assert!(harness.query_all_by_label("Input").next().is_some());
     assert!(
-        harness.query_by_label("Download").is_none(),
-        "agent logs are not backed by the review export command"
+        harness.query_by_label("Download").is_some(),
+        "agent logs must offer a model log download"
     );
     assert!(
         harness
@@ -178,6 +178,13 @@ fn agent_model_log_opens_in_its_own_window_without_download() {
             .is_some(),
         "the agent model log must be its own window"
     );
+
+    harness.get_by_label("Download").click();
+    harness.run_steps(2);
+    assert!(harness.state().1.iter().any(|action| matches!(
+        action,
+        DialogAction::ExportAgentLog { job_id, .. } if job_id == "agent-1"
+    )));
 }
 
 #[test]

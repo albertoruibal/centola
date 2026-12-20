@@ -103,6 +103,7 @@ command cannot land without an entry here.
 | `start agent job` | StartAgentJob |
 | `agent status` | AgentStatus |
 | `agent log` | AgentLog |
+| `export agent log` | ExportAgentLog |
 | `agent diff` | AgentDiff |
 | `agent history` | AgentHistory |
 | `send agent prompt` | SendAgentPrompt |

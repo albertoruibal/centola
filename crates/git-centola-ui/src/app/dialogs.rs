@@ -338,6 +338,17 @@ impl CentolaApp {
                         });
                     }
                 }
+                DialogAction::ExportAgentLog {
+                    job_id,
+                    suggested_name,
+                } => {
+                    let repo = self.dialogs.review_log.repo().or(repo);
+                    if let Some(repo) = repo
+                        && let Some(path) = host::save_model_log(&suggested_name)
+                    {
+                        self.send(Command::ExportAgentLog { repo, job_id, path });
+                    }
+                }
                 DialogAction::ExportAuditLog {
                     job_id,
                     suggested_name,

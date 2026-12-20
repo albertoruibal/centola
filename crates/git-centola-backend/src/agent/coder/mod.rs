@@ -9,8 +9,9 @@ use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 
 use git_centola_types::{
-    AgentAnswer, AgentJob, AgentJobState, AgentPromptStep, AgentQuestion, AgentTaskMode, AgentTodo,
-    AgentTodoStatus, AgentTurn, AgentTurnRole, ReviewTraceStep, StoredSession,
+    AgentAnswer, AgentJob, AgentJobState, AgentLogExport, AgentPromptStep, AgentQuestion,
+    AgentTaskMode, AgentTodo, AgentTodoStatus, AgentTurn, AgentTurnRole, ReviewTraceStep,
+    StoredSession,
 };
 
 #[cfg(test)]

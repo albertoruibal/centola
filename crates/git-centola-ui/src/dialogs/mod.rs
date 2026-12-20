@@ -151,6 +151,10 @@ pub enum DialogAction {
         job_id: String,
         index: usize,
     },
+    ExportAgentLog {
+        job_id: String,
+        suggested_name: String,
+    },
     ExportAuditLog {
         job_id: String,
         suggested_name: String,
@@ -636,6 +640,9 @@ impl Dialogs {
             } else if *command == git_centola_types::CommandKind::AuditLog {
                 self.review_log
                     .fail(format!("Could not load model input: {}", error.message));
+            } else if *command == git_centola_types::CommandKind::ExportAgentLog {
+                self.review_log
+                    .fail_export(format!("Could not save model log: {}", error.message));
             } else if *command == git_centola_types::CommandKind::ExportAuditLog {
                 self.review_log
                     .fail_export(format!("Could not save model log: {}", error.message));
@@ -688,7 +695,9 @@ impl Dialogs {
             R::ReviewLog { prompt } | R::AuditLog { prompt } => {
                 self.review_log.load(prompt.clone())
             }
-            R::ReviewLogExported { path, bytes } | R::AuditLogExported { path, bytes } => {
+            R::ReviewLogExported { path, bytes }
+            | R::AgentLogExported { path, bytes }
+            | R::AuditLogExported { path, bytes } => {
                 self.review_log.exported(path, *bytes);
             }
             R::ReviewRequests { requests } => self.approve.set_requests(requests.clone()),

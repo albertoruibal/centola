@@ -156,6 +156,17 @@ pub struct AgentJob {
 /// widget can be reused for agent sessions.
 pub type AgentPromptStep = crate::agent::reviewer::ReviewPromptStep;
 
+/// Complete coding-agent model log exported for outside diagnosis.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentLogExport {
+    pub job: AgentJob,
+    #[serde(default)]
+    pub prompts: Vec<AgentPromptStep>,
+    #[serde(default)]
+    pub history: Vec<AgentTurn>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

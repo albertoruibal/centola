@@ -474,6 +474,11 @@ fn sample_commands() -> Vec<Command> {
             job_id: "agent".to_owned(),
             index: 0,
         },
+        Command::ExportAgentLog {
+            repo: RepoId(1),
+            job_id: "agent".to_owned(),
+            path: "agent-log.json".into(),
+        },
         Command::AgentDiff {
             repo: RepoId(1),
             job_id: "agent".to_owned(),
@@ -719,6 +724,7 @@ fn expected_result_kind(command: &Command) -> ResultKind {
         Command::StartAgentJob { .. } => ResultKind::AgentStarted,
         Command::AgentStatus { .. } => ResultKind::AgentStatus,
         Command::AgentLog { .. } => ResultKind::AgentLog,
+        Command::ExportAgentLog { .. } => ResultKind::AgentLogExported,
         Command::AgentDiff { .. } => ResultKind::AgentDiff,
         Command::AgentHistory { .. } => ResultKind::AgentHistory,
         Command::SendAgentPrompt { .. } => ResultKind::AgentPromptQueued,

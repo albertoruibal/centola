@@ -102,6 +102,7 @@ impl CommandKind {
             Self::CancelReview => ResultKind::ReviewCancelled,
             Self::AgentStatus => ResultKind::AgentStatus,
             Self::AgentLog => ResultKind::AgentLog,
+            Self::ExportAgentLog => ResultKind::AgentLogExported,
             Self::AgentDiff => ResultKind::AgentDiff,
             Self::AgentHistory => ResultKind::AgentHistory,
             Self::SendAgentPrompt => ResultKind::AgentPromptQueued,

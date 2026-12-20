@@ -202,6 +202,7 @@ impl Backend {
             | Command::AgentDiff { .. }
             | Command::AgentHistory { .. }
             | Command::AgentLog { .. }
+            | Command::ExportAgentLog { .. }
             | Command::AgentStatus { .. }
             | Command::AnswerAgentQuestion { .. }
             | Command::ApproveReview { .. }

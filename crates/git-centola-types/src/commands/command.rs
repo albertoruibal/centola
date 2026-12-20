@@ -451,6 +451,11 @@ pub enum Command {
         job_id: String,
         index: u32,
     },
+    ExportAgentLog {
+        repo: RepoId,
+        job_id: String,
+        path: PathBuf,
+    },
     AgentDiff {
         repo: RepoId,
         job_id: String,
@@ -700,6 +705,7 @@ impl Command {
             Self::CancelReview { .. } => CommandKind::CancelReview,
             Self::AgentStatus { .. } => CommandKind::AgentStatus,
             Self::AgentLog { .. } => CommandKind::AgentLog,
+            Self::ExportAgentLog { .. } => CommandKind::ExportAgentLog,
             Self::AgentDiff { .. } => CommandKind::AgentDiff,
             Self::AgentHistory { .. } => CommandKind::AgentHistory,
             Self::SendAgentPrompt { .. } => CommandKind::SendAgentPrompt,

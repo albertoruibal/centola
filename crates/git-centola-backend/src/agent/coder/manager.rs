@@ -327,6 +327,10 @@ impl AgentManager {
         self.handle(id).and_then(|handle| handle.log(index))
     }
 
+    pub fn export(&self, id: &str) -> Option<AgentLogExport> {
+        self.handle(id).map(|handle| handle.export())
+    }
+
     pub fn pause(&self, id: &str) -> bool {
         self.handle(id)
             .map(|handle| {

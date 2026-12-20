@@ -355,6 +355,10 @@ pub enum CommandResult {
     AgentLog {
         prompt: AgentPromptStep,
     },
+    AgentLogExported {
+        path: PathBuf,
+        bytes: u64,
+    },
     AgentDiff {
         patch: String,
     },
@@ -521,6 +525,7 @@ impl CommandResult {
             Self::AgentStarted { .. } => ResultKind::AgentStarted,
             Self::AgentStatus { .. } => ResultKind::AgentStatus,
             Self::AgentLog { .. } => ResultKind::AgentLog,
+            Self::AgentLogExported { .. } => ResultKind::AgentLogExported,
             Self::AgentDiff { .. } => ResultKind::AgentDiff,
             Self::AgentHistory { .. } => ResultKind::AgentHistory,
             Self::AgentPromptQueued { .. } => ResultKind::AgentPromptQueued,

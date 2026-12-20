@@ -17,8 +17,9 @@ pub use agent::reviewer::{
     ReviewSessionView, ReviewTraceStep,
 };
 pub use agent::{
-    AgentAnswer, AgentJob, AgentJobState, AgentOption, AgentPromptStep, AgentQuestion,
-    AgentTaskMode, AgentTodo, AgentTodoStatus, AgentTurn, AgentTurnRole, RunJobState,
+    AgentAnswer, AgentJob, AgentJobState, AgentLogExport, AgentOption, AgentPromptStep,
+    AgentQuestion, AgentTaskMode, AgentTodo, AgentTodoStatus, AgentTurn, AgentTurnRole,
+    RunJobState,
 };
 pub use commands::{Command, CommandEnvelope, CommandKind, RequestId};
 pub use events::{CommandResult, ErrorPayload, Event, LogLevel, ResultKind};

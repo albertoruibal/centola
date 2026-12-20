@@ -102,6 +102,7 @@ pub enum CommandKind {
     CancelReview,
     AgentStatus,
     AgentLog,
+    ExportAgentLog,
     AgentDiff,
     AgentHistory,
     SendAgentPrompt,
@@ -239,6 +240,7 @@ impl CommandKind {
         Self::CancelReview,
         Self::AgentStatus,
         Self::AgentLog,
+        Self::ExportAgentLog,
         Self::AgentDiff,
         Self::AgentHistory,
         Self::SendAgentPrompt,
@@ -376,6 +378,7 @@ impl CommandKind {
             Self::CancelReview => "cancel review",
             Self::AgentStatus => "agent status",
             Self::AgentLog => "agent log",
+            Self::ExportAgentLog => "export agent log",
             Self::AgentDiff => "agent diff",
             Self::AgentHistory => "agent history",
             Self::SendAgentPrompt => "send agent prompt",
@@ -479,6 +482,7 @@ impl CommandKind {
                 | Self::ResumeAgent
                 | Self::AnswerAgentQuestion
                 | Self::CancelAgent
+                | Self::ExportAgentLog
                 | Self::DiscardAgent
                 | Self::MergeAgentResult
                 | Self::RebaseAgentWorktree

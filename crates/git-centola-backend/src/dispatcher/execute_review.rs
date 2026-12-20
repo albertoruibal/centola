@@ -437,6 +437,20 @@ impl Backend {
                     .ok_or_else(|| BackendError::InvalidInput("Unknown agent log".to_owned()))?;
                 Ok(CommandResult::AgentLog { prompt })
             }
+            Command::ExportAgentLog { repo, job_id, path } => {
+                let info = self.registry.get(repo)?.clone();
+                self.ensure_agent_job(&info.path, &job_id)?;
+                let log = self
+                    .agents
+                    .export(&job_id)
+                    .ok_or_else(|| BackendError::InvalidInput("Unknown agent job".to_owned()))?;
+                let json = serde_json::to_string_pretty(&log)?;
+                std::fs::write(&path, json.as_bytes())?;
+                Ok(CommandResult::AgentLogExported {
+                    path,
+                    bytes: json.len() as u64,
+                })
+            }
             Command::AgentDiff { repo, job_id } => {
                 let info = self.registry.get(repo)?.clone();
                 self.ensure_agent_job(&info.path, &job_id)?;

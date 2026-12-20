@@ -280,18 +280,24 @@ impl ReviewLogDialog {
                     if ui.button("Close").clicked() {
                         close = true;
                     }
-                    if self.source == LogSource::Audit
-                        && ui
-                            .button("Download")
-                            .on_hover_text(
-                                "Save the full model log as JSON so another model can diagnose it",
-                            )
-                            .clicked()
+                    if ui
+                        .button("Download")
+                        .on_hover_text(
+                            "Save the full model log as JSON so another model can diagnose it",
+                        )
+                        .clicked()
                     {
-                        actions.push(DialogAction::ExportAuditLog {
-                            job_id: job.id.clone(),
-                            suggested_name: export_file_name(job),
-                        });
+                        match self.source {
+                            LogSource::Coder => actions.push(DialogAction::ExportAgentLog {
+                                job_id: job.id.clone(),
+                                suggested_name: export_file_name(job),
+                            }),
+                            LogSource::Audit => actions.push(DialogAction::ExportAuditLog {
+                                job_id: job.id.clone(),
+                                suggested_name: export_file_name(job),
+                            }),
+                            LogSource::Review => {}
+                        }
                     }
                 });
             });

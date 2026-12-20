@@ -80,6 +80,20 @@ impl AgentHandle {
         self.lock_record().prompts.clone()
     }
 
+    /// Full model log for export, including prompts and the conversation
+    /// transcript kept out of lean status updates.
+    pub(super) fn export(&self) -> AgentLogExport {
+        let record = self.lock_record();
+        let mut job = record.job.clone();
+        job.prompt_count = record.prompts.len() as u32;
+        job.history_count = record.history.len() as u32;
+        AgentLogExport {
+            job,
+            prompts: record.prompts.clone(),
+            history: record.history.clone(),
+        }
+    }
+
     pub fn history(&self) -> Vec<AgentTurn> {
         self.lock_record().history.clone()
     }
