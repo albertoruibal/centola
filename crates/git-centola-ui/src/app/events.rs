@@ -136,6 +136,8 @@ impl CentolaApp {
                 self.ai_settings = settings.ai.clone();
                 self.set_ai_available(settings.ai.is_configured());
                 self.review_rule = settings.review.clone();
+                self.audit_rule = settings.audit.clone();
+                self.auditor.audit_instructions = settings.audit.instructions.clone();
             }
             if let (
                 Event::CommandCompleted {

@@ -69,6 +69,7 @@ pub struct AgentWindowState {
     pub saved_repo: Option<RepoId>,
     pub open_repos: Vec<RepoInfo>,
     pub repos: Vec<RepoInfo>,
+    pub audit_instructions: String,
     pub notice: StatusMessage,
     pub maximize: DialogMaximize,
     /// Repositories whose backend agent jobs were already requested this run,
@@ -93,6 +94,7 @@ impl Default for AgentWindowState {
             saved_repo: None,
             open_repos: Vec::new(),
             repos: Vec::new(),
+            audit_instructions: git_centola_types::AuditRule::default().instructions,
             notice: StatusMessage::default(),
             maximize: DialogMaximize::default(),
             requested_coder_repos: std::collections::HashSet::new(),
@@ -719,7 +721,12 @@ impl AgentWindowState {
                 if let Some(repo) = repo {
                     match kind {
                         AgentWindowKind::Auditor => {
-                            self.add_auditor_session(repo, None);
+                            let key = self.add_auditor_session(repo, None);
+                            if let Some(index) = self.index_of_key(key)
+                                && let Some(auditor) = self.sessions[index].auditor.as_mut()
+                            {
+                                auditor.instructions = self.audit_instructions.clone();
+                            }
                         }
                         _ => {
                             self.add_coder_session(repo, None);
@@ -945,11 +952,11 @@ impl TabViewer for AgentDockViewer<'_> {
             })
             .show(ui, |ui| {
                 if self.sessions[index].is_auditor() {
-                    let repo = self.sessions[index].repo;
+                    let repos = self.repos;
                     let actions = {
                         let session = &mut self.sessions[index];
                         if let Some(auditor) = session.auditor.as_mut() {
-                            auditor.show(ui, repo, self.ai)
+                            auditor.show(ui, &mut session.repo, repos, self.ai)
                         } else {
                             Vec::new()
                         }

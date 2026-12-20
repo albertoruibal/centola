@@ -386,6 +386,19 @@ impl CentolaApp {
                         );
                     }
                 }
+                DialogAction::StartCompareAudit { base, head } => {
+                    if !self.ai_available {
+                        continue;
+                    }
+                    if let Some(repo) = repo {
+                        self.dialogs.compare.open = false;
+                        self.open_audit_prompt(
+                            repo,
+                            AuditScope::Compare { base, head },
+                            self.audit_rule.instructions.clone(),
+                        );
+                    }
+                }
                 DialogAction::Confirm(intent) => {
                     let Some(repo) = repo else {
                         continue;

@@ -1025,8 +1025,9 @@ fn pending_review_start_shows_starting_once_in_status_bar() {
 }
 
 #[test]
-fn auditor_start_controls_sit_below_the_scope_inputs() {
+fn auditor_start_controls_sit_below_the_instructions_input() {
     let mut window = AgentWindowState::auditor();
+    window.open_repos = vec![repo_info(1, "one"), repo_info(2, "two")];
     window.add_auditor_session(RepoId(1), None);
     let mut harness = Harness::builder()
         .with_size([1000.0, 700.0])
@@ -1045,7 +1046,10 @@ fn auditor_start_controls_sit_below_the_scope_inputs() {
         );
     harness.run_steps(2);
 
-    let scope_input = harness.get_by_role(egui::accesskit::Role::TextInput).rect();
+    let instructions = harness
+        .get_by_role(egui::accesskit::Role::MultilineTextInput)
+        .rect();
+    let revision = harness.get_by_role(egui::accesskit::Role::TextInput).rect();
     let start = harness.get_by_label("Start audit").rect();
     let model = harness
         .query_all_by_role(egui::accesskit::Role::ComboBox)
@@ -1053,9 +1057,56 @@ fn auditor_start_controls_sit_below_the_scope_inputs() {
         .expect("auditor model chooser")
         .rect();
     assert!(
-        start.top() >= scope_input.bottom() && model.top() >= scope_input.bottom(),
-        "the model chooser and start button should sit below the scope input: input={scope_input:?} start={start:?} model={model:?}"
+        revision.top() >= instructions.bottom() && start.top() >= instructions.bottom(),
+        "the scope fields and start controls should sit below the instructions input: input={instructions:?} revision={revision:?} start={start:?}"
     );
+    assert!(
+        revision.right() < model.left(),
+        "scope and revision should be on the left and the model/start controls on the right: revision={revision:?} model={model:?}"
+    );
+    assert!(
+        (start.right() - instructions.right()).abs() <= 1.0,
+        "start should be aligned to the right edge of the instructions input: input={instructions:?} start={start:?}"
+    );
+}
+
+#[test]
+fn auditor_draft_lets_you_choose_the_repository_and_starts_with_it() {
+    let mut window = AgentWindowState::auditor();
+    window.open_repos = vec![repo_info(1, "one"), repo_info(2, "two")];
+    window.add_auditor_session(RepoId(1), None);
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (AgentWindowState, DiffViewer, Vec<(AgentKey, AuditorAction)>)| {
+                let response = show_with_top_bar(
+                    ui,
+                    &mut state.0,
+                    &mut state.1,
+                    &git_centola_types::PublicAiSettings::default(),
+                );
+                state.2.extend(response.auditor_actions);
+            },
+            (window, DiffViewer::default(), Vec::new()),
+        );
+    harness.run_steps(2);
+
+    assert_eq!(harness.state().0.sessions[0].repo, RepoId(1));
+    harness.get_by_label("Repo").click();
+    harness.run_steps(2);
+    harness.get_by_label("two").click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().0.sessions[0].repo, RepoId(2));
+
+    harness.get_by_label("Start audit").click();
+    harness.run_steps(2);
+    assert!(matches!(
+        harness.state().2.as_slice(),
+        [(_, AuditorAction::Start { repo, instructions, .. })]
+            if *repo == RepoId(2) && !instructions.is_empty()
+    ));
 }
 
 #[test]

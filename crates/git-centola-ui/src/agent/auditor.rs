@@ -2,8 +2,8 @@ use std::path::PathBuf;
 
 use eframe::egui;
 use git_centola_types::{
-    AuditJob, AuditJobState, AuditReportFormat, AuditScope, AuditSessionView, AuditSeverity,
-    ModelRef, PublicAiSettings, RepoId,
+    AuditJob, AuditJobState, AuditReportFormat, AuditRule, AuditScope, AuditSessionView,
+    AuditSeverity, ModelRef, PublicAiSettings, RepoId,
 };
 
 use crate::status::StatusMessage;
@@ -22,6 +22,7 @@ pub enum AuditorAction {
         repo: RepoId,
         scope: AuditScope,
         model: Option<ModelRef>,
+        instructions: String,
     },
     Status {
         repo: RepoId,
@@ -50,6 +51,7 @@ pub enum AuditorAction {
 
 pub struct AuditorState {
     pub scope_kind: AuditScopeKind,
+    pub instructions: String,
     pub model: Option<ModelRef>,
     pub rev: String,
     pub hash: String,
@@ -66,6 +68,7 @@ impl Default for AuditorState {
     fn default() -> Self {
         Self {
             scope_kind: AuditScopeKind::Repository,
+            instructions: AuditRule::default().instructions,
             model: None,
             rev: "HEAD".to_owned(),
             hash: String::new(),
@@ -90,6 +93,32 @@ pub(super) fn job_error_message(job: &AuditJob) -> StatusMessage {
 }
 
 impl AuditorState {
+    pub fn for_scope(scope: &AuditScope, instructions: String) -> Self {
+        let mut state = Self {
+            instructions,
+            ..Self::default()
+        };
+        match scope {
+            AuditScope::Repository { rev } => {
+                state.scope_kind = AuditScopeKind::Repository;
+                if !rev.trim().is_empty() {
+                    state.rev = rev.trim().to_owned();
+                }
+            }
+            AuditScope::Commit { hash } => {
+                state.scope_kind = AuditScopeKind::Commit;
+                state.hash = hash.trim().to_owned();
+            }
+            AuditScope::Compare { base, head } => {
+                state.scope_kind = AuditScopeKind::Compare;
+                state.base = base.trim().to_owned();
+                state.head = head.trim().to_owned();
+            }
+            AuditScope::Request { .. } => {}
+        }
+        state
+    }
+
     pub fn has_running_auditor(&self) -> bool {
         self.starting
             || self
@@ -134,12 +163,18 @@ impl AuditorState {
         } else if !is_error {
             self.status.set_info(format!("audit {:?}", job.state));
         }
+        if !job.instructions.trim().is_empty() {
+            self.instructions = job.instructions.clone();
+        }
         self.job = Some(job);
     }
 
     pub fn apply_view(&mut self, view: AuditSessionView) {
         self.status
             .set_info(format!("loaded audit session {}", view.session.id));
+        if !view.job.instructions.trim().is_empty() {
+            self.instructions = view.job.instructions.clone();
+        }
         self.job = Some(view.job);
     }
 
@@ -165,7 +200,8 @@ impl AuditorState {
     pub(super) fn show(
         &mut self,
         ui: &mut egui::Ui,
-        repo: RepoId,
+        repo: &mut RepoId,
+        repos: &[(RepoId, String)],
         ai: &PublicAiSettings,
     ) -> Vec<AuditorAction> {
         let mut actions = Vec::new();
@@ -191,33 +227,43 @@ impl AuditorState {
             .id_salt(ui.scope_id().with("auditor-body"))
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.label("Scope");
-                    egui::ComboBox::from_id_salt(ui.scope_id().with("auditor-scope-kind"))
-                        .selected_text(match self.scope_kind {
-                            AuditScopeKind::Repository => "Whole repository",
-                            AuditScopeKind::Commit => "Commit diff",
-                            AuditScopeKind::Compare => "Branch compare",
-                        })
+                let instructions_caption = ui.label("Instructions");
+                ui.add(
+                    egui::TextEdit::multiline(&mut self.instructions)
+                        .desired_rows(4)
+                        .desired_width(f32::INFINITY)
+                        .hint_text("What should the security auditor focus on?"),
+                )
+                .labelled_by(instructions_caption.id);
+                ui.add_space(4.0);
+                let can_start = !self.has_running_auditor() && !self.starting;
+                ui.horizontal(|ui| {
+                    let repo_caption = ui.label("Repo");
+                    egui::ComboBox::from_id_salt(ui.scope_id().with("auditor-repo"))
+                        .selected_text(repo_label(*repo, repos))
                         .show_ui(ui, |ui| {
-                            ui.selectable_value(
-                                &mut self.scope_kind,
-                                AuditScopeKind::Repository,
-                                "Whole repository",
-                            );
-                            ui.selectable_value(
-                                &mut self.scope_kind,
-                                AuditScopeKind::Commit,
-                                "Commit diff",
-                            );
-                            ui.selectable_value(
-                                &mut self.scope_kind,
-                                AuditScopeKind::Compare,
-                                "Branch compare",
-                            );
-                        });
+                            for (id, name) in repos {
+                                ui.selectable_value(repo, *id, name);
+                            }
+                        })
+                        .response
+                        .labelled_by(repo_caption.id);
                     match self.scope_kind {
                         AuditScopeKind::Repository => {
+                            let scope_caption = ui.label("Scope");
+                            egui::ComboBox::from_id_salt(
+                                ui.scope_id().with("auditor-scope-kind"),
+                            )
+                            .selected_text("Whole repository")
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(
+                                    &mut self.scope_kind,
+                                    AuditScopeKind::Repository,
+                                    "Whole repository",
+                                );
+                            })
+                            .response
+                            .labelled_by(scope_caption.id);
                             ui.label("Revision");
                             ui.add(
                                 egui::TextEdit::singleline(&mut self.rev)
@@ -226,6 +272,8 @@ impl AuditorState {
                             );
                         }
                         AuditScopeKind::Commit => {
+                            ui.label("Scope");
+                            ui.label("Commit diff");
                             ui.label("Commit");
                             ui.add(
                                 egui::TextEdit::singleline(&mut self.hash)
@@ -234,6 +282,8 @@ impl AuditorState {
                             );
                         }
                         AuditScopeKind::Compare => {
+                            ui.label("Scope");
+                            ui.label("Branch compare");
                             ui.label("Base");
                             ui.add(
                                 egui::TextEdit::singleline(&mut self.base)
@@ -248,9 +298,6 @@ impl AuditorState {
                             );
                         }
                     }
-                });
-                let can_start = !self.has_running_auditor() && !self.starting;
-                ui.horizontal(|ui| {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let start_clicked = crate::widgets::controls::primary_icon_button(
                             ui,
@@ -278,7 +325,12 @@ impl AuditorState {
                             if valid {
                                 self.starting = true;
                                 self.status.set_info("Starting audit…");
-                                actions.push(AuditorAction::Start { repo, scope, model });
+                                actions.push(AuditorAction::Start {
+                                    repo: *repo,
+                                    scope,
+                                    model,
+                                    instructions: self.instructions.trim().to_owned(),
+                                });
                             } else {
                                 self.status
                                     .set_error("Enter the commit/ref fields for this scope.");
@@ -305,7 +357,7 @@ impl AuditorState {
                             PathBuf::from(with_extension(&base, "json"))
                         };
                         actions.push(AuditorAction::Export {
-                            repo,
+                            repo: *repo,
                             job_id: job.id.clone(),
                             format: AuditReportFormat::Json,
                             path,
@@ -318,7 +370,7 @@ impl AuditorState {
                             PathBuf::from(with_extension(&base, "md"))
                         };
                         actions.push(AuditorAction::Export {
-                            repo,
+                            repo: *repo,
                             job_id: job.id.clone(),
                             format: AuditReportFormat::Markdown,
                             path,
@@ -331,7 +383,7 @@ impl AuditorState {
                             PathBuf::from(with_extension(&base, "sarif.json"))
                         };
                         actions.push(AuditorAction::Export {
-                            repo,
+                            repo: *repo,
                             job_id: job.id.clone(),
                             format: AuditReportFormat::Sarif,
                             path,
@@ -405,7 +457,7 @@ impl AuditorState {
             && self.poll.due(ui, job.state == AuditJobState::Running)
         {
             actions.push(AuditorAction::Status {
-                repo,
+                repo: *repo,
                 job_id: job.id.clone(),
             });
         }
@@ -475,6 +527,14 @@ impl AuditorState {
             .sum();
         widths + spacing * (controls.len().saturating_sub(1) as f32)
     }
+}
+
+fn repo_label(repo: RepoId, repos: &[(RepoId, String)]) -> String {
+    repos
+        .iter()
+        .find(|(id, _)| *id == repo)
+        .map(|(_, name)| name.clone())
+        .unwrap_or_else(|| format!("Repository {}", repo.0))
 }
 
 fn with_extension(base: &str, extension: &str) -> String {

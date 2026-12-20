@@ -56,6 +56,7 @@ impl CentolaApp {
             ai_available,
             ai_settings,
             review_rule: settings.review.clone(),
+            audit_rule: settings.audit.clone(),
             pending_theme: None,
             ui_state_path,
             last_activity_poll: 0.0,

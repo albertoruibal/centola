@@ -74,6 +74,7 @@ fn app_with_workspace(workspace: Workspace) -> (CentolaApp, mpsc::Receiver<Comma
         ai_available: true,
         ai_settings: PublicAiSettings::default(),
         review_rule: ReviewRule::default(),
+        audit_rule: git_centola_types::AuditRule::default(),
         pending_theme: None,
         ui_state_path: state_dir.path().join("ui-state.json"),
         last_activity_poll: 0.0,
@@ -1684,6 +1685,97 @@ fn compare_review_action_opens_a_reviewer_conversation_draft() {
         })
     );
     assert!(commands.try_recv().is_err(), "nothing starts before send");
+}
+
+#[test]
+fn compare_audit_action_opens_an_auditor_prompt_draft() {
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, mut commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+    app.audit_rule.instructions = "focus on secrets".to_owned();
+    app.dialogs.compare.open = true;
+
+    app.handle_dialog_actions(
+        &egui::Context::default(),
+        vec![DialogAction::StartCompareAudit {
+            base: "main".to_owned(),
+            head: "feature".to_owned(),
+        }],
+    );
+
+    assert_eq!(app.page, AppPage::Auditor);
+    assert!(!app.dialogs.compare.open);
+    assert!(app.auditor.open);
+    assert_eq!(app.auditor.sessions.len(), 1);
+    let session = &app.auditor.sessions[0];
+    let auditor = session.auditor.as_ref().expect("auditor state");
+    assert_eq!(auditor.instructions, "focus on secrets");
+    assert_eq!(auditor.scope_kind, crate::agent::AuditScopeKind::Compare);
+    assert_eq!(
+        (auditor.base.as_str(), auditor.head.as_str()),
+        ("main", "feature")
+    );
+    assert!(auditor.job.is_none());
+    assert!(commands.try_recv().is_err(), "nothing starts before send");
+}
+
+#[test]
+fn auditor_prompt_starts_an_audit_with_the_edited_rule() {
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, mut commands) = app_with_workspace(workspace);
+    let repo_info = repo("/tmp/repo", 7);
+    app.state.repo = Some(repo_info.clone());
+    let repo = repo_info.id;
+    app.audit_rule.instructions = "old rule".to_owned();
+    app.open_audit_prompt(
+        repo,
+        AuditScope::Repository {
+            rev: "HEAD".to_owned(),
+        },
+        "old rule".to_owned(),
+    );
+    let key = app.auditor.sessions[0].id;
+
+    app.handle_auditor_action(
+        key,
+        AuditorAction::Start {
+            repo,
+            scope: AuditScope::Repository {
+                rev: "HEAD".to_owned(),
+            },
+            model: None,
+            instructions: "focus on secrets".to_owned(),
+        },
+    );
+
+    let command = commands.try_recv().expect("start audit").command;
+    let Command::StartAudit { rule, .. } = command else {
+        panic!("expected a start audit command");
+    };
+    assert_eq!(rule.expect("rule").instructions, "focus on secrets");
+}
+
+#[test]
+fn settings_updates_refresh_the_audit_rule_used_for_prompts() {
+    let (mut app, _commands) = app_with_workspace(Workspace::default());
+    let mut settings = Settings::default();
+    settings.audit.instructions = "new audit instructions".to_owned();
+
+    app.event_tx
+        .try_send(Event::CommandCompleted {
+            request_id: RequestId(7),
+            result: git_centola_types::CommandResult::SettingsUpdated {
+                settings: settings.public(),
+            },
+        })
+        .expect("queue settings event");
+    app.drain_events(&egui::Context::default());
+
+    assert_eq!(app.audit_rule.instructions, "new audit instructions");
 }
 
 #[test]

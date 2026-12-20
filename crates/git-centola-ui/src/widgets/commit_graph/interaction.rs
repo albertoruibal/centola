@@ -38,6 +38,7 @@ impl GraphInteraction {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GraphAction {
     ReviewWithAi(String),
+    AuditWithAi(String),
     Checkout(String),
     CheckoutRemoteBranch { remote: String, branch: String },
     SyncRemoteBranch { remote: String, branch: String },

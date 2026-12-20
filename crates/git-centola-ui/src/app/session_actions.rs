@@ -316,14 +316,24 @@ impl CentolaApp {
         }
     }
 
-    fn handle_auditor_action(&mut self, key: AgentKey, action: AuditorAction) {
+    pub(in crate::app) fn handle_auditor_action(&mut self, key: AgentKey, action: AuditorAction) {
         let Some(index) = self.auditor.index_of_key(key) else {
             return;
         };
         let repo = self.auditor.sessions[index].repo;
         match action {
-            AuditorAction::Start { scope, model, .. } => {
+            AuditorAction::Start {
+                repo,
+                scope,
+                model,
+                instructions,
+            } => {
                 if self.ai_available {
+                    let rule = self.audit_rule_with_instructions(instructions);
+                    self.auditor.sessions[index].repo = repo;
+                    if let Some(path) = self.repo_path_for(repo) {
+                        self.auditor.sessions[index].repo_path = path;
+                    }
                     if let Some(auditor) = self.auditor.sessions[index].auditor.as_mut() {
                         auditor.job = None;
                         auditor.starting = true;
@@ -341,7 +351,7 @@ impl CentolaApp {
                             scope,
                             provider_id: model.as_ref().map(|model| model.provider_id.clone()),
                             model: model.as_ref().map(|model| model.model_id.clone()),
-                            rule: None,
+                            rule: Some(rule),
                         },
                         Some(PendingTarget::AuditorStart { key }),
                     );
@@ -405,6 +415,20 @@ impl CentolaApp {
         }
         self.reviewer.add_session(session);
         self.show_agent_page(AppPage::Reviewer);
+    }
+
+    pub(in crate::app) fn open_audit_prompt(
+        &mut self,
+        repo: RepoId,
+        scope: AuditScope,
+        instructions: String,
+    ) {
+        let mut session = AgentSession::new_pending_audit(repo, scope, instructions);
+        if let Some(path) = self.repo_path_for(repo) {
+            session.repo_path = path;
+        }
+        self.auditor.add_session(session);
+        self.show_agent_page(AppPage::Auditor);
     }
 
     pub(in crate::app) fn handle_reviewer_action(
@@ -656,6 +680,12 @@ impl CentolaApp {
 
     fn review_rule_with_instructions(&self, instructions: String) -> ReviewRule {
         let mut rule = self.review_rule.clone();
+        rule.instructions = instructions;
+        rule
+    }
+
+    fn audit_rule_with_instructions(&self, instructions: String) -> git_centola_types::AuditRule {
+        let mut rule = self.audit_rule.clone();
         rule.instructions = instructions;
         rule
     }

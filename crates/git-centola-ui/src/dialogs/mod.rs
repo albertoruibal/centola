@@ -172,6 +172,10 @@ pub enum DialogAction {
         base: String,
         head: String,
     },
+    StartCompareAudit {
+        base: String,
+        head: String,
+    },
     Confirm(ConfirmIntent),
     Prompt {
         intent: PromptIntent,

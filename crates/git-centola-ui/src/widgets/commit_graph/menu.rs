@@ -15,6 +15,14 @@ pub(super) fn menu_commit(
         *action = Some(GraphAction::ReviewWithAi(commit.id.clone()));
         ui.close();
     }
+    if ai_available
+        && ui
+            .add(egui::Button::new((icons::auditor_icon(16.0), "Audit with AI")).gap(6.0))
+            .clicked()
+    {
+        *action = Some(GraphAction::AuditWithAi(commit.id.clone()));
+        ui.close();
+    }
     ui.add_space(8.0);
     if ui.button("Checkout").clicked() {
         *action = Some(GraphAction::Checkout(commit.id.clone()));

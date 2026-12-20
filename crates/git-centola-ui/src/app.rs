@@ -7,9 +7,9 @@ use eframe::egui;
 use egui_dock::{AllowedSplits, DockArea, DockState, TabViewer};
 use git_centola_backend::{AppPaths, Backend, RepoWatcher, Settings, Theme, run_dispatcher};
 use git_centola_types::{
-    Command, CommandEnvelope, CommandKind, ConflictResolution, Event, PublicAiSettings, RefKind,
-    RepoId, RequestId, ResetMode, ReviewChanges, ReviewRule, SessionKind, SettingsPatch,
-    StashEntry, UiSettingsPatch, WorktreeInfo,
+    AuditRule, AuditScope, Command, CommandEnvelope, CommandKind, ConflictResolution, Event,
+    PublicAiSettings, RefKind, RepoId, RequestId, ResetMode, ReviewChanges, ReviewRule,
+    SessionKind, SettingsPatch, StashEntry, UiSettingsPatch, WorktreeInfo,
 };
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
@@ -108,6 +108,7 @@ pub struct CentolaApp {
     ai_available: bool,
     ai_settings: PublicAiSettings,
     review_rule: ReviewRule,
+    audit_rule: AuditRule,
     pending_theme: Option<Theme>,
     ui_state_path: PathBuf,
     last_activity_poll: f64,
@@ -192,8 +193,10 @@ impl eframe::App for CentolaApp {
             .iter()
             .filter_map(|tab| tab.repo.clone())
             .collect();
+        let audit_instructions = self.audit_rule.instructions.clone();
         for window in [&mut self.coder, &mut self.reviewer, &mut self.auditor] {
             window.open_repos = open_repos.clone();
+            window.audit_instructions = audit_instructions.clone();
             if let Some(repo) = &self.state.repo
                 && !window.open_repos.iter().any(|open| open.id == repo.id)
             {

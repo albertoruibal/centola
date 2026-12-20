@@ -152,8 +152,18 @@ impl AgentSession {
         }
     }
 
+    pub fn new_pending_audit(repo: RepoId, scope: AuditScope, instructions: String) -> Self {
+        Self {
+            auditor: Some(AuditorState::for_scope(&scope, instructions)),
+            ..Self::base(repo)
+        }
+    }
+
     pub fn new_auditor_with_job(repo: RepoId, job: AuditJob) -> Self {
         let mut auditor = AuditorState::default();
+        if !job.instructions.trim().is_empty() {
+            auditor.instructions = job.instructions.clone();
+        }
         auditor.status = if job.state == git_centola_types::AuditJobState::Error {
             super::auditor::job_error_message(&job)
         } else {

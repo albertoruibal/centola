@@ -90,6 +90,20 @@ impl CompareDialog {
                         head: self.head.clone(),
                     });
                 }
+                if ai_available
+                    && ui
+                        .add_enabled(
+                            self.changes.is_some(),
+                            egui::Button::new((crate::icons::auditor_icon(16.0), "Audit with AI"))
+                                .gap(6.0),
+                        )
+                        .clicked()
+                {
+                    actions.push(DialogAction::StartCompareAudit {
+                        base: self.base.clone(),
+                        head: self.head.clone(),
+                    });
+                }
                 if let Some(compare) = self
                     .changes
                     .as_ref()

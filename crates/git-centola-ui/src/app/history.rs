@@ -251,6 +251,17 @@ impl CentolaApp {
         );
     }
 
+    pub(in crate::app) fn audit_commit(&mut self, repo: RepoId, id: String) {
+        if !self.ai_available {
+            return;
+        }
+        self.open_audit_prompt(
+            repo,
+            AuditScope::Commit { hash: id },
+            self.audit_rule.instructions.clone(),
+        );
+    }
+
     pub(in crate::app) fn handle_graph_action(
         &mut self,
         action: GraphAction,
@@ -262,6 +273,9 @@ impl CentolaApp {
         match action {
             GraphAction::ReviewWithAi(id) => {
                 self.review_commit(repo, id);
+            }
+            GraphAction::AuditWithAi(id) => {
+                self.audit_commit(repo, id);
             }
             GraphAction::CompareWithBranch(name) => {
                 self.compare_with_branch(name);
