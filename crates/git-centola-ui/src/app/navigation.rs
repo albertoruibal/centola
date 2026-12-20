@@ -24,12 +24,12 @@ enum NavIcon {
 impl CentolaApp {
     pub(in crate::app) fn page_title(&self) -> &'static str {
         match self.page {
-            AppPage::History => "Centola Git",
-            AppPage::Coder => "Centola Coder",
-            AppPage::Reviewer => "Centola Reviewer",
-            AppPage::Auditor => "Centola Auditor",
-            AppPage::Settings => "Centola Settings",
-            AppPage::About => "Centola About",
+            AppPage::History => "Git",
+            AppPage::Coder => "Coder",
+            AppPage::Reviewer => "Reviewer",
+            AppPage::Auditor => "Auditor",
+            AppPage::Settings => "Settings",
+            AppPage::About => "About",
         }
     }
 

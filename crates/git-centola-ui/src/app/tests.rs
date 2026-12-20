@@ -752,7 +752,7 @@ fn toolbar_shows_logo_and_repo_controls_on_history() {
         .build_ui_state(|ui, app: &mut CentolaApp| app.toolbar(ui), app);
     harness.run();
 
-    assert!(harness.query_by_label("Centola Git").is_some());
+    assert!(harness.query_by_label("Git").is_some());
     assert!(harness.query_by_label("Commit").is_some());
     assert!(harness.query_by_label("Terminal").is_some());
     assert!(harness.query_by_label("Coder").is_none());
@@ -766,12 +766,12 @@ fn top_bar_title_matches_the_current_section() {
     use egui_kittest::{Harness, kittest::Queryable};
 
     for (page, title) in [
-        (AppPage::History, "Centola Git"),
-        (AppPage::Coder, "Centola Coder"),
-        (AppPage::Reviewer, "Centola Reviewer"),
-        (AppPage::Auditor, "Centola Auditor"),
-        (AppPage::Settings, "Centola Settings"),
-        (AppPage::About, "Centola About"),
+        (AppPage::History, "Git"),
+        (AppPage::Coder, "Coder"),
+        (AppPage::Reviewer, "Reviewer"),
+        (AppPage::Auditor, "Auditor"),
+        (AppPage::Settings, "Settings"),
+        (AppPage::About, "About"),
     ] {
         let (mut app, _commands) = app_with_workspace(Workspace::default());
         app.page = page;
