@@ -64,11 +64,11 @@ pub(super) fn adapt_context_budget(
     {
         let context_size = context_size as usize;
         let output_reserve = output_reserve_for(context_size, provider);
-        let next = context_size
-            .saturating_sub(output_reserve)
-            .saturating_sub(tools_tokens(record.rule.suggest_changes, plugins))
-            .saturating_sub(SAFETY_MARGIN_TOKENS)
-            .max(1024);
+        let next = prompt_budget(
+            context_size,
+            provider,
+            tools_tokens(record.rule.suggest_changes, plugins),
+        );
         record.budget = record.budget.min(next);
         if let Some(prompt_tokens) = details.prompt_tokens
             && prompt_tokens > 0
@@ -117,16 +117,7 @@ pub(super) fn truncated_nudge_message(max_tokens: Option<u32>) -> String {
 pub(super) fn native_tools(suggest_changes: bool) -> Vec<Value> {
     tool_definitions(suggest_changes)
         .into_iter()
-        .map(|tool| {
-            json!({
-                "type": "function",
-                "function": {
-                    "name": tool.name,
-                    "description": tool.description,
-                    "parameters": tool.parameters,
-                }
-            })
-        })
+        .map(|tool| tool.native_json())
         .collect()
 }
 
@@ -165,17 +156,7 @@ pub(super) fn system_prompt_budget(messages: &[ChatMessage], budget: usize) -> u
 pub(super) const DIFF_TRUNCATED_SUFFIX: &str = "\n… [diff truncated to fit the model context; use read_file or search_code to inspect the rest]";
 
 pub(super) fn truncate_diff(diff: &str, max_chars: usize) -> String {
-    if diff.chars().count() <= max_chars {
-        return diff.to_owned();
-    }
-    if max_chars <= DIFF_TRUNCATED_SUFFIX.chars().count() {
-        return DIFF_TRUNCATED_SUFFIX.chars().take(max_chars).collect();
-    }
-    let head: String = diff
-        .chars()
-        .take(max_chars - DIFF_TRUNCATED_SUFFIX.chars().count())
-        .collect();
-    format!("{head}{DIFF_TRUNCATED_SUFFIX}")
+    crate::agent::tools::truncate_with_suffix(diff, max_chars, DIFF_TRUNCATED_SUFFIX)
 }
 
 pub(super) fn fit_system_prompt(

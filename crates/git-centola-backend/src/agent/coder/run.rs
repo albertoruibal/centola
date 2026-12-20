@@ -1,9 +1,7 @@
 use super::*;
-use crate::LockExt;
-use crate::agent::engine::budget::{
-    MAX_CONTEXT_RETRIES, MAX_STREAM_RETRIES, STREAM_RETRY_BASE_DELAY,
-};
-use crate::agent::engine::run::{prompt_step, push_segment};
+use crate::agent::engine::budget::{MAX_CONTEXT_RETRIES, MAX_STREAM_RETRIES};
+use crate::agent::engine::completion::{complete_once, wait_transient_retry};
+use crate::agent::engine::run::prompt_step;
 use crate::agent::plugins::FunctionPlugins;
 
 pub(super) fn job_repo(config: &AgentRunConfig) -> PathBuf {
@@ -111,7 +109,7 @@ pub(super) async fn run_agent_loop(
         match ask_question(handle, &question, config.question_timeout_ms).await {
             ParkOutcome::Answered(text) => {
                 handle.append_answer_turn(text.clone(), step as u32);
-                messages.push(tool_message(question.tool_call_id.clone(), text));
+                messages.push(ChatMessage::tool(question.tool_call_id.clone(), text));
                 pending_question = None;
                 handle.set_state(AgentJobState::Running);
             }
@@ -130,7 +128,8 @@ pub(super) async fn run_agent_loop(
         }
     }
 
-    let mut recent_signatures: VecDeque<String> = VecDeque::new();
+    let tools = tool_catalogue(config.mode, plugins);
+    let mut loop_detector = LoopDetector::default();
     let mut seen_calls: HashSet<String> = HashSet::new();
     let mut empty_searches = 0usize;
     let mut typo_reads = 0usize;
@@ -151,12 +150,12 @@ pub(super) async fn run_agent_loop(
         let prompts = handle.drain_prompts();
         if !prompts.is_empty() {
             for prompt in prompts {
-                messages.push(user_message(&prompt));
+                messages.push(ChatMessage::user(&prompt));
             }
             turn_start_step = step;
             turn_start_llm_ms = llm_ms;
             capped_rounds = 0;
-            recent_signatures.clear();
+            loop_detector.clear();
             seen_calls.clear();
             empty_searches = 0;
             typo_reads = 0;
@@ -187,12 +186,13 @@ pub(super) async fn run_agent_loop(
             && !last_round_limit_nudge
             && messages.last().map(|message| message.content.as_str()) != Some(ROUND_LIMIT_NUDGE)
         {
-            messages.push(user_message(ROUND_LIMIT_NUDGE));
+            messages.push(ChatMessage::user(ROUND_LIMIT_NUDGE));
             last_round_limit_nudge = true;
         }
 
         step += 1;
-        let budget = ((message_budget(provider, config.mode, plugins) as f64)
+        let budget = ((prompt_budget(provider.context_window as usize, provider, tools.tokens())
+            as f64)
             * context_budget_scale)
             .floor()
             .max(1024.0) as usize;
@@ -219,54 +219,22 @@ pub(super) async fn run_agent_loop(
         let mut streaming = true;
         let mut stream_retries = 0u32;
         let (request, result, segments, duration_ms) = loop {
-            let request = build_request(
-                provider,
-                &messages,
-                limit_ask,
-                config.mode,
-                streaming,
-                plugins,
-            );
-            let segments = Mutex::new(Vec::new());
+            let request =
+                build_request_with_tools(provider, &messages, limit_ask, streaming, &tools);
             let started = Instant::now();
-            let response = {
-                let mut content = |chunk: &str| {
-                    push_segment(
-                        &mut segments.lock_or_recover(),
-                        ReviewOutputKind::Content,
-                        chunk,
-                    );
-                };
-                let mut reasoning = |chunk: &str| {
-                    push_segment(
-                        &mut segments.lock_or_recover(),
-                        ReviewOutputKind::Reasoning,
-                        chunk,
-                    );
-                };
-                chat_completion(
-                    provider,
-                    api_key,
-                    &request,
-                    &cancel,
-                    &mut content,
-                    &mut reasoning,
-                )
-                .await
-            };
+            let response = complete_once(provider, api_key, &request, &cancel).await;
             let duration_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
             llm_ms = llm_ms.saturating_add(duration_ms);
             match response {
-                Ok(result) => {
-                    let segments = std::mem::take(&mut *segments.lock_or_recover());
-                    break (request, result, segments, duration_ms);
+                Ok(call) => {
+                    break (request, call.result, call.segments, duration_ms);
                 }
                 Err(ChatError::Backend(BackendError::Cancelled)) => {
                     return cancelled_state(handle, workspace, &config.base_ref).await;
                 }
                 Err(error) if error.context_overflow().is_some() => {
                     if overflow_retries >= MAX_CONTEXT_RETRIES {
-                        return failed_state(handle, &chat_error(error));
+                        return failed_state(handle, &chat_error(error).to_string());
                     }
                     overflow_retries += 1;
                     context_budget_scale *= 0.7;
@@ -278,30 +246,16 @@ pub(super) async fn run_agent_loop(
                         && (stream_retries as usize) < MAX_STREAM_RETRIES =>
                 {
                     streaming = false;
-                    let delay = STREAM_RETRY_BASE_DELAY * (1u32 << stream_retries.min(4));
-                    stream_retries += 1;
-                    let interrupted = tokio::select! {
-                        () = cancel.cancelled() => true,
-                        () = tokio::time::sleep(delay) => false,
-                    };
-                    if interrupted {
+                    if wait_transient_retry(&cancel, stream_retries as usize)
+                        .await
+                        .is_err()
+                    {
                         return cancelled_state(handle, workspace, &config.base_ref).await;
                     }
+                    stream_retries += 1;
                 }
-                Err(error) => return failed_state(handle, &chat_error(error)),
+                Err(error) => return failed_state(handle, &chat_error(error).to_string()),
             }
-        };
-        let segments = if segments.is_empty() {
-            let mut fallback = Vec::new();
-            push_segment(
-                &mut fallback,
-                ReviewOutputKind::Reasoning,
-                &result.reasoning,
-            );
-            push_segment(&mut fallback, ReviewOutputKind::Content, &result.content);
-            fallback
-        } else {
-            segments
         };
         let mut prompt = prompt_step(0, step as u32, &request, nudges);
         prompt.duration_ms = duration_ms;
@@ -313,10 +267,10 @@ pub(super) async fn run_agent_loop(
 
         if result.tool_calls.is_empty() {
             let truncated = result.finish_reason.as_deref() == Some("length");
-            messages.push(assistant_message(result.content.clone(), Vec::new()));
+            messages.push(ChatMessage::assistant(result.content.clone(), Vec::new()));
             set_messages(handle, &messages);
             if workspace.rebase_in_progress().await.unwrap_or(false) {
-                messages.push(user_message(REBASE_NUDGE));
+                messages.push(ChatMessage::user(REBASE_NUDGE));
                 set_checkpoint(
                     handle,
                     step,
@@ -381,7 +335,7 @@ pub(super) async fn run_agent_loop(
                 )
                 .await;
             }
-            messages.push(user_message(TEXT_NUDGE));
+            messages.push(ChatMessage::user(TEXT_NUDGE));
             set_checkpoint(
                 handle,
                 step,
@@ -398,7 +352,7 @@ pub(super) async fn run_agent_loop(
             continue;
         }
 
-        messages.push(assistant_message(
+        messages.push(ChatMessage::assistant(
             result.content.clone(),
             result.tool_calls.clone(),
         ));
@@ -476,7 +430,7 @@ pub(super) async fn run_agent_loop(
                     result: text.clone(),
                     duration_ms,
                 });
-                messages.push(tool_message(call.id.clone(), text));
+                messages.push(ChatMessage::tool(call.id.clone(), text));
             }
         } else {
             for (index, call) in calls.iter().enumerate() {
@@ -550,9 +504,10 @@ pub(super) async fn run_agent_loop(
                             });
                             handle.append_finish_turn(summary.clone(), step as u32);
                             finish_summary = Some(summary);
-                            messages.push(tool_message(call.id.clone(), "finished".to_owned()));
+                            messages
+                                .push(ChatMessage::tool(call.id.clone(), "finished".to_owned()));
                             for remaining in &calls[index + 1..] {
-                                messages.push(tool_message(
+                                messages.push(ChatMessage::tool(
                                     remaining.id.clone(),
                                     "(not executed: the run finished.)".to_owned(),
                                 ));
@@ -587,7 +542,7 @@ pub(super) async fn run_agent_loop(
                                 // Give every remaining tool call a result so the
                                 // wire history stays valid while parked.
                                 for remaining in &calls[index + 1..] {
-                                    messages.push(tool_message(
+                                    messages.push(ChatMessage::tool(
                                         remaining.id.clone(),
                                         "(not executed: the run is waiting for the user's answer.)"
                                             .to_owned(),
@@ -611,7 +566,7 @@ pub(super) async fn run_agent_loop(
                                                 .min(u128::from(u64::MAX))
                                                 as u64,
                                         });
-                                        messages.push(tool_message(call.id.clone(), text));
+                                        messages.push(ChatMessage::tool(call.id.clone(), text));
                                         pending_question = None;
                                         handle.set_state(AgentJobState::Running);
                                         break;
@@ -660,7 +615,7 @@ pub(super) async fn run_agent_loop(
                     duration_ms: tool_started.elapsed().as_millis().min(u128::from(u64::MAX))
                         as u64,
                 });
-                messages.push(tool_message(call.id.clone(), text));
+                messages.push(ChatMessage::tool(call.id.clone(), text));
             }
         }
 
@@ -714,13 +669,7 @@ pub(super) async fn run_agent_loop(
             last_commit.clone(),
         );
 
-        recent_signatures.push_back(round_signature(&calls));
-        while recent_signatures.len() > MAX_REPEAT_PERIOD * (MAX_REPEAT_ROUNDS + 1) {
-            recent_signatures.pop_front();
-        }
-        if repeats_cycle(&recent_signatures)
-            || signature_occurrences(&recent_signatures) > MAX_SIGNATURE_OCCURRENCES
-        {
+        if loop_detector.record(&calls) {
             return paused_state(
                 handle,
                 workspace,

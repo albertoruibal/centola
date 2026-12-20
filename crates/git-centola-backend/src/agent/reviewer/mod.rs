@@ -7,7 +7,9 @@ use git_centola_types::{
     ReviewJobState, ReviewPromptStep, ReviewRule, ReviewSession, ReviewSessionView,
 };
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
+#[cfg(test)]
+use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
 use crate::agent::engine::run::{

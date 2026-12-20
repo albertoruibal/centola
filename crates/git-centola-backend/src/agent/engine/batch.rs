@@ -1,32 +1,27 @@
-use std::collections::{HashSet, VecDeque};
-use std::sync::Mutex;
+use std::collections::HashSet;
 
 use git_centola_types::{ReviewOutputKind, ReviewOutputSegment, ReviewTraceStep};
-use serde_json::{Value, json};
+use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
 use crate::LockExt;
-use crate::agent::engine::budget::{
-    MAX_CONTEXT_RETRIES, MAX_NUDGES, MAX_STREAM_RETRIES, STREAM_RETRY_BASE_DELAY,
-};
+use crate::agent::engine::budget::{MAX_CONTEXT_RETRIES, MAX_NUDGES, MAX_STREAM_RETRIES};
+use crate::agent::engine::completion::{chat_request, complete_once, wait_transient_retry};
 use crate::agent::engine::guards::{
     MAX_CAPPED_ROUNDS, MAX_EMPTY_SEARCHES, MAX_WRAPUP_NUDGES, batch_limits_hit,
     capped_round_refusal, empty_search_budget_output, is_close_path_typos, typo_read_blocked,
     typo_read_budget_output, was_suggested,
 };
 use crate::agent::engine::run::{
-    BatchCheckpoint, RunHandle, RunSession, chat_error, now_duration_ms, prompt_step, push_segment,
+    BatchCheckpoint, RunHandle, RunSession, chat_error, now_duration_ms, prompt_step,
 };
 use crate::agent::harness::{self, HarnessToolContext};
 use crate::agent::plugins::FunctionPlugins;
 use crate::agent::sandbox::Sandbox;
 use crate::agent::tools::{ChatMessage, estimate_tokens, messages_tokens, summarize_result};
-use crate::ai::{CompletionResult, CompletionUsage, ContextOverflowDetails, chat_completion};
+use crate::ai::{CompletionResult, CompletionUsage, ContextOverflowDetails};
 use crate::config::StoredProvider;
-use crate::engine::loop_utils::{
-    MAX_REPEAT_PERIOD, MAX_REPEAT_ROUNDS, MAX_SIGNATURE_OCCURRENCES, call_key, looks_repeated,
-    prune_messages, repeats_cycle, round_signature, signature_occurrences, to_wire,
-};
+use crate::engine::loop_utils::{LoopDetector, call_key, looks_repeated, prune_messages};
 use crate::error::BackendError;
 
 /// Harness-specific pieces of one batch loop. Prompts, tools, reporting and
@@ -143,7 +138,7 @@ where
     let mut state = H::State::default();
     let mut last_assistant_text = String::new();
     let mut seen_calls: HashSet<String> = HashSet::new();
-    let mut recent_signatures: VecDeque<String> = VecDeque::new();
+    let mut loop_detector = LoopDetector::default();
     let mut nudges = 0u32;
     let mut wrapup_nudges = 0u32;
     let mut limit_ask = false;
@@ -151,6 +146,12 @@ where
     let mut empty_searches = 0usize;
     let mut failed_reads: Vec<(String, String)> = Vec::new();
     let mut typo_read_failures = 0usize;
+    let tools = {
+        let mut tools = harness.tools();
+        tools.extend(plugins.native_tools());
+        tools
+    };
+    let tools_tokens = estimate_tokens(&serde_json::to_string(&tools).unwrap_or_default());
 
     loop {
         if handle.control.is_cancelled() || handle.control.is_paused() {
@@ -163,12 +164,7 @@ where
             ) {
                 messages.pop();
             }
-            messages.push(ChatMessage {
-                role: "user".to_owned(),
-                content: harness.round_limit_nudge().to_owned(),
-                tool_call_id: None,
-                tool_calls: Vec::new(),
-            });
+            messages.push(ChatMessage::user(harness.round_limit_nudge()));
             limit_ask = true;
         }
         step += 1;
@@ -186,9 +182,6 @@ where
                 return Ok((state, false));
             }
             let budget = harness.prompt_budget(handle, provider, plugins);
-            let mut tools = harness.tools();
-            tools.extend(plugins.native_tools());
-            let tools_tokens = estimate_tokens(&serde_json::to_string(&tools).unwrap_or_default());
             harness.refresh_system_prompt(handle, &mut messages, budget);
             if !prune_messages(&mut messages, budget) {
                 return Err(harness.context_limit_error(&messages, budget, tools_tokens, plugins));
@@ -203,60 +196,23 @@ where
             }
             handle.persist();
 
-            let mut request = json!({
-                "model": provider.model,
-                "messages": messages.iter().map(to_wire).collect::<Vec<_>>(),
-                "tools": tools,
-                "tool_choice": if limit_ask { "required" } else { "auto" },
-            });
-            if streaming {
-                request["stream"] = json!(true);
-                request["stream_options"] = json!({ "include_usage": true });
-            }
-            if provider.max_tokens > 0 {
-                request["max_tokens"] = json!(provider.max_tokens);
-            }
+            let request = chat_request(provider, &messages, &tools, limit_ask, streaming);
             let prompt_index = record_prompt(handle, step, &request, nudges);
 
-            let segments = Mutex::new(Vec::new());
             let started = crate::agent::sessions::now_ms();
-            let response = {
-                let mut content = |chunk: &str| {
-                    push_segment(
-                        &mut segments.lock_or_recover(),
-                        ReviewOutputKind::Content,
-                        chunk,
-                    );
-                };
-                let mut reasoning = |chunk: &str| {
-                    push_segment(
-                        &mut segments.lock_or_recover(),
-                        ReviewOutputKind::Reasoning,
-                        chunk,
-                    );
-                };
-                chat_completion(
-                    provider,
-                    api_key,
-                    &request,
-                    cancel,
-                    &mut content,
-                    &mut reasoning,
-                )
-                .await
-            };
+            let response = complete_once(provider, api_key, &request, cancel).await;
             match response {
-                Ok(result_value) => {
+                Ok(call) => {
                     record_usage(
                         handle,
                         prompt_index,
                         started,
-                        &result_value,
+                        &call.result,
                         &messages,
-                        std::mem::take(&mut *segments.lock_or_recover()),
+                        call.segments,
                     );
                     handle.persist();
-                    result = result_value;
+                    result = call.result;
                     break;
                 }
                 Err(error) => {
@@ -281,16 +237,8 @@ where
                     }
                     if error.is_transient_transport() && stream_retries < MAX_STREAM_RETRIES {
                         streaming = false;
-                        let factor = 1u32 << stream_retries.min(4);
+                        wait_transient_retry(cancel, stream_retries).await?;
                         stream_retries += 1;
-                        let delay = STREAM_RETRY_BASE_DELAY * factor;
-                        let interrupted = tokio::select! {
-                            () = cancel.cancelled() => true,
-                            () = tokio::time::sleep(delay) => false,
-                        };
-                        if interrupted {
-                            return Err(BackendError::Cancelled);
-                        }
                         continue;
                     }
                     return Err(chat_error(error));
@@ -304,7 +252,7 @@ where
                     let finished = harness.has_output(&state, handle);
                     return Ok((state, finished));
                 }
-                messages.push(assistant_message(result.content, Vec::new()));
+                messages.push(ChatMessage::assistant(result.content, Vec::new()));
                 continue;
             }
         }
@@ -316,7 +264,7 @@ where
             let truncated = result.finish_reason.as_deref() == Some("length");
             let repeated = !truncated && looks_repeated(&result.content, &last_assistant_text);
             let content = result.content;
-            messages.push(assistant_message(content.clone(), Vec::new()));
+            messages.push(ChatMessage::assistant(content.clone(), Vec::new()));
             let nudge = harness.nudge_message(
                 repeated,
                 truncated,
@@ -324,12 +272,12 @@ where
                 handle,
                 (provider.max_tokens > 0).then_some(provider.max_tokens),
             );
-            messages.push(user_message(&nudge));
+            messages.push(ChatMessage::user(&nudge));
             last_assistant_text = content;
             continue;
         }
 
-        messages.push(assistant_message(
+        messages.push(ChatMessage::assistant(
             result.content.clone(),
             result.tool_calls.clone(),
         ));
@@ -403,12 +351,7 @@ where
                 let mut record = handle.record.lock_or_recover();
                 record.trace_mut().push(trace);
             }
-            messages.push(ChatMessage {
-                role: "tool".to_owned(),
-                content: output,
-                tool_call_id: Some(call.id.clone()),
-                tool_calls: Vec::new(),
-            });
+            messages.push(ChatMessage::tool(call.id.clone(), output));
         }
         if finished {
             return Ok((state, true));
@@ -417,42 +360,15 @@ where
             let finished = harness.has_output(&state, handle);
             return Ok((state, finished));
         }
-        recent_signatures.push_back(round_signature(&result.tool_calls));
-        while recent_signatures.len() > MAX_REPEAT_PERIOD * (MAX_REPEAT_ROUNDS + 1) {
-            recent_signatures.pop_front();
-        }
-        if repeats_cycle(&recent_signatures)
-            || signature_occurrences(&recent_signatures) > MAX_SIGNATURE_OCCURRENCES
-        {
+        if loop_detector.record(&result.tool_calls) {
             if !harness.has_output(&state, handle) || wrapup_nudges >= MAX_WRAPUP_NUDGES {
                 let finished = harness.has_output(&state, handle);
                 return Ok((state, finished));
             }
             wrapup_nudges += 1;
-            messages.push(user_message(harness.wrapup_nudge()));
+            messages.push(ChatMessage::user(harness.wrapup_nudge()));
             continue;
         }
-    }
-}
-
-fn assistant_message(
-    content: String,
-    tool_calls: Vec<crate::agent::tools::ToolCall>,
-) -> ChatMessage {
-    ChatMessage {
-        role: "assistant".to_owned(),
-        content,
-        tool_call_id: None,
-        tool_calls,
-    }
-}
-
-fn user_message(content: &str) -> ChatMessage {
-    ChatMessage {
-        role: "user".to_owned(),
-        content: content.to_owned(),
-        tool_call_id: None,
-        tool_calls: Vec::new(),
     }
 }
 

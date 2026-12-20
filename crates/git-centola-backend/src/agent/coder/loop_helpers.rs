@@ -1,21 +1,11 @@
 use super::*;
-use crate::agent::engine::budget::{SAFETY_MARGIN_TOKENS, output_reserve_for};
 use crate::agent::plugins::FunctionPlugins;
+use crate::agent::tools::ToolCatalogue;
 
 pub(super) fn fresh_messages(config: &AgentRunConfig) -> Vec<ChatMessage> {
     vec![
-        ChatMessage {
-            role: "system".to_owned(),
-            content: system_prompt(config),
-            tool_call_id: None,
-            tool_calls: Vec::new(),
-        },
-        ChatMessage {
-            role: "user".to_owned(),
-            content: config.task.clone(),
-            tool_call_id: None,
-            tool_calls: Vec::new(),
-        },
+        ChatMessage::system(system_prompt(config)),
+        ChatMessage::user(config.task.clone()),
     ]
 }
 
@@ -50,6 +40,7 @@ pub(super) fn system_prompt(config: &AgentRunConfig) -> String {
     )
 }
 
+#[cfg(test)]
 pub(super) fn build_request(
     provider: &StoredProvider,
     messages: &[ChatMessage],
@@ -58,52 +49,39 @@ pub(super) fn build_request(
     streaming: bool,
     plugins: &FunctionPlugins,
 ) -> Value {
-    let mut request = json!({
-        "model": provider.model,
-        "messages": messages.iter().map(to_wire).collect::<Vec<_>>(),
-        "tools": native_tools(mode, plugins),
-        "tool_choice": if limit_ask { "required" } else { "auto" },
-    });
-    if streaming {
-        request["stream"] = json!(true);
-        request["stream_options"] = json!({ "include_usage": true });
-    }
-    if provider.max_tokens > 0 {
-        request["max_tokens"] = json!(provider.max_tokens);
-    }
-    request
+    let tools = tool_catalogue(mode, plugins);
+    build_request_with_tools(provider, messages, limit_ask, streaming, &tools)
 }
 
-pub(super) fn native_tools(mode: AgentTaskMode, plugins: &FunctionPlugins) -> Vec<Value> {
+pub(super) fn build_request_with_tools(
+    provider: &StoredProvider,
+    messages: &[ChatMessage],
+    limit_ask: bool,
+    streaming: bool,
+    tools: &ToolCatalogue,
+) -> Value {
+    crate::agent::engine::completion::chat_request(
+        provider,
+        messages,
+        tools.native(),
+        limit_ask,
+        streaming,
+    )
+}
+
+pub(super) fn tool_catalogue(mode: AgentTaskMode, plugins: &FunctionPlugins) -> ToolCatalogue {
     let mut tools: Vec<Value> = tool_definitions()
         .into_iter()
         .filter(|tool| tool_allowed_in_mode(mode, &tool.name, plugins))
-        .map(|tool| {
-            json!({
-                "type": "function",
-                "function": {
-                    "name": tool.name,
-                    "description": tool.description,
-                    "parameters": tool.parameters,
-                }
-            })
-        })
+        .map(|tool| tool.native_json())
         .collect();
     tools.extend(plugins.native_tools());
-    tools
+    ToolCatalogue::from_native(tools)
 }
 
-pub(super) fn message_budget(
-    provider: &StoredProvider,
-    mode: AgentTaskMode,
-    plugins: &FunctionPlugins,
-) -> usize {
-    let tools = serde_json::to_string(&native_tools(mode, plugins)).unwrap_or_default();
-    let window = provider.context_window as usize;
-    let reserve = estimate_tokens(&tools)
-        .saturating_add(output_reserve_for(window, provider))
-        .saturating_add(SAFETY_MARGIN_TOKENS);
-    window.saturating_sub(reserve).max(1024)
+#[cfg(test)]
+pub(super) fn native_tools(mode: AgentTaskMode, plugins: &FunctionPlugins) -> Vec<Value> {
+    tool_catalogue(mode, plugins).native().to_vec()
 }
 
 pub(super) fn tool_allowed_in_mode(
@@ -127,43 +105,6 @@ pub(super) fn tool_allowed_in_mode(
             ) || plugins.provides(name)
         }
         _ => true,
-    }
-}
-
-pub(super) fn chat_error(error: ChatError) -> String {
-    match error {
-        ChatError::Backend(error) => error.to_string(),
-        ChatError::ContextOverflow { message, .. } => message,
-    }
-}
-
-pub(super) fn assistant_message(
-    content: String,
-    tool_calls: Vec<crate::agent::tools::ToolCall>,
-) -> ChatMessage {
-    ChatMessage {
-        role: "assistant".to_owned(),
-        content,
-        tool_call_id: None,
-        tool_calls,
-    }
-}
-
-pub(super) fn user_message(content: &str) -> ChatMessage {
-    ChatMessage {
-        role: "user".to_owned(),
-        content: content.to_owned(),
-        tool_call_id: None,
-        tool_calls: Vec::new(),
-    }
-}
-
-pub(super) fn tool_message(tool_call_id: String, content: String) -> ChatMessage {
-    ChatMessage {
-        role: "tool".to_owned(),
-        content,
-        tool_call_id: Some(tool_call_id),
-        tool_calls: Vec::new(),
     }
 }
 

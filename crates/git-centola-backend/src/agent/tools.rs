@@ -13,6 +13,33 @@ pub struct ToolDefinition {
     pub parameters: Value,
 }
 
+impl ToolDefinition {
+    /// The OpenAI-compatible function-tool schema for this definition.
+    pub fn native_json(&self) -> Value {
+        serde_json::json!({
+            "type": "function",
+            "function": {
+                "name": self.name,
+                "description": self.description,
+                "parameters": self.parameters,
+            }
+        })
+    }
+}
+
+/// The shared `finish_batch` tool used by the batch harnesses.
+pub fn finish_batch_tool(subject: &str) -> ToolDefinition {
+    ToolDefinition {
+        name: "finish_batch".to_owned(),
+        description: format!("Finish this batch of the {subject}."),
+        parameters: serde_json::json!({
+            "type": "object",
+            "properties": {},
+            "required": []
+        }),
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ToolCall {
     pub id: String,
@@ -29,6 +56,73 @@ pub struct ChatMessage {
     pub tool_call_id: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tool_calls: Vec<ToolCall>,
+}
+
+/// Native tool schemas plus their estimated token cost, computed once per run
+/// (or per batch) instead of rebuilding and serializing the catalogue on every
+/// model round.
+#[derive(Debug, Clone)]
+pub struct ToolCatalogue {
+    native: Vec<Value>,
+    tokens: usize,
+}
+
+impl ToolCatalogue {
+    pub fn new(tools: impl IntoIterator<Item = ToolDefinition>) -> Self {
+        let native: Vec<Value> = tools.into_iter().map(|tool| tool.native_json()).collect();
+        Self::from_native(native)
+    }
+
+    pub fn from_native(native: Vec<Value>) -> Self {
+        let tokens = estimate_tokens(&serde_json::to_string(&native).unwrap_or_default());
+        Self { native, tokens }
+    }
+
+    pub fn native(&self) -> &[Value] {
+        &self.native
+    }
+
+    pub fn tokens(&self) -> usize {
+        self.tokens
+    }
+}
+
+impl ChatMessage {
+    pub fn system(content: impl Into<String>) -> Self {
+        Self {
+            role: "system".to_owned(),
+            content: content.into(),
+            tool_call_id: None,
+            tool_calls: Vec::new(),
+        }
+    }
+
+    pub fn user(content: impl Into<String>) -> Self {
+        Self {
+            role: "user".to_owned(),
+            content: content.into(),
+            tool_call_id: None,
+            tool_calls: Vec::new(),
+        }
+    }
+
+    pub fn assistant(content: impl Into<String>, tool_calls: Vec<ToolCall>) -> Self {
+        Self {
+            role: "assistant".to_owned(),
+            content: content.into(),
+            tool_call_id: None,
+            tool_calls,
+        }
+    }
+
+    pub fn tool(tool_call_id: impl Into<String>, content: impl Into<String>) -> Self {
+        Self {
+            role: "tool".to_owned(),
+            content: content.into(),
+            tool_call_id: Some(tool_call_id.into()),
+            tool_calls: Vec::new(),
+        }
+    }
 }
 
 /// Upper bound on the observed real/estimated prompt-token ratio.
@@ -192,6 +286,20 @@ pub fn truncate_head_tail(text: &str, max: usize) -> String {
     format!("{head}\n… [truncated {} chars] …\n{tail}", count - max)
 }
 
+/// Truncate `text` to `max_chars`, appending `suffix`. If even the suffix does
+/// not fit, return the suffix prefix alone.
+pub fn truncate_with_suffix(text: &str, max_chars: usize, suffix: &str) -> String {
+    if text.chars().count() <= max_chars {
+        return text.to_owned();
+    }
+    let suffix_chars = suffix.chars().count();
+    if max_chars <= suffix_chars {
+        return suffix.chars().take(max_chars).collect();
+    }
+    let head: String = text.chars().take(max_chars - suffix_chars).collect();
+    format!("{head}{suffix}")
+}
+
 /// Match a path against a shell-style glob supporting `*`, `**`, and `?`.
 pub fn glob_matches(pattern: &str, path: &str) -> bool {
     let pattern: Vec<char> = pattern.chars().collect();
@@ -347,5 +455,21 @@ mod tests {
         assert!(text.starts_with("abc"));
         assert!(text.contains("truncated 3 chars"));
         assert_eq!(summarize_result("\n  first line\nsecond"), "first line");
+    }
+
+    #[test]
+    fn builds_native_tools_and_truncates_with_a_suffix() {
+        let tool = ToolDefinition {
+            name: "probe".to_owned(),
+            description: "Probe".to_owned(),
+            parameters: serde_json::json!({"type": "object"}),
+        };
+        assert_eq!(tool.native_json()["function"]["name"], "probe");
+        let catalogue = ToolCatalogue::new([tool]);
+        assert!(catalogue.tokens() > 0);
+        assert_eq!(catalogue.native().len(), 1);
+        assert_eq!(truncate_with_suffix("abcdef", 10, "…"), "abcdef");
+        assert_eq!(truncate_with_suffix("abcdef", 5, "…"), "abcd…");
+        assert_eq!(truncate_with_suffix("abcdef", 1, "…"), "…");
     }
 }

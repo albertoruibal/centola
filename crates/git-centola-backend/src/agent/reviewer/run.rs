@@ -71,6 +71,7 @@ impl crate::agent::engine::batch::BatchLoopSpec<StoredReviewSession> for ReviewL
             worktree,
             batch_index,
             batch_total,
+            system_prompt: std::sync::Mutex::new(None),
         })
     }
 
@@ -193,13 +194,12 @@ pub(super) fn plan_review(
     provider: &StoredProvider,
     plugins: &FunctionPlugins,
 ) {
-    let output_reserve = output_reserve_for(provider.context_window as usize, provider);
     let suggest_changes = handle.with_record(|record| record.rule.suggest_changes);
-    let configured_budget = (provider.context_window as usize)
-        .saturating_sub(output_reserve)
-        .saturating_sub(tools_tokens(suggest_changes, plugins))
-        .saturating_sub(SAFETY_MARGIN_TOKENS)
-        .max(1024);
+    let configured_budget = prompt_budget(
+        provider.context_window as usize,
+        provider,
+        tools_tokens(suggest_changes, plugins),
+    );
     let mut record = handle.record.lock_or_recover();
     record.budget = if record.batches.is_empty() {
         configured_budget

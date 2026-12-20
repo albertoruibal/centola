@@ -113,13 +113,11 @@ fn audit_budget(
     } else {
         provider.context_window as usize
     };
-    let output = output_reserve_for(window, provider);
-    window
-        .saturating_sub(output)
-        .saturating_sub(tools_tokens())
-        .saturating_sub(plugins.tools_tokens())
-        .saturating_sub(SAFETY_MARGIN_TOKENS)
-        .max(1024)
+    prompt_budget(
+        window,
+        provider,
+        tools_tokens().saturating_add(plugins.tools_tokens()),
+    )
 }
 
 fn summarize_scope(session: &StoredAuditSession) -> String {
@@ -190,14 +188,7 @@ fn build_system_prompt(
 
 fn truncate_diff(diff: &str, max_chars: usize) -> String {
     const SUFFIX: &str = "\n… [diff truncated; inspect the file with read_file]";
-    if diff.chars().count() <= max_chars {
-        return diff.to_owned();
-    }
-    let head: String = diff
-        .chars()
-        .take(max_chars.saturating_sub(SUFFIX.len()))
-        .collect();
-    format!("{head}{SUFFIX}")
+    crate::agent::tools::truncate_with_suffix(diff, max_chars, SUFFIX)
 }
 
 fn remaining_finding_capacity(handle: &JobHandle, rule: &AuditRule) -> usize {

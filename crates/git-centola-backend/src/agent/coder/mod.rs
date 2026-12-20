@@ -10,23 +10,26 @@ use tokio_util::sync::CancellationToken;
 
 use git_centola_types::{
     AgentAnswer, AgentJob, AgentJobState, AgentPromptStep, AgentQuestion, AgentTaskMode, AgentTodo,
-    AgentTodoStatus, AgentTurn, AgentTurnRole, ReviewOutputKind, ReviewTraceStep, StoredSession,
+    AgentTodoStatus, AgentTurn, AgentTurnRole, ReviewTraceStep, StoredSession,
 };
+
+#[cfg(test)]
+use git_centola_types::ReviewOutputKind;
 
 use crate::agent::coder::tools::{
     AgentToolContext, AgentToolOutcome, AskUserRequest, tool_definitions,
 };
+use crate::agent::engine::budget::prompt_budget;
+use crate::agent::engine::guards::{MAX_CAPPED_ROUNDS, MAX_EMPTY_SEARCHES, MAX_TYPO_READ_RETRIES};
+use crate::agent::engine::run::chat_error;
 use crate::agent::plugins::FunctionPlugins;
 use crate::agent::sandbox::{Sandbox, SandboxRuntime};
 use crate::agent::sessions;
-use crate::agent::tools::{ChatMessage, estimate_tokens, summarize_result, truncate_head_tail};
+use crate::agent::tools::{ChatMessage, summarize_result, truncate_head_tail};
 use crate::agent::workspace::AgentWorkspace;
-use crate::ai::{ChatError, chat_completion};
+use crate::ai::ChatError;
 use crate::config::StoredProvider;
-use crate::engine::loop_utils::{
-    MAX_REPEAT_PERIOD, MAX_REPEAT_ROUNDS, MAX_SIGNATURE_OCCURRENCES, call_key, prune_messages,
-    repeats_cycle, round_signature, signature_occurrences, to_wire,
-};
+use crate::engine::loop_utils::{LoopDetector, call_key, prune_messages};
 use crate::error::BackendError;
 
 const CHECKPOINT_VERSION: u32 = 1;
@@ -52,9 +55,9 @@ impl Default for AgentLimits {
         Self {
             max_rounds: 512,
             max_llm_ms: 3600 * 60 * 1000,
-            max_capped_rounds: 3,
-            max_empty_searches: 8,
-            max_typo_reads: 4,
+            max_capped_rounds: MAX_CAPPED_ROUNDS,
+            max_empty_searches: MAX_EMPTY_SEARCHES as u32,
+            max_typo_reads: MAX_TYPO_READ_RETRIES as u32,
             max_questions: 12,
         }
     }

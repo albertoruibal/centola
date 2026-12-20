@@ -22,7 +22,7 @@ use crate::agent::workspace::{AgentWorkspace, WorkspaceKind};
 use crate::config::StoredProvider;
 use crate::error::BackendError;
 
-use crate::agent::engine::budget::{SAFETY_MARGIN_TOKENS, output_reserve_for};
+use crate::agent::engine::budget::prompt_budget;
 
 const AUDIT_BATCH_FILES: usize = 24;
 const AUDIT_BATCH_TOKENS: usize = 48_000;

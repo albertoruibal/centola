@@ -10,6 +10,31 @@ pub(super) struct ReviewBatchHarness {
     pub(super) worktree: AgentWorkspace,
     pub(super) batch_index: usize,
     pub(super) batch_total: usize,
+    pub(super) system_prompt: std::sync::Mutex<Option<(usize, String)>>,
+}
+
+impl ReviewBatchHarness {
+    fn fitted_system_prompt(&self, budget: usize) -> String {
+        let mut cache = self
+            .system_prompt
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some((cached_budget, prompt)) = cache.as_ref()
+            && *cached_budget == budget
+        {
+            return prompt.clone();
+        }
+        let prompt = fit_system_prompt(
+            &self.rule,
+            &self.changes,
+            &self.batch,
+            self.batch_index + 1,
+            self.batch_total,
+            budget,
+        );
+        *cache = Some((budget, prompt.clone()));
+        prompt
+    }
 }
 
 impl BatchHarness<StoredReviewSession> for ReviewBatchHarness {
@@ -26,19 +51,7 @@ impl BatchHarness<StoredReviewSession> for ReviewBatchHarness {
     fn initial_messages(&self, handle: &JobHandle, _provider: &StoredProvider) -> Vec<ChatMessage> {
         let budget = handle.with_record(effective_budget);
         vec![
-            ChatMessage {
-                role: "system".to_owned(),
-                content: fit_system_prompt(
-                    &self.rule,
-                    &self.changes,
-                    &self.batch,
-                    self.batch_index + 1,
-                    self.batch_total,
-                    budget,
-                ),
-                tool_call_id: None,
-                tool_calls: Vec::new(),
-            },
+            ChatMessage::system(self.fitted_system_prompt(budget)),
             ChatMessage {
                 role: "user".to_owned(),
                 content: format!(
@@ -67,14 +80,7 @@ impl BatchHarness<StoredReviewSession> for ReviewBatchHarness {
         if let Some(system) = messages.first_mut()
             && system.role == "system"
         {
-            system.content = fit_system_prompt(
-                &self.rule,
-                &self.changes,
-                &self.batch,
-                self.batch_index + 1,
-                self.batch_total,
-                system_budget,
-            );
+            system.content = self.fitted_system_prompt(system_budget);
         }
     }
 

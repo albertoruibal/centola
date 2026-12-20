@@ -1,8 +1,9 @@
+use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
-use serde_json::{Value, json};
+use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
 use crate::agent::tools::ToolDefinition;
@@ -37,6 +38,10 @@ pub trait FunctionPlugin: Send + Sync {
 #[derive(Clone, Default)]
 pub struct FunctionPlugins {
     plugins: Vec<Arc<dyn FunctionPlugin>>,
+    definitions: Vec<ToolDefinition>,
+    native: Vec<Value>,
+    tokens: usize,
+    by_name: HashMap<String, usize>,
 }
 
 impl std::fmt::Debug for FunctionPlugins {
@@ -61,7 +66,34 @@ impl FunctionPlugins {
             let plugin = FirecrawlPlugin::from_settings(settings, network_allowed)?;
             plugins.push(Arc::new(plugin));
         }
-        Ok(Self { plugins })
+        Ok(Self::from_plugins(plugins))
+    }
+
+    fn from_plugins(plugins: Vec<Arc<dyn FunctionPlugin>>) -> Self {
+        let mut definitions = Vec::new();
+        let mut by_name = HashMap::new();
+        for (plugin_index, plugin) in plugins.iter().enumerate() {
+            for definition in plugin.tool_definitions() {
+                by_name
+                    .entry(definition.name.clone())
+                    .or_insert(plugin_index);
+                definitions.push(definition);
+            }
+        }
+        let native: Vec<Value> = definitions
+            .iter()
+            .map(ToolDefinition::native_json)
+            .collect();
+        let tokens = crate::agent::tools::estimate_tokens(
+            &serde_json::to_string(&native).unwrap_or_default(),
+        );
+        Self {
+            plugins,
+            definitions,
+            native,
+            tokens,
+            by_name,
+        }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -69,40 +101,19 @@ impl FunctionPlugins {
     }
 
     pub fn tool_definitions(&self) -> Vec<ToolDefinition> {
-        self.plugins
-            .iter()
-            .flat_map(|plugin| plugin.tool_definitions())
-            .collect()
+        self.definitions.clone()
     }
 
     pub fn native_tools(&self) -> Vec<Value> {
-        self.tool_definitions()
-            .into_iter()
-            .map(|tool| {
-                json!({
-                    "type": "function",
-                    "function": {
-                        "name": tool.name,
-                        "description": tool.description,
-                        "parameters": tool.parameters,
-                    }
-                })
-            })
-            .collect()
+        self.native.clone()
     }
 
     pub fn tools_tokens(&self) -> usize {
-        let tools = serde_json::to_string(&self.native_tools()).unwrap_or_default();
-        crate::agent::tools::estimate_tokens(&tools)
+        self.tokens
     }
 
     pub fn provides(&self, name: &str) -> bool {
-        self.plugins.iter().any(|plugin| {
-            plugin
-                .tool_definitions()
-                .iter()
-                .any(|tool| tool.name == name)
-        })
+        self.by_name.contains_key(name)
     }
 
     pub async fn execute(
@@ -111,14 +122,8 @@ impl FunctionPlugins {
         args: &Value,
         cancel: &CancellationToken,
     ) -> Result<Option<String>, BackendError> {
-        for plugin in &self.plugins {
-            if plugin
-                .tool_definitions()
-                .iter()
-                .any(|tool| tool.name == name)
-            {
-                return plugin.execute(name, args, cancel).await;
-            }
+        if let Some(index) = self.by_name.get(name).copied() {
+            return self.plugins[index].execute(name, args, cancel).await;
         }
         Ok(None)
     }

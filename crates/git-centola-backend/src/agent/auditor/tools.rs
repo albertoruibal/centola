@@ -1,7 +1,7 @@
 use serde_json::json;
 
 use crate::agent::harness::common_tool_definitions;
-use crate::agent::tools::ToolDefinition;
+use crate::agent::tools::{ToolDefinition, finish_batch_tool};
 
 /// Audit catalogue: read-only worktree tools plus structured finding reporting.
 /// `write_file` and `edit_file` are deliberately absent.
@@ -32,31 +32,14 @@ pub fn tool_definitions() -> Vec<ToolDefinition> {
             "required": ["title", "severity", "category", "filePath", "evidence", "impact", "remediation"]
         }),
     });
-    tools.push(ToolDefinition {
-        name: "finish_batch".to_owned(),
-        description: "Finish this batch of the audit.".to_owned(),
-        parameters: json!({
-            "type": "object",
-            "properties": {},
-            "required": []
-        }),
-    });
+    tools.push(finish_batch_tool("audit"));
     tools
 }
 
 pub fn native_tools() -> Vec<serde_json::Value> {
     tool_definitions()
         .into_iter()
-        .map(|tool| {
-            json!({
-                "type": "function",
-                "function": {
-                    "name": tool.name,
-                    "description": tool.description,
-                    "parameters": tool.parameters,
-                }
-            })
-        })
+        .map(|tool| tool.native_json())
         .collect()
 }
 

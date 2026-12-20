@@ -1,7 +1,7 @@
 use serde_json::json;
 
 use crate::agent::harness::common_tool_definitions;
-use crate::agent::tools::ToolDefinition;
+use crate::agent::tools::{ToolDefinition, finish_batch_tool};
 
 /// The reviewer tool catalogue: the shared worktree tools plus review-specific
 /// reporting tools. When `suggest_changes` is enabled, `add_comment` also
@@ -36,15 +36,7 @@ pub(super) fn tool_definitions(suggest_changes: bool) -> Vec<ToolDefinition> {
             "required": ["filePath", "body"]
         }),
     });
-    tools.push(ToolDefinition {
-        name: "finish_batch".to_owned(),
-        description: "Finish this batch of the review.".to_owned(),
-        parameters: json!({
-            "type": "object",
-            "properties": {},
-            "required": []
-        }),
-    });
+    tools.push(finish_batch_tool("review"));
     tools
 }
 

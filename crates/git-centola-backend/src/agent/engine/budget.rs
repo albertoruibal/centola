@@ -25,6 +25,17 @@ pub fn output_reserve_for(window: usize, provider: &StoredProvider) -> usize {
     }
 }
 
+/// Message-token budget for a prompt: the context window minus the output
+/// reserve, the serialized tool schema, and the safety margin.
+pub fn prompt_budget(window: usize, provider: &StoredProvider, tools_tokens: usize) -> usize {
+    let output_reserve = output_reserve_for(window, provider);
+    window
+        .saturating_sub(output_reserve)
+        .saturating_sub(tools_tokens)
+        .saturating_sub(SAFETY_MARGIN_TOKENS)
+        .max(1024)
+}
+
 /// Character cap for one tool result fed back to the model. A configured limit
 /// wins; an unlimited model (`0`, the default) still gets a context-sized cap so
 /// a single result cannot crowd the conversation out of the window.
@@ -83,5 +94,12 @@ mod tests {
     fn unlimited_output_reserves_a_quarter_of_the_window() {
         assert_eq!(output_reserve_for(8192, &provider(8192, 0, 0)), 2048);
         assert_eq!(output_reserve_for(8192, &provider(8192, 1024, 0)), 1024);
+    }
+
+    #[test]
+    fn prompt_budget_subtracts_the_tool_schema_and_safety_margin() {
+        let provider = provider(8192, 1024, 0);
+        assert_eq!(prompt_budget(8192, &provider, 300), 8192 - 1024 - 300 - 512);
+        assert_eq!(prompt_budget(0, &provider, 300), 1024);
     }
 }

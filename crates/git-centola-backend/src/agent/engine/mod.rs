@@ -4,6 +4,7 @@
 
 pub mod batch;
 pub mod budget;
+pub mod completion;
 pub mod control;
 pub mod guards;
 pub mod registry;
