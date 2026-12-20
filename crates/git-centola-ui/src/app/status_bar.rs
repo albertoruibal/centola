@@ -12,7 +12,7 @@ impl CentolaApp {
                 .color(color)
         };
         let in_flight = self.in_flight_action();
-        ui.horizontal(|ui| {
+        controls::status_bar_row(ui, |ui| {
             if let Some(status) = &self.state.status {
                 let branch = status.branch.as_deref().unwrap_or("detached");
                 let branch_chip = controls::chip_button_sized(

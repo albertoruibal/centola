@@ -2017,3 +2017,38 @@ fn implementation_conversation_lists_tool_calls_without_results() {
     assert!(harness.query_by_label("fn main() {}").is_none());
     assert!(harness.query_by_label("1 match").is_none());
 }
+
+#[test]
+fn empty_state_messages_sit_below_the_session_tab_bar() {
+    for window in [
+        AgentWindowState::coder(),
+        AgentWindowState::reviewer(),
+        AgentWindowState::auditor(),
+    ] {
+        let message = window.kind.empty_message();
+        let mut harness = Harness::builder()
+            .with_size([1000.0, 700.0])
+            .allow_missing_glyphs()
+            .with_accessibility_check(false)
+            .build_ui_state(
+                |ui, state: &mut (AgentWindowState, DiffViewer)| {
+                    let _ = state.0.show(
+                        ui.ctx(),
+                        &mut state.1,
+                        Some(RepoId(1)),
+                        &git_centola_types::PublicAiSettings::default(),
+                    );
+                },
+                (window, DiffViewer::default()),
+            );
+        harness.run_steps(2);
+
+        let empty = harness.get_by_label(message).rect();
+        let restore = harness.get_by_label("Restore previous session").rect();
+        assert!(
+            empty.top() >= restore.bottom(),
+            "{:?} empty message should sit below the tab bar: restore={restore:?} empty={empty:?}",
+            harness.state().0.kind
+        );
+    }
+}

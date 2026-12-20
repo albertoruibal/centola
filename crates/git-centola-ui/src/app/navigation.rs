@@ -279,7 +279,7 @@ impl CentolaApp {
             page,
             AppPage::Coder | AppPage::Reviewer | AppPage::Auditor
         ) {
-            egui::Margin::same(8)
+            egui::Margin::ZERO
         } else {
             egui::Margin::symmetric(18, 14)
         };

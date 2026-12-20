@@ -578,52 +578,97 @@ impl AgentWindowState {
             .frame(crate::widgets::controls::status_bar_frame(&palette))
             .show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
-                egui::Sides::new().shrink_left().truncate().show(
-                    ui,
-                    |ui| {
-                        let text = if status.is_empty() { "Ready" } else { &status };
-                        let color = palette.text_muted;
-                        ui.label(
-                            egui::RichText::new(text)
-                                .font(egui::FontId::new(
-                                    theme::STATUS_FONT_SIZE,
-                                    theme::monospace_family(),
-                                ))
-                                .color(color),
+                crate::widgets::controls::status_bar_row(ui, |ui| {
+                    egui::Sides::new()
+                        .height(crate::widgets::controls::STATUS_BAR_CONTENT_HEIGHT)
+                        .shrink_left()
+                        .truncate()
+                        .show(
+                            ui,
+                            |ui| {
+                                let text = if status.is_empty() { "Ready" } else { &status };
+                                let color = palette.text_muted;
+                                ui.label(
+                                    egui::RichText::new(text)
+                                        .font(egui::FontId::new(
+                                            theme::STATUS_FONT_SIZE,
+                                            theme::monospace_family(),
+                                        ))
+                                        .color(color),
+                                );
+                            },
+                            |ui| {
+                                if let Some(index) = active
+                                    && let Some(session) = self.sessions.get_mut(index)
+                                {
+                                    if session.is_implementation() {
+                                        let actions = session.show_footer_coder_actions(ui);
+                                        response.coding_actions.extend(
+                                            actions.into_iter().map(|action| (session.id, action)),
+                                        );
+                                    } else if session.is_auditor() {
+                                        let actions = session.show_footer_auditor_actions(ui);
+                                        response.auditor_actions.extend(
+                                            actions.into_iter().map(|action| (session.id, action)),
+                                        );
+                                    } else {
+                                        let actions = session.show_footer_actions(ui, ai);
+                                        response.session_actions.extend(
+                                            actions.into_iter().map(|action| (index, action)),
+                                        );
+                                    }
+                                }
+                            },
                         );
-                    },
-                    |ui| {
-                        if let Some(index) = active
-                            && let Some(session) = self.sessions.get_mut(index)
-                        {
-                            if session.is_implementation() {
-                                let actions = session.show_footer_coder_actions(ui);
-                                response
-                                    .coding_actions
-                                    .extend(actions.into_iter().map(|action| (session.id, action)));
-                            } else if session.is_auditor() {
-                                let actions = session.show_footer_auditor_actions(ui);
-                                response
-                                    .auditor_actions
-                                    .extend(actions.into_iter().map(|action| (session.id, action)));
-                            } else {
-                                let actions = session.show_footer_actions(ui, ai);
-                                response
-                                    .session_actions
-                                    .extend(actions.into_iter().map(|action| (index, action)));
-                            }
-                        }
-                    },
-                );
+                });
             });
         let menu_action = if self.sessions.is_empty() {
-            ui.weak(kind.empty_message());
-            let mut action = None;
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = AGENT_ACTION_GAP;
-                action = session_icon_buttons(ui, kind);
-            });
-            ui.set_min_height(ui.available_height());
+            let style = agent_dock_style(ui, false, kind);
+            let bar_height = style.tab_bar.height.max(0.0);
+            let bar = ui.allocate_exact_size(
+                egui::vec2(ui.available_width(), bar_height),
+                egui::Sense::hover(),
+            );
+            ui.painter().rect_filled(
+                bar.0,
+                style.tab_bar.corner_radius,
+                style.tab_bar.bg_fill,
+            );
+            let width = agent_action_bar_width(kind);
+            let bar_top = style.tab_bar.inner_margin.top as f32;
+            let bar_content_height = (bar_height
+                - style.tab_bar.inner_margin.top as f32
+                - style.tab_bar.inner_margin.bottom as f32)
+                .max(0.0);
+            let actions_rect = egui::Rect::from_min_max(
+                egui::pos2(
+                    bar.0.max.x - AGENT_ACTION_EDGE_PADDING - width,
+                    bar.0.min.y + bar_top,
+                ),
+                egui::pos2(
+                    bar.0.max.x - AGENT_ACTION_EDGE_PADDING,
+                    bar.0.min.y + bar_top + bar_content_height,
+                ),
+            );
+            let mut child = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(actions_rect)
+                    .layout(egui::Layout::left_to_right(egui::Align::Center))
+                    .id_salt(("agent-session-empty-actions", kind.id_prefix())),
+            );
+            child.spacing_mut().item_spacing = egui::vec2(AGENT_ACTION_GAP, 0.0);
+            let action = session_icon_buttons(&mut child, kind);
+            egui::Frame::new()
+                .inner_margin(egui::Margin {
+                    left: 8,
+                    right: 8,
+                    top: 8,
+                    bottom: 0,
+                })
+                .show(ui, |ui| {
+                    ui.weak(kind.empty_message());
+                    ui.set_min_height(ui.available_height());
+                });
             action
         } else {
             self.show_session_dock(ui, diff, &mut response, ai)
@@ -853,49 +898,58 @@ impl TabViewer for AgentDockViewer<'_> {
             return;
         };
         *self.active = Some(index);
-        if self.sessions[index].is_auditor() {
-            let repo = self.sessions[index].repo;
-            let actions = {
-                let session = &mut self.sessions[index];
-                if let Some(auditor) = session.auditor.as_mut() {
-                    auditor.show(ui, repo, self.ai)
-                } else {
-                    Vec::new()
+        egui::Frame::new()
+            .inner_margin(egui::Margin {
+                left: 8,
+                right: 8,
+                top: 0,
+                bottom: 0,
+            })
+            .show(ui, |ui| {
+                if self.sessions[index].is_auditor() {
+                    let repo = self.sessions[index].repo;
+                    let actions = {
+                        let session = &mut self.sessions[index];
+                        if let Some(auditor) = session.auditor.as_mut() {
+                            auditor.show(ui, repo, self.ai)
+                        } else {
+                            Vec::new()
+                        }
+                    };
+                    let status = self.sessions[index]
+                        .auditor
+                        .as_ref()
+                        .map(|auditor| auditor.status.clone())
+                        .unwrap_or_default();
+                    self.sessions[index].status = status;
+                    self.auditor_actions
+                        .extend(actions.into_iter().map(|action| (*tab, action)));
+                    return;
                 }
-            };
-            let status = self.sessions[index]
-                .auditor
-                .as_ref()
-                .map(|auditor| auditor.status.clone())
-                .unwrap_or_default();
-            self.sessions[index].status = status;
-            self.auditor_actions
-                .extend(actions.into_iter().map(|action| (*tab, action)));
-            return;
-        }
-        if self.sessions[index].is_implementation() {
-            let repos = self.repos;
-            let actions = {
-                let session = &mut self.sessions[index];
-                if let Some(agent) = session.coder.as_mut() {
-                    agent.show_session(ui, true, self.ai, &mut session.repo, repos)
-                } else {
-                    Vec::new()
+                if self.sessions[index].is_implementation() {
+                    let repos = self.repos;
+                    let actions = {
+                        let session = &mut self.sessions[index];
+                        if let Some(agent) = session.coder.as_mut() {
+                            agent.show_session(ui, true, self.ai, &mut session.repo, repos)
+                        } else {
+                            Vec::new()
+                        }
+                    };
+                    let status = self.sessions[index]
+                        .coder
+                        .as_ref()
+                        .map(|agent| agent.status.clone())
+                        .unwrap_or_default();
+                    self.sessions[index].status = status;
+                    self.coding_actions
+                        .extend(actions.into_iter().map(|action| (*tab, action)));
+                    return;
                 }
-            };
-            let status = self.sessions[index]
-                .coder
-                .as_ref()
-                .map(|agent| agent.status.clone())
-                .unwrap_or_default();
-            self.sessions[index].status = status;
-            self.coding_actions
-                .extend(actions.into_iter().map(|action| (*tab, action)));
-            return;
-        }
-        let actions = self.sessions[index].show(ui, self.diff);
-        self.actions
-            .extend(actions.into_iter().map(|action| (index, action)));
+                let actions = self.sessions[index].show(ui, self.diff);
+                self.actions
+                    .extend(actions.into_iter().map(|action| (index, action)));
+            });
     }
 
     fn on_tab_button(&mut self, tab: &mut Self::Tab, response: &egui::Response) {

@@ -3842,3 +3842,111 @@ fn chosen_model_is_sent_with_coder_and_reviewer_starts() {
     assert_eq!(provider_id.as_deref(), Some("p1"));
     assert_eq!(model.as_deref(), Some("review-model"));
 }
+
+#[test]
+fn git_and_agent_tabs_and_status_bars_share_the_same_geometry() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    fn render(ui: &mut egui::Ui, app: &mut CentolaApp) {
+        let palette = *theme::active_palette(ui);
+        egui::Panel::left("app-sidebar")
+            .exact_size(app.sidebar_width())
+            .frame(egui::Frame::new().fill(palette.panel))
+            .show(ui, |_| {});
+        egui::Panel::top("toolbar")
+            .exact_size(40.0)
+            .frame(egui::Frame::new().fill(palette.canvas))
+            .show(ui, |_| {});
+        if app.page == AppPage::History {
+            egui::Panel::bottom("status-bar")
+                .frame(controls::status_bar_frame(&palette))
+                .show(ui, |ui| app.status_bar(ui));
+        }
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(palette.canvas))
+            .show(ui, |ui| {
+                if app.page == AppPage::History {
+                    app.repo_tab_dock(ui);
+                } else {
+                    app.page_content(ui);
+                }
+            });
+    }
+
+    fn render_page(page: AppPage) -> (egui::Rect, egui::Rect, egui::Rect) {
+        let mut workspace = Workspace::default();
+        workspace.open_path(PathBuf::from("/tmp/one"));
+        workspace.set_active(0);
+        let (mut app, _commands) = app_with_workspace(workspace);
+        app.page = page;
+        app.state.repo = Some(repo("/tmp/one", 1));
+        app.state.status = Some(pending_status());
+        app.state.notice = Some("Ready".to_owned());
+        if page != AppPage::History {
+            match page {
+                AppPage::Coder => app.coder.add_session(AgentSession::new_coder(RepoId(1))),
+                AppPage::Reviewer => app.reviewer.add_session(AgentSession::new_coder(RepoId(1))),
+                AppPage::Auditor => app.auditor.add_session(AgentSession::new_coder(RepoId(1))),
+                _ => {}
+            };
+        }
+        let mut harness = Harness::builder()
+            .with_size([900.0, 600.0])
+            .allow_missing_glyphs()
+            .with_accessibility_check(false)
+            .build_ui_state(render, app);
+        harness.run_steps(2);
+        let tab = harness
+            .query_all_by_role(egui::accesskit::Role::Tab)
+            .map(|node| node.rect())
+            .min_by(|a, b| {
+                a.top()
+                    .total_cmp(&b.top())
+                    .then_with(|| a.left().total_cmp(&b.left()))
+            })
+            .expect("first tab");
+        let status_left = if page == AppPage::History {
+            harness.get_by_label("detached").rect()
+        } else {
+            harness.get_by_label("Ready").rect()
+        };
+        let status_text = harness.get_by_label("Ready").rect();
+        (tab, status_left, status_text)
+    }
+
+    let (git_tab, git_status_left, git_status_text) = render_page(AppPage::History);
+    let (coder_tab, coder_status_left, coder_status_text) = render_page(AppPage::Coder);
+    let (reviewer_tab, reviewer_status_left, reviewer_status_text) = render_page(AppPage::Reviewer);
+    let (auditor_tab, auditor_status_left, auditor_status_text) = render_page(AppPage::Auditor);
+
+    for (name, tab, status_left, status_text) in [
+        ("coder", coder_tab, coder_status_left, coder_status_text),
+        (
+            "reviewer",
+            reviewer_tab,
+            reviewer_status_left,
+            reviewer_status_text,
+        ),
+        (
+            "auditor",
+            auditor_tab,
+            auditor_status_left,
+            auditor_status_text,
+        ),
+    ] {
+        assert!(
+            (tab.left() - git_tab.left()).abs() < 0.5
+                && (tab.top() - git_tab.top()).abs() < 0.5
+                && (tab.height() - git_tab.height()).abs() < 0.5,
+            "{name} tab is misaligned: git={git_tab:?} {name}={tab:?}"
+        );
+        assert!(
+            (status_left.left() - git_status_left.left()).abs() < 0.5,
+            "{name} status bar left edge is misaligned: git={git_status_left:?} {name}={status_left:?}"
+        );
+        assert!(
+            (status_text.center().y - git_status_text.center().y).abs() < 0.5,
+            "{name} status text is misaligned: git={git_status_text:?} {name}={status_text:?}"
+        );
+    }
+}
