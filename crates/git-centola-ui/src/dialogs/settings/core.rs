@@ -298,7 +298,7 @@ impl SettingsDialog {
 
     fn show_footer(&mut self, ui: &mut egui::Ui, actions: &mut Vec<DialogAction>) -> bool {
         let status = self.status.clone();
-        let mut close = false;
+        let close = false;
         ui.add_space(8.0);
         crate::dialogs::footer_bar(ui, &status, |ui| {
             let plugins_valid = !self.firecrawl_enabled
@@ -311,9 +311,6 @@ impl SettingsDialog {
                     patch: self.patch(),
                 });
             }
-            if crate::widgets::controls::secondary_button(ui, "Close").clicked() {
-                close = true;
-            }
         });
         close
     }
@@ -323,8 +320,7 @@ impl SettingsDialog {
             return Vec::new();
         }
         let mut actions = Vec::new();
-        crate::dialogs::header_title(ui, "Settings", "Changes are applied when you save.");
-        ui.add_space(8.0);
+        ui.set_max_width(DIALOG_WIDTH);
         self.show_tabs(ui);
         ui.add_space(8.0);
         let body_height = (ui.available_height() - 48.0).max(120.0);

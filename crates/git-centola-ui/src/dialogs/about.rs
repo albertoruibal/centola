@@ -8,6 +8,7 @@ const CODER_COLOR: egui::Color32 = egui::Color32::from_rgb(76, 195, 138);
 const REVIEWER_COLOR: egui::Color32 = egui::Color32::from_rgb(74, 144, 255);
 const AUDITOR_COLOR: egui::Color32 = egui::Color32::from_rgb(245, 166, 35);
 const AGENT_LOGO_SIZE: f32 = 56.0;
+const ABOUT_WIDTH: f32 = 960.0;
 const GITHUB_URL: &str = "https://github.com/albertoruibal/centola";
 const EGUI_URL: &str = "https://github.com/emilk/egui";
 const ALACRITTY_URL: &str = "https://github.com/alacritty/alacritty";
@@ -30,7 +31,7 @@ impl AboutDialog {
         }
         let mut close = false;
         let response = super::show_modal(ctx, egui::Id::unique("about-dialog"), |ui| {
-            ui.set_width(960.0);
+            ui.set_width(ABOUT_WIDTH);
             self.show_content(ui, &mut close, true);
         });
         if close || response.should_close() {
@@ -45,7 +46,10 @@ impl AboutDialog {
             .id_salt("about-page-scroll")
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                ui.set_min_size(ui.available_size());
+                let width = ui.available_width().min(ABOUT_WIDTH);
+                ui.set_width(width);
+                ui.set_max_width(ABOUT_WIDTH);
+                ui.set_min_height(ui.available_height());
                 self.show_content(ui, &mut close, false);
             });
     }

@@ -96,10 +96,8 @@ fn settings_dialog_keeps_its_footer_at_the_bottom_right_across_tabs() {
 
         assert_eq!(area(&harness), first);
         let save = harness.get_by_label("Save").rect();
-        let close = harness.get_by_label("Close").rect();
         assert!((first.right() - save.right()).abs() <= 24.0);
         assert!((first.bottom() - save.bottom()).abs() <= 24.0);
-        assert!((first.bottom() - close.bottom()).abs() <= 24.0);
     }
 }
 
@@ -123,7 +121,6 @@ fn settings_status_sits_at_the_bottom_left_of_the_buttons() {
 
     let status = harness.get_by_label("Saved.").rect();
     let save = harness.get_by_label("Save").rect();
-    let close = harness.get_by_label("Close").rect();
     assert!(
         status.right() < save.left(),
         "status is not left of the buttons: status={status:?} save={save:?}"
@@ -131,10 +128,6 @@ fn settings_status_sits_at_the_bottom_left_of_the_buttons() {
     assert!(
         (status.center().y - save.center().y).abs() <= 8.0,
         "status is not on the button row: status={status:?} save={save:?}"
-    );
-    assert!(
-        (status.center().y - close.center().y).abs() <= 8.0,
-        "status is not on the button row: status={status:?} close={close:?}"
     );
 }
 
@@ -236,9 +229,8 @@ fn settings_page_renders_inline_and_close_leaves_the_page() {
             .query_by_role(egui::accesskit::Role::Window)
             .is_none()
     );
-    assert!(harness.query_by_label("Settings").is_some());
+    assert!(harness.query_by_label("Settings").is_none());
     assert!(harness.query_by_label("Save").is_some());
-    harness.get_by_label("Close").click();
-    harness.run();
-    assert!(!harness.state().open);
+    assert!(harness.query_by_label("Close").is_none());
+    assert!(harness.state().open);
 }
