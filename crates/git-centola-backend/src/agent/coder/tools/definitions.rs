@@ -71,6 +71,11 @@ pub fn tool_definitions() -> Vec<ToolDefinition> {
             }),
         ),
         tool(
+            "rebase_continue",
+            "Continue an in-progress rebase after resolving and staging the current conflict. Returns the next conflict paths, or reports that the rebase completed.",
+            json!({ "type": "object", "properties": {} }),
+        ),
+        tool(
             "finish",
             "Finish the run. State what was implemented, which tests/checks were run and their result, and any remaining risk.",
             json!({

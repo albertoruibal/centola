@@ -13,7 +13,7 @@ pub(super) fn job_repo(config: &AgentRunConfig) -> PathBuf {
 /// Public entry point: run one agent loop and stop its sandbox when done.
 pub async fn run_agent_job(deps: AgentDeps) -> AgentJobState {
     let AgentDeps {
-        config,
+        mut config,
         provider,
         api_key,
         workspace,
@@ -26,7 +26,7 @@ pub async fn run_agent_job(deps: AgentDeps) -> AgentJobState {
         &handle,
         &workspace,
         sandbox.as_ref(),
-        &config,
+        &mut config,
         &provider,
         &api_key,
         checkpoint,
@@ -44,7 +44,7 @@ pub(super) async fn run_agent_loop(
     handle: &AgentHandle,
     workspace: &AgentWorkspace,
     sandbox: Option<&Sandbox>,
-    config: &AgentRunConfig,
+    config: &mut AgentRunConfig,
     provider: &StoredProvider,
     api_key: &str,
     checkpoint: Option<AgentCheckpoint>,
@@ -116,10 +116,16 @@ pub(super) async fn run_agent_loop(
                 handle.set_state(AgentJobState::Running);
             }
             ParkOutcome::Paused | ParkOutcome::TimedOut => {
-                return paused_state(handle, workspace, "paused while waiting for an answer").await;
+                return paused_state(
+                    handle,
+                    workspace,
+                    &config.base_ref,
+                    "paused while waiting for an answer",
+                )
+                .await;
             }
             ParkOutcome::Cancelled => {
-                return cancelled_state(handle, workspace).await;
+                return cancelled_state(handle, workspace, &config.base_ref).await;
             }
         }
     }
@@ -136,10 +142,10 @@ pub(super) async fn run_agent_loop(
 
     'run: loop {
         if handle.is_cancelled() {
-            return cancelled_state(handle, workspace).await;
+            return cancelled_state(handle, workspace, &config.base_ref).await;
         }
         if handle.is_paused() {
-            return paused_state(handle, workspace, "paused by user").await;
+            return paused_state(handle, workspace, &config.base_ref, "paused by user").await;
         }
 
         let prompts = handle.drain_prompts();
@@ -175,7 +181,7 @@ pub(super) async fn run_agent_loop(
         let turn_llm_ms = llm_ms.saturating_sub(turn_start_llm_ms);
         let limit_ask = turn_step >= limits.max_rounds || turn_llm_ms >= limits.max_llm_ms;
         if limit_ask && capped_rounds >= limits.max_capped_rounds {
-            return paused_state(handle, workspace, "round limit reached").await;
+            return paused_state(handle, workspace, &config.base_ref, "round limit reached").await;
         }
         if limit_ask
             && !last_round_limit_nudge
@@ -256,7 +262,7 @@ pub(super) async fn run_agent_loop(
                     break (request, result, segments, duration_ms);
                 }
                 Err(ChatError::Backend(BackendError::Cancelled)) => {
-                    return cancelled_state(handle, workspace).await;
+                    return cancelled_state(handle, workspace, &config.base_ref).await;
                 }
                 Err(error) if error.context_overflow().is_some() => {
                     if overflow_retries >= MAX_CONTEXT_RETRIES {
@@ -279,7 +285,7 @@ pub(super) async fn run_agent_loop(
                         () = tokio::time::sleep(delay) => false,
                     };
                     if interrupted {
-                        return cancelled_state(handle, workspace).await;
+                        return cancelled_state(handle, workspace, &config.base_ref).await;
                     }
                 }
                 Err(error) => return failed_state(handle, &chat_error(error)),
@@ -309,6 +315,23 @@ pub(super) async fn run_agent_loop(
             let truncated = result.finish_reason.as_deref() == Some("length");
             messages.push(assistant_message(result.content.clone(), Vec::new()));
             set_messages(handle, &messages);
+            if workspace.rebase_in_progress().await.unwrap_or(false) {
+                messages.push(user_message(REBASE_NUDGE));
+                set_checkpoint(
+                    handle,
+                    step,
+                    turn_start_step,
+                    &messages,
+                    llm_ms,
+                    turn_start_llm_ms,
+                    questions_asked,
+                    capped_rounds,
+                    pending_question.clone(),
+                    &todos,
+                    last_commit.clone(),
+                );
+                continue;
+            }
             if !limit_ask && !truncated && !result.content.trim().is_empty() {
                 let summary = result.content.clone();
                 mark_todos_done(&mut todos);
@@ -329,7 +352,7 @@ pub(super) async fn run_agent_loop(
                 if handle.has_pending_prompts() {
                     continue;
                 }
-                let state = finish_state(handle, workspace, &summary).await;
+                let state = finish_state(handle, workspace, &config.base_ref, &summary).await;
                 if handle.has_pending_prompts() {
                     handle.set_state(AgentJobState::Running);
                     continue;
@@ -339,12 +362,24 @@ pub(super) async fn run_agent_loop(
             if limit_ask {
                 capped_rounds = capped_rounds.saturating_add(1);
                 if capped_rounds >= limits.max_capped_rounds {
-                    return paused_state(handle, workspace, "round limit reached").await;
+                    return paused_state(
+                        handle,
+                        workspace,
+                        &config.base_ref,
+                        "round limit reached",
+                    )
+                    .await;
                 }
             }
             nudges = nudges.saturating_add(1);
             if nudges > 2 {
-                return paused_state(handle, workspace, "the model stopped calling tools").await;
+                return paused_state(
+                    handle,
+                    workspace,
+                    &config.base_ref,
+                    "the model stopped calling tools",
+                )
+                .await;
             }
             messages.push(user_message(TEXT_NUDGE));
             set_checkpoint(
@@ -421,7 +456,7 @@ pub(super) async fn run_agent_loop(
                     }
                     Ok(_) => "(unknown tool: expected a read-only result)".to_owned(),
                     Err(BackendError::Cancelled) => {
-                        return cancelled_state(handle, workspace).await;
+                        return cancelled_state(handle, workspace, &config.base_ref).await;
                     }
                     Err(error) => format!("error: {error}"),
                 };
@@ -485,6 +520,19 @@ pub(super) async fn run_agent_loop(
                                 last_commit = Some(sha.trim().to_owned());
                             }
                             text
+                        }
+                        Ok(AgentToolOutcome::RebaseFinished {
+                            base,
+                            commits,
+                            diff,
+                        }) => {
+                            config.base_ref = base.clone();
+                            handle.apply_rebased(&base, &commits, &diff);
+                            last_commit = commits.last().cloned();
+                            format!(
+                                "rebase completed onto {base}; {} commit(s) on the scratch branch",
+                                commits.len()
+                            )
                         }
                         Ok(AgentToolOutcome::Finish { summary }) => {
                             handle.push_trace(ReviewTraceStep {
@@ -572,18 +620,24 @@ pub(super) async fn run_agent_loop(
                                         return paused_state(
                                             handle,
                                             workspace,
+                                            &config.base_ref,
                                             "paused while waiting for an answer",
                                         )
                                         .await;
                                     }
                                     ParkOutcome::Cancelled => {
-                                        return cancelled_state(handle, workspace).await;
+                                        return cancelled_state(
+                                            handle,
+                                            workspace,
+                                            &config.base_ref,
+                                        )
+                                        .await;
                                     }
                                 }
                             }
                         }
                         Err(BackendError::Cancelled) => {
-                            return cancelled_state(handle, workspace).await;
+                            return cancelled_state(handle, workspace, &config.base_ref).await;
                         }
                         Err(error) => format!("error: {error}"),
                     }
@@ -631,7 +685,7 @@ pub(super) async fn run_agent_loop(
             if handle.has_pending_prompts() {
                 continue;
             }
-            let state = finish_state(handle, workspace, &summary).await;
+            let state = finish_state(handle, workspace, &config.base_ref, &summary).await;
             if handle.has_pending_prompts() {
                 handle.set_state(AgentJobState::Running);
                 continue;
@@ -641,7 +695,8 @@ pub(super) async fn run_agent_loop(
         if limit_ask {
             capped_rounds = capped_rounds.saturating_add(1);
             if capped_rounds >= limits.max_capped_rounds {
-                return paused_state(handle, workspace, "round limit reached").await;
+                return paused_state(handle, workspace, &config.base_ref, "round limit reached")
+                    .await;
             }
         }
 
@@ -666,7 +721,13 @@ pub(super) async fn run_agent_loop(
         if repeats_cycle(&recent_signatures)
             || signature_occurrences(&recent_signatures) > MAX_SIGNATURE_OCCURRENCES
         {
-            return paused_state(handle, workspace, "loop detected: repeated tool calls").await;
+            return paused_state(
+                handle,
+                workspace,
+                &config.base_ref,
+                "loop detected: repeated tool calls",
+            )
+            .await;
         }
     }
 }

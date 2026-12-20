@@ -304,6 +304,35 @@ impl AgentHandle {
         record.job.diff_preview = truncate_head_tail(diff, DIFF_PREVIEW_CHARS);
     }
 
+    /// Update the coder base and all derived commit/diff metadata after the
+    /// scratch branch was rebased onto a new commit.
+    pub(super) fn apply_rebased(&self, base: &str, commits: &[String], diff: &str) {
+        {
+            let mut record = self.lock_record();
+            record.config.base_ref = base.to_owned();
+            if let Some(checkpoint) = record.checkpoint.as_mut() {
+                checkpoint.last_commit = commits.last().cloned();
+            }
+            match &mut record.job.state {
+                AgentJobState::Done {
+                    commits: state_commits,
+                }
+                | AgentJobState::Paused {
+                    commits: state_commits,
+                    ..
+                }
+                | AgentJobState::Cancelled {
+                    commits: state_commits,
+                } => *state_commits = commits.to_vec(),
+                _ => {}
+            }
+            record.job.commits = commits.to_vec();
+            record.job.diff_bytes = diff.len() as u64;
+            record.job.diff_preview = truncate_head_tail(diff, DIFF_PREVIEW_CHARS);
+        }
+        self.persist();
+    }
+
     pub(super) fn push_prompt(&self, prompt: AgentPromptStep) {
         let mut record = self.lock_record();
         record.job.llm_duration_ms = record

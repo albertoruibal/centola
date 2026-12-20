@@ -450,6 +450,24 @@ impl CentolaApp {
                                 );
                             }
                         }
+                        ConfirmIntent::RebaseAgentSession { key, job_id } => {
+                            if let Some(index) = self.coder.index_of_key(key) {
+                                let repo = self.coder.sessions[index].repo;
+                                self.send_with(
+                                    Command::RebaseAgentWorktree { repo, job_id },
+                                    Some(PendingTarget::CoderWindow { key }),
+                                );
+                            }
+                        }
+                        ConfirmIntent::FixAgentRebaseConflicts { key, job_id } => {
+                            if let Some(index) = self.coder.index_of_key(key) {
+                                let repo = self.coder.sessions[index].repo;
+                                self.send_with(
+                                    Command::ContinueAgentRebase { repo, job_id },
+                                    Some(PendingTarget::CoderWindow { key }),
+                                );
+                            }
+                        }
                         ConfirmIntent::DeleteSavedSession { repo, id, window } => {
                             self.send_with(
                                 Command::DeleteSavedSession { repo, id },

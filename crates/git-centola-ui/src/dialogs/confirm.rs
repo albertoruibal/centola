@@ -37,6 +37,14 @@ pub enum ConfirmIntent {
         key: AgentKey,
         job_id: String,
     },
+    RebaseAgentSession {
+        key: AgentKey,
+        job_id: String,
+    },
+    FixAgentRebaseConflicts {
+        key: AgentKey,
+        job_id: String,
+    },
     DeleteSavedSession {
         repo: RepoId,
         id: String,

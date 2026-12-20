@@ -97,6 +97,26 @@ impl CentolaApp {
                 }
                 _ => None,
             };
+            let rebase_conflict = match (&event, pending.as_ref()) {
+                (
+                    Event::CommandFailed { error, .. },
+                    Some(PendingRequest {
+                        target: Some(PendingTarget::CoderWindow { key }),
+                        ..
+                    }),
+                ) if error.code == "agent_rebase_conflict" => self
+                    .coder
+                    .index_of_key(*key)
+                    .and_then(|index| self.coder.sessions[index].coder.as_ref())
+                    .and_then(|agent| {
+                        agent
+                            .selected_job()
+                            .or_else(|| agent.jobs.last())
+                            .map(|job| job.id.clone())
+                    })
+                    .map(|job_id| (*key, job_id, error.message.clone())),
+                _ => None,
+            };
             if let Event::CommandCompleted {
                 result:
                     git_centola_types::CommandResult::SettingsLoaded { settings }
@@ -164,6 +184,24 @@ impl CentolaApp {
                             force: true,
                             remote: false,
                         },
+                    );
+                }
+                if let Some((key, job_id, message)) = rebase_conflict
+                    && !self.dialogs.confirm.open
+                {
+                    self.state.error = None;
+                    self.dialogs.confirm.ask(
+                        "Rebase conflicts",
+                        format!(
+                            "{message}\n\nLaunch a session to resolve the conflicts and continue?"
+                        ),
+                        "Fix conflicts",
+                        false,
+                        Some(
+                            "The same coder session will reopen in its existing worktree. The rebase will be re-run and left stopped at the conflicts for the session to resolve."
+                                .to_owned(),
+                        ),
+                        ConfirmIntent::FixAgentRebaseConflicts { key, job_id },
                     );
                 }
             }
@@ -362,7 +400,9 @@ impl CentolaApp {
             R::AgentStarted { job }
             | R::AgentStatus { job }
             | R::AgentResumed { job }
-            | R::AgentPromptQueued { job } => {
+            | R::AgentPromptQueued { job }
+            | R::AgentRebased { job }
+            | R::AgentRebaseFixStarted { job } => {
                 self.dialogs.review_log.sync_agent_job(job);
             }
             R::AgentLog { prompt } => {

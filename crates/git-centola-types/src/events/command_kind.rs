@@ -111,6 +111,8 @@ impl CommandKind {
             Self::CancelAgent => ResultKind::AgentCancelled,
             Self::DiscardAgent => ResultKind::AgentDiscarded,
             Self::MergeAgentResult => ResultKind::AgentMerged,
+            Self::RebaseAgentWorktree => ResultKind::AgentRebased,
+            Self::ContinueAgentRebase => ResultKind::AgentRebaseFixStarted,
             Self::StartAudit => ResultKind::AuditStarted,
             Self::AuditStatus => ResultKind::AuditStatus,
             Self::AuditLog => ResultKind::AuditLog,

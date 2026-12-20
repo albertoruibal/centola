@@ -383,6 +383,12 @@ pub enum CommandResult {
     AgentMerged {
         merged: bool,
     },
+    AgentRebased {
+        job: AgentJob,
+    },
+    AgentRebaseFixStarted {
+        job: AgentJob,
+    },
     AgentSessions {
         sessions: Vec<AgentJob>,
     },
@@ -524,6 +530,8 @@ impl CommandResult {
             Self::AgentCancelled { .. } => ResultKind::AgentCancelled,
             Self::AgentDiscarded { .. } => ResultKind::AgentDiscarded,
             Self::AgentMerged { .. } => ResultKind::AgentMerged,
+            Self::AgentRebased { .. } => ResultKind::AgentRebased,
+            Self::AgentRebaseFixStarted { .. } => ResultKind::AgentRebaseFixStarted,
             Self::AgentSessions { .. } => ResultKind::AgentSessions,
             Self::SavedSessions { .. } => ResultKind::SavedSessions,
             Self::SavedSessionDeleted { .. } => ResultKind::SavedSessionDeleted,

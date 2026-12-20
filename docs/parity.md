@@ -112,6 +112,8 @@ command cannot land without an entry here.
 | `cancel agent` | CancelAgent |
 | `discard agent` | DiscardAgent |
 | `merge agent result` | MergeAgentResult |
+| `rebase agent worktree` | RebaseAgentWorktree |
+| `continue agent rebase` | ContinueAgentRebase |
 | `list agent sessions` | ListAgentSessions |
 | `review status` | ReviewStatus |
 | `review log` | ReviewLog |

@@ -355,7 +355,128 @@ impl AgentManager {
         let handle = self
             .handle(id)
             .ok_or_else(|| BackendError::InvalidInput(format!("unknown agent job {id}")))?;
-        handle.workspace().diff().await
+        let base = handle.config().base_ref;
+        handle.workspace().diff_from(&base).await
+    }
+
+    async fn rebaseable_handle(&self, id: &str) -> Result<Arc<AgentHandle>, BackendError> {
+        let handle = self
+            .handle(id)
+            .ok_or_else(|| BackendError::InvalidInput(format!("unknown agent job {id}")))?;
+        let status = handle.status();
+        if !matches!(
+            status.state,
+            AgentJobState::Done { .. } | AgentJobState::Paused { .. }
+        ) {
+            return Err(BackendError::Conflict(
+                "the agent session must be finished or paused to rebase its worktree".to_owned(),
+            ));
+        }
+        if !handle.workspace().root.is_dir() {
+            return Err(BackendError::InvalidInput(
+                "the agent worktree is missing; start a new run".to_owned(),
+            ));
+        }
+        if handle.workspace().rebase_in_progress().await? {
+            return Err(BackendError::Conflict(
+                "an agent rebase is already in progress".to_owned(),
+            ));
+        }
+        if !handle.workspace().is_clean().await? {
+            return Err(BackendError::Conflict(
+                "commit or finish the agent work before rebasing its worktree".to_owned(),
+            ));
+        }
+        Ok(handle)
+    }
+
+    async fn current_head_commit(
+        repo: &std::path::Path,
+        cancel: &CancellationToken,
+    ) -> Result<String, BackendError> {
+        let output = crate::exec::run_git_checked(
+            repo,
+            &[
+                "rev-parse".to_owned(),
+                "--verify".to_owned(),
+                "HEAD^{commit}".to_owned(),
+            ],
+            cancel,
+        )
+        .await?;
+        Ok(output.stdout.trim().to_owned())
+    }
+
+    async fn rebase_handle_onto(
+        handle: &AgentHandle,
+        target: &str,
+        abort_on_conflict: bool,
+        cancel: &CancellationToken,
+    ) -> Result<bool, BackendError> {
+        let old_base = handle.config().base_ref;
+        let workspace = handle.workspace();
+        match workspace
+            .rebase_onto(&old_base, target, abort_on_conflict, cancel)
+            .await?
+        {
+            crate::agent::workspace::RebaseOutcome::Completed => {
+                let commits = workspace.commits_from(target).await?;
+                let diff = workspace.diff_from(target).await?;
+                handle.apply_rebased(target, &commits, &diff);
+                Ok(true)
+            }
+            crate::agent::workspace::RebaseOutcome::Conflict { paths } if abort_on_conflict => {
+                Err(BackendError::RebaseConflict(paths))
+            }
+            crate::agent::workspace::RebaseOutcome::Conflict { .. } => Ok(false),
+        }
+    }
+
+    /// Rebase the coder scratch branch onto the repository's current HEAD.
+    /// Conflicts abort the rebase and are returned as `agent_rebase_conflict`
+    /// so the UI can offer a conflict-fix continuation.
+    pub async fn rebase_onto_head(
+        &self,
+        id: &str,
+        cancel: &CancellationToken,
+    ) -> Result<AgentJob, BackendError> {
+        let handle = self.rebaseable_handle(id).await?;
+        let repo = handle.workspace().repo.clone();
+        let target = Self::current_head_commit(&repo, cancel).await?;
+        Self::rebase_handle_onto(&handle, &target, true, cancel).await?;
+        Ok(handle.status())
+    }
+
+    /// Start the rebase again but leave the worktree stopped at conflicts. The
+    /// caller resumes the same coder session with a conflict-resolution prompt.
+    /// Returns `None` when the rebase completed without conflicts.
+    pub async fn begin_rebase_conflict_fix(
+        &self,
+        id: &str,
+        cancel: &CancellationToken,
+    ) -> Result<Option<AgentJob>, BackendError> {
+        let handle = self.rebaseable_handle(id).await?;
+        let repo = handle.workspace().repo.clone();
+        let target = Self::current_head_commit(&repo, cancel).await?;
+        if Self::rebase_handle_onto(&handle, &target, false, cancel).await? {
+            Ok(None)
+        } else {
+            Ok(Some(handle.status()))
+        }
+    }
+
+    pub async fn abort_rebase(&self, id: &str) -> Result<(), BackendError> {
+        let handle = self
+            .handle(id)
+            .ok_or_else(|| BackendError::InvalidInput(format!("unknown agent job {id}")))?;
+        handle.workspace().abort_rebase().await
+    }
+
+    pub async fn rebase_in_progress(&self, id: &str) -> Result<bool, BackendError> {
+        let handle = self
+            .handle(id)
+            .ok_or_else(|| BackendError::InvalidInput(format!("unknown agent job {id}")))?;
+        handle.workspace().rebase_in_progress().await
     }
 
     pub async fn discard(&self, id: &str) -> Result<(), BackendError> {

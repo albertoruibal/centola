@@ -830,6 +830,76 @@ fn sidebar_switches_pages_and_has_about_and_settings() {
 }
 
 #[test]
+fn sidebar_toggle_collapses_and_expands_the_navigation() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let (app, _commands) = app_with_workspace(Workspace::default());
+    let mut harness = Harness::builder()
+        .with_size([240.0, 640.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, app: &mut CentolaApp| {
+                egui::Frame::new()
+                    .inner_margin(egui::Margin::same(8))
+                    .show(ui, |ui| app.sidebar(ui));
+            },
+            app,
+        );
+    harness.run();
+
+    assert_eq!(harness.state().sidebar_width(), SIDEBAR_WIDTH);
+    harness.get_by_label("Collapse sidebar").click();
+    harness.run();
+    assert!(harness.state().workspace.sidebar_collapsed());
+    assert_eq!(harness.state().sidebar_width(), SIDEBAR_COLLAPSED_WIDTH);
+    assert!(harness.query_by_label("Collapse sidebar").is_none());
+    assert!(harness.query_by_label("Expand sidebar").is_some());
+    assert!(harness.query_by_label("Git history").is_some());
+
+    harness.get_by_label("Coder").click();
+    harness.run();
+    assert_eq!(harness.state().page, AppPage::Coder);
+
+    harness.get_by_label("Expand sidebar").click();
+    harness.run();
+    assert!(!harness.state().workspace.sidebar_collapsed());
+    assert_eq!(harness.state().sidebar_width(), SIDEBAR_WIDTH);
+    assert!(harness.query_by_label("Collapse sidebar").is_some());
+    assert!(harness.query_by_label("Expand sidebar").is_none());
+}
+
+#[test]
+fn compact_sidebar_centers_icons_and_keeps_labels_accessible() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut workspace = Workspace::default();
+    workspace.set_sidebar_collapsed(true);
+    let (app, _commands) = app_with_workspace(workspace);
+    let mut harness = Harness::builder()
+        .with_size([56.0, 640.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, app: &mut CentolaApp| {
+                egui::Frame::new()
+                    .inner_margin(egui::Margin::same(8))
+                    .show(ui, |ui| app.sidebar(ui));
+            },
+            app,
+        );
+    harness.run();
+
+    let history = harness.get_by_label("Git history").rect();
+    let settings = harness.get_by_label("Settings").rect();
+    let toggle = harness.get_by_label("Expand sidebar").rect();
+    assert!(history.width() <= 40.5, "compact row is too wide");
+    assert!((history.center().x - toggle.center().x).abs() < 1.0);
+    assert!((settings.center().x - toggle.center().x).abs() < 1.0);
+    assert!(harness.query_by_label("AGENTS").is_none());
+}
+
+#[test]
 fn agent_toggles_do_nothing_when_ai_is_disabled() {
     let (mut app, _commands) = app_with_workspace(Workspace::default());
     app.ai_available = false;
@@ -1809,6 +1879,170 @@ fn agent_results_route_to_coder_sessions() {
     let agent = app.coder.sessions[0].coder.as_ref().expect("agent state");
     assert_eq!(agent.selected.as_deref(), Some("agent-1"));
     assert_eq!(agent.jobs, vec![job]);
+}
+
+#[test]
+fn coder_rebase_action_asks_and_dispatches_the_worktree_rebase() {
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, mut commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+    let repo_id = RepoId(7);
+    let key = app.coder.add_coder_session(
+        repo_id,
+        Some(sample_agent_job(
+            "agent-1",
+            git_centola_types::AgentJobState::Done {
+                commits: vec!["a".repeat(40)],
+            },
+        )),
+    );
+
+    app.handle_coder_response(
+        &egui::Context::default(),
+        AgentWindowResponse {
+            coding_actions: vec![(key, CoderAction::Rebase("agent-1".to_owned()))],
+            ..Default::default()
+        },
+    );
+
+    assert!(app.dialogs.confirm.open);
+    assert_eq!(
+        app.dialogs.confirm.intent,
+        Some(ConfirmIntent::RebaseAgentSession {
+            key,
+            job_id: "agent-1".to_owned(),
+        })
+    );
+    app.handle_dialog_actions(
+        &egui::Context::default(),
+        vec![DialogAction::Confirm(ConfirmIntent::RebaseAgentSession {
+            key,
+            job_id: "agent-1".to_owned(),
+        })],
+    );
+    assert_eq!(
+        commands.try_recv().expect("rebase command").command,
+        Command::RebaseAgentWorktree {
+            repo: repo_id,
+            job_id: "agent-1".to_owned(),
+        }
+    );
+}
+
+#[test]
+fn coder_rebase_conflict_offers_and_dispatches_a_fix_session() {
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, mut commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+    let repo_id = RepoId(7);
+    let key = app.coder.add_coder_session(
+        repo_id,
+        Some(sample_agent_job(
+            "agent-1",
+            git_centola_types::AgentJobState::Done {
+                commits: vec!["a".repeat(40)],
+            },
+        )),
+    );
+
+    app.send_with(
+        Command::RebaseAgentWorktree {
+            repo: repo_id,
+            job_id: "agent-1".to_owned(),
+        },
+        Some(PendingTarget::CoderWindow { key }),
+    );
+    let request_id = commands.try_recv().expect("rebase command").request_id;
+    app.event_tx
+        .try_send(Event::CommandFailed {
+            request_id,
+            command: CommandKind::RebaseAgentWorktree,
+            error: git_centola_types::ErrorPayload::new(
+                "agent_rebase_conflict",
+                "rebase stopped with conflicts in: tracked.txt",
+                "tracked.txt",
+            ),
+        })
+        .expect("queue conflict");
+    app.drain_events(0.0, &egui::Context::default());
+
+    assert!(app.state.error.is_none());
+    assert!(app.dialogs.confirm.open);
+    assert_eq!(
+        app.dialogs.confirm.intent,
+        Some(ConfirmIntent::FixAgentRebaseConflicts {
+            key,
+            job_id: "agent-1".to_owned(),
+        })
+    );
+    app.handle_dialog_actions(
+        &egui::Context::default(),
+        vec![DialogAction::Confirm(
+            ConfirmIntent::FixAgentRebaseConflicts {
+                key,
+                job_id: "agent-1".to_owned(),
+            },
+        )],
+    );
+    assert_eq!(
+        commands.try_recv().expect("continue command").command,
+        Command::ContinueAgentRebase {
+            repo: repo_id,
+            job_id: "agent-1".to_owned(),
+        }
+    );
+    assert_eq!(app.coder.sessions.len(), 1);
+    assert_eq!(app.coder.sessions[0].id, key);
+}
+
+#[test]
+fn rebased_agent_result_updates_the_job_and_clears_the_cached_diff() {
+    let (mut app, _commands) = app_with_workspace(Workspace::default());
+    let repo = RepoId(7);
+    let key = app.coder.add_coder_session(
+        repo,
+        Some(sample_agent_job(
+            "agent-1",
+            git_centola_types::AgentJobState::Done {
+                commits: vec!["old".to_owned()],
+            },
+        )),
+    );
+    {
+        let agent = app.coder.sessions[0].coder.as_mut().expect("agent");
+        agent.diff = Some("old diff".to_owned());
+        agent.diff_for = Some("agent-1".to_owned());
+    }
+    let mut job = sample_agent_job(
+        "agent-1",
+        git_centola_types::AgentJobState::Done {
+            commits: vec!["new".to_owned()],
+        },
+    );
+    job.commits = vec!["new".to_owned()];
+
+    app.route_review_event(
+        &Event::CommandCompleted {
+            request_id: RequestId(1),
+            result: git_centola_types::CommandResult::AgentRebased { job },
+        },
+        Some(PendingRequest {
+            target: Some(PendingTarget::CoderWindow { key }),
+            repo: Some(repo),
+            kind: CommandKind::RebaseAgentWorktree,
+            label: None,
+        }),
+    );
+
+    let agent = app.coder.sessions[0].coder.as_ref().expect("agent");
+    assert!(agent.diff.is_none());
+    assert!(agent.diff_for.is_none());
+    assert_eq!(agent.jobs[0].commits, vec!["new".to_owned()]);
+    assert_eq!(agent.status, "Rebased onto current HEAD");
 }
 
 #[test]

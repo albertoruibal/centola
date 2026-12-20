@@ -63,6 +63,7 @@ pub(super) enum RunControl {
     Cancel,
     Discard,
     Merge,
+    Rebase,
 }
 
 pub(super) fn run_control_button(ui: &mut egui::Ui, control: RunControl, noun: &str) -> bool {
@@ -72,6 +73,7 @@ pub(super) fn run_control_button(ui: &mut egui::Ui, control: RunControl, noun: &
         RunControl::Cancel => (crate::icons::Icon::Close, "Cancel", "Cancel"),
         RunControl::Discard => (crate::icons::Icon::Close, "Discard", "Discard"),
         RunControl::Merge => (crate::icons::Icon::Branch, "Merge…", "Merge"),
+        RunControl::Rebase => (crate::icons::Icon::Refresh, "Rebase…", "Rebase"),
     };
     let tooltip = format!("{verb} {noun}");
     crate::widgets::controls::secondary_icon_button(ui, icon, label, &tooltip, true).clicked()

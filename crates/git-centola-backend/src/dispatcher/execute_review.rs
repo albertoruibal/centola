@@ -540,6 +540,11 @@ impl Backend {
             Command::MergeAgentResult { repo, job_id } => {
                 let info = self.registry.get(repo)?.clone();
                 self.ensure_agent_job(&info.path, &job_id)?;
+                if self.agents.rebase_in_progress(&job_id).await? {
+                    return Err(BackendError::Conflict(
+                        "finish or abort the agent rebase before merging".to_owned(),
+                    ));
+                }
                 let branch = self
                     .agents
                     .branch(&job_id)
@@ -552,6 +557,54 @@ impl Backend {
                 .await?;
                 self.agents.discard(&job_id).await?;
                 Ok(CommandResult::AgentMerged { merged: true })
+            }
+            Command::RebaseAgentWorktree { repo, job_id } => {
+                let info = self.registry.get(repo)?.clone();
+                self.ensure_agent_job(&info.path, &job_id)?;
+                let job = self.agents.rebase_onto_head(&job_id, cancel).await?;
+                Ok(CommandResult::AgentRebased { job })
+            }
+            Command::ContinueAgentRebase { repo, job_id } => {
+                let info = self.registry.get(repo)?.clone();
+                self.ensure_agent_job(&info.path, &job_id)?;
+                let saved = self.agents.provider_id(&job_id);
+                let saved_model = self.agents.model(&job_id);
+                let (provider, api_key) =
+                    self.resolve_agent_provider(saved.as_deref(), saved_model.as_deref())?;
+                let network = self
+                    .agents
+                    .network_allowed(&job_id)
+                    .unwrap_or(self.settings.docker_network);
+                let plugins = FunctionPlugins::resolve(&self.settings, network)?;
+                if self
+                    .agents
+                    .begin_rebase_conflict_fix(&job_id, cancel)
+                    .await?
+                    .is_none()
+                {
+                    let job = self.agents.status(&job_id).ok_or_else(|| {
+                        BackendError::InvalidInput("Unknown agent job".to_owned())
+                    })?;
+                    return Ok(CommandResult::AgentRebased { job });
+                }
+                match self
+                    .agents
+                    .send_prompt(
+                        &job_id,
+                        crate::agent::coder::REBASE_CONFLICT_PROMPT.to_owned(),
+                        None,
+                        provider,
+                        api_key,
+                        plugins,
+                    )
+                    .await
+                {
+                    Ok(job) => Ok(CommandResult::AgentRebaseFixStarted { job }),
+                    Err(error) => {
+                        let _ = self.agents.abort_rebase(&job_id).await;
+                        Err(error)
+                    }
+                }
             }
             Command::StartAudit {
                 repo,

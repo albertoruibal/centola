@@ -221,6 +221,8 @@ impl Backend {
             | Command::ListSavedSessions { .. }
             | Command::LoadReviewSession { .. }
             | Command::MergeAgentResult { .. }
+            | Command::RebaseAgentWorktree { .. }
+            | Command::ContinueAgentRebase { .. }
             | Command::PauseAgent { .. }
             | Command::PauseReview { .. }
             | Command::PostReviewComments { .. }

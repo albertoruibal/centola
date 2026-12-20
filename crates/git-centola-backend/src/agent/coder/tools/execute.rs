@@ -14,6 +14,17 @@ pub async fn execute(
 ) -> Result<AgentToolOutcome, BackendError> {
     match call.name.as_str() {
         "finish" => {
+            if context
+                .workspace
+                .rebase_in_progress()
+                .await
+                .unwrap_or(false)
+            {
+                return Ok(AgentToolOutcome::Result(
+                    "error: a rebase is still in progress; resolve the conflicts and call rebase_continue before finish"
+                        .to_owned(),
+                ));
+            }
             let summary = non_empty_string(&call.args, "summary")?;
             return Ok(AgentToolOutcome::Finish {
                 summary: summary.to_owned(),
@@ -30,12 +41,36 @@ pub async fn execute(
 
     let text = match call.name.as_str() {
         "scratch_commit" => {
+            if context.workspace.rebase_in_progress().await? {
+                return Err(BackendError::Conflict(
+                    "a rebase is in progress; resolve conflicts and call rebase_continue"
+                        .to_owned(),
+                ));
+            }
             let message = non_empty_string(&call.args, "message")?;
             match context.workspace.commit_all(message).await? {
                 Some(sha) => format!("committed {sha}"),
                 None => "nothing to commit".to_owned(),
             }
         }
+        "rebase_continue" => match context.workspace.continue_rebase(cancel).await? {
+            crate::agent::workspace::ContinueRebaseOutcome::Completed { target } => {
+                let commits = context.workspace.commits_from(&target).await?;
+                let diff = context.workspace.diff_from(&target).await?;
+                return Ok(AgentToolOutcome::RebaseFinished {
+                    base: target,
+                    commits,
+                    diff,
+                });
+            }
+            crate::agent::workspace::ContinueRebaseOutcome::Conflict { paths } => {
+                if paths.is_empty() {
+                    "rebase is still in progress; resolve any conflicts and call rebase_continue again".to_owned()
+                } else {
+                    format!("rebase conflicts remain in: {}", paths.join(", "))
+                }
+            }
+        },
         other => format!("(unknown tool: {other})"),
     };
     Ok(AgentToolOutcome::Result(truncate_head_tail(

@@ -517,6 +517,14 @@ fn sample_commands() -> Vec<Command> {
             repo: RepoId(1),
             job_id: "agent".to_owned(),
         },
+        Command::RebaseAgentWorktree {
+            repo: RepoId(1),
+            job_id: "agent".to_owned(),
+        },
+        Command::ContinueAgentRebase {
+            repo: RepoId(1),
+            job_id: "agent".to_owned(),
+        },
         Command::StartAudit {
             repo: RepoId(1),
             scope: crate::agent::AuditScope::default(),
@@ -720,6 +728,8 @@ fn expected_result_kind(command: &Command) -> ResultKind {
         Command::CancelAgent { .. } => ResultKind::AgentCancelled,
         Command::DiscardAgent { .. } => ResultKind::AgentDiscarded,
         Command::MergeAgentResult { .. } => ResultKind::AgentMerged,
+        Command::RebaseAgentWorktree { .. } => ResultKind::AgentRebased,
+        Command::ContinueAgentRebase { .. } => ResultKind::AgentRebaseFixStarted,
         Command::ListAgentSessions { .. } => ResultKind::AgentSessions,
         Command::StartAudit { .. } => ResultKind::AuditStarted,
         Command::AuditStatus { .. } => ResultKind::AuditStatus,

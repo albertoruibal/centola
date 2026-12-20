@@ -111,6 +111,8 @@ pub enum CommandKind {
     CancelAgent,
     DiscardAgent,
     MergeAgentResult,
+    RebaseAgentWorktree,
+    ContinueAgentRebase,
     StartAudit,
     AuditStatus,
     AuditLog,
@@ -246,6 +248,8 @@ impl CommandKind {
         Self::CancelAgent,
         Self::DiscardAgent,
         Self::MergeAgentResult,
+        Self::RebaseAgentWorktree,
+        Self::ContinueAgentRebase,
         Self::StartAudit,
         Self::AuditStatus,
         Self::AuditLog,
@@ -381,6 +385,8 @@ impl CommandKind {
             Self::CancelAgent => "cancel agent",
             Self::DiscardAgent => "discard agent",
             Self::MergeAgentResult => "merge agent result",
+            Self::RebaseAgentWorktree => "rebase agent worktree",
+            Self::ContinueAgentRebase => "continue agent rebase",
             Self::StartAudit => "start audit",
             Self::AuditStatus => "audit status",
             Self::AuditLog => "audit log",
@@ -475,6 +481,8 @@ impl CommandKind {
                 | Self::CancelAgent
                 | Self::DiscardAgent
                 | Self::MergeAgentResult
+                | Self::RebaseAgentWorktree
+                | Self::ContinueAgentRebase
                 | Self::ExportReviewLog
                 | Self::StartAudit
                 | Self::ExportAuditLog

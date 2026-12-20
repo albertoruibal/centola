@@ -34,6 +34,8 @@ const DIFF_PREVIEW_CHARS: usize = 4_000;
 const ROUND_LIMIT_NUDGE: &str = "The run reached its round or time limit. Exploration is over: only finish is executable now. Call finish with a summary of what changed, which checks ran, and any remaining risk.";
 const TEXT_NUDGE: &str =
     "Continue by calling a tool (or finish when the task is complete). Do not answer in prose.";
+pub const REBASE_CONFLICT_PROMPT: &str = "The rebase of this scratch branch onto the repository's current HEAD stopped with merge conflicts. Resolve every conflict marker in the worktree while preserving both the repository's changes and the coder's intended changes. Run the checks you need, then call rebase_continue. If more conflicts appear, resolve them and call rebase_continue again until it reports the rebase completed, then call finish with a summary of the conflict resolution. Do not call finish before the rebase completes.";
+const REBASE_NUDGE: &str = "The rebase is still in progress. Resolve the conflict markers, call rebase_continue, and only call finish after it reports the rebase completed.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentLimits {

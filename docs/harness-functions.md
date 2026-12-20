@@ -41,7 +41,9 @@ review session is deleted or pruned. Reviewer edits persist across batches of
 one review session.
 
 The coder's artifact remains the commits made on its scratch branch; the human
-merges or discards it from the Coder window.
+merges, rebases onto the repository's current `HEAD`, or discards it from the
+Coder window. Rebasing keeps the scratch worktree open and updates its base so
+the diff only contains the coder's commits.
 
 ## Shared tools
 
@@ -164,6 +166,7 @@ The coder composes its catalogue from `common_tool_definitions()` plus:
 | `scratch_commit` | `message` | Stage all changes and commit on the scratch branch; returns the new SHA or "nothing to commit". |
 | `todo_write` | `items` (1-20 of `text`, `status`) | Replace the visible todo list; statuses are `pending`, `in_progress`, `done`. |
 | `ask_user` | `question`, `options` (2-5 of `label`, `description?`), `allow_free_text?` | Ask the human a single-choice question and park the run in `AwaitingInput` until answered. |
+| `rebase_continue` | none | Continue an in-progress coder rebase after resolving and staging the current conflict; reports the next conflict or completes the rebase. |
 | `finish` | `summary` | End the run. The harness snapshots dirty work into a commit, records the diff, and returns `Done` with the summary and commit list. A final prose reply without tool calls also finishes the run. |
 
 ### Lifecycle and state
@@ -177,6 +180,11 @@ The coder composes its catalogue from `common_tool_definitions()` plus:
   branch, including after a backend restart.
 - `Cancel` keeps any commits made so far and reports them as `Cancelled`.
 - `MergeAgentResult` applies the scratch branch/diff; `DiscardAgent` drops it.
+- `RebaseAgentWorktree` rebases the scratch branch onto the repository's current
+  `HEAD` without discarding the worktree. Conflicts abort cleanly and report
+  `agent_rebase_conflict`; accepting the UI prompt runs `ContinueAgentRebase`,
+  which resumes the same session in the same worktree with `rebase_continue`
+  available until the rebase completes.
 
 Default limits (`agent/coder/mod.rs`):
 

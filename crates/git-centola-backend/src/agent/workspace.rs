@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
 use crate::error::BackendError;
-use crate::exec::{run_git, run_git_checked};
+use crate::exec::{run_git, run_git_checked, run_git_with_env};
 use crate::repo::FULL_DIFF_CONTEXT;
 
 const CODER_BRANCH_PREFIX: &str = "centola/coder-";
@@ -16,6 +16,18 @@ const AUDIT_WORKTREE_PREFIX: &str = "centola-audit-";
 const DEFAULT_COMMIT_MESSAGE: &str = "centola agent: snapshot";
 const FALLBACK_AUTHOR_NAME: &str = "Centola Agent";
 const FALLBACK_AUTHOR_EMAIL: &str = "agent@local";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RebaseOutcome {
+    Completed,
+    Conflict { paths: Vec<String> },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ContinueRebaseOutcome {
+    Completed { target: String },
+    Conflict { paths: Vec<String> },
+}
 
 /// Which harness owns a scratch worktree; controls branch and directory names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -225,6 +237,10 @@ impl AgentWorkspace {
     /// Full patch from the base ref to the current HEAD, with the whole file
     /// as context so the coder diff shows full files rather than only hunks.
     pub async fn diff(&self) -> Result<String, BackendError> {
+        self.diff_from(&self.base_ref).await
+    }
+
+    pub async fn diff_from(&self, base: &str) -> Result<String, BackendError> {
         let cancel = CancellationToken::new();
         let output = run_git_checked(
             &self.root,
@@ -232,7 +248,7 @@ impl AgentWorkspace {
                 "diff".to_owned(),
                 "--no-ext-diff".to_owned(),
                 FULL_DIFF_CONTEXT.to_owned(),
-                format!("{}..HEAD", self.base_ref),
+                format!("{base}..HEAD"),
             ],
             &cancel,
         )
@@ -243,13 +259,17 @@ impl AgentWorkspace {
     /// Commit hashes made on the scratch branch since the base ref, oldest
     /// first.
     pub async fn commits(&self) -> Result<Vec<String>, BackendError> {
+        self.commits_from(&self.base_ref).await
+    }
+
+    pub async fn commits_from(&self, base: &str) -> Result<Vec<String>, BackendError> {
         let cancel = CancellationToken::new();
         let output = run_git_checked(
             &self.root,
             &[
                 "rev-list".to_owned(),
                 "--reverse".to_owned(),
-                format!("{}..HEAD", self.base_ref),
+                format!("{base}..HEAD"),
             ],
             &cancel,
         )
@@ -261,6 +281,182 @@ impl AgentWorkspace {
             .filter(|line| !line.is_empty())
             .map(ToOwned::to_owned)
             .collect())
+    }
+
+    pub async fn is_clean(&self) -> Result<bool, BackendError> {
+        let cancel = CancellationToken::new();
+        let status = run_git_checked(
+            &self.root,
+            &["status".to_owned(), "--porcelain".to_owned()],
+            &cancel,
+        )
+        .await?;
+        Ok(status.stdout.trim().is_empty())
+    }
+
+    async fn git_path(
+        &self,
+        relative: &str,
+        cancel: &CancellationToken,
+    ) -> Result<PathBuf, BackendError> {
+        let output = run_git_checked(
+            &self.root,
+            &[
+                "rev-parse".to_owned(),
+                "--git-path".to_owned(),
+                relative.to_owned(),
+            ],
+            cancel,
+        )
+        .await?;
+        let path = PathBuf::from(output.stdout.trim());
+        Ok(if path.is_absolute() {
+            path
+        } else {
+            self.root.join(path)
+        })
+    }
+
+    pub async fn rebase_in_progress(&self) -> Result<bool, BackendError> {
+        let cancel = CancellationToken::new();
+        let merge = self.git_path("rebase-merge", &cancel).await?;
+        if merge.exists() {
+            return Ok(true);
+        }
+        let apply = self.git_path("rebase-apply", &cancel).await?;
+        Ok(apply.exists())
+    }
+
+    async fn pending_rebase_target(
+        &self,
+        cancel: &CancellationToken,
+    ) -> Result<Option<String>, BackendError> {
+        for dir in ["rebase-merge", "rebase-apply"] {
+            let onto = self.git_path(&format!("{dir}/onto"), cancel).await?;
+            if let Ok(text) = std::fs::read_to_string(onto) {
+                let target = text.trim();
+                if !target.is_empty() {
+                    return Ok(Some(target.to_owned()));
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    pub async fn conflicted_paths(&self) -> Result<Vec<String>, BackendError> {
+        let cancel = CancellationToken::new();
+        let output = run_git_checked(
+            &self.root,
+            &[
+                "diff".to_owned(),
+                "--name-only".to_owned(),
+                "--diff-filter=U".to_owned(),
+            ],
+            &cancel,
+        )
+        .await?;
+        Ok(output
+            .stdout
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .map(ToOwned::to_owned)
+            .collect())
+    }
+
+    pub async fn abort_rebase(&self) -> Result<(), BackendError> {
+        if !self.rebase_in_progress().await? {
+            return Ok(());
+        }
+        let cancel = CancellationToken::new();
+        run_git_checked(
+            &self.root,
+            &["rebase".to_owned(), "--abort".to_owned()],
+            &cancel,
+        )
+        .await?;
+        Ok(())
+    }
+
+    /// Rebase the checked-out scratch branch onto `target`, replaying only the
+    /// commits made since `old_base`. When `abort_on_conflict` is true the
+    /// rebase is rolled back before returning `Conflict`; otherwise the
+    /// worktree is left stopped at the conflict so a session can resolve it.
+    pub async fn rebase_onto(
+        &self,
+        old_base: &str,
+        target: &str,
+        abort_on_conflict: bool,
+        cancel: &CancellationToken,
+    ) -> Result<RebaseOutcome, BackendError> {
+        let args = vec![
+            "rebase".to_owned(),
+            "--onto".to_owned(),
+            target.to_owned(),
+            old_base.to_owned(),
+        ];
+        let output = run_git_with_env(&self.root, &args, &[("GIT_EDITOR", "true")], cancel).await?;
+        if output.status.success() {
+            return Ok(RebaseOutcome::Completed);
+        }
+        if self.rebase_in_progress().await? {
+            let paths = self.conflicted_paths().await.unwrap_or_default();
+            if abort_on_conflict {
+                let _ = self.abort_rebase().await;
+                return Ok(RebaseOutcome::Conflict { paths });
+            }
+            return Ok(RebaseOutcome::Conflict { paths });
+        }
+        output.ensure_success()?;
+        Ok(RebaseOutcome::Completed)
+    }
+
+    /// Continue an in-progress rebase after the session resolved and staged
+    /// the current conflict.
+    pub async fn continue_rebase(
+        &self,
+        cancel: &CancellationToken,
+    ) -> Result<ContinueRebaseOutcome, BackendError> {
+        if !self.rebase_in_progress().await? {
+            return Err(BackendError::InvalidInput(
+                "no rebase is in progress".to_owned(),
+            ));
+        }
+        let target = self.pending_rebase_target(cancel).await?.ok_or_else(|| {
+            BackendError::InvalidInput("the in-progress rebase has no target commit".to_owned())
+        })?;
+        run_git_checked(&self.root, &["add".to_owned(), "-A".to_owned()], cancel).await?;
+        let mut output = run_git_with_env(
+            &self.root,
+            &["rebase".to_owned(), "--continue".to_owned()],
+            &[("GIT_EDITOR", "true")],
+            cancel,
+        )
+        .await?;
+        if !output.status.success() {
+            let stderr = output.stderr.to_ascii_lowercase();
+            if stderr.contains("no changes")
+                || stderr.contains("nothing to commit")
+                || stderr.contains("empty commit")
+            {
+                output = run_git_with_env(
+                    &self.root,
+                    &["rebase".to_owned(), "--skip".to_owned()],
+                    &[("GIT_EDITOR", "true")],
+                    cancel,
+                )
+                .await?;
+            }
+        }
+        if output.status.success() {
+            return Ok(ContinueRebaseOutcome::Completed { target });
+        }
+        if self.rebase_in_progress().await? {
+            let paths = self.conflicted_paths().await.unwrap_or_default();
+            return Ok(ContinueRebaseOutcome::Conflict { paths });
+        }
+        output.ensure_success()?;
+        Ok(ContinueRebaseOutcome::Completed { target })
     }
 
     /// Synchronous best-effort variant used by session pruning, which runs on
@@ -285,6 +481,7 @@ impl AgentWorkspace {
     /// ignored, but a directory that cannot be removed is reported.
     pub async fn discard(self) -> Result<(), BackendError> {
         let cancel = CancellationToken::new();
+        let _ = self.abort_rebase().await;
         if let Ok(root_arg) = path_arg(&self.root) {
             let _ = run_git(&self.repo, &worktree_remove_args(&root_arg), &cancel).await;
         }
@@ -705,5 +902,207 @@ mod tests {
                 .count(),
             0
         );
+    }
+    #[tokio::test]
+    async fn rebase_onto_replays_coder_commits_on_current_head() {
+        let repo = fixture().await;
+        let parent = tempfile::tempdir().expect("worktree parent");
+        let workspace =
+            AgentWorkspace::provision(repo.path(), "HEAD", "rebase-clean", Some(parent.path()))
+                .await
+                .expect("provision");
+        let old_base = workspace.base_ref.clone();
+        fs::write(workspace.root.join("coder.txt"), "coder\n").expect("coder file");
+        workspace.commit_all("coder change").await.expect("commit");
+
+        fs::write(repo.path().join("host.txt"), "host\n").expect("host file");
+        git(repo.path(), &["add", "-A"]).await;
+        git(repo.path(), &["commit", "-qm", "host change"]).await;
+        let cancel = CancellationToken::new();
+        let target = run_git_checked(
+            repo.path(),
+            &["rev-parse".to_owned(), "HEAD".to_owned()],
+            &cancel,
+        )
+        .await
+        .expect("target")
+        .stdout
+        .trim()
+        .to_owned();
+
+        let outcome = workspace
+            .rebase_onto(&old_base, &target, true, &cancel)
+            .await
+            .expect("rebase");
+        assert_eq!(outcome, RebaseOutcome::Completed);
+        assert!(workspace.root.join("host.txt").is_file());
+        let commits = workspace.commits_from(&target).await.expect("commits");
+        assert_eq!(commits.len(), 1);
+        let diff = workspace.diff_from(&target).await.expect("diff");
+        assert!(diff.contains("coder.txt"), "{diff}");
+        assert!(!diff.contains("host.txt"), "{diff}");
+        assert!(!workspace.rebase_in_progress().await.expect("status"));
+
+        workspace.discard().await.expect("discard");
+    }
+
+    #[tokio::test]
+    async fn rebase_conflict_aborts_or_leaves_conflicts_for_continue() {
+        let repo = fixture().await;
+        let parent = tempfile::tempdir().expect("worktree parent");
+        let workspace =
+            AgentWorkspace::provision(repo.path(), "HEAD", "rebase-conflict", Some(parent.path()))
+                .await
+                .expect("provision");
+        let old_base = workspace.base_ref.clone();
+        fs::write(workspace.root.join("file.txt"), "coder\n").expect("coder edit");
+        workspace.commit_all("coder edit").await.expect("commit");
+        let cancel = CancellationToken::new();
+        let coder_head = run_git_checked(
+            &workspace.root,
+            &["rev-parse".to_owned(), "HEAD".to_owned()],
+            &cancel,
+        )
+        .await
+        .expect("coder head")
+        .stdout
+        .trim()
+        .to_owned();
+
+        fs::write(repo.path().join("file.txt"), "host\n").expect("host edit");
+        git(repo.path(), &["add", "-A"]).await;
+        git(repo.path(), &["commit", "-qm", "host edit"]).await;
+        let target = run_git_checked(
+            repo.path(),
+            &["rev-parse".to_owned(), "HEAD".to_owned()],
+            &cancel,
+        )
+        .await
+        .expect("target")
+        .stdout
+        .trim()
+        .to_owned();
+
+        let outcome = workspace
+            .rebase_onto(&old_base, &target, true, &cancel)
+            .await
+            .expect("rebase");
+        assert_eq!(
+            outcome,
+            RebaseOutcome::Conflict {
+                paths: vec!["file.txt".to_owned()]
+            }
+        );
+        assert!(!workspace.rebase_in_progress().await.expect("status"));
+        let restored = run_git_checked(
+            &workspace.root,
+            &["rev-parse".to_owned(), "HEAD".to_owned()],
+            &cancel,
+        )
+        .await
+        .expect("restored head")
+        .stdout
+        .trim()
+        .to_owned();
+        assert_eq!(restored, coder_head);
+        assert_eq!(
+            fs::read_to_string(workspace.root.join("file.txt")).expect("content"),
+            "coder\n"
+        );
+
+        let outcome = workspace
+            .rebase_onto(&old_base, &target, false, &cancel)
+            .await
+            .expect("begin rebase");
+        assert!(matches!(outcome, RebaseOutcome::Conflict { .. }));
+        assert!(workspace.rebase_in_progress().await.expect("status"));
+        fs::write(workspace.root.join("file.txt"), "merged\n").expect("resolve");
+        let outcome = workspace
+            .continue_rebase(&cancel)
+            .await
+            .expect("continue rebase");
+        assert_eq!(
+            outcome,
+            ContinueRebaseOutcome::Completed {
+                target: target.clone()
+            }
+        );
+        assert!(!workspace.rebase_in_progress().await.expect("status"));
+        let diff = workspace.diff_from(&target).await.expect("diff");
+        assert!(diff.contains("-host"), "{diff}");
+        assert!(diff.contains("+merged"), "{diff}");
+
+        workspace.discard().await.expect("discard");
+    }
+
+    #[tokio::test]
+    async fn rebase_continue_handles_a_second_conflict() {
+        let repo = fixture().await;
+        fs::write(repo.path().join("other.txt"), "base\n").expect("other file");
+        git(repo.path(), &["add", "-A"]).await;
+        git(repo.path(), &["commit", "-qm", "other base"]).await;
+        let parent = tempfile::tempdir().expect("worktree parent");
+        let workspace =
+            AgentWorkspace::provision(repo.path(), "HEAD", "rebase-multi", Some(parent.path()))
+                .await
+                .expect("provision");
+        let old_base = workspace.base_ref.clone();
+        fs::write(workspace.root.join("file.txt"), "coder one\n").expect("first edit");
+        workspace.commit_all("first").await.expect("first commit");
+        fs::write(workspace.root.join("other.txt"), "coder two\n").expect("second edit");
+        workspace.commit_all("second").await.expect("second commit");
+
+        fs::write(repo.path().join("file.txt"), "host one\n").expect("host first");
+        fs::write(repo.path().join("other.txt"), "host two\n").expect("host second");
+        git(repo.path(), &["add", "-A"]).await;
+        git(repo.path(), &["commit", "-qm", "host changes"]).await;
+        let cancel = CancellationToken::new();
+        let target = run_git_checked(
+            repo.path(),
+            &["rev-parse".to_owned(), "HEAD".to_owned()],
+            &cancel,
+        )
+        .await
+        .expect("target")
+        .stdout
+        .trim()
+        .to_owned();
+
+        let outcome = workspace
+            .rebase_onto(&old_base, &target, false, &cancel)
+            .await
+            .expect("begin");
+        assert_eq!(
+            outcome,
+            RebaseOutcome::Conflict {
+                paths: vec!["file.txt".to_owned()]
+            }
+        );
+        fs::write(workspace.root.join("file.txt"), "merged one\n").expect("resolve first");
+        let outcome = workspace.continue_rebase(&cancel).await.expect("continue");
+        assert_eq!(
+            outcome,
+            ContinueRebaseOutcome::Conflict {
+                paths: vec!["other.txt".to_owned()]
+            }
+        );
+        fs::write(workspace.root.join("other.txt"), "merged two\n").expect("resolve second");
+        let outcome = workspace.continue_rebase(&cancel).await.expect("continue");
+        assert_eq!(
+            outcome,
+            ContinueRebaseOutcome::Completed {
+                target: target.clone()
+            }
+        );
+        assert_eq!(
+            workspace
+                .commits_from(&target)
+                .await
+                .expect("commits")
+                .len(),
+            2
+        );
+
+        workspace.discard().await.expect("discard");
     }
 }

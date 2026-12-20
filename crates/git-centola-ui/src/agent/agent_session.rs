@@ -507,6 +507,9 @@ impl AgentSession {
                 if run_control_button(ui, RunControl::Merge, "the agent result") {
                     actions.push(CoderAction::Merge(job.id.clone()));
                 }
+                if run_control_button(ui, RunControl::Rebase, "the agent worktree onto HEAD") {
+                    actions.push(CoderAction::Rebase(job.id.clone()));
+                }
             }
             AgentJobState::Paused { .. } => {
                 if run_control_button(ui, RunControl::Discard, "the agent worktree") {
@@ -514,6 +517,9 @@ impl AgentSession {
                 }
                 if run_control_button(ui, RunControl::Resume, "agent") {
                     actions.push(CoderAction::Resume(job.id.clone()));
+                }
+                if run_control_button(ui, RunControl::Rebase, "the agent worktree onto HEAD") {
+                    actions.push(CoderAction::Rebase(job.id.clone()));
                 }
             }
             AgentJobState::Cancelled { .. } | AgentJobState::Failed { .. } => {

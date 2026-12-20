@@ -104,6 +104,7 @@ pub enum CoderAction {
     Cancel(String),
     Discard(String),
     Merge(String),
+    Rebase(String),
     Answer {
         job_id: String,
         question_id: String,
@@ -683,6 +684,29 @@ impl CoderState {
                     self.diff = None;
                     self.diff_for = None;
                 }
+                true
+            }
+            CommandResult::AgentRebased { job } => {
+                self.upsert(job.clone());
+                self.selected = Some(job.id.clone());
+                self.starting = false;
+                self.poll.clear_refresh();
+                self.diff = None;
+                self.diff_for = None;
+                self.diff_loading = false;
+                self.status = "Rebased onto current HEAD".to_owned();
+                true
+            }
+            CommandResult::AgentRebaseFixStarted { job } => {
+                self.upsert(job.clone());
+                self.selected = Some(job.id.clone());
+                self.starting = false;
+                self.poll.clear_refresh();
+                self.diff = None;
+                self.diff_for = None;
+                self.diff_loading = false;
+                self.panel = CoderPanel::Conversation;
+                self.status = "Fixing rebase conflicts…".to_owned();
                 true
             }
             CommandResult::AgentLog { prompt } => {

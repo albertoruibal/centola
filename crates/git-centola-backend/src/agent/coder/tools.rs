@@ -17,9 +17,16 @@ pub struct AskUserRequest {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AgentToolOutcome {
     Result(String),
-    Finish { summary: String },
+    Finish {
+        summary: String,
+    },
     AskUser(AskUserRequest),
     UpdateTodos(Vec<AgentTodo>),
+    RebaseFinished {
+        base: String,
+        commits: Vec<String>,
+        diff: String,
+    },
 }
 
 mod definitions;

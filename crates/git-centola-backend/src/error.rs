@@ -21,6 +21,8 @@ pub enum BackendError {
     InvalidInput(String),
     #[error("{0}")]
     Conflict(String),
+    #[error("rebase stopped with conflicts in: {}", .0.join(", "))]
+    RebaseConflict(Vec<String>),
     #[error(
         "refusing to start: repository git config contains credentials ({}); remove them from .git/config and retry",
         .0.join("; ")
@@ -91,6 +93,10 @@ impl From<BackendError> for ErrorPayload {
                 Self::new("invalid_input", message.clone(), message)
             }
             BackendError::Conflict(message) => Self::new("conflict", message.clone(), message),
+            BackendError::RebaseConflict(paths) => {
+                let message = format!("rebase stopped with conflicts in: {}", paths.join(", "));
+                Self::new("agent_rebase_conflict", message.clone(), paths.join("\n"))
+            }
             BackendError::SecretsInGitConfig(findings) => {
                 let message = format!(
                     "refusing to start: repository git config contains credentials ({}); remove them from .git/config and retry",

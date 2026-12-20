@@ -492,6 +492,14 @@ pub enum Command {
         repo: RepoId,
         job_id: String,
     },
+    RebaseAgentWorktree {
+        repo: RepoId,
+        job_id: String,
+    },
+    ContinueAgentRebase {
+        repo: RepoId,
+        job_id: String,
+    },
     StartAudit {
         repo: RepoId,
         scope: AuditScope,
@@ -701,6 +709,8 @@ impl Command {
             Self::CancelAgent { .. } => CommandKind::CancelAgent,
             Self::DiscardAgent { .. } => CommandKind::DiscardAgent,
             Self::MergeAgentResult { .. } => CommandKind::MergeAgentResult,
+            Self::RebaseAgentWorktree { .. } => CommandKind::RebaseAgentWorktree,
+            Self::ContinueAgentRebase { .. } => CommandKind::ContinueAgentRebase,
             Self::StartAudit { .. } => CommandKind::StartAudit,
             Self::AuditStatus { .. } => CommandKind::AuditStatus,
             Self::AuditLog { .. } => CommandKind::AuditLog,

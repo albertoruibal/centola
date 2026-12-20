@@ -155,6 +155,24 @@ impl CentolaApp {
                     );
                     continue;
                 }
+                CoderAction::Rebase(job_id) => {
+                    self.dialogs.confirm.ask(
+                        "Rebase agent worktree",
+                        format!(
+                            "Rebase the agent worktree for {job_id} onto the repository's current HEAD?"
+                        ),
+                        "Rebase",
+                        false,
+                        Some(
+                            "This rewrites the scratch branch onto the current HEAD and keeps the \
+                             worktree open. If the rebase conflicts, it is aborted and you can \
+                             launch a session to resolve the conflicts."
+                                .to_owned(),
+                        ),
+                        ConfirmIntent::RebaseAgentSession { key, job_id },
+                    );
+                    continue;
+                }
                 CoderAction::Answer {
                     job_id,
                     question_id,

@@ -242,11 +242,12 @@ pub(super) async fn sleep_optional(ms: u64) {
 
 pub(super) async fn snapshot_artifact(
     workspace: &AgentWorkspace,
+    base: &str,
     message: &str,
 ) -> (Vec<String>, String) {
-    let _ = workspace.snapshot(message).await;
-    let commits = workspace.commits().await.unwrap_or_default();
-    let diff = workspace.diff().await.unwrap_or_default();
+    let _ = workspace.commit_all(message).await;
+    let commits = workspace.commits_from(base).await.unwrap_or_default();
+    let diff = workspace.diff_from(base).await.unwrap_or_default();
     (commits, diff)
 }
 
@@ -262,22 +263,28 @@ pub(super) fn mark_todos_done(todos: &mut [AgentTodo]) {
 async fn terminal_artifact(
     handle: &AgentHandle,
     workspace: &AgentWorkspace,
+    base: &str,
     message: &str,
 ) -> (Vec<String>, String) {
     if handle.mode() == AgentTaskMode::Plan {
         (Vec::new(), String::new())
+    } else if workspace.rebase_in_progress().await.unwrap_or(false) {
+        (handle.status().commits, String::new())
     } else {
-        snapshot_artifact(workspace, message).await
+        snapshot_artifact(workspace, base, message).await
     }
 }
 
 pub(super) async fn finish_state(
     handle: &AgentHandle,
     workspace: &AgentWorkspace,
+    base: &str,
     summary: &str,
 ) -> AgentJobState {
-    let (commits, diff) = terminal_artifact(handle, workspace, summary).await;
-    handle.set_artifact(&diff);
+    let (commits, diff) = terminal_artifact(handle, workspace, base, summary).await;
+    if !diff.is_empty() {
+        handle.set_artifact(&diff);
+    }
     let state = AgentJobState::Done { commits };
     handle.set_state(state.clone());
     state
@@ -286,11 +293,14 @@ pub(super) async fn finish_state(
 pub(super) async fn paused_state(
     handle: &AgentHandle,
     workspace: &AgentWorkspace,
+    base: &str,
     reason: &str,
 ) -> AgentJobState {
     let (commits, diff) =
-        terminal_artifact(handle, workspace, "centola agent: paused snapshot").await;
-    handle.set_artifact(&diff);
+        terminal_artifact(handle, workspace, base, "centola agent: paused snapshot").await;
+    if !diff.is_empty() {
+        handle.set_artifact(&diff);
+    }
     let state = AgentJobState::Paused {
         reason: reason.to_owned(),
         commits,
@@ -302,10 +312,13 @@ pub(super) async fn paused_state(
 pub(super) async fn cancelled_state(
     handle: &AgentHandle,
     workspace: &AgentWorkspace,
+    base: &str,
 ) -> AgentJobState {
     let (commits, diff) =
-        terminal_artifact(handle, workspace, "centola agent: cancelled snapshot").await;
-    handle.set_artifact(&diff);
+        terminal_artifact(handle, workspace, base, "centola agent: cancelled snapshot").await;
+    if !diff.is_empty() {
+        handle.set_artifact(&diff);
+    }
     handle.set_checkpoint(None);
     let state = AgentJobState::Cancelled { commits };
     handle.set_state(state.clone());

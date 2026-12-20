@@ -126,7 +126,7 @@ async fn setup_seeded(
     let config = AgentRunConfig {
         job_id: "job".to_owned(),
         repo: repo.path().to_path_buf(),
-        base_ref: "HEAD".to_owned(),
+        base_ref: workspace.base_ref.clone(),
         mode,
         task: task.to_owned(),
         worktree_root: Some(parent.path().to_path_buf()),
@@ -269,6 +269,212 @@ async fn journals_prompts_and_restores_them_after_restart() {
     assert_eq!(summaries[0].kind, git_centola_types::SessionKind::Coder);
     assert_eq!(summaries[0].title, "finish quickly");
     assert!(summaries[0].updated_at > 0);
+}
+
+#[tokio::test]
+async fn rebase_onto_head_updates_base_commits_and_diff() {
+    let responses = vec![
+        tool_response(vec![(
+            "write_file",
+            json!({ "path": "coder.txt", "content": "coder\n" }),
+        )]),
+        finish_response("done"),
+    ];
+    let (fixture, task) = setup(
+        responses,
+        "add coder.txt",
+        AgentTaskMode::Build,
+        AgentLimits::default(),
+    )
+    .await;
+    let state = wait_done(task).await;
+    assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
+    let original_commit = fixture.handle.status().commits[0].clone();
+
+    fs::write(fixture._repo.path().join("host.txt"), "host\n").expect("host file");
+    git(fixture._repo.path(), &["add", "-A"]).await;
+    git(fixture._repo.path(), &["commit", "-qm", "host change"]).await;
+
+    let manager = AgentManager::new(fixture._sessions.path().to_path_buf());
+    manager.restore().expect("restore");
+    let cancel = CancellationToken::new();
+    let job = manager
+        .rebase_onto_head("job", &cancel)
+        .await
+        .expect("rebase");
+    assert!(matches!(job.state, AgentJobState::Done { .. }));
+    assert_eq!(job.commits.len(), 1);
+    assert_ne!(job.commits[0], original_commit);
+    assert!(fixture.workspace.root.join("host.txt").is_file());
+    let diff = manager.diff("job").await.expect("diff");
+    assert!(diff.contains("coder.txt"), "{diff}");
+    assert!(!diff.contains("host.txt"), "{diff}");
+
+    manager.discard("job").await.expect("discard");
+}
+
+#[tokio::test]
+async fn rebase_rejects_a_dirty_worktree_without_rewriting_history() {
+    let responses = vec![finish_response("done")];
+    let (fixture, task) = setup(
+        responses,
+        "finish quickly",
+        AgentTaskMode::Build,
+        AgentLimits::default(),
+    )
+    .await;
+    let state = wait_done(task).await;
+    assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
+    let manager = AgentManager::new(fixture._sessions.path().to_path_buf());
+    manager.restore().expect("restore");
+    fs::write(fixture.workspace.root.join("dirty.txt"), "dirty\n").expect("dirty");
+    let cancel = CancellationToken::new();
+    let error = manager
+        .rebase_onto_head("job", &cancel)
+        .await
+        .expect_err("dirty worktree");
+    assert!(matches!(error, BackendError::Conflict(_)), "{error:?}");
+    manager.discard("job").await.expect("discard");
+}
+
+#[tokio::test]
+async fn rebase_conflict_fix_resumes_the_same_session_and_finishes() {
+    let responses = vec![
+        tool_response(vec![(
+            "write_file",
+            json!({ "path": "tracked.txt", "content": "coder\n" }),
+        )]),
+        finish_response("done"),
+    ];
+    let (fixture, task) = setup(
+        responses,
+        "edit tracked.txt",
+        AgentTaskMode::Build,
+        AgentLimits::default(),
+    )
+    .await;
+    let state = wait_done(task).await;
+    assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
+
+    fs::write(fixture._repo.path().join("tracked.txt"), "host\n").expect("host edit");
+    git(fixture._repo.path(), &["add", "-A"]).await;
+    git(fixture._repo.path(), &["commit", "-qm", "host edit"]).await;
+
+    let sessions = fixture._sessions.path().to_path_buf();
+    let manager = AgentManager::new(sessions.clone());
+    manager.restore().expect("restore");
+    let cancel = CancellationToken::new();
+    let error = manager
+        .rebase_onto_head("job", &cancel)
+        .await
+        .expect_err("conflict");
+    assert!(
+        matches!(error, BackendError::RebaseConflict(_)),
+        "{error:?}"
+    );
+    assert!(
+        !fixture
+            .workspace
+            .rebase_in_progress()
+            .await
+            .expect("status")
+    );
+
+    let pending = manager
+        .begin_rebase_conflict_fix("job", &cancel)
+        .await
+        .expect("begin")
+        .expect("conflict pending");
+    assert_eq!(pending.id, "job");
+    assert!(
+        fixture
+            .workspace
+            .rebase_in_progress()
+            .await
+            .expect("status")
+    );
+
+    let base_url = scripted_server(vec![
+        tool_response(vec![
+            ("finish", json!({ "summary": "premature" })),
+            ("scratch_commit", json!({ "message": "premature" })),
+        ]),
+        tool_response(vec![(
+            "write_file",
+            json!({ "path": "tracked.txt", "content": "merged\n" }),
+        )]),
+        tool_response(vec![("rebase_continue", json!({}))]),
+        finish_response("resolved conflict"),
+    ])
+    .await;
+    let provider = StoredProvider {
+        base_url,
+        model: "test".to_owned(),
+        context_window: 65_536,
+        max_tokens: 1024,
+        tool_result_chars: 4096,
+        ..StoredProvider::default()
+    };
+    let running = manager
+        .send_prompt(
+            "job",
+            REBASE_CONFLICT_PROMPT.to_owned(),
+            None,
+            provider,
+            String::new(),
+            FunctionPlugins::default(),
+        )
+        .await
+        .expect("send conflict prompt");
+    assert!(matches!(running.state, AgentJobState::Running));
+
+    let finished = timeout(Duration::from_secs(10), async {
+        loop {
+            let job = manager.status("job").expect("job");
+            if matches!(
+                job.state,
+                AgentJobState::Done { .. } | AgentJobState::Failed { .. }
+            ) {
+                break job;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("conflict fix timed out");
+    assert!(
+        matches!(finished.state, AgentJobState::Done { .. }),
+        "{finished:?}"
+    );
+    assert!(
+        !fixture
+            .workspace
+            .rebase_in_progress()
+            .await
+            .expect("status")
+    );
+    assert!(
+        manager
+            .history("job")
+            .iter()
+            .any(|turn| turn.text == REBASE_CONFLICT_PROMPT)
+    );
+    let trace = manager.status("job").expect("status").trace;
+    assert!(trace.iter().any(|step| {
+        step.tool == "finish" && step.result.contains("rebase is still in progress")
+    }));
+    assert!(trace.iter().any(|step| {
+        step.tool == "scratch_commit" && step.result.contains("rebase is in progress")
+    }));
+    let diff = manager.diff("job").await.expect("diff");
+    assert!(diff.contains("+merged"), "{diff}");
+    assert!(!diff.contains("+host"), "{diff}");
+
+    let restored = AgentManager::new(sessions);
+    restored.restore().expect("restore");
+    let restored_diff = restored.diff("job").await.expect("restored diff");
+    assert!(restored_diff.contains("+merged"), "{restored_diff}");
+    restored.discard("job").await.expect("discard");
 }
 
 #[tokio::test]
