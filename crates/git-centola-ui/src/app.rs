@@ -55,6 +55,7 @@ use navigation::*;
 use refs::*;
 use tab_viewers::*;
 use tables::*;
+use top_bar::*;
 use window::*;
 mod core;
 mod detail_panel;
@@ -75,6 +76,7 @@ mod status_panel;
 mod tab_dock;
 mod tabs;
 mod terminal;
+mod top_bar;
 mod terminal_panel;
 #[cfg(test)]
 mod tests;
@@ -159,6 +161,9 @@ impl eframe::App for CentolaApp {
             .show(ui, |ui| self.sidebar(ui));
 
         let _title_bar = egui::Panel::top("toolbar")
+            .exact_size(
+                TITLE_BAR_CONTENT_HEIGHT + 2.0 * TITLE_BAR_VERTICAL_MARGIN as f32,
+            )
             .frame(
                 egui::Frame::new()
                     .fill(palette.canvas)

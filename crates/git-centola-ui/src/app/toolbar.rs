@@ -2,73 +2,27 @@ use super::*;
 
 impl CentolaApp {
     pub(in crate::app) fn toolbar(&mut self, ui: &mut egui::Ui) {
-        let mut push = false;
-        let mut pull = false;
-        let show_repo_controls = self.page == AppPage::History;
-        let has_repo = show_repo_controls && self.repo_id().is_some();
         let palette = theme::active_palette(ui);
-        let active_index = self.workspace.active_index();
-        let terminal_open = self.terminal_open();
-        let dismiss_terminal = show_repo_controls
-            && terminal_open
-            && ui.input(|input| {
-                input.pointer.any_click()
-                    && input
-                        .pointer
-                        .interact_pos()
-                        .is_some_and(|pos| ui.max_rect().contains(pos))
-            });
-
-        let focus_search = show_repo_controls
-            && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::F));
-        let open_commit_key = has_repo
-            && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::K));
-        let refresh_key = has_repo
-            && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::F5));
         let viewport = ui.ctx().input(|input| input.viewport().clone());
         let maximized = viewport.maximized.unwrap_or(false);
         let fullscreen = viewport.fullscreen.unwrap_or(false);
         let total_width = ui.available_width();
-        let spacing = ui.spacing().item_spacing.x;
         let inset = if cfg!(target_os = "macos") {
             MACOS_TRAFFIC_LIGHTS_INSET
         } else {
             8.0
         };
-        let left_compact_width = inset + icons::labeled_button_width(ui, "Centola", true) + 8.0;
-        let search_width = 16.0
-            + 190.0
-            + 8.0
-            + 15.0
-            + if self.state.search.is_empty() {
-                0.0
-            } else {
-                16.0 + 8.0
-            };
-        let right_width = |compact: bool| {
-            let mut items = Vec::new();
-            if !cfg!(target_os = "macos") {
-                items.push(3.0 * 36.0 + 6.0);
-            }
-            if show_repo_controls {
-                items.extend([
-                    controls::primary_icon_button_width(ui, "Commit", compact),
-                    controls::toolbar_button_width(ui, "Terminal", compact),
-                    controls::toolbar_button_width(ui, "Stash", compact),
-                    controls::toolbar_button_width(ui, "Push", compact),
-                    controls::toolbar_button_width(ui, "Pull", compact),
-                    search_width,
-                ]);
-            }
-            if items.is_empty() {
-                return 0.0;
-            }
-            items.iter().sum::<f32>() + (items.len() as f32 - 1.0) * spacing + 8.0 + 2.0 * spacing
-        };
-        let compact_right =
-            show_repo_controls && right_width(false) + left_compact_width > total_width;
+        let title_font = egui::FontId::new(theme::CONTROL_FONT_SIZE, theme::semibold_family());
+        let title_width = ui
+            .painter()
+            .layout_no_wrap(self.page_title().to_owned(), title_font.clone(), palette.text)
+            .size()
+            .x;
+        let left_compact_width = inset + title_width + 24.0;
+        let bar_rect = ui.max_rect();
+        let compact_right = self.section_top_bar_width(ui, false) + left_compact_width > total_width;
         let drag_response = ui.interact(
-            ui.max_rect(),
+            bar_rect,
             egui::Id::unique("centola-title-bar-drag"),
             egui::Sense::click_and_drag(),
         );
@@ -103,153 +57,16 @@ impl CentolaApp {
                     ui.add_space(6.0);
                 }
 
-                if show_repo_controls {
-                    let commit_clicked = if compact_right {
-                        has_repo
-                            && controls::compact_primary_icon_button(
-                                ui,
-                                Icon::Commit,
-                                "Commit",
-                                "Commit",
-                                true,
-                            )
-                            .clicked()
-                    } else {
-                        has_repo
-                            && controls::primary_icon_button(
-                                ui,
-                                Icon::Commit,
-                                "Commit",
-                                "Commit",
-                                true,
-                            )
-                            .clicked()
-                    };
-                    if commit_clicked || open_commit_key {
-                        self.open_commit();
-                    }
-                    ui.add_space(4.0);
-                    let terminal = if compact_right {
-                        controls::compact_toolbar_button(
-                            ui,
-                            Icon::Terminal,
-                            "Terminal",
-                            "Terminal",
-                            has_repo,
-                        )
-                    } else {
-                        controls::toolbar_button(
-                            ui,
-                            Icon::Terminal,
-                            "Terminal",
-                            "Terminal",
-                            has_repo,
-                        )
-                    };
-                    if terminal.clicked() && !terminal_open {
-                        self.start_terminal();
-                    }
-                    let stash = if compact_right {
-                        controls::compact_toolbar_button(
-                            ui,
-                            Icon::Stash,
-                            "Stash",
-                            "Stash changes",
-                            has_repo,
-                        )
-                    } else {
-                        controls::toolbar_button(
-                            ui,
-                            Icon::Stash,
-                            "Stash",
-                            "Stash changes",
-                            has_repo,
-                        )
-                    };
-                    if stash.clicked() {
-                        self.open_stash();
-                    }
-                    let push_button = if compact_right {
-                        controls::compact_toolbar_button(ui, Icon::Push, "Push", "Push", has_repo)
-                    } else {
-                        controls::toolbar_button(ui, Icon::Push, "Push", "Push", has_repo)
-                    };
-                    if push_button.clicked() {
-                        push = true;
-                    }
-                    let pull_button = if compact_right {
-                        controls::compact_toolbar_button(ui, Icon::Pull, "Pull", "Pull", has_repo)
-                    } else {
-                        controls::toolbar_button(ui, Icon::Pull, "Pull", "Pull", has_repo)
-                    };
-                    if pull_button.clicked() {
-                        pull = true;
-                    }
-                    egui::Frame::new()
-                        .fill(palette.elevated)
-                        .corner_radius(egui::CornerRadius::same(7))
-                        .inner_margin(egui::Margin {
-                            left: 8,
-                            right: 8,
-                            top: 3,
-                            bottom: 3,
-                        })
-                        .show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                if !self.state.search.is_empty()
-                                    && icons::small_button(ui, Icon::Close, "Clear search", true)
-                                        .clicked()
-                                {
-                                    self.state.search.clear();
-                                }
-                                let shortcut = if cfg!(target_os = "macos") {
-                                    "Search commits  ⌘F"
-                                } else {
-                                    "Search commits  Ctrl F"
-                                };
-                                let search = ui.add(
-                                    egui::TextEdit::singleline(&mut self.state.search)
-                                        .id_salt("toolbar-search")
-                                        .frame(egui::Frame::NONE)
-                                        .align(egui::Align2::LEFT_CENTER)
-                                        .font(theme::control_font())
-                                        .hint_text(shortcut)
-                                        .desired_width(190.0),
-                                );
-                                if focus_search {
-                                    search.request_focus();
-                                }
-                                if search.has_focus()
-                                    && ui.input_mut(|input| {
-                                        input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)
-                                    })
-                                {
-                                    self.state.search.clear();
-                                    search.request_focus();
-                                }
-                                let (icon_rect, _) = ui.allocate_exact_size(
-                                    egui::vec2(15.0, 15.0),
-                                    egui::Sense::hover(),
-                                );
-                                icons::paint(
-                                    ui.painter(),
-                                    icon_rect,
-                                    Icon::Search,
-                                    palette.text_faint,
-                                );
-                            });
-                        });
-                }
-
-                let available = ui.available_width();
-                let logo_full = icons::labeled_button_width(ui, "Centola", false);
-                let compact_logo = inset + logo_full + 8.0 > available;
+                let mut bar = TopBar::new(ui, *palette, compact_right, bar_rect);
+                self.section_top_bar(&mut bar);
 
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                     ui.add_space(inset);
-                    if icons::logo_button(ui, "Go to git history", compact_logo).clicked() {
-                        self.navigate_to(AppPage::History);
-                    }
+                    ui.label(
+                        egui::RichText::new(self.page_title())
+                            .font(title_font)
+                            .color(palette.text),
+                    );
                 });
             });
         });
@@ -265,6 +82,173 @@ impl CentolaApp {
                     .send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
             }
         }
+    }
+
+    fn section_top_bar_width(&self, ui: &egui::Ui, compact: bool) -> f32 {
+        match self.page {
+            AppPage::History => self.history_top_bar_width(ui, compact),
+            _ => 0.0,
+        }
+    }
+
+    fn section_top_bar(&mut self, bar: &mut TopBar<'_>) {
+        match self.page {
+            AppPage::History => self.history_top_bar(bar),
+            AppPage::Coder => self.agent_top_bar(bar, AppPage::Coder),
+            AppPage::Reviewer => self.agent_top_bar(bar, AppPage::Reviewer),
+            AppPage::Auditor => self.agent_top_bar(bar, AppPage::Auditor),
+            AppPage::Settings | AppPage::About => {}
+        }
+    }
+
+    fn agent_top_bar(&mut self, _bar: &mut TopBar<'_>, _page: AppPage) {}
+
+    fn history_top_bar_width(&self, ui: &egui::Ui, compact: bool) -> f32 {
+        let spacing = ui.spacing().item_spacing.x;
+        let search_width = 16.0
+            + 190.0
+            + 8.0
+            + 15.0
+            + if self.state.search.is_empty() {
+                0.0
+            } else {
+                16.0 + 8.0
+            };
+        let items = [
+            controls::primary_icon_button_width(ui, "Commit", compact),
+            controls::toolbar_button_width(ui, "Terminal", compact),
+            controls::toolbar_button_width(ui, "Stash", compact),
+            controls::toolbar_button_width(ui, "Push", compact),
+            controls::toolbar_button_width(ui, "Pull", compact),
+            search_width,
+        ];
+        items.iter().sum::<f32>() + (items.len() as f32 - 1.0) * spacing + 8.0 + 2.0 * spacing
+    }
+
+    fn history_top_bar(&mut self, bar: &mut TopBar<'_>) {
+        let palette = bar.palette();
+        let compact_right = bar.compact();
+        let bar_rect = bar.bar_rect();
+        let has_repo = self.repo_id().is_some();
+        let terminal_open = self.terminal_open();
+        let active_index = self.workspace.active_index();
+        let dismiss_terminal = terminal_open
+            && bar.ui().input(|input| {
+                input.pointer.any_click()
+                    && input
+                        .pointer
+                        .interact_pos()
+                        .is_some_and(|pos| bar_rect.contains(pos))
+            });
+
+        let focus_search = bar
+            .ui()
+            .input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::F));
+        let open_commit_key = has_repo
+            && bar
+                .ui()
+                .input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::K));
+        let refresh_key = has_repo
+            && bar
+                .ui()
+                .input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::F5));
+
+        let mut push = false;
+        let mut pull = false;
+
+        let ui = bar.ui();
+        let commit_clicked = if compact_right {
+            has_repo
+                && controls::compact_primary_icon_button(ui, Icon::Commit, "Commit", "Commit", true)
+                    .clicked()
+        } else {
+            has_repo
+                && controls::primary_icon_button(ui, Icon::Commit, "Commit", "Commit", true).clicked()
+        };
+        if commit_clicked || open_commit_key {
+            self.open_commit();
+        }
+        ui.add_space(4.0);
+        let terminal = if compact_right {
+            controls::compact_toolbar_button(ui, Icon::Terminal, "Terminal", "Terminal", has_repo)
+        } else {
+            controls::toolbar_button(ui, Icon::Terminal, "Terminal", "Terminal", has_repo)
+        };
+        if terminal.clicked() && !terminal_open {
+            self.start_terminal();
+        }
+        let stash = if compact_right {
+            controls::compact_toolbar_button(ui, Icon::Stash, "Stash", "Stash changes", has_repo)
+        } else {
+            controls::toolbar_button(ui, Icon::Stash, "Stash", "Stash changes", has_repo)
+        };
+        if stash.clicked() {
+            self.open_stash();
+        }
+        let push_button = if compact_right {
+            controls::compact_toolbar_button(ui, Icon::Push, "Push", "Push", has_repo)
+        } else {
+            controls::toolbar_button(ui, Icon::Push, "Push", "Push", has_repo)
+        };
+        if push_button.clicked() {
+            push = true;
+        }
+        let pull_button = if compact_right {
+            controls::compact_toolbar_button(ui, Icon::Pull, "Pull", "Pull", has_repo)
+        } else {
+            controls::toolbar_button(ui, Icon::Pull, "Pull", "Pull", has_repo)
+        };
+        if pull_button.clicked() {
+            pull = true;
+        }
+        egui::Frame::new()
+            .fill(palette.elevated)
+            .corner_radius(egui::CornerRadius::same(7))
+            .inner_margin(egui::Margin {
+                left: 8,
+                right: 8,
+                top: 3,
+                bottom: 3,
+            })
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    if !self.state.search.is_empty()
+                        && icons::small_button(ui, Icon::Close, "Clear search", true).clicked()
+                    {
+                        self.state.search.clear();
+                    }
+                    let shortcut = if cfg!(target_os = "macos") {
+                        "Search commits  ⌘F"
+                    } else {
+                        "Search commits  Ctrl F"
+                    };
+                    let search = ui.add(
+                        egui::TextEdit::singleline(&mut self.state.search)
+                            .id_salt("toolbar-search")
+                            .frame(egui::Frame::NONE)
+                            .align(egui::Align2::LEFT_CENTER)
+                            .font(theme::control_font())
+                            .hint_text(shortcut)
+                            .desired_width(190.0),
+                    );
+                    if focus_search {
+                        search.request_focus();
+                    }
+                    if search.has_focus()
+                        && ui.input_mut(|input| {
+                            input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)
+                        })
+                    {
+                        self.state.search.clear();
+                        search.request_focus();
+                    }
+                    let (icon_rect, _) = ui.allocate_exact_size(
+                        egui::vec2(15.0, 15.0),
+                        egui::Sense::hover(),
+                    );
+                    icons::paint(ui.painter(), icon_rect, Icon::Search, palette.text_faint);
+                });
+            });
 
         if refresh_key {
             self.fetch_and_refresh();

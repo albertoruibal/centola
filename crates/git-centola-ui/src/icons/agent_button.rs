@@ -1,15 +1,10 @@
 use super::*;
 
-pub(super) const MARK_BUTTON_HEIGHT: f32 = 28.0;
+pub(super) const MARK_BUTTON_HEIGHT: f32 = 30.0;
 pub(super) const MARK_SIZE: f32 = 24.0;
 pub(super) const AGENT_SPINNER_SIZE: f32 = 16.0;
 pub(super) const BUTTON_PADDING: f32 = 6.0;
 pub(super) const LABEL_GAP: f32 = 6.0;
-
-/// Toolbar button for the Centola window: the mark followed by its name.
-pub fn logo_button(ui: &mut egui::Ui, tooltip: &str, compact: bool) -> Response {
-    labeled_button(ui, paint_logo, "Centola", false, tooltip, compact)
-}
 
 /// Toolbar button for the Centola Coder window (green mark).
 pub fn coder_button(ui: &mut egui::Ui, busy: bool, tooltip: &str, compact: bool) -> Response {

@@ -54,7 +54,7 @@ mod svg;
 mod tests;
 
 pub use agent_button::{
-    agent_button, auditor_button, coder_button, labeled_button_width, logo_button, reviewer_button,
+    agent_button, auditor_button, coder_button, labeled_button_width, reviewer_button,
 };
 pub use avatar::{avatar_color, initials};
 pub use buttons::{button, compact_button, small_button};
