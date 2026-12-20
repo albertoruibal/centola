@@ -217,11 +217,19 @@ pub async fn chat_completion(
     on_content: &mut (dyn FnMut(&str) + Send),
     on_reasoning: &mut (dyn FnMut(&str) + Send),
 ) -> Result<CompletionResult, ChatError> {
+    if is_anthropic(&provider.base_url) {
+        return super::anthropic::chat_completion(
+            provider,
+            api_key,
+            body,
+            cancel,
+            on_content,
+            on_reasoning,
+        )
+        .await;
+    }
     let client = client()?;
-    let url = format!(
-        "{}/chat/completions",
-        provider.base_url.trim_end_matches('/')
-    );
+    let url = format!("{}/chat/completions", openai_base(&provider.base_url));
     let mut request = client.post(&url).json(body);
     if !api_key.is_empty() {
         request = request.bearer_auth(api_key);

@@ -13,6 +13,7 @@ use crate::error::BackendError;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 const COMPLETION_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 
+mod anthropic;
 mod commit;
 mod completion;
 mod http;

@@ -61,6 +61,27 @@ fn provider_drafts_preserve_unlimited_zero_values() {
 }
 
 #[test]
+fn provider_presets_match_known_endpoints() {
+    assert_eq!(
+        provider_preset_label("https://ollama.com/api"),
+        "Ollama Cloud"
+    );
+    assert_eq!(
+        provider_preset_label("https://api.openai.com/v1/"),
+        "OpenAI"
+    );
+    assert_eq!(
+        provider_preset_label("https://api.anthropic.com/v1"),
+        "Claude (Anthropic)"
+    );
+    assert_eq!(
+        provider_preset_label("https://openrouter.ai/api/v1"),
+        "OpenRouter"
+    );
+    assert_eq!(provider_preset_label("https://example.com/v1"), "Custom");
+}
+
+#[test]
 fn k_values_round_trip_whole_units() {
     assert_eq!(to_k(8192), 8.0);
     assert_eq!(from_k(8.0, 1024), 8192);

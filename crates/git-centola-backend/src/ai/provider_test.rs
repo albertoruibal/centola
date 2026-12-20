@@ -6,6 +6,9 @@ pub async fn test_provider(
     api_key: &str,
     cancel: &CancellationToken,
 ) -> Result<String, BackendError> {
+    if is_anthropic(&provider.base_url) {
+        return super::anthropic::test_provider(provider, api_key, cancel).await;
+    }
     let client = client()?;
     let body = serde_json::json!({
         "model": provider.model,
@@ -17,10 +20,7 @@ pub async fn test_provider(
     });
     let raw = request_json(
         &client,
-        &format!(
-            "{}/chat/completions",
-            provider.base_url.trim_end_matches('/')
-        ),
+        &format!("{}/chat/completions", openai_base(&provider.base_url)),
         api_key,
         Some(&body),
         COMPLETION_TIMEOUT,

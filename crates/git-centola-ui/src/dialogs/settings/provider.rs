@@ -72,6 +72,23 @@ impl Default for ProviderDraft {
     }
 }
 
+pub(super) const PROVIDER_PRESETS: &[(&str, &str)] = &[
+    ("Ollama Cloud", "https://ollama.com/api"),
+    ("Ollama (local)", "http://localhost:11434/v1"),
+    ("OpenAI", "https://api.openai.com/v1"),
+    ("Claude (Anthropic)", "https://api.anthropic.com/v1"),
+    ("OpenRouter", "https://openrouter.ai/api/v1"),
+];
+
+pub(super) fn provider_preset_label(base_url: &str) -> &'static str {
+    let trimmed = base_url.trim_end_matches('/');
+    PROVIDER_PRESETS
+        .iter()
+        .find(|(_, url)| *url == trimmed)
+        .map(|(label, _)| *label)
+        .unwrap_or("Custom")
+}
+
 /// Format a stored token/char count as a K input value (e.g. 8192 → 8).
 pub(super) fn to_k(value: u32) -> f64 {
     (value as f64 / K * 10.0).round() / 10.0

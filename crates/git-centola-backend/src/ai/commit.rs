@@ -13,6 +13,12 @@ pub async fn chat_completion_text(
             "No model set for the active AI provider".to_owned(),
         ));
     }
+    if is_anthropic(&provider.base_url) {
+        return super::anthropic::text_completion(
+            provider, api_key, system, user, max_tokens, cancel,
+        )
+        .await;
+    }
     let client = client()?;
     let mut body = serde_json::json!({
         "model": provider.model,
@@ -26,10 +32,7 @@ pub async fn chat_completion_text(
     }
     let raw = request_json(
         &client,
-        &format!(
-            "{}/chat/completions",
-            provider.base_url.trim_end_matches('/')
-        ),
+        &format!("{}/chat/completions", openai_base(&provider.base_url)),
         api_key,
         Some(&body),
         COMPLETION_TIMEOUT,

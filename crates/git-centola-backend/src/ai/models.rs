@@ -6,8 +6,11 @@ pub async fn list_provider_models(
     api_key: &str,
     cancel: &CancellationToken,
 ) -> Result<Vec<AiModelInfo>, BackendError> {
+    if is_anthropic(&provider.base_url) {
+        return super::anthropic::list_models(provider, api_key, cancel).await;
+    }
     let client = client()?;
-    let base = provider.base_url.trim_end_matches('/');
+    let base = openai_base(&provider.base_url);
     let raw = request_json(
         &client,
         &format!("{base}/models"),
@@ -20,7 +23,7 @@ pub async fn list_provider_models(
     let mut models = parse_openai_models(&raw);
 
     if !models.is_empty() && models.len() <= 32 {
-        let origin = ollama_origin(base);
+        let origin = ollama_origin(&base);
         let loaded = match request_json(
             &client,
             &format!("{origin}/api/ps"),
@@ -122,6 +125,7 @@ pub(super) fn parse_openai_models(raw: &Value) -> Vec<AiModelInfo> {
             max_tokens: pick_number(&[
                 &entry["max_output_tokens"],
                 &entry["max_completion_tokens"],
+                &entry["top_provider"]["max_completion_tokens"],
             ]),
         });
     }

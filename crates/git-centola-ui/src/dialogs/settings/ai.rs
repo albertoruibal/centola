@@ -55,6 +55,19 @@ impl SettingsDialog {
                 });
                 ui.spacing_mut().indent = 32.0;
                 ui.indent(("provider-fields", provider_id.as_str()), |ui| {
+                    field_row(ui, "Endpoint", |ui| {
+                        egui::ComboBox::from_id_salt(("provider-preset", provider_id.as_str()))
+                            .selected_text(provider_preset_label(&provider.base_url))
+                            .width(FIELD_WIDTH)
+                            .show_ui(ui, |ui| {
+                                for (label, url) in PROVIDER_PRESETS {
+                                    let selected = provider.base_url.trim_end_matches('/') == *url;
+                                    if ui.selectable_label(selected, *label).clicked() {
+                                        provider.base_url = (*url).to_owned();
+                                    }
+                                }
+                            });
+                    });
                     field_row(ui, "Base URL", |ui| {
                         ui.add(
                             egui::TextEdit::singleline(&mut provider.base_url)
@@ -306,10 +319,10 @@ impl SettingsDialog {
 
         hint(
             ui,
-            "An OpenAI-compatible endpoint (llama.cpp, Ollama, LM Studio, vLLM, …). The model must \
-             support native function calling (tools / tool_calls). Use Retrieve to list the \
-             endpoint's models and add them to this provider: the API-reported context window \
-             and max tokens are filled in automatically.",
+            "Pick an endpoint preset or enter any OpenAI-compatible, Claude, or Ollama URL \
+             (llama.cpp, LM Studio, vLLM, …). The model must support native function calling \
+             (tools / tool_calls). Use Retrieve to list the endpoint's models and add them to this \
+             provider: the API-reported context window and max tokens are filled in automatically.",
         );
         hint(
             ui,

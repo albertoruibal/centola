@@ -98,6 +98,137 @@ async fn lists_models_and_backfills_ollama_context() {
 }
 
 #[tokio::test]
+async fn talks_to_an_anthropic_endpoint() {
+    let base = spawn_server(vec![
+        Route {
+            path: "/v1/models",
+            status: 200,
+            body: r#"{"data":[{"id":"claude-sonnet-4","max_input_tokens":200000,"max_tokens":8192}]}"#,
+        },
+        Route {
+            path: "/v1/messages",
+            status: 200,
+            body: r#"{"content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","usage":{"input_tokens":3,"output_tokens":1}}"#,
+        },
+    ])
+    .await;
+
+    let claude = provider(format!("{base}/v1/messages"));
+    let models = list_provider_models(&claude, "sk-ant-test", &CancellationToken::new())
+        .await
+        .expect("models");
+    assert_eq!(models.len(), 1);
+    assert_eq!(models[0].id, "claude-sonnet-4");
+    assert_eq!(models[0].context_window, Some(200000));
+
+    let reply = test_provider(&claude, "sk-ant-test", &CancellationToken::new())
+        .await
+        .expect("reply");
+    assert_eq!(reply, "ok");
+
+    let message = generate_commit_message(
+        &claude,
+        "sk-ant-test",
+        &CommitRule::default(),
+        "diff --git a/a b/a\n+hello",
+        &[],
+        None,
+        &CancellationToken::new(),
+    )
+    .await
+    .expect("commit message");
+    assert_eq!(message, "ok");
+
+    let result = chat_completion(
+        &claude,
+        "sk-ant-test",
+        &serde_json::json!({
+            "model": "claude-sonnet-4",
+            "messages": [{"role": "user", "content": "hi"}],
+            "tools": [{
+                "type": "function",
+                "function": {
+                    "name": "read_file",
+                    "description": "Read a file",
+                    "parameters": {"type": "object", "properties": {"path": {"type": "string"}}}
+                }
+            }],
+            "tool_choice": "required"
+        }),
+        &CancellationToken::new(),
+        &mut |_| {},
+        &mut |_| {},
+    )
+    .await
+    .expect("completion");
+    assert_eq!(result.content, "ok");
+    assert_eq!(result.finish_reason.as_deref(), Some("stop"));
+    assert_eq!(
+        result.usage,
+        Some(CompletionUsage {
+            prompt_tokens: 3,
+            completion_tokens: 1
+        })
+    );
+}
+
+#[tokio::test]
+async fn streams_anthropic_thinking_text_and_tool_use() {
+    let body = concat!(
+        "event: message_start\n",
+        "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":12,\"output_tokens\":0}}}\n\n",
+        "event: content_block_start\n",
+        "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\"}}\n\n",
+        "event: content_block_delta\n",
+        "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"think\"}}\n\n",
+        "event: content_block_start\n",
+        "data: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n",
+        "event: content_block_delta\n",
+        "data: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"hi \"}}\n\n",
+        "event: content_block_start\n",
+        "data: {\"type\":\"content_block_start\",\"index\":2,\"content_block\":{\"type\":\"tool_use\",\"id\":\"toolu_1\",\"name\":\"read_file\",\"input\":{}}}\n\n",
+        "event: content_block_delta\n",
+        "data: {\"type\":\"content_block_delta\",\"index\":2,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"path\\\":\"}}\n\n",
+        "event: content_block_delta\n",
+        "data: {\"type\":\"content_block_delta\",\"index\":2,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"\\\"a.txt\\\"}\"}}\n\n",
+        "event: message_delta\n",
+        "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\"},\"usage\":{\"output_tokens\":4}}\n\n",
+        "event: message_stop\n",
+        "data: {\"type\":\"message_stop\"}\n\n"
+    );
+    let base = spawn_stream_server(200, "text/event-stream", body).await;
+    let mut content = String::new();
+    let mut reasoning = String::new();
+    let result = chat_completion(
+        &provider(format!("{base}/anthropic")),
+        "sk-ant-test",
+        &serde_json::json!({ "model": "claude-sonnet-4", "messages": [], "stream": true }),
+        &CancellationToken::new(),
+        &mut |chunk| content.push_str(chunk),
+        &mut |chunk| reasoning.push_str(chunk),
+    )
+    .await
+    .expect("stream");
+
+    assert_eq!(content, "hi ");
+    assert_eq!(reasoning, "think");
+    assert_eq!(result.content, "hi ");
+    assert_eq!(result.reasoning, "think");
+    assert_eq!(result.tool_calls.len(), 1);
+    assert_eq!(result.tool_calls[0].id, "toolu_1");
+    assert_eq!(result.tool_calls[0].name, "read_file");
+    assert_eq!(result.tool_calls[0].args["path"], "a.txt");
+    assert_eq!(result.finish_reason.as_deref(), Some("tool_calls"));
+    assert_eq!(
+        result.usage,
+        Some(CompletionUsage {
+            prompt_tokens: 12,
+            completion_tokens: 4
+        })
+    );
+}
+
+#[tokio::test]
 async fn tests_a_provider_completion() {
     let base = spawn_server(vec![Route {
         path: "/v1/chat/completions",
@@ -191,6 +322,128 @@ async fn parses_ollama_context_sources() {
     assert_eq!(ollama_context(&info), Some(65536));
 
     assert_eq!(ollama_context(&serde_json::json!({})), None);
+}
+
+#[test]
+fn maps_ollama_api_base_to_openai_compatible_surface() {
+    assert_eq!(
+        openai_base("https://ollama.com/api"),
+        "https://ollama.com/v1"
+    );
+    assert_eq!(
+        openai_base("https://ollama.com/api/"),
+        "https://ollama.com/v1"
+    );
+    assert_eq!(
+        openai_base("http://localhost:11434/api"),
+        "http://localhost:11434/v1"
+    );
+    assert_eq!(
+        openai_base("https://ollama.com/v1"),
+        "https://ollama.com/v1"
+    );
+    assert_eq!(
+        openai_base("https://api.openai.com/v1"),
+        "https://api.openai.com/v1"
+    );
+    assert_eq!(
+        openai_base("https://api.openai.com"),
+        "https://api.openai.com/v1"
+    );
+    assert_eq!(
+        openai_base("https://api.openai.com/v1/chat/completions"),
+        "https://api.openai.com/v1"
+    );
+    assert_eq!(
+        openai_base("https://api.openai.com/v1/models"),
+        "https://api.openai.com/v1"
+    );
+    assert_eq!(openai_base("https://ollama.com"), "https://ollama.com/v1");
+    assert_eq!(
+        openai_base("http://localhost:11434"),
+        "http://localhost:11434/v1"
+    );
+    assert_eq!(
+        openai_base("https://openrouter.ai"),
+        "https://openrouter.ai/api/v1"
+    );
+    assert_eq!(
+        openai_base("https://openrouter.ai/api"),
+        "https://openrouter.ai/api/v1"
+    );
+    assert_eq!(
+        openai_base("https://openrouter.ai/api/v1/chat/completions"),
+        "https://openrouter.ai/api/v1"
+    );
+    assert_eq!(
+        openai_base("https://openrouter.ai/api/v1/models"),
+        "https://openrouter.ai/api/v1"
+    );
+    assert_eq!(openai_base("/api"), "/api");
+}
+
+#[test]
+fn detects_and_normalizes_anthropic_bases() {
+    assert!(is_anthropic("https://api.anthropic.com"));
+    assert!(is_anthropic("https://api.anthropic.com/v1"));
+    assert!(is_anthropic("https://api.anthropic.com/v1/messages"));
+    assert!(is_anthropic("http://localhost:8080/anthropic/v1"));
+    assert!(is_anthropic("http://localhost:8080/v1/messages"));
+    assert!(!is_anthropic("https://api.openai.com/v1"));
+    assert!(!is_anthropic("https://openrouter.ai/api/v1"));
+    assert_eq!(
+        anthropic_base("https://api.anthropic.com"),
+        "https://api.anthropic.com/v1"
+    );
+    assert_eq!(
+        anthropic_base("https://api.anthropic.com/v1"),
+        "https://api.anthropic.com/v1"
+    );
+    assert_eq!(
+        anthropic_base("https://api.anthropic.com/v1/messages"),
+        "https://api.anthropic.com/v1"
+    );
+}
+
+#[tokio::test]
+async fn talks_to_an_ollama_api_base_through_v1_routes() {
+    let base = spawn_server(vec![
+        Route {
+            path: "/v1/models",
+            status: 200,
+            body: r#"{"data":[{"id":"gemma4:31b"}]}"#,
+        },
+        Route {
+            path: "/v1/chat/completions",
+            status: 200,
+            body: r#"{"choices":[{"message":{"content":"ok"}}]}"#,
+        },
+    ])
+    .await;
+
+    let ollama = provider(format!("{base}/api"));
+    let models = list_provider_models(&ollama, "secret", &CancellationToken::new())
+        .await
+        .expect("models");
+    assert_eq!(models.len(), 1);
+    assert_eq!(models[0].id, "gemma4:31b");
+
+    let reply = test_provider(&ollama, "secret", &CancellationToken::new())
+        .await
+        .expect("reply");
+    assert_eq!(reply, "ok");
+
+    let result = chat_completion(
+        &ollama,
+        "secret",
+        &serde_json::json!({ "model": "gemma4:31b", "messages": [] }),
+        &CancellationToken::new(),
+        &mut |_| {},
+        &mut |_| {},
+    )
+    .await
+    .expect("completion");
+    assert_eq!(result.content, "ok");
 }
 
 #[test]
