@@ -147,6 +147,17 @@ impl eframe::App for CentolaApp {
         self.graph.ai_available = self.ai_available;
 
         let palette = theme::active_palette(ui);
+        egui::Panel::left("app-sidebar")
+            .resizable(false)
+            .exact_size(self.sidebar_width())
+            .frame(
+                egui::Frame::new()
+                    .fill(palette.panel)
+                    .inner_margin(egui::Margin::symmetric(8, 8))
+                    .stroke(egui::Stroke::new(1.0, palette.border)),
+            )
+            .show(ui, |ui| self.sidebar(ui));
+
         let _title_bar = egui::Panel::top("toolbar")
             .frame(
                 egui::Frame::new()
@@ -198,17 +209,6 @@ impl eframe::App for CentolaApp {
                 window.open_repos.push(repo.clone());
             }
         }
-
-        egui::Panel::left("app-sidebar")
-            .resizable(false)
-            .exact_size(self.sidebar_width())
-            .frame(
-                egui::Frame::new()
-                    .fill(palette.panel)
-                    .inner_margin(egui::Margin::symmetric(8, 8))
-                    .stroke(egui::Stroke::new(1.0, palette.border)),
-            )
-            .show(ui, |ui| self.sidebar(ui));
 
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(palette.canvas))

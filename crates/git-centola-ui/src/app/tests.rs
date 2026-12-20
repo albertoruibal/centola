@@ -800,7 +800,7 @@ fn sidebar_switches_pages_and_has_about_and_settings() {
     harness.run();
 
     for label in [
-        "Git history",
+        "Git",
         "Coder",
         "Reviewer",
         "Auditor",
@@ -823,7 +823,7 @@ fn sidebar_switches_pages_and_has_about_and_settings() {
     assert_eq!(harness.state().page, AppPage::Settings);
     assert!(harness.state().dialogs.settings.open);
 
-    harness.get_by_label("Git history").click();
+    harness.get_by_label("Git").click();
     harness.run();
     assert_eq!(harness.state().page, AppPage::History);
     assert!(!harness.state().dialogs.settings.open);
@@ -855,7 +855,7 @@ fn sidebar_toggle_collapses_and_expands_the_navigation() {
     assert_eq!(harness.state().sidebar_width(), SIDEBAR_COLLAPSED_WIDTH);
     assert!(harness.query_by_label("Collapse sidebar").is_none());
     assert!(harness.query_by_label("Expand sidebar").is_some());
-    assert!(harness.query_by_label("Git history").is_some());
+    assert!(harness.query_by_label("Git").is_some());
 
     harness.get_by_label("Coder").click();
     harness.run();
@@ -890,13 +890,13 @@ fn compact_sidebar_centers_icons_and_keeps_labels_accessible() {
         );
     harness.run();
 
-    let history = harness.get_by_label("Git history").rect();
+    let history = harness.get_by_label("Git").rect();
     let settings = harness.get_by_label("Settings").rect();
     let toggle = harness.get_by_label("Expand sidebar").rect();
     assert!(history.width() <= 40.5, "compact row is too wide");
     assert!((history.center().x - toggle.center().x).abs() < 1.0);
     assert!((settings.center().x - toggle.center().x).abs() < 1.0);
-    assert!(harness.query_by_label("AGENTS").is_none());
+    assert!(harness.query_by_label("Agents").is_none());
 }
 
 #[test]

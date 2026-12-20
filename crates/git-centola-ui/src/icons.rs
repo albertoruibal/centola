@@ -16,6 +16,7 @@ pub enum Icon {
     Close,
     Search,
     Settings,
+    Info,
     Commit,
     Stash,
     History,

@@ -169,6 +169,21 @@ pub fn paint(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
                 ));
             }
         }
+        Icon::Info => {
+            painter.circle_stroke(center, area.width() * 0.42, stroke);
+            painter.circle_filled(
+                pos2(mid_x, center.y - area.height() * 0.2),
+                1.4,
+                color,
+            );
+            painter.add(Shape::line(
+                vec![
+                    pos2(mid_x, center.y - area.height() * 0.04),
+                    pos2(mid_x, center.y + area.height() * 0.22),
+                ],
+                stroke,
+            ));
+        }
         Icon::Commit => {
             painter.add(Shape::line(
                 vec![pos2(left, mid_y), pos2(mid_x - 4.0, mid_y)],

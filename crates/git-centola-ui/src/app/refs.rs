@@ -60,6 +60,7 @@ pub(super) fn icon_label(icon: Icon) -> &'static str {
         Icon::Close => "✖",
         Icon::Search => "🔍",
         Icon::Settings => "⚙",
+        Icon::Info => "ℹ",
         Icon::ChevronDown => "v",
         Icon::ChevronLeft => "<",
         Icon::ChevronRight => ">",

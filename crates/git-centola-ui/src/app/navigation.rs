@@ -57,19 +57,12 @@ impl CentolaApp {
         let palette = *theme::active_palette(ui);
         let collapsed = self.workspace.sidebar_collapsed();
         ui.spacing_mut().item_spacing = egui::vec2(0.0, 4.0);
-        ui.add_space(4.0);
-        if sidebar_toggle(ui, &palette, collapsed) {
-            self.workspace.set_sidebar_collapsed(!collapsed);
-            self.persist_workspace();
-        }
-        ui.add_space(if collapsed { 6.0 } else { 10.0 });
-
         let mut selected = None;
         if nav_item(
             ui,
             &palette,
-            "Git history",
-            NavIcon::Glyph(Icon::History),
+            "Git",
+            NavIcon::Paint(icons::paint_logo),
             self.page == AppPage::History,
             false,
             collapsed,
@@ -80,7 +73,7 @@ impl CentolaApp {
         if self.ai_available {
             ui.add_space(if collapsed { 8.0 } else { 14.0 });
             if !collapsed {
-                section_label(ui, &palette, "AGENTS");
+                section_label(ui, &palette, "Agents");
                 ui.add_space(2.0);
             }
             let agents = [
@@ -118,7 +111,7 @@ impl CentolaApp {
             }
         }
 
-        let bottom_height = 3.0 * NAV_ROW_HEIGHT + 12.0;
+        let bottom_height = 2.0 * NAV_ROW_HEIGHT + SIDEBAR_TOGGLE_HEIGHT + 24.0;
         ui.add_space((ui.available_height() - bottom_height).max(12.0));
         ui.separator();
         ui.add_space(4.0);
@@ -137,12 +130,17 @@ impl CentolaApp {
             ui,
             &palette,
             "About",
-            NavIcon::Paint(icons::paint_logo),
+            NavIcon::Glyph(Icon::Info),
             self.page == AppPage::About,
             false,
             collapsed,
         ) {
             selected = Some(AppPage::About);
+        }
+        ui.add_space(4.0);
+        if sidebar_toggle(ui, &palette, collapsed) {
+            self.workspace.set_sidebar_collapsed(!collapsed);
+            self.persist_workspace();
         }
 
         if let Some(page) = selected {
@@ -199,15 +197,6 @@ fn sidebar_toggle(ui: &mut egui::Ui, palette: &theme::Palette, collapsed: bool) 
         Icon::ChevronLeft
     };
     icons::paint(painter, icon_rect, icon, foreground);
-    if !collapsed {
-        painter.text(
-            egui::pos2(rect.left() + 38.0, rect.center().y),
-            egui::Align2::LEFT_CENTER,
-            label,
-            egui::FontId::proportional(12.5),
-            foreground,
-        );
-    }
     response.clicked()
 }
 
