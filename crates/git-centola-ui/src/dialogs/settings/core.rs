@@ -1,4 +1,6 @@
 use super::*;
+use crate::icons::Icon;
+use crate::workspace::TabIcon;
 
 impl SettingsDialog {
     pub fn close(&mut self) {
@@ -232,34 +234,56 @@ impl SettingsDialog {
     }
 
     fn show_tabs(&mut self, ui: &mut egui::Ui) {
+        let tabs: Vec<_> = [
+            (SettingsTab::General, TabIcon::Icon(Icon::Settings), "General"),
+            (SettingsTab::Theme, TabIcon::Icon(Icon::Theme), "Theme"),
+            (SettingsTab::Forge, TabIcon::Icon(Icon::Globe), "Git hosting"),
+            (SettingsTab::Ai, TabIcon::Icon(Icon::Sparkles), "AI providers"),
+            (SettingsTab::Sandbox, TabIcon::Icon(Icon::Terminal), "AI sandbox"),
+            (SettingsTab::Commit, TabIcon::Icon(Icon::Commit), "AI commit"),
+            (
+                SettingsTab::Coder,
+                TabIcon::Paint(crate::icons::paint_coder_logo),
+                "AI coder",
+            ),
+            (
+                SettingsTab::Reviewer,
+                TabIcon::Paint(crate::icons::paint_reviewer_logo),
+                "AI reviewer",
+            ),
+            (
+                SettingsTab::Auditor,
+                TabIcon::Paint(crate::icons::paint_auditor_logo),
+                "AI auditor",
+            ),
+        ]
+        .into_iter()
+        .filter(|(tab, _, _)| {
+            self.ai_enabled
+                || !matches!(
+                    *tab,
+                    SettingsTab::Sandbox
+                        | SettingsTab::Ai
+                        | SettingsTab::Coder
+                        | SettingsTab::Reviewer
+                        | SettingsTab::Auditor
+                        | SettingsTab::Commit
+                )
+        })
+        .collect();
+        let spacing = crate::workspace::REPO_TAB_SPACING;
+        let total_width = tabs
+            .iter()
+            .map(|(_, _, label)| crate::workspace::tab_button_width(ui, label))
+            .sum::<f32>()
+            + spacing * tabs.len().saturating_sub(1) as f32;
+        let left_inset = ((ui.available_width() - total_width) / 2.0).max(0.0);
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = crate::workspace::REPO_TAB_SPACING;
-            for (tab, label) in [
-                (SettingsTab::General, "General"),
-                (SettingsTab::Theme, "Theme"),
-                (SettingsTab::Forge, "Git hosting"),
-                (SettingsTab::Ai, "AI providers"),
-                (SettingsTab::Sandbox, "AI sandbox"),
-                (SettingsTab::Commit, "AI commit"),
-                (SettingsTab::Coder, "AI coder"),
-                (SettingsTab::Reviewer, "AI reviewer"),
-                (SettingsTab::Auditor, "AI auditor"),
-            ]
-            .into_iter()
-            .filter(|(tab, _)| {
-                self.ai_enabled
-                    || !matches!(
-                        *tab,
-                        SettingsTab::Sandbox
-                            | SettingsTab::Ai
-                            | SettingsTab::Coder
-                            | SettingsTab::Reviewer
-                            | SettingsTab::Auditor
-                            | SettingsTab::Commit
-                    )
-            }) {
+            ui.spacing_mut().item_spacing.x = spacing;
+            ui.add_space(left_inset);
+            for (tab, icon, label) in tabs {
                 let selected = self.tab == Some(tab);
-                if crate::workspace::tab_button(ui, label, selected).clicked() {
+                if crate::workspace::tab_button(ui, icon, label, selected).clicked() {
                     self.tab = Some(tab);
                 }
             }
@@ -320,6 +344,14 @@ impl SettingsDialog {
             return Vec::new();
         }
         let mut actions = Vec::new();
+        egui::Frame::new()
+            .inner_margin(egui::Margin {
+                left: 0,
+                right: 0,
+                top: 2,
+                bottom: 0,
+            })
+            .show(ui, |ui| self.show_tabs(ui));
         let width = ui.available_width().min(DIALOG_WIDTH);
         let height = ui.available_height();
         ui.vertical_centered(|ui| {
@@ -328,7 +360,6 @@ impl SettingsDialog {
                 egui::Layout::top_down(egui::Align::Min),
                 |ui| {
                     ui.set_width(width);
-                    self.show_tabs(ui);
                     ui.add_space(8.0);
                     let body_height = (ui.available_height() - 48.0).max(120.0);
                     self.show_body(ui, body_height, &mut actions);

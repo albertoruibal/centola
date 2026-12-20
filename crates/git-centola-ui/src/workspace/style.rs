@@ -30,24 +30,66 @@ fn tab_colors(
     (bg, text)
 }
 
+const TAB_ICON_SIZE: f32 = 13.0;
+const TAB_ICON_GAP: f32 = 5.0;
+const TAB_LABEL_SIZE: f32 = 14.0;
+
+#[derive(Clone, Copy)]
+pub(crate) enum TabIcon {
+    Icon(Icon),
+    Paint(fn(&egui::Painter, egui::Rect)),
+}
+
+impl TabIcon {
+    fn paint(self, painter: &egui::Painter, rect: egui::Rect, color: Color32) {
+        match self {
+            Self::Icon(icon) => crate::icons::paint(painter, rect, icon, color),
+            Self::Paint(paint) => paint(painter, rect),
+        }
+    }
+}
+
+fn tab_label_galley(ui: &egui::Ui, label: &str) -> std::sync::Arc<egui::Galley> {
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let font = egui::FontId::new(TAB_LABEL_SIZE, font.family);
+    egui::WidgetText::from(label).into_galley(ui, None, f32::INFINITY, font)
+}
+
+/// Width of a standalone tab button including its icon and padding.
+pub(crate) fn tab_button_width(ui: &egui::Ui, label: &str) -> f32 {
+    TAB_ICON_SIZE + TAB_ICON_GAP + tab_label_galley(ui, label).size().x + 16.0
+}
+
 /// A standalone tab button using the same visuals as the Git dock tabs.
-pub(crate) fn tab_button(ui: &mut egui::Ui, label: &str, selected: bool) -> egui::Response {
+pub(crate) fn tab_button(
+    ui: &mut egui::Ui,
+    icon: TabIcon,
+    label: &str,
+    selected: bool,
+) -> egui::Response {
     let palette = *theme::active_palette(ui);
-    let galley = egui::WidgetText::from(label).into_galley(
-        ui,
-        None,
-        f32::INFINITY,
-        egui::TextStyle::Button,
-    );
-    let width = galley.size().x + 16.0;
+    let galley = tab_label_galley(ui, label);
+    let content_width = TAB_ICON_SIZE + TAB_ICON_GAP + galley.size().x;
+    let width = content_width + 16.0;
     let (rect, response) =
         ui.allocate_exact_size(egui::vec2(width, TAB_HEIGHT), egui::Sense::click());
     let hovered = response.hovered();
     let (bg_fill, text_color) = tab_colors(&palette, palette.canvas, selected, hovered);
     let painter = ui.painter();
     painter.rect_filled(rect, egui::CornerRadius::same(TAB_CORNER_RADIUS), bg_fill);
-    let pos = egui::Align2::CENTER_CENTER.pos_in_rect(&rect.shrink2(egui::vec2(8.0, 0.0)))
-        - galley.size() / 2.0;
+    let content_left = rect.center().x - content_width / 2.0;
+    let icon_rect = egui::Rect::from_center_size(
+        egui::pos2(
+            content_left + TAB_ICON_SIZE / 2.0,
+            rect.center().y,
+        ),
+        egui::Vec2::splat(TAB_ICON_SIZE),
+    );
+    icon.paint(painter, icon_rect, text_color);
+    let pos = egui::pos2(
+        content_left + TAB_ICON_SIZE + TAB_ICON_GAP,
+        rect.center().y - galley.size().y / 2.0,
+    );
     painter.galley(pos, galley, text_color);
     response.widget_info(|| {
         egui::WidgetInfo::selected(egui::Role::Button, true, selected, label)

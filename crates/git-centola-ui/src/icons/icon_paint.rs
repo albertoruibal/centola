@@ -301,6 +301,49 @@ pub fn paint(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
             );
             painter.rect_stroke(front, 2.0, stroke, egui::StrokeKind::Inside);
         }
+        Icon::Theme => {
+            painter.circle_stroke(center, area.width() * 0.4, stroke);
+            for (x, y) in [(-0.16, -0.12), (0.12, -0.17), (-0.08, 0.15), (0.18, 0.1)] {
+                painter.circle_filled(
+                    pos2(center.x + area.width() * x, center.y + area.height() * y),
+                    1.4,
+                    color,
+                );
+            }
+        }
+        Icon::Globe => {
+            let radius = area.width() * 0.42;
+            painter.circle_stroke(center, radius, stroke);
+            painter.add(Shape::line(
+                vec![pos2(left + 1.0, mid_y), pos2(right - 1.0, mid_y)],
+                stroke,
+            ));
+            let half_width = radius * 0.5;
+            let mut points = Vec::new();
+            for step in 0..=16 {
+                let angle = std::f32::consts::PI * step as f32 / 16.0;
+                points.push(pos2(
+                    center.x + half_width * angle.cos(),
+                    center.y - radius * angle.sin(),
+                ));
+            }
+            painter.add(Shape::line(points, stroke));
+        }
+        Icon::Sparkles => {
+            let star = |cx: f32, cy: f32, radius: f32| {
+                let inner = radius * 0.3;
+                let mut points = Vec::with_capacity(8);
+                for step in 0..8 {
+                    let angle = std::f32::consts::TAU * step as f32 / 8.0
+                        - std::f32::consts::FRAC_PI_2;
+                    let r = if step % 2 == 0 { radius } else { inner };
+                    points.push(pos2(cx + r * angle.cos(), cy + r * angle.sin()));
+                }
+                Shape::closed_line(points, stroke)
+            };
+            painter.add(star(center.x - 2.0, center.y + 1.0, area.width() * 0.3));
+            painter.add(star(right - 1.0, top + 2.0, area.width() * 0.15));
+        }
         Icon::ChevronDown => {
             painter.add(Shape::line(
                 vec![

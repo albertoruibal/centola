@@ -277,7 +277,7 @@ impl CentolaApp {
         let page = self.page;
         let margin = if matches!(
             page,
-            AppPage::Coder | AppPage::Reviewer | AppPage::Auditor
+            AppPage::Coder | AppPage::Reviewer | AppPage::Auditor | AppPage::Settings
         ) {
             egui::Margin::ZERO
         } else {
