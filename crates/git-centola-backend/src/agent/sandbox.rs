@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -312,6 +312,7 @@ struct ShellProcess {
     child: tokio::process::Child,
     stdin: tokio::process::ChildStdin,
     stdout: tokio::process::ChildStdout,
+    stderr: Arc<Mutex<Vec<u8>>>,
 }
 
 struct ShellSlot(tokio::sync::Mutex<Option<ShellProcess>>);
@@ -334,8 +335,9 @@ enum ShellOutcome {
         stdout: String,
         stderr: String,
     },
-    TimedOut,
-    Exited,
+    Exited {
+        detail: String,
+    },
     Backstop,
 }
 
@@ -461,18 +463,19 @@ impl Sandbox {
                     timeout_seconds: timed_out.then_some(seconds),
                 })
             }
-            ShellOutcome::TimedOut => {
-                drop_shell(&mut shell).await;
-                Ok(ExecOutput::timeout(seconds, false))
-            }
-            ShellOutcome::Exited => {
+            ShellOutcome::Exited { detail } => {
                 drop_shell(&mut shell).await;
                 if self.dead.load(Ordering::Relaxed) {
                     Ok(ExecOutput::stopped())
                 } else {
+                    let message = if detail.is_empty() {
+                        "the sandbox shell exited before the command completed".to_owned()
+                    } else {
+                        format!("the sandbox shell exited before the command completed: {detail}")
+                    };
                     Ok(ExecOutput {
                         code: Some(1),
-                        stderr: "the sandbox shell exited before the command completed".to_owned(),
+                        stderr: message,
                         ..ExecOutput::default()
                     })
                 }
@@ -504,7 +507,7 @@ impl Sandbox {
             .args(&args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .kill_on_drop(true);
         let mut child = command.spawn()?;
         let stdin = child
@@ -515,10 +518,30 @@ impl Sandbox {
             .stdout
             .take()
             .ok_or_else(|| BackendError::Upstream("shell stdout was not captured".to_owned()))?;
+        let mut stderr = child
+            .stderr
+            .take()
+            .ok_or_else(|| BackendError::Upstream("shell stderr was not captured".to_owned()))?;
+        let stderr_buffer = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::clone(&stderr_buffer);
+        tokio::spawn(async move {
+            let mut chunk = [0u8; 4096];
+            loop {
+                match stderr.read(&mut chunk).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(read) => {
+                        if let Ok(mut buffer) = sink.lock() {
+                            buffer.extend_from_slice(&chunk[..read]);
+                        }
+                    }
+                }
+            }
+        });
         Ok(ShellProcess {
             child,
             stdin,
             stdout,
+            stderr: stderr_buffer,
         })
     }
 
@@ -534,7 +557,6 @@ impl Sandbox {
         shell.stdin.write_all(script.as_bytes()).await?;
         shell.stdin.flush().await?;
 
-        let timeout_marker = format!("\u{1e}TIMEOUT {token}\n");
         let end_marker = format!("\u{1e}END {token}\n");
         let deadline = Duration::from_millis(exec_timeout_ms.saturating_add(BACKSTOP_SLACK_MS));
         let mut buffer = Vec::new();
@@ -546,8 +568,7 @@ impl Sandbox {
                     return Ok::<(), std::io::Error>(());
                 }
                 buffer.extend_from_slice(&chunk[..read]);
-                let text = String::from_utf8_lossy(&buffer);
-                if text.contains(&timeout_marker) || text.contains(&end_marker) {
+                if String::from_utf8_lossy(&buffer).contains(&end_marker) {
                     return Ok(());
                 }
             }
@@ -558,11 +579,10 @@ impl Sandbox {
             Err(_) => return Ok(ShellOutcome::Backstop),
         }
         let text = String::from_utf8_lossy(&buffer);
-        if text.contains(&timeout_marker) {
-            return Ok(ShellOutcome::TimedOut);
-        }
         if !text.contains(&end_marker) {
-            return Ok(ShellOutcome::Exited);
+            return Ok(ShellOutcome::Exited {
+                detail: take_shell_stderr(shell),
+            });
         }
         match parse_shell_output(&text, token) {
             Some((code, stdout, stderr)) => Ok(ShellOutcome::Completed {
@@ -570,7 +590,9 @@ impl Sandbox {
                 stdout,
                 stderr,
             }),
-            None => Ok(ShellOutcome::Exited),
+            None => Ok(ShellOutcome::Exited {
+                detail: take_shell_stderr(shell),
+            }),
         }
     }
 
@@ -611,6 +633,7 @@ impl Sandbox {
         }
         if self.runtime == SandboxRuntime::Docker {
             args.push("--read-only".to_owned());
+            args.push("--init".to_owned());
         }
         match self.runtime {
             SandboxRuntime::Docker => {
@@ -705,10 +728,27 @@ impl Sandbox {
 }
 
 async fn drop_shell(slot: &mut Option<ShellProcess>) {
-    if let Some(mut process) = slot.take() {
-        let _ = process.child.kill().await;
-        let _ = process.child.wait().await;
+    if let Some(process) = slot.take() {
+        let ShellProcess {
+            mut child,
+            stdin,
+            stdout,
+            stderr,
+        } = process;
+        drop(stdin);
+        drop(stdout);
+        drop(stderr);
+        let _ = child.kill().await;
+        let _ = child.wait().await;
     }
+}
+
+fn take_shell_stderr(shell: &ShellProcess) -> String {
+    shell
+        .stderr
+        .lock()
+        .map(|buffer| String::from_utf8_lossy(&buffer).trim().to_owned())
+        .unwrap_or_default()
 }
 
 fn next_shell_token() -> String {
@@ -722,22 +762,22 @@ fn next_shell_token() -> String {
 }
 
 fn shell_script(command: &str, token: &str, seconds: u64) -> String {
+    let script = format!("/tmp/.centola-cmd-{token}");
     let out = format!("/tmp/.centola-out-{token}");
     let err = format!("/tmp/.centola-err-{token}");
+    let delimiter = format!("__CENTOLA_CMD_{token}__");
     format!(
-        "( trap 'kill $__centola_sleep 2>/dev/null; exit' TERM; sleep {seconds} & __centola_sleep=$!; wait $__centola_sleep; printf '\\036TIMEOUT {token}\\n'; kill -KILL -- -$$ ) &\n\
-         __centola_watch=$!\n\
-         {{ cd /workspace\n\
+        "cat > {script} <<'{delimiter}'\n\
+         cd /workspace\n\
          {command}\n\
-         }} </dev/null >{out} 2>{err}\n\
+         {delimiter}\n\
+         timeout -s KILL {seconds} bash {script} </dev/null >{out} 2>{err}\n\
          __centola_rc=$?\n\
-         kill -TERM $__centola_watch 2>/dev/null\n\
-         wait $__centola_watch 2>/dev/null\n\
          printf '\\036RC {token} %s\\n' \"$__centola_rc\"\n\
          cat {out}\n\
          printf '\\036ERR {token}\\n'\n\
          cat {err}\n\
-         rm -f {out} {err}\n\
+         rm -f {out} {err} {script}\n\
          printf '\\036END {token}\\n'\n"
     )
 }
@@ -1135,6 +1175,99 @@ mod tests {
 
     #[tokio::test]
     #[ignore = "requires docker"]
+    async fn docker_timeout_kills_command_tree_and_keeps_sandbox_usable() {
+        let root = temp_root("centola-docker-timeout-tree-");
+        let sandbox = Sandbox::start(
+            SandboxRuntime::Docker,
+            "timeout-tree",
+            root.path(),
+            root.path(),
+            &image(),
+            false,
+        )
+        .await
+        .expect("sandbox");
+
+        let output = sandbox
+            .exec("sleep 60 & echo $! > /tmp/child.pid; wait", 500, 1_000)
+            .await
+            .expect("timeout");
+        assert!(output.timed_out, "{}", output.render());
+        assert!(!output.stopped);
+
+        let output = sandbox
+            .exec(
+                "sleep 0.2; if kill -0 $(cat /tmp/child.pid) 2>/dev/null; then echo alive; else echo dead; fi",
+                5_000,
+                1_000,
+            )
+            .await
+            .expect("child check");
+        assert!(output.success(), "{}", output.render());
+        assert_eq!(output.stdout.trim(), "dead");
+
+        let output = sandbox.exec("echo ok", 5_000, 1_000).await.expect("echo");
+        sandbox.stop();
+        assert!(output.success(), "{}", output.render());
+        assert!(output.stdout.contains("ok"));
+    }
+
+    #[tokio::test]
+    #[ignore = "requires docker"]
+    async fn docker_reaps_zombies_and_orphans() {
+        let root = temp_root("centola-docker-reap-");
+        let sandbox = Sandbox::start(
+            SandboxRuntime::Docker,
+            "reap",
+            root.path(),
+            root.path(),
+            &image(),
+            false,
+        )
+        .await
+        .expect("sandbox");
+
+        for _ in 0..20 {
+            let output = sandbox.exec("true", 5_000, 1_000).await.expect("true");
+            assert!(output.success(), "{}", output.render());
+        }
+        let count_zombies = "z=0; for f in /proc/[0-9]*/stat; do read -r _ _ state _ < \"$f\" || continue; [ \"$state\" = Z ] && z=$((z+1)); done; echo $z";
+        let output = sandbox
+            .exec(count_zombies, 5_000, 1_000)
+            .await
+            .expect("zombie count");
+        sandbox.stop();
+        assert!(output.success(), "{}", output.render());
+        assert_eq!(output.stdout.trim(), "0", "{}", output.render());
+    }
+
+    #[tokio::test]
+    #[ignore = "requires docker"]
+    async fn docker_reaps_orphaned_grandchildren() {
+        let root = temp_root("centola-docker-orphan-");
+        let sandbox = Sandbox::start(
+            SandboxRuntime::Docker,
+            "orphan",
+            root.path(),
+            root.path(),
+            &image(),
+            false,
+        )
+        .await
+        .expect("sandbox");
+
+        let command = "( sleep 0.2 & ); sleep 1; z=0; for f in /proc/[0-9]*/stat; do read -r _ _ state _ < \"$f\" || continue; [ \"$state\" = Z ] && z=$((z+1)); done; echo $z";
+        let output = sandbox
+            .exec(command, 5_000, 1_000)
+            .await
+            .expect("orphan check");
+        sandbox.stop();
+        assert!(output.success(), "{}", output.render());
+        assert_eq!(output.stdout.trim(), "0", "{}", output.render());
+    }
+
+    #[tokio::test]
+    #[ignore = "requires docker"]
     async fn docker_each_command_starts_in_workspace() {
         let root = temp_root("centola-docker-cwd-");
         let sandbox = Sandbox::start(
@@ -1173,7 +1306,9 @@ mod tests {
         let script = shell_script("echo hi", token, 3);
         assert!(script.contains("echo hi"));
         assert!(script.contains("/tmp/.centola-out-tok"));
-        assert!(script.contains("kill -KILL -- -$$"));
+        assert!(script.contains("/tmp/.centola-cmd-tok"));
+        assert!(script.contains("timeout -s KILL 3 bash /tmp/.centola-cmd-tok"));
+        assert!(!script.contains("sleep 3 &"));
         let cd_at = script
             .find("cd /workspace\n")
             .expect("each command resets to /workspace");
