@@ -320,14 +320,24 @@ impl SettingsDialog {
             return Vec::new();
         }
         let mut actions = Vec::new();
-        ui.set_max_width(DIALOG_WIDTH);
-        self.show_tabs(ui);
-        ui.add_space(8.0);
-        let body_height = (ui.available_height() - 48.0).max(120.0);
-        self.show_body(ui, body_height, &mut actions);
-        if self.show_footer(ui, &mut actions) {
-            self.open = false;
-        }
+        let width = ui.available_width().min(DIALOG_WIDTH);
+        let height = ui.available_height();
+        ui.vertical_centered(|ui| {
+            ui.allocate_ui_with_layout(
+                egui::vec2(width, height),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| {
+                    ui.set_width(width);
+                    self.show_tabs(ui);
+                    ui.add_space(8.0);
+                    let body_height = (ui.available_height() - 48.0).max(120.0);
+                    self.show_body(ui, body_height, &mut actions);
+                    if self.show_footer(ui, &mut actions) {
+                        self.open = false;
+                    }
+                },
+            );
+        });
         actions
     }
 

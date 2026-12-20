@@ -47,10 +47,18 @@ impl AboutDialog {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 let width = ui.available_width().min(ABOUT_WIDTH);
-                ui.set_width(width);
-                ui.set_max_width(ABOUT_WIDTH);
-                ui.set_min_height(ui.available_height());
-                self.show_content(ui, &mut close, false);
+                let height = ui.available_height();
+                ui.vertical_centered(|ui| {
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(width, height),
+                        egui::Layout::top_down(egui::Align::Min),
+                        |ui| {
+                            ui.set_width(width);
+                            ui.set_min_height(height);
+                            self.show_content(ui, &mut close, false);
+                        },
+                    );
+                });
             });
     }
 
