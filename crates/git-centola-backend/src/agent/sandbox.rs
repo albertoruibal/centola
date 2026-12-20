@@ -341,7 +341,8 @@ enum ShellOutcome {
 
 /// The only place allowed to spawn sandbox containers. A sandbox is one
 /// long-lived container (`sleep infinity`) with the scratch worktree mounted
-/// at `/workspace`; bash calls share one long-lived shell process inside it.
+/// at `/workspace`; bash calls share one long-lived shell process inside it,
+/// and every command starts in `/workspace`.
 #[derive(Debug)]
 pub struct Sandbox {
     pub runtime: SandboxRuntime,
@@ -410,8 +411,8 @@ impl Sandbox {
     }
 
     /// Run one command inside the container through the persistent shell.
-    /// A timeout is a normal tool result, not an error; only the backstop stops
-    /// the whole sandbox.
+    /// Each command starts in `/workspace`; a timeout is a normal tool result,
+    /// not an error; only the backstop stops the whole sandbox.
     pub async fn exec(
         &self,
         command: &str,
@@ -726,7 +727,8 @@ fn shell_script(command: &str, token: &str, seconds: u64) -> String {
     format!(
         "( trap 'kill $__centola_sleep 2>/dev/null; exit' TERM; sleep {seconds} & __centola_sleep=$!; wait $__centola_sleep; printf '\\036TIMEOUT {token}\\n'; kill -KILL -- -$$ ) &\n\
          __centola_watch=$!\n\
-         {{ {command}\n\
+         {{ cd /workspace\n\
+         {command}\n\
          }} </dev/null >{out} 2>{err}\n\
          __centola_rc=$?\n\
          kill -TERM $__centola_watch 2>/dev/null\n\
@@ -1131,6 +1133,34 @@ mod tests {
         assert!(output.stdout.contains("ok"));
     }
 
+    #[tokio::test]
+    #[ignore = "requires docker"]
+    async fn docker_each_command_starts_in_workspace() {
+        let root = temp_root("centola-docker-cwd-");
+        let sandbox = Sandbox::start(
+            SandboxRuntime::Docker,
+            "cwd",
+            root.path(),
+            root.path(),
+            &image(),
+            false,
+        )
+        .await
+        .expect("sandbox");
+
+        let output = sandbox
+            .exec("cd /tmp && pwd", 5_000, 1_000)
+            .await
+            .expect("cd");
+        assert!(output.success(), "{}", output.render());
+        assert_eq!(output.stdout.trim(), "/tmp");
+
+        let output = sandbox.exec("pwd", 5_000, 1_000).await.expect("pwd");
+        sandbox.stop();
+        assert!(output.success(), "{}", output.render());
+        assert_eq!(output.stdout.trim(), "/workspace");
+    }
+
     #[test]
     fn parses_shell_protocol_output() {
         let token = "tok";
@@ -1144,6 +1174,11 @@ mod tests {
         assert!(script.contains("echo hi"));
         assert!(script.contains("/tmp/.centola-out-tok"));
         assert!(script.contains("kill -KILL -- -$$"));
+        let cd_at = script
+            .find("cd /workspace\n")
+            .expect("each command resets to /workspace");
+        let command_at = script.find("echo hi").expect("command");
+        assert!(cd_at < command_at, "{script}");
     }
 
     #[test]

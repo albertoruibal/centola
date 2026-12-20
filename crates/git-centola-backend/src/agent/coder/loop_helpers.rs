@@ -32,6 +32,7 @@ pub(super) fn system_prompt(config: &AgentRunConfig) -> String {
         "You are Centola's coding agent. Work only inside the scratch worktree. \
          Use the structured tools to read, search, write, edit, and commit. \
          bash runs inside a container where only /workspace (the repo) and /tmp exist; \
+         every bash command starts in /workspace (the repo root), so use paths relative to it without prefixing cd /workspace; \
          git is available read-only (use scratch_commit, not git commit); \
          network is disabled unless the session enabled it. Do not install anything unless asked. \
          Keep the worktree free of temporary logs, build outputs, and scratch files; remove them before scratch_commit or finish. \

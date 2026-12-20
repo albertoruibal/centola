@@ -75,8 +75,9 @@ a 32 KB ceiling (`engine/budget.rs::tool_result_chars_for`).
 The coder starts a per-run sandbox container (Docker, Apple container, or WSL
 container) from the shared image built from the Settings → Sandbox Containerfile,
 using the shared shell timeout. Bash calls reuse one persistent shell process in
-the container, preserving working directory and exported environment state
-between calls; a timed-out command restarts the shell while keeping the container.
+the container, preserving exported environment state between calls; every
+command starts in `/workspace`, and a timed-out command restarts the shell while
+keeping the container.
 CPU and memory caps default to 2 CPUs and 2 GB (`CENTOLA_SANDBOX_CPUS` and
 `CENTOLA_SANDBOX_MEMORY` override them). The image is built on first use and reused
 across runs and restarts; rebuild it explicitly from Settings → Sandbox after
