@@ -158,9 +158,11 @@ impl SettingsDialog {
             ui,
             "Built on first use with an empty build context and reused across runs and restarts; \
              rebuild after changing the base image or package versions. The image must provide \
-             bash, timeout, and git. The default image includes the Auditor's static scanners; \
-             dependency/CVE databases are not pre-baked, so use a network-enabled run or a \
-             custom image. Builds run on the host and need network access for package installs.",
+             bash, timeout, and git. Each repository gets its own image whose container filesystem \
+             changes persist across runs. The default image includes build-essential and the \
+             Auditor's static scanners; dependency/CVE databases are not pre-baked, so use a \
+             network-enabled run or a custom image. Builds run on the host and need network access \
+             for package installs.",
         );
     }
 }

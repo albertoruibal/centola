@@ -102,7 +102,7 @@ impl Default for AuditRule {
 }
 
 /// Default sandbox image with the `bash` and `timeout` the sandbox preflights,
-/// common review and text tools, and the Auditor's static, secret, and
+/// common build, review, and text tools, and the Auditor's static, secret, and
 /// configuration scanners (`bandit`, `checksec`, `cppcheck`, `flawfinder`,
 /// `git-secrets`, `gitleaks`, `graudit`, `lua-check`, `shellcheck`,
 /// `yamllint`). Commented Rust, Java, and Node toolchain examples are included
@@ -111,8 +111,8 @@ impl Default for AuditRule {
 pub const DEFAULT_DOCKERFILE: &str = r#"FROM debian:stable-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    bash ca-certificates curl diffutils file git jq patch procps python3 \
-    ripgrep sed \
+    bash build-essential ca-certificates curl diffutils file git jq patch \
+    procps python3 ripgrep sed \
  && rm -rf /var/lib/apt/lists/*
 
 # Security audit tools (static, secret, and configuration scanners)
@@ -664,6 +664,7 @@ mod tests {
         assert!(DEFAULT_DOCKERFILE.starts_with("FROM debian:stable-slim\n"));
         for tool in [
             "bandit",
+            "build-essential",
             "checksec",
             "cppcheck",
             "diffutils",

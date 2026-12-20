@@ -104,7 +104,8 @@ pub fn common_tool_definitions() -> Vec<ToolDefinition> {
         ),
         tool(
             "bash",
-            "Run a command inside the per-run sandbox container. Only /workspace (the repo) and /tmp exist. \
+            "Run a command inside the per-run sandbox container. /workspace is the repo and /tmp is scratch; \
+             changes elsewhere in the container filesystem persist in this repository's sandbox image. \
              Every command starts in /workspace (the repo root); use relative paths without prefixing cd /workspace. \
              git is available read-only (use the harness's commit tool, not git commit). \
              Network is disabled unless the session granted it. Do not install anything unless asked.",

@@ -32,9 +32,12 @@ The coder's and reviewer's `bash` tools run in a container, never on the host.
 The reviewer requires the sandbox to start; the coder may fall back to a
 structured-tools-only run when auto selection cannot start a container. The
 repository's `.git` is mounted read-only in every sandbox, so the agent image
-must include `git`. The shared image is built on first use and reused across
-runs and restarts; Rebuild sandbox image in Settings → Sandbox forces a fresh
-build. The sandbox runtime is selected automatically unless pinned in
+must include `git`. Each repository gets its own sandbox image derived from the
+Containerfile; container filesystem changes are committed into that image when
+the sandbox stops so installed tools and dependency caches persist across runs.
+The default Containerfile includes `build-essential` for linking. The repository
+image is built on first use and reused across runs and restarts; Rebuild sandbox
+image in Settings → Sandbox forces a fresh build. The sandbox runtime is selected automatically unless pinned in
 Settings → Sandbox:
 
 - **Docker** on Linux, macOS, and Windows when a working daemon is available.
@@ -43,11 +46,10 @@ Settings → Sandbox:
 - **WSL container** (`wslc.exe`) on Windows 11 with WSL 2.9.3+, used only when
   Docker is unavailable on Windows.
 
-Docker keeps the full hardening set (read-only root filesystem, PID limit,
-capability defaults). Apple container drops `--pids-limit` in favour of a
-`nproc` ulimit. WSL containers have no read-only root filesystem, so that
-backend is slightly less hardened; it also requires Windows drive paths for
-bind mounts.
+Docker keeps the hardening flags compatible with a writable container layer
+(PID limit, init, capability defaults). Apple container drops `--pids-limit` in
+favour of a `nproc` ulimit. WSL containers have no read-only root filesystem,
+and it also requires Windows drive paths for bind mounts.
 
 Sandbox function plugins add optional host-side tools to the coder, reviewer,
 and auditor. The Firecrawl plugin exposes `firecrawl_search`, `firecrawl_scrape`,

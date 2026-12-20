@@ -23,6 +23,7 @@ const CPU_LIMIT: &str = "2";
 const PIDS_LIMIT: &str = "512";
 const TMPFS_SIZE: &str = "512m";
 const TMPFS_SIZE_UPPER: &str = "512M";
+const REPO_IMAGE_PREFIX: &str = "centola-coder-repo";
 const BACKSTOP_SLACK_MS: u64 = 5_000;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 const INSPECT_TIMEOUT: Duration = Duration::from_secs(30);
@@ -133,11 +134,34 @@ async fn program_succeeds(program: &str, args: &[&str]) -> bool {
     )
 }
 
-/// Ensure the shared sandbox image exists, building it on first use or when
-/// the Containerfile changed. `rebuild` forces a cache-bypassing build.
+/// Ensure the shared base sandbox image exists, building it on first use or
+/// when the Containerfile changed. `rebuild` forces a cache-bypassing build.
 pub async fn ensure_image(
     runtime: SandboxRuntime,
     dockerfile: &str,
+    rebuild: bool,
+) -> Result<String, BackendError> {
+    let tag = format!("{BUILT_IMAGE_PREFIX}:{}", dockerfile_tag(dockerfile));
+    ensure_image_with_tag(runtime, dockerfile, tag, rebuild).await
+}
+
+/// Ensure the persistent sandbox image for one repository exists. The image
+/// starts from the Containerfile and retains container filesystem changes
+/// committed when earlier sandboxes stopped.
+pub async fn ensure_repo_image(
+    runtime: SandboxRuntime,
+    dockerfile: &str,
+    repo_path: &Path,
+    rebuild: bool,
+) -> Result<String, BackendError> {
+    let tag = repo_image_tag(dockerfile, repo_path);
+    ensure_image_with_tag(runtime, dockerfile, tag, rebuild).await
+}
+
+async fn ensure_image_with_tag(
+    runtime: SandboxRuntime,
+    dockerfile: &str,
+    tag: String,
     rebuild: bool,
 ) -> Result<String, BackendError> {
     if dockerfile.trim().is_empty() {
@@ -146,7 +170,6 @@ pub async fn ensure_image(
         ));
     }
 
-    let tag = format!("{BUILT_IMAGE_PREFIX}:{}", dockerfile_tag(dockerfile));
     static BUILD_LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
     let lock = BUILD_LOCK.get_or_init(|| tokio::sync::Mutex::new(()));
     let _guard = lock.lock().await;
@@ -244,6 +267,20 @@ fn dockerfile_tag(dockerfile: &str) -> String {
         .take(BUILT_IMAGE_HASH_BYTES)
         .map(|byte| format!("{byte:02x}"))
         .collect()
+}
+
+fn repo_image_tag(dockerfile: &str, repo_path: &Path) -> String {
+    let digest = Sha256::digest(repo_path.as_os_str().as_encoded_bytes());
+    let key: String = digest
+        .iter()
+        .take(BUILT_IMAGE_HASH_BYTES)
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    format!("{REPO_IMAGE_PREFIX}:{key}-{}", dockerfile_tag(dockerfile))
+}
+
+fn commit_args(container: &str, image: &str) -> Vec<String> {
+    vec!["commit".to_owned(), container.to_owned(), image.to_owned()]
 }
 
 /// Result of one `bash` tool call inside the sandbox.
@@ -596,9 +633,22 @@ impl Sandbox {
         }
     }
 
-    /// Remove the container. Best-effort and idempotent.
+    /// Persist container filesystem state into the repository image, then
+    /// remove the container. Best-effort and idempotent.
     pub fn stop(self) {
+        self.persist_image();
         self.kill();
+    }
+
+    fn persist_image(&self) {
+        if !self.image.starts_with(&format!("{REPO_IMAGE_PREFIX}:")) {
+            return;
+        }
+        let _ = Command::new(self.runtime.program())
+            .args(commit_args(&self.container, &self.image))
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
     }
 
     fn kill(&self) {
@@ -632,7 +682,6 @@ impl Sandbox {
             args.extend(["--network".to_owned(), "none".to_owned()]);
         }
         if self.runtime == SandboxRuntime::Docker {
-            args.push("--read-only".to_owned());
             args.push("--init".to_owned());
         }
         match self.runtime {
@@ -1068,15 +1117,9 @@ mod tests {
         assert!(!output.success(), "host sentinel must not be visible");
 
         let output = sandbox
-            .exec("touch /etc/passwd", 5_000, 1_000)
+            .exec("touch /tmp/rootfs-probe", 5_000, 1_000)
             .await
-            .expect("rootfs write");
-        assert!(!output.success(), "rootfs must be read-only");
-
-        let output = sandbox
-            .exec("cat /etc/passwd", 5_000, 1_000)
-            .await
-            .expect("rootfs read");
+            .expect("tmp write");
         assert!(output.success(), "{}", output.render());
 
         sandbox.stop();
@@ -1418,7 +1461,7 @@ mod tests {
         let args = sandbox(SandboxRuntime::Docker)
             .run_args(Some((1000, 1000)))
             .expect("args");
-        assert!(args.contains(&"--read-only".to_owned()));
+        assert!(!args.contains(&"--read-only".to_owned()));
         assert!(args.contains(&"--pids-limit".to_owned()));
         assert!(args.contains(&"--user".to_owned()));
         assert!(args.contains(&"2g".to_owned()));
@@ -1467,6 +1510,33 @@ mod tests {
             args.iter()
                 .any(|arg| arg == "/tmp/work tree/.git:/tmp/work tree/.git:ro"),
             "{args:?}"
+        );
+    }
+
+    #[test]
+    fn repo_images_are_stable_per_repo_and_distinct_across_repos() {
+        let dockerfile = "FROM debian:stable-slim\n";
+        let first = repo_image_tag(dockerfile, Path::new("/tmp/repo-a"));
+        let again = repo_image_tag(dockerfile, Path::new("/tmp/repo-a"));
+        let other = repo_image_tag(dockerfile, Path::new("/tmp/repo-b"));
+
+        assert_eq!(first, again);
+        assert_ne!(first, other);
+        assert!(first.starts_with("centola-coder-repo:"));
+        assert_ne!(
+            first,
+            repo_image_tag(
+                "FROM debian:stable-slim\nRUN true\n",
+                Path::new("/tmp/repo-a")
+            )
+        );
+    }
+
+    #[test]
+    fn commit_args_persist_the_repo_image() {
+        assert_eq!(
+            commit_args("centola-coder-run", "centola-coder-repo:abc"),
+            vec!["commit", "centola-coder-run", "centola-coder-repo:abc"]
         );
     }
 

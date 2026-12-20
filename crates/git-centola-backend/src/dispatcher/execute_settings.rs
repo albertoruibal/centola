@@ -29,9 +29,18 @@ impl Backend {
             Command::RebuildSandboxImage => {
                 let runtime =
                     crate::agent::sandbox::resolve_runtime(self.settings.sandbox_backend).await;
-                let image =
+                let mut image =
                     crate::agent::sandbox::ensure_image(runtime, &self.settings.dockerfile, true)
                         .await?;
+                for repo in self.registry.list() {
+                    image = crate::agent::sandbox::ensure_repo_image(
+                        runtime,
+                        &self.settings.dockerfile,
+                        &repo.path,
+                        true,
+                    )
+                    .await?;
+                }
                 Ok(CommandResult::SandboxImageRebuilt { image })
             }
             Command::ResolveForge { repo } => {
