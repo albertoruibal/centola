@@ -99,6 +99,27 @@ impl AgentHandle {
         self.push_turn(AgentTurnRole::Assistant, text, step);
     }
 
+    pub fn append_finish_turn(&self, text: String, step: u32) {
+        if text.trim().is_empty() {
+            return;
+        }
+        let mut record = self.lock_record();
+        if matches!(
+            record.history.last(),
+            Some(last)
+                if last.role == AgentTurnRole::Assistant
+                    && last.text.trim() == text.trim()
+        ) {
+            return;
+        }
+        record.history.push(AgentTurn {
+            role: AgentTurnRole::Assistant,
+            text,
+            step,
+            at: sessions::now_ms(),
+        });
+    }
+
     pub fn append_question_turn(&self, question: &AgentQuestion, step: u32) {
         let mut text = question.prompt.clone();
         if !question.options.is_empty() {
@@ -235,9 +256,8 @@ impl AgentHandle {
         {
             let mut record = self.lock_record();
             match &state {
-                AgentJobState::Done { summary, commits } => {
+                AgentJobState::Done { commits } => {
                     record.job.commits = commits.clone();
-                    record.job.summary = Some(summary.clone());
                     record.job.resumable = false;
                     record.job.error = None;
                 }

@@ -5,4 +5,5 @@ pub mod controls;
 pub mod diff;
 pub mod highlight;
 pub mod line;
+pub mod markdown;
 pub mod terminal;

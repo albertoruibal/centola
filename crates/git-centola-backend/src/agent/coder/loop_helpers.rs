@@ -258,10 +258,7 @@ pub(super) async fn finish_state(
 ) -> AgentJobState {
     let (commits, diff) = terminal_artifact(handle, workspace, summary).await;
     handle.set_artifact(&diff);
-    let state = AgentJobState::Done {
-        summary: summary.to_owned(),
-        commits,
-    };
+    let state = AgentJobState::Done { commits };
     handle.set_state(state.clone());
     state
 }

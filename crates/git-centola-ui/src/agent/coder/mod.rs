@@ -138,14 +138,6 @@ impl CoderState {
             if !title.is_empty() {
                 return title;
             }
-            if let Some(summary) = job
-                .summary
-                .as_deref()
-                .map(str::trim)
-                .filter(|summary| !summary.is_empty())
-            {
-                return tab_title(summary);
-            }
         }
         let task = self
             .task
@@ -361,7 +353,11 @@ impl CoderState {
                 AgentTurnRole::Question => ("Agent question", ui.visuals().weak_text_color()),
             };
             ui.label(egui::RichText::new(label).strong().color(color));
-            ui.add(egui::Label::new(&turn.text).wrap());
+            if turn.role == AgentTurnRole::Assistant {
+                crate::widgets::markdown::show(ui, &turn.text);
+            } else {
+                ui.add(egui::Label::new(&turn.text).wrap());
+            }
         }
         self.show_tool_calls(ui, job);
         if !job.todos.is_empty() {
@@ -406,10 +402,12 @@ impl CoderState {
 
     fn show_job_status(&self, ui: &mut egui::Ui, job: &AgentJob, actions: &mut Vec<CoderAction>) {
         let task = self.task.trim();
-        let title = if task.is_empty() {
-            job.summary.as_deref().unwrap_or("Agent session")
-        } else {
+        let title = if !task.is_empty() {
             task
+        } else if !job.title.trim().is_empty() {
+            job.title.trim()
+        } else {
+            "Agent session"
         };
         let state = match &job.state {
             AgentJobState::Running => "Running",
@@ -445,11 +443,8 @@ impl CoderState {
     /// tabs.
     fn show_finish_status(&self, ui: &mut egui::Ui, job: &AgentJob) {
         match &job.state {
-            AgentJobState::Done { summary, commits } => {
+            AgentJobState::Done { commits } => {
                 ui.label(egui::RichText::new("Finished").strong());
-                if !summary.trim().is_empty() {
-                    ui.add(egui::Label::new(summary).wrap());
-                }
                 if !commits.is_empty() {
                     ui.weak(format!("{} commit(s)", commits.len()));
                 }
@@ -913,7 +908,6 @@ mod tests {
             history_count: 0,
             llm_duration_ms: 0,
             trace: Vec::new(),
-            summary: None,
             diff_bytes: 0,
             diff_preview: String::new(),
             error: None,

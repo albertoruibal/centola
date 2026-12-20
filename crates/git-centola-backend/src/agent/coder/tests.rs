@@ -155,7 +155,6 @@ async fn setup_seeded(
         history_count: 0,
         llm_duration_ms: 0,
         trace: Vec::new(),
-        summary: None,
         diff_bytes: 0,
         diff_preview: String::new(),
         error: None,
@@ -496,9 +495,11 @@ async fn ask_user_pauses_and_resumes() {
     assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
     assert_eq!(fixture.handle.prompts().len(), 2);
     let history = fixture.handle.history();
-    assert_eq!(history.len(), 3, "{history:?}");
+    assert_eq!(history.len(), 4, "{history:?}");
     assert_eq!(history[2].role, AgentTurnRole::Answer);
     assert_eq!(history[2].text, "selected: b");
+    assert_eq!(history[3].role, AgentTurnRole::Assistant);
+    assert_eq!(history[3].text, "answered");
 }
 
 #[tokio::test]
@@ -719,6 +720,48 @@ async fn plan_follow_up_can_switch_to_implementation_mode() {
 }
 
 #[tokio::test]
+async fn plan_finish_summary_is_persisted_as_an_assistant_turn() {
+    let plan = "# Plan\n\n- update coder";
+    let responses = vec![finish_response(plan)];
+    let (fixture, task) = setup(
+        responses,
+        "plan the coder change",
+        AgentTaskMode::Plan,
+        AgentLimits::default(),
+    )
+    .await;
+    let state = wait_done(task).await;
+    assert!(
+        matches!(&state, AgentJobState::Done { commits } if commits.is_empty()),
+        "{state:?}"
+    );
+    let history = fixture.handle.history();
+    assert_eq!(history.len(), 2, "{history:?}");
+    assert_eq!(history[0].role, AgentTurnRole::User);
+    assert_eq!(history[1].role, AgentTurnRole::Assistant);
+    assert_eq!(history[1].text, plan);
+}
+
+#[tokio::test]
+async fn identical_finish_content_and_summary_are_not_duplicated() {
+    let reply = "# Plan\n\n- update coder";
+    let responses = vec![finish_response_with_content(reply, reply)];
+    let (fixture, task) = setup(
+        responses,
+        "plan the coder change",
+        AgentTaskMode::Plan,
+        AgentLimits::default(),
+    )
+    .await;
+    let state = wait_done(task).await;
+    assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
+    let history = fixture.handle.history();
+    assert_eq!(history.len(), 2, "{history:?}");
+    assert_eq!(history[1].role, AgentTurnRole::Assistant);
+    assert_eq!(history[1].text, reply);
+}
+
+#[tokio::test]
 async fn follow_up_after_done_continues_and_keeps_history() {
     let responses = vec![finish_response_with_content("first", "first reply")];
     let (fixture, task) = setup(
@@ -734,11 +777,13 @@ async fn follow_up_after_done_continues_and_keeps_history() {
     let manager = AgentManager::new(fixture._sessions.path().to_path_buf());
     manager.restore().expect("restore");
     let before = manager.history("job");
-    assert_eq!(before.len(), 2, "{before:?}");
+    assert_eq!(before.len(), 3, "{before:?}");
     assert_eq!(before[0].role, AgentTurnRole::User);
     assert_eq!(before[0].text, "first task");
     assert_eq!(before[1].role, AgentTurnRole::Assistant);
     assert_eq!(before[1].text, "first reply");
+    assert_eq!(before[2].role, AgentTurnRole::Assistant);
+    assert_eq!(before[2].text, "first");
 
     let base_url =
         scripted_server(vec![finish_response_with_content("second", "second reply")]).await;
@@ -759,7 +804,7 @@ async fn follow_up_after_done_continues_and_keeps_history() {
         loop {
             if let Some(job) = manager.status("job")
                 && matches!(job.state, AgentJobState::Done { .. })
-                && manager.history("job").len() >= 4
+                && manager.history("job").len() >= 6
             {
                 break;
             }
@@ -770,11 +815,13 @@ async fn follow_up_after_done_continues_and_keeps_history() {
     .expect("follow-up timed out");
 
     let history = manager.history("job");
-    assert_eq!(history.len(), 4, "{history:?}");
-    assert_eq!(history[2].role, AgentTurnRole::User);
-    assert_eq!(history[2].text, "do more");
-    assert_eq!(history[3].role, AgentTurnRole::Assistant);
-    assert_eq!(history[3].text, "second reply");
+    assert_eq!(history.len(), 6, "{history:?}");
+    assert_eq!(history[3].role, AgentTurnRole::User);
+    assert_eq!(history[3].text, "do more");
+    assert_eq!(history[4].role, AgentTurnRole::Assistant);
+    assert_eq!(history[4].text, "second reply");
+    assert_eq!(history[5].role, AgentTurnRole::Assistant);
+    assert_eq!(history[5].text, "second");
 }
 
 #[tokio::test]
@@ -967,7 +1014,6 @@ async fn live_agent_smoke() {
         history_count: 0,
         llm_duration_ms: 0,
         trace: Vec::new(),
-        summary: None,
         diff_bytes: 0,
         diff_preview: String::new(),
         error: None,

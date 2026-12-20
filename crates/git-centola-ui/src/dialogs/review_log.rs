@@ -791,7 +791,7 @@ fn preferred_arguments(tool: &str) -> &'static [&'static str] {
         "git_log" => &["path", "ref"],
         "show_commit" => &["sha"],
         "add_comment" => &["filePath", "body"],
-        "finish_batch" => &[],
+        "finish" | "finish_batch" => &[],
         _ => &[],
     }
 }
@@ -806,7 +806,7 @@ pub(crate) fn trace_argument_value(tool: &str, args: &serde_json::Value) -> Opti
                 return Some(text);
             }
         }
-        if tool == "finish_batch" {
+        if matches!(tool, "finish" | "finish_batch") {
             return None;
         }
         args.values().find_map(|value| argument_text(Some(value)))
@@ -985,7 +985,6 @@ mod tests {
             title: String::new(),
             mode: git_centola_types::AgentTaskMode::Build,
             state: AgentJobState::Done {
-                summary: "done".to_owned(),
                 commits: Vec::new(),
             },
             todos: Vec::new(),
@@ -995,7 +994,6 @@ mod tests {
             history_count: 0,
             llm_duration_ms: 0,
             trace: Vec::new(),
-            summary: Some("done".to_owned()),
             diff_bytes: 0,
             diff_preview: String::new(),
             error: None,
@@ -1035,7 +1033,6 @@ mod tests {
             history_count: 0,
             llm_duration_ms: 0,
             trace: Vec::new(),
-            summary: None,
             diff_bytes: 0,
             diff_preview: String::new(),
             error: None,
@@ -1140,6 +1137,13 @@ mod tests {
         );
         assert_eq!(
             trace_argument_value("finish_batch", &serde_json::json!({})),
+            None
+        );
+        assert_eq!(
+            trace_argument_value(
+                "finish",
+                &serde_json::json!({ "summary": "# Plan\n- step" })
+            ),
             None
         );
     }

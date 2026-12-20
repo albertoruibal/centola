@@ -16,7 +16,6 @@ fn agent_job(id: &str, state: AgentJobState) -> AgentJob {
         history_count: 0,
         llm_duration_ms: 0,
         trace: Vec::new(),
-        summary: None,
         diff_bytes: 0,
         diff_preview: String::new(),
         error: None,
@@ -30,7 +29,6 @@ fn snapshots_the_coder_done_panel() {
     state.jobs = vec![agent_job(
         "agent-1",
         AgentJobState::Done {
-            summary: "implemented".to_owned(),
             commits: vec!["abc".to_owned()],
         },
     )];
@@ -57,7 +55,6 @@ fn coder_subtabs_switch_between_conversation_and_diff() {
     let mut job = agent_job(
         "agent-3",
         AgentJobState::Done {
-            summary: "implemented".to_owned(),
             commits: Vec::new(),
         },
     );
@@ -174,7 +171,6 @@ fn coder_follow_up_composer_emits_a_prompt() {
     state.jobs = vec![agent_job(
         "agent-4",
         AgentJobState::Done {
-            summary: "implemented".to_owned(),
             commits: Vec::new(),
         },
     )];
@@ -205,7 +201,6 @@ fn coder_plan_follow_up_defaults_to_implement() {
     let mut job = agent_job(
         "agent-plan",
         AgentJobState::Done {
-            summary: "plan".to_owned(),
             commits: Vec::new(),
         },
     );
@@ -266,7 +261,6 @@ fn coder_history_shows_questions_and_answers() {
     let mut job = agent_job(
         "agent-6",
         AgentJobState::Done {
-            summary: "implemented".to_owned(),
             commits: Vec::new(),
         },
     );
@@ -308,7 +302,6 @@ fn coder_follow_up_mode_sits_beside_the_send_button() {
     state.jobs = vec![agent_job(
         "agent-order",
         AgentJobState::Done {
-            summary: "implemented".to_owned(),
             commits: Vec::new(),
         },
     )];

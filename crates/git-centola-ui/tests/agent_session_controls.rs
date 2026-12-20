@@ -299,7 +299,11 @@ fn agent_summary(job: AgentJob) -> SessionSummary {
     SessionSummary {
         id: job.id.clone(),
         kind: SessionKind::Coder,
-        title: job.summary.clone().unwrap_or_else(|| job.id.clone()),
+        title: if job.title.is_empty() {
+            job.id.clone()
+        } else {
+            job.title.clone()
+        },
         state: SessionState::Running,
         updated_at: 1_700_000_000,
         review: None,
@@ -737,7 +741,6 @@ fn agent_job(id: &str, state: AgentJobState) -> AgentJob {
         history_count: 0,
         llm_duration_ms: 0,
         trace: Vec::new(),
-        summary: None,
         diff_bytes: 0,
         diff_preview: String::new(),
         error: None,
@@ -975,7 +978,6 @@ fn saved_agent_sessions_can_be_restored() {
     window.saved_sessions = vec![agent_summary(agent_job(
         "agent-1",
         AgentJobState::Done {
-            summary: "implemented".to_owned(),
             commits: vec!["abc".to_owned()],
         },
     ))];
@@ -1024,7 +1026,6 @@ fn saved_agent_sessions_show_their_time() {
     let mut job = agent_job(
         "agent-1",
         AgentJobState::Done {
-            summary: "implemented".to_owned(),
             commits: vec!["abc".to_owned()],
         },
     );
@@ -1645,7 +1646,6 @@ fn every_job_gets_its_own_tab_without_a_job_selector() {
         agent_job(
             "agent-2",
             AgentJobState::Done {
-                summary: "implemented".to_owned(),
                 commits: Vec::new(),
             },
         ),
@@ -1715,7 +1715,6 @@ fn implementation_composer_lives_in_the_conversation_tab() {
     let job = agent_job(
         "agent-1",
         AgentJobState::Done {
-            summary: "implemented".to_owned(),
             commits: Vec::new(),
         },
     );
@@ -1744,7 +1743,6 @@ fn implementation_follow_up_send_is_aligned_to_the_right_of_the_input() {
     let job = agent_job(
         "agent-1",
         AgentJobState::Done {
-            summary: "implemented".to_owned(),
             commits: Vec::new(),
         },
     );
@@ -1764,11 +1762,21 @@ fn implementation_finish_status_lives_in_the_conversation() {
     let job = agent_job(
         "agent-1",
         AgentJobState::Done {
-            summary: "implemented".to_owned(),
             commits: Vec::new(),
         },
     );
-    let harness = implementation_harness(job);
+    let mut harness = implementation_harness(job);
+    harness.state_mut().0.sessions[0]
+        .coder
+        .as_mut()
+        .expect("agent state")
+        .history = vec![git_centola_types::AgentTurn {
+        role: git_centola_types::AgentTurnRole::Assistant,
+        text: "implemented".to_owned(),
+        step: 1,
+        at: 0,
+    }];
+    harness.run_steps(2);
     let conversation = harness.get_by_label("Conversation").rect();
     let finished = harness.get_by_label("Finished").rect();
     let summary = harness.get_by_label("implemented").rect();
@@ -1779,6 +1787,47 @@ fn implementation_finish_status_lives_in_the_conversation() {
     assert!(
         summary.top() > conversation.bottom(),
         "the finish summary should be inside the conversation: conversation={conversation:?} summary={summary:?}"
+    );
+}
+
+#[test]
+fn implementation_renders_assistant_markdown_and_keeps_finish_summary_out_of_tool_calls() {
+    let plan = "# Plan\n\n- update coder\n\n```rust\nfn main() {}\n```";
+    let mut job = agent_job(
+        "agent-1",
+        AgentJobState::Done {
+            commits: Vec::new(),
+        },
+    );
+    job.mode = AgentTaskMode::Plan;
+    job.trace = vec![git_centola_types::ReviewTraceStep {
+        batch_index: 0,
+        step: 2,
+        tool: "finish".to_owned(),
+        args: serde_json::json!({ "summary": plan }),
+        result_summary: "# Plan - update coder - fn main() {}".to_owned(),
+        result: plan.to_owned(),
+        duration_ms: 1,
+    }];
+    let mut harness = implementation_harness(job);
+    harness.state_mut().0.sessions[0]
+        .coder
+        .as_mut()
+        .expect("agent state")
+        .history = vec![git_centola_types::AgentTurn {
+        role: git_centola_types::AgentTurnRole::Assistant,
+        text: plan.to_owned(),
+        step: 2,
+        at: 0,
+    }];
+    harness.run_steps(2);
+    assert!(harness.query_by_label_contains("Plan").is_some());
+    assert!(harness.query_by_label_contains("update coder").is_some());
+    assert!(harness.query_by_label_contains("fn main() {}").is_some());
+    assert_eq!(
+        harness.query_all_by_label_contains("update coder").count(),
+        1,
+        "the finish summary should render once as conversation markdown, not as a tool argument"
     );
 }
 
@@ -1852,7 +1901,6 @@ fn implementation_diff_tab_uses_the_file_list_and_diff_layout() {
     let mut job = agent_job(
         "agent-1",
         AgentJobState::Done {
-            summary: "implemented".to_owned(),
             commits: Vec::new(),
         },
     );
@@ -1898,7 +1946,6 @@ fn implementation_footer_holds_the_job_actions_at_the_bottom_right() {
     let job = agent_job(
         "agent-1",
         AgentJobState::Done {
-            summary: "implemented".to_owned(),
             commits: Vec::new(),
         },
     );
@@ -1935,6 +1982,15 @@ fn implementation_conversation_lists_tool_calls_without_results() {
             result: "src/lib.rs:1".to_owned(),
             duration_ms: 4,
         },
+        git_centola_types::ReviewTraceStep {
+            batch_index: 0,
+            step: 3,
+            tool: "finish".to_owned(),
+            args: serde_json::json!({ "summary": "truncated finish plan text" }),
+            result_summary: "truncated finish plan text".to_owned(),
+            result: "truncated finish plan text".to_owned(),
+            duration_ms: 1,
+        },
     ];
     let harness = implementation_harness(job);
     assert!(harness.query_by_label("Tool calls").is_some());
@@ -1968,6 +2024,13 @@ fn implementation_conversation_lists_tool_calls_without_results() {
             .next()
             .is_none(),
         "tool calls should show only the identifying argument, not the raw JSON"
+    );
+    assert!(
+        harness
+            .query_all_by_label_contains("truncated finish plan text")
+            .next()
+            .is_none(),
+        "the finish summary must not be rendered as a tool-call argument"
     );
     assert!(harness.query_by_label("fn main() {}").is_none());
     assert!(harness.query_by_label("1 match").is_none());

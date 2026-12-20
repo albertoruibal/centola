@@ -142,7 +142,6 @@ fn agent_model_log_opens_in_its_own_window_without_download() {
             result: "fn main() {}".to_owned(),
             duration_ms: 3,
         }],
-        summary: None,
         diff_bytes: 0,
         diff_preview: String::new(),
         error: None,

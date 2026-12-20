@@ -1,0 +1,604 @@
+use eframe::egui::{self, Color32, FontId, TextStyle};
+
+use crate::widgets::highlight::{HighlightPalette, Language, append_highlighted};
+
+#[derive(Debug, Clone, Copy, Default)]
+struct InlineStyle {
+    bold: bool,
+    italic: bool,
+    strike: bool,
+    code: bool,
+    link: bool,
+}
+
+pub fn show(ui: &mut egui::Ui, text: &str) {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut index = 0;
+    let mut wrote_block = false;
+    while index < lines.len() {
+        if lines[index].trim().is_empty() {
+            index += 1;
+            continue;
+        }
+        if wrote_block {
+            ui.add_space(4.0);
+        }
+
+        if let Some((fence, language)) = fence_start(lines[index]) {
+            index += 1;
+            let start = index;
+            while index < lines.len() && !is_fence_end(lines[index], fence) {
+                index += 1;
+            }
+            let code = lines[start..index].join("\n");
+            if index < lines.len() {
+                index += 1;
+            }
+            show_code_block(ui, &code, language);
+            wrote_block = true;
+            continue;
+        }
+
+        if let Some((level, heading)) = heading(lines[index]) {
+            show_inline(
+                ui,
+                heading,
+                heading_font(level),
+                ui.visuals().text_color(),
+                InlineStyle {
+                    bold: true,
+                    ..Default::default()
+                },
+            );
+            index += 1;
+            wrote_block = true;
+            continue;
+        }
+
+        if is_horizontal_rule(lines[index]) {
+            ui.separator();
+            index += 1;
+            wrote_block = true;
+            continue;
+        }
+
+        if lines[index].trim_start().starts_with('>') {
+            let mut quoted = Vec::new();
+            while index < lines.len() {
+                let trimmed = lines[index].trim_start();
+                let Some(rest) = trimmed.strip_prefix('>') else {
+                    break;
+                };
+                quoted.push(rest.strip_prefix(' ').unwrap_or(rest));
+                index += 1;
+            }
+            show_quote(ui, &quoted.join("\n"));
+            wrote_block = true;
+            continue;
+        }
+
+        if list_item(lines[index]).is_some() {
+            show_list(ui, &lines, &mut index);
+            wrote_block = true;
+            continue;
+        }
+
+        let start = index;
+        index += 1;
+        while index < lines.len()
+            && !lines[index].trim().is_empty()
+            && fence_start(lines[index]).is_none()
+            && heading(lines[index]).is_none()
+            && !is_horizontal_rule(lines[index])
+            && !lines[index].trim_start().starts_with('>')
+            && list_item(lines[index]).is_none()
+        {
+            index += 1;
+        }
+        let paragraph = lines[start..index].join("\n");
+        show_inline(
+            ui,
+            &paragraph,
+            TextStyle::Body.resolve(ui.style()),
+            ui.visuals().text_color(),
+            InlineStyle::default(),
+        );
+        wrote_block = true;
+    }
+}
+
+fn heading_font(level: usize) -> FontId {
+    let size = match level {
+        1 => 21.0,
+        2 => 18.0,
+        3 => 16.0,
+        4 => 14.5,
+        _ => 13.5,
+    };
+    FontId::new(size, crate::theme::semibold_family())
+}
+
+fn heading(line: &str) -> Option<(usize, &str)> {
+    let trimmed = line.trim_start();
+    let level = trimmed
+        .chars()
+        .take_while(|character| *character == '#')
+        .count();
+    if !(1..=6).contains(&level) {
+        return None;
+    }
+    let rest = &trimmed[level..];
+    if !rest.is_empty() && !rest.starts_with(char::is_whitespace) {
+        return None;
+    }
+    Some((level, rest.trim()))
+}
+
+fn is_horizontal_rule(line: &str) -> bool {
+    let compact: String = line
+        .chars()
+        .filter(|character| !character.is_whitespace())
+        .collect();
+    let mut chars = compact.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    compact.len() >= 3
+        && matches!(first, '-' | '*' | '_')
+        && chars.all(|character| character == first)
+}
+
+fn fence_start(line: &str) -> Option<(&str, Language)> {
+    let trimmed = line.trim_start();
+    let marker = if trimmed.starts_with("```") {
+        "```"
+    } else if trimmed.starts_with("~~~") {
+        "~~~"
+    } else {
+        return None;
+    };
+    let tag = trimmed[marker.len()..].trim();
+    Some((marker, language_for_tag(tag)))
+}
+
+fn is_fence_end(line: &str, marker: &str) -> bool {
+    let trimmed = line.trim();
+    trimmed.len() >= marker.len()
+        && trimmed
+            .chars()
+            .all(|character| character == marker.chars().next().unwrap_or('`'))
+}
+
+fn language_for_tag(tag: &str) -> Language {
+    let tag = tag
+        .split_whitespace()
+        .next()
+        .unwrap_or_default()
+        .trim_matches(|character| character == '{' || character == '}')
+        .to_ascii_lowercase();
+    match tag.as_str() {
+        "rs" | "rust" => Language::Rust,
+        "js" | "jsx" | "javascript" => Language::JavaScript,
+        "ts" | "tsx" | "typescript" => Language::TypeScript,
+        "py" | "python" => Language::Python,
+        "go" => Language::Go,
+        "c" => Language::C,
+        "cc" | "cpp" | "cxx" | "c++" => Language::Cpp,
+        "java" | "kotlin" | "kt" => Language::Java,
+        "sh" | "bash" | "shell" | "zsh" => Language::Shell,
+        "json" | "jsonc" => Language::Json,
+        "toml" => Language::Toml,
+        "yaml" | "yml" => Language::Yaml,
+        "md" | "markdown" => Language::Markdown,
+        _ => Language::Plain,
+    }
+}
+
+enum ListItem<'a> {
+    Unordered {
+        depth: usize,
+        text: &'a str,
+    },
+    Ordered {
+        depth: usize,
+        marker: &'a str,
+        text: &'a str,
+    },
+}
+
+fn list_item(line: &str) -> Option<ListItem<'_>> {
+    let trimmed_start = line.trim_start();
+    let indent = line.len() - trimmed_start.len();
+    let depth = indent / 2;
+    for marker in ["- ", "* ", "+ "] {
+        if let Some(text) = trimmed_start.strip_prefix(marker) {
+            return Some(ListItem::Unordered {
+                depth,
+                text: text.trim(),
+            });
+        }
+    }
+    let digits = trimmed_start
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .count();
+    if digits == 0 {
+        return None;
+    }
+    let rest = &trimmed_start[digits..];
+    let separator = rest.chars().next()?;
+    if !matches!(separator, '.' | ')') {
+        return None;
+    }
+    let text = rest[separator.len_utf8()..].strip_prefix(' ')?.trim();
+    Some(ListItem::Ordered {
+        depth,
+        marker: &trimmed_start[..digits + separator.len_utf8()],
+        text,
+    })
+}
+
+fn show_list(ui: &mut egui::Ui, lines: &[&str], index: &mut usize) {
+    let mut first = true;
+    while *index < lines.len() {
+        let Some(item) = list_item(lines[*index]) else {
+            break;
+        };
+        if !first {
+            ui.add_space(2.0);
+        }
+        first = false;
+        let (depth, marker, text) = match item {
+            ListItem::Unordered { depth, text } => (depth, "•", text),
+            ListItem::Ordered {
+                depth,
+                marker,
+                text,
+            } => (depth, marker, text),
+        };
+        ui.horizontal_top(|ui| {
+            if depth > 0 {
+                ui.add_space((depth as f32) * 12.0);
+            }
+            ui.label(marker);
+            let width = ui.available_width().max(1.0);
+            show_inline_with_width(
+                ui,
+                text,
+                width,
+                TextStyle::Body.resolve(ui.style()),
+                ui.visuals().text_color(),
+                InlineStyle::default(),
+            );
+        });
+        *index += 1;
+    }
+}
+
+fn show_quote(ui: &mut egui::Ui, text: &str) {
+    let mut job = egui::text::LayoutJob::default();
+    job.wrap.max_width = ui.available_width().max(1.0);
+    let color = ui.visuals().weak_text_color();
+    let font = TextStyle::Body.resolve(ui.style());
+    job.append(
+        "│ ",
+        0.0,
+        egui::TextFormat {
+            font_id: font.clone(),
+            color,
+            ..Default::default()
+        },
+    );
+    append_inline(
+        &mut job,
+        ui,
+        text,
+        &font,
+        color,
+        InlineStyle {
+            italic: true,
+            ..Default::default()
+        },
+    );
+    ui.add(egui::Label::new(job).wrap());
+}
+
+fn show_inline(ui: &mut egui::Ui, text: &str, font: FontId, color: Color32, style: InlineStyle) {
+    let width = ui.available_width().max(1.0);
+    show_inline_with_width(ui, text, width, font, color, style);
+}
+
+fn show_inline_with_width(
+    ui: &mut egui::Ui,
+    text: &str,
+    width: f32,
+    font: FontId,
+    color: Color32,
+    style: InlineStyle,
+) {
+    let mut job = egui::text::LayoutJob::default();
+    job.wrap.max_width = width;
+    append_inline(&mut job, ui, text, &font, color, style);
+    ui.add(egui::Label::new(job).wrap());
+}
+
+fn append_inline(
+    job: &mut egui::text::LayoutJob,
+    ui: &egui::Ui,
+    text: &str,
+    base_font: &FontId,
+    base_color: Color32,
+    style: InlineStyle,
+) {
+    let mut index = 0;
+    while index < text.len() {
+        let rest = &text[index..];
+        if rest.starts_with('`')
+            && let Some(end) = rest[1..].find('`')
+        {
+            append_text(
+                job,
+                ui,
+                &rest[1..1 + end],
+                base_font,
+                base_color,
+                InlineStyle {
+                    code: true,
+                    ..style
+                },
+            );
+            index += end + 2;
+            continue;
+        }
+        if let Some((marker, next_style)) = emphasis_marker(rest, style) {
+            let inner = &rest[marker.len()..];
+            if let Some(end) = inner.find(marker) {
+                append_inline(job, ui, &inner[..end], base_font, base_color, next_style);
+                index += marker.len() + end + marker.len();
+                continue;
+            }
+        }
+        if rest.starts_with('[')
+            && let Some(label_end) = rest[1..].find("](")
+        {
+            let label_end = label_end + 1;
+            let url_start = label_end + 2;
+            if let Some(url_end) = rest[url_start..].find(')') {
+                append_inline(
+                    job,
+                    ui,
+                    &rest[1..label_end],
+                    base_font,
+                    base_color,
+                    InlineStyle {
+                        link: true,
+                        ..style
+                    },
+                );
+                index += url_start + url_end + 1;
+                continue;
+            }
+        }
+        let mut end = rest.len();
+        for (offset, character) in rest.char_indices().skip(1) {
+            if matches!(character, '*' | '_' | '`' | '[' | '~') {
+                end = offset;
+                break;
+            }
+        }
+        append_text(job, ui, &rest[..end], base_font, base_color, style);
+        index += end;
+    }
+}
+
+fn emphasis_marker(rest: &str, style: InlineStyle) -> Option<(&'static str, InlineStyle)> {
+    let (marker, next_style) = if rest.starts_with("**") {
+        (
+            "**",
+            InlineStyle {
+                bold: true,
+                ..style
+            },
+        )
+    } else if rest.starts_with("__") {
+        (
+            "__",
+            InlineStyle {
+                bold: true,
+                ..style
+            },
+        )
+    } else if rest.starts_with("~~") {
+        (
+            "~~",
+            InlineStyle {
+                strike: true,
+                ..style
+            },
+        )
+    } else if rest.starts_with('*') {
+        (
+            "*",
+            InlineStyle {
+                italic: true,
+                ..style
+            },
+        )
+    } else if rest.starts_with('_') {
+        (
+            "_",
+            InlineStyle {
+                italic: true,
+                ..style
+            },
+        )
+    } else {
+        return None;
+    };
+    Some((marker, next_style))
+}
+
+fn append_text(
+    job: &mut egui::text::LayoutJob,
+    ui: &egui::Ui,
+    text: &str,
+    base_font: &FontId,
+    base_color: Color32,
+    style: InlineStyle,
+) {
+    let visuals = ui.visuals();
+    let mut format = if style.code {
+        egui::TextFormat {
+            font_id: TextStyle::Monospace.resolve(ui.style()),
+            color: base_color,
+            background: visuals.code.bg_color,
+            background_margin: egui::Margin::symmetric(2, 0),
+            background_corner_radius: egui::CornerRadius::same(3),
+            ..Default::default()
+        }
+    } else {
+        let font_id = if style.bold {
+            FontId::new(base_font.size, crate::theme::semibold_family())
+        } else {
+            base_font.clone()
+        };
+        egui::TextFormat {
+            font_id,
+            color: base_color,
+            italics: style.italic,
+            ..Default::default()
+        }
+    };
+    if style.link {
+        let link = visuals.hyperlink_color;
+        format.color = link;
+        format.underline = egui::Stroke::new(1.0, link);
+    }
+    if style.strike {
+        format.strikethrough = egui::Stroke::new(1.0, format.color);
+    }
+    job.append(text, 0.0, format);
+}
+
+fn show_code_block(ui: &mut egui::Ui, code: &str, language: Language) {
+    egui::Frame::new()
+        .fill(ui.visuals().code.bg_color)
+        .corner_radius(egui::CornerRadius::same(6))
+        .inner_margin(egui::Margin::symmetric(10, 8))
+        .show(ui, |ui| {
+            let font = TextStyle::Monospace.resolve(ui.style());
+            let palette = HighlightPalette::for_visuals(ui.visuals());
+            let base = ui.visuals().text_color();
+            let mut job = egui::text::LayoutJob::default();
+            job.wrap.max_width = ui.available_width().max(1.0);
+            job.keep_trailing_whitespace = true;
+            if code.is_empty() {
+                job.append(
+                    " ",
+                    0.0,
+                    egui::TextFormat {
+                        font_id: font,
+                        color: base,
+                        ..Default::default()
+                    },
+                );
+            } else {
+                for segment in code.split_inclusive('\n') {
+                    let (line, newline) = match segment.strip_suffix('\n') {
+                        Some(line) => (line, true),
+                        None => (segment, false),
+                    };
+                    append_highlighted(&mut job, line, language, &font, palette, base);
+                    if newline {
+                        job.append(
+                            "\n",
+                            0.0,
+                            egui::TextFormat {
+                                font_id: font.clone(),
+                                color: base,
+                                ..Default::default()
+                            },
+                        );
+                    }
+                }
+            }
+            ui.add(egui::Label::new(job).wrap());
+        });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn inline(text: &str) -> egui::text::LayoutJob {
+        let mut output = None;
+        egui::__run_test_ui(|ui| {
+            let mut job = egui::text::LayoutJob::default();
+            append_inline(
+                &mut job,
+                ui,
+                text,
+                &TextStyle::Body.resolve(ui.style()),
+                ui.visuals().text_color(),
+                InlineStyle::default(),
+            );
+            output = Some(job);
+        });
+        output.expect("ui")
+    }
+
+    #[test]
+    fn parses_block_markers() {
+        assert_eq!(heading("# Plan"), Some((1, "Plan")));
+        assert_eq!(heading("### Details"), Some((3, "Details")));
+        assert_eq!(heading("#not-heading"), None);
+        assert!(is_horizontal_rule("---"));
+        assert!(is_horizontal_rule("* * *"));
+        assert!(!is_horizontal_rule("--"));
+        let (fence, language) = fence_start("```rust").expect("fence");
+        assert_eq!(fence, "```");
+        assert_eq!(language, Language::Rust);
+        assert!(is_fence_end("```", fence));
+    }
+
+    #[test]
+    fn parses_unordered_and_ordered_lists() {
+        assert!(matches!(
+            list_item("- first"),
+            Some(ListItem::Unordered {
+                depth: 0,
+                text: "first"
+            })
+        ));
+        assert!(matches!(
+            list_item("  2. second"),
+            Some(ListItem::Ordered {
+                depth: 1,
+                marker: "2.",
+                text: "second"
+            })
+        ));
+    }
+
+    #[test]
+    fn strips_inline_markers_and_styles_text() {
+        let job = inline("Use **bold** and *italic* with `code` and [link](https://example.com)");
+        assert_eq!(job.text, "Use bold and italic with code and link");
+        assert!(job.sections.iter().any(|section| section.format.italics));
+        assert!(
+            job.sections
+                .iter()
+                .any(|section| section.format.underline != egui::Stroke::NONE)
+        );
+        assert!(
+            job.sections
+                .iter()
+                .any(|section| { section.format.font_id.family == egui::FontFamily::Monospace })
+        );
+        assert!(
+            job.sections.iter().any(|section| {
+                section.format.font_id.family == crate::theme::semibold_family()
+            })
+        );
+    }
+}

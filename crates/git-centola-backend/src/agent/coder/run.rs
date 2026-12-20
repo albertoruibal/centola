@@ -324,6 +324,7 @@ pub(super) async fn run_agent_loop(
                                 .min(u128::from(u64::MAX))
                                 as u64,
                         });
+                        handle.append_finish_turn(summary.clone(), step as u32);
                         finish_summary = Some(summary);
                         messages.push(tool_message(call.id.clone(), "finished".to_owned()));
                         for remaining in &calls[index + 1..] {

@@ -67,7 +67,6 @@ pub enum AgentJobState {
         question: AgentQuestion,
     },
     Done {
-        summary: String,
         commits: Vec<String>,
     },
     Paused {
@@ -147,8 +146,6 @@ pub struct AgentJob {
     pub llm_duration_ms: u64,
     #[serde(default)]
     pub trace: Vec<crate::agent::reviewer::ReviewTraceStep>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub summary: Option<String>,
     pub diff_bytes: u64,
     pub diff_preview: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -157,7 +157,6 @@ fn sample_agent_job(
         history_count: 0,
         llm_duration_ms: 0,
         trace: Vec::new(),
-        summary: None,
         diff_bytes: 0,
         diff_preview: String::new(),
         error: None,
@@ -1919,7 +1918,6 @@ fn agent_session_list_splits_into_one_tab_per_job() {
         sample_agent_job(
             "agent-2",
             git_centola_types::AgentJobState::Done {
-                summary: "done".to_owned(),
                 commits: Vec::new(),
             },
         ),
@@ -2109,7 +2107,6 @@ fn coder_session_list_fills_the_restore_dialog() {
     let job = sample_agent_job(
         "agent-1",
         git_centola_types::AgentJobState::Done {
-            summary: "implemented".to_owned(),
             commits: Vec::new(),
         },
     );
@@ -2117,7 +2114,11 @@ fn coder_session_list_fills_the_restore_dialog() {
     let summary = git_centola_types::SessionSummary {
         id: job.id.clone(),
         kind: git_centola_types::SessionKind::Coder,
-        title: job.summary.clone().unwrap_or_else(|| job.id.clone()),
+        title: if job.title.is_empty() {
+            job.id.clone()
+        } else {
+            job.title.clone()
+        },
         state: git_centola_types::SessionState::Done,
         updated_at: 1,
         review: None,

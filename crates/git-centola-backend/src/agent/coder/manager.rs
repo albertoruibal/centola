@@ -170,7 +170,6 @@ impl AgentManager {
             history_count: 0,
             llm_duration_ms: 0,
             trace: Vec::new(),
-            summary: None,
             diff_bytes: 0,
             diff_preview: String::new(),
             error: None,
@@ -540,7 +539,6 @@ fn agent_title(config: &AgentRunConfig, job: &AgentJob) -> String {
         return title.to_owned();
     }
     task_title(&config.task)
-        .or_else(|| job.summary.clone())
         .filter(|title| !title.trim().is_empty())
         .unwrap_or_else(|| job.id.clone())
 }
