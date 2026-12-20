@@ -282,13 +282,18 @@ impl AuditorState {
             .show(ui, |ui| match self.panel {
                 AuditorPanel::Audit => {
                     let instructions_caption = ui.label("Instructions");
-                    ui.add(
-                        egui::TextEdit::multiline(&mut self.instructions)
-                            .desired_rows(4)
-                            .desired_width(f32::INFINITY)
-                            .hint_text("What should the security auditor focus on?"),
-                    )
-                    .labelled_by(instructions_caption.id);
+                    if self.job.is_some() || self.starting {
+                        ui.add(egui::Label::new(&self.instructions).wrap())
+                            .labelled_by(instructions_caption.id);
+                    } else {
+                        ui.add(
+                            egui::TextEdit::multiline(&mut self.instructions)
+                                .desired_rows(4)
+                                .desired_width(f32::INFINITY)
+                                .hint_text("What should the security auditor focus on?"),
+                        )
+                        .labelled_by(instructions_caption.id);
+                    }
                     ui.add_space(4.0);
                     let can_start = !self.has_running_auditor() && !self.starting;
                     ui.horizontal(|ui| {
