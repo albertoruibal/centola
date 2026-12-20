@@ -18,9 +18,7 @@ use crate::agent::engine::run::{
 use crate::agent::reviewer::comments::comment_from_tool;
 use crate::agent::sandbox::Sandbox;
 use crate::agent::sessions::{now_ms, read};
-use crate::agent::tools::{
-    ChatMessage, MAX_TOKEN_DRIFT, estimate_tokens, message_tokens, messages_tokens,
-};
+use crate::agent::tools::{ChatMessage, MAX_TOKEN_DRIFT, estimate_tokens, messages_tokens};
 use crate::agent::workspace::AgentWorkspace;
 use crate::config::StoredProvider;
 use crate::engine::loop_utils::messages_from_prompt;

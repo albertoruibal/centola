@@ -14,10 +14,11 @@ use crate::LockExt;
 use crate::agent::engine::run::{
     BatchCheckpoint as EngineCheckpoint, RunHandle, lean_prompt_steps,
 };
+use crate::agent::plugins::FunctionPlugins;
 use crate::agent::sandbox::Sandbox;
 #[cfg(test)]
 use crate::agent::sessions::write;
-use crate::agent::tools::ChatMessage;
+use crate::agent::tools::{ChatMessage, MAX_TOKEN_DRIFT};
 use crate::agent::workspace::{AgentWorkspace, WorkspaceKind};
 use crate::config::StoredProvider;
 use crate::error::BackendError;
@@ -25,8 +26,30 @@ use crate::error::BackendError;
 use crate::agent::engine::budget::prompt_budget;
 
 const AUDIT_BATCH_FILES: usize = 24;
-const AUDIT_BATCH_TOKENS: usize = 48_000;
 const MAX_FINDINGS_PER_BATCH: usize = 40;
+
+fn default_budget() -> usize {
+    4096
+}
+
+fn default_drift() -> f64 {
+    1.0
+}
+
+/// Message budget for a fresh audit based on the active model's context.
+pub(super) fn configured_budget(provider: &StoredProvider, plugins: &FunctionPlugins) -> usize {
+    prompt_budget(
+        provider.context_window as usize,
+        provider,
+        tools::tools_tokens().saturating_add(plugins.tools_tokens()),
+    )
+}
+
+pub(super) fn effective_budget(session: &StoredAuditSession) -> usize {
+    ((session.budget as f64) / session.token_drift.max(1.0))
+        .floor()
+        .max(1024.0) as usize
+}
 
 pub type AuditCheckpoint = EngineCheckpoint;
 
@@ -45,6 +68,10 @@ pub struct StoredAuditSession {
     pub provider_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    #[serde(default = "default_budget")]
+    pub budget: usize,
+    #[serde(default = "default_drift")]
+    pub token_drift: f64,
     #[serde(default)]
     pub batches: Vec<Vec<String>>,
     #[serde(default)]
@@ -89,6 +116,11 @@ crate::agent::engine::run::impl_run_session!(
         review: None,
         coder: None,
         auditor: Some(lean_job(&session.job)),
+    },
+    fn record_token_drift(&mut self, drift: f64) {
+        if drift.is_finite() && drift > self.token_drift {
+            self.token_drift = drift.min(MAX_TOKEN_DRIFT);
+        }
     }
 );
 

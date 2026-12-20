@@ -326,4 +326,26 @@ mod tests {
         assert_eq!(messages_tokens(&messages), before);
         assert!(!messages[2].content.contains("condensed"));
     }
+
+    #[test]
+    fn compaction_preserves_the_cacheable_prefix_and_recent_tail() {
+        let system = message("system", "rules");
+        let user = message("user", "task");
+        let mut messages = vec![system.clone(), user.clone()];
+        for index in 0..12 {
+            messages.push(message("tool", &format!("{index}-{}", "x".repeat(1000))));
+        }
+        let recent_tail: Vec<ChatMessage> = messages[messages.len() - 8..].to_vec();
+        let before = messages_tokens(&messages);
+        compact_messages(&mut messages, 4000);
+        assert!(messages_tokens(&messages) < before);
+        assert_eq!(messages[0], system);
+        assert_eq!(messages[1], user);
+        assert!(
+            messages[2]
+                .content
+                .contains("(earlier observation, condensed)")
+        );
+        assert_eq!(&messages[messages.len() - 8..], recent_tail.as_slice());
+    }
 }

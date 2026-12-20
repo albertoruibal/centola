@@ -1,6 +1,7 @@
 use super::*;
 use crate::LockExt;
 
+use crate::agent::engine::budget::BATCH_BUDGET_FRACTION;
 use crate::agent::engine::registry;
 use crate::agent::engine::sandbox::start_run_sandbox;
 use crate::agent::plugins::FunctionPlugins;
@@ -72,7 +73,16 @@ impl AuditManager {
             WorkspaceKind::Auditor,
         )
         .await?;
-        let batches = build_batches(&worktree, target.changes.as_ref(), cancel).await?;
+        let budget = configured_budget(provider, &plugins);
+        let batch_budget = ((budget as f64) * BATCH_BUDGET_FRACTION).floor() as usize;
+        let batches = build_batches(
+            &worktree,
+            target.changes.as_ref(),
+            cancel,
+            batch_budget,
+            rule.batch_by_file,
+        )
+        .await?;
         let session = StoredAuditSession {
             id: id.clone(),
             repo_path,
@@ -84,6 +94,8 @@ impl AuditManager {
             rule,
             provider_id: (!provider.id.is_empty()).then(|| provider.id.clone()),
             model: (!provider.model.trim().is_empty()).then(|| provider.model.clone()),
+            budget,
+            token_drift: 1.0,
             batches,
             batch_index: 0,
             checkpoint: None,
@@ -283,10 +295,12 @@ impl AuditManager {
     }
 }
 
-async fn build_batches(
+pub(super) async fn build_batches(
     worktree: &AgentWorkspace,
     changes: Option<&ReviewChanges>,
     cancel: &CancellationToken,
+    budget_tokens: usize,
+    batch_by_file: bool,
 ) -> Result<Vec<Vec<String>>, BackendError> {
     let mut files: Vec<(String, usize)> = Vec::new();
     if let Some(changes) = changes {
@@ -319,12 +333,16 @@ async fn build_batches(
     if files.is_empty() {
         return Ok(vec![Vec::new()]);
     }
+    if !batch_by_file {
+        return Ok(vec![files.into_iter().map(|(path, _)| path).collect()]);
+    }
+    let budget_tokens = budget_tokens.max(1);
     let mut batches = Vec::new();
     let mut current = Vec::new();
     let mut tokens = 0usize;
     for (path, cost) in files {
         if !current.is_empty()
-            && (current.len() >= AUDIT_BATCH_FILES || tokens + cost > AUDIT_BATCH_TOKENS)
+            && (current.len() >= AUDIT_BATCH_FILES || tokens + cost > budget_tokens)
         {
             batches.push(std::mem::take(&mut current));
             tokens = 0;

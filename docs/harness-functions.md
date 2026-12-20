@@ -64,8 +64,9 @@ semantics:
 All paths are worktree-relative and validated against traversal and symlink
 escapes (`agent/harness/paths.rs`). Tool output is clamped head-and-tail to the
 model's per-model result budget, which is unlimited by default; an unlimited
-model instead caps each result at a quarter of its context window, with a
-1024-character floor and a 32 KB ceiling (`engine/budget.rs::tool_result_chars_for`).
+model instead caps each result at a quarter of its context window (assumed
+8192 tokens when the provider leaves it unset), with a 1024-character floor and
+a 32 KB ceiling (`engine/budget.rs::tool_result_chars_for`).
 `read_file` paginates by line so truncation always gives the model the next
 `startLine` instead of dropping the middle of a file.
 
@@ -233,7 +234,10 @@ CVE databases require an explicit network-enabled run or a custom image.
 
 The model inspects files with the shared worktree tools and calls
 `report_finding` (severity, category/CWE, file/line, evidence, impact,
-remediation, confidence) and `finish_batch`. Findings are validated against the
-frozen worktree, deduplicated by fingerprint, redacted for credential-shaped
-values, persisted with the session, and exported as JSON, Markdown, or SARIF.
-The Auditor never writes, commits, merges, or posts to a forge.
+remediation, confidence) and `finish_batch`. Files are batched to the model's
+context budget (or kept in one batch when `batch_by_file` is off), and the
+auditor's prompt diffs are fitted to the remaining window. Findings are
+validated against the frozen worktree, deduplicated by fingerprint, redacted for
+credential-shaped values, persisted with the session, and exported as JSON,
+Markdown, or SARIF. The Auditor never writes, commits, merges, or posts to a
+forge.

@@ -1,8 +1,11 @@
 use super::*;
-use crate::agent::engine::budget::{MAX_CONTEXT_RETRIES, MAX_STREAM_RETRIES};
+use crate::agent::engine::budget::{
+    MAX_CONTEXT_RETRIES, MAX_STREAM_RETRIES, adjust_budget_for_overflow,
+};
 use crate::agent::engine::completion::{complete_once, wait_transient_retry};
 use crate::agent::engine::run::prompt_step;
 use crate::agent::plugins::FunctionPlugins;
+use crate::agent::tools::messages_tokens;
 
 pub(super) fn job_repo(config: &AgentRunConfig) -> PathBuf {
     config.repo.clone()
@@ -152,7 +155,9 @@ pub(super) async fn run_agent_loop(
     let mut typo_reads = 0usize;
     let mut nudges = 0u32;
     let mut last_round_limit_nudge = false;
-    let mut context_budget_scale = 1.0f64;
+    let mut context_budget =
+        prompt_budget(provider.context_window as usize, provider, tools.tokens());
+    let mut token_drift = 1.0f64;
     let mut overflow_retries = 0usize;
     let cancel = handle.cancel_token();
 
@@ -208,9 +213,7 @@ pub(super) async fn run_agent_loop(
         }
 
         step += 1;
-        let budget = ((prompt_budget(provider.context_window as usize, provider, tools.tokens())
-            as f64)
-            * context_budget_scale)
+        let budget = ((context_budget as f64) / token_drift.max(1.0))
             .floor()
             .max(1024.0) as usize;
         if !prune_messages(&mut messages, budget) {
@@ -250,11 +253,26 @@ pub(super) async fn run_agent_loop(
                     return stopped_state(handle, workspace, &config.base_ref).await;
                 }
                 Err(error) if error.context_overflow().is_some() => {
+                    let details = *error
+                        .context_overflow()
+                        .expect("context overflow details are present");
                     if overflow_retries >= MAX_CONTEXT_RETRIES {
                         return failed_state(handle, &chat_error(error).to_string());
                     }
+                    let estimate = messages_tokens(&messages);
+                    let (budget, drift) = adjust_budget_for_overflow(
+                        context_budget,
+                        token_drift,
+                        provider,
+                        details,
+                        estimate,
+                        overflow_retries,
+                        tools.tokens(),
+                        0.7,
+                    );
+                    context_budget = budget;
+                    token_drift = drift;
                     overflow_retries += 1;
-                    context_budget_scale *= 0.7;
                     step = step.saturating_sub(1);
                     continue 'run;
                 }
@@ -598,12 +616,8 @@ pub(super) async fn run_agent_loop(
                                         .await;
                                     }
                                     ParkOutcome::Cancelled => {
-                                        return stopped_state(
-                                            handle,
-                                            workspace,
-                                            &config.base_ref,
-                                        )
-                                        .await;
+                                        return stopped_state(handle, workspace, &config.base_ref)
+                                            .await;
                                     }
                                 }
                             }

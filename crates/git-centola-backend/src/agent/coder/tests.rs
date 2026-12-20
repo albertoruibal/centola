@@ -76,6 +76,34 @@ async fn scripted_server(responses: Vec<Value>) -> String {
     format!("http://{address}")
 }
 
+async fn status_server(responses: Vec<(u16, Value)>) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let address = listener.local_addr().expect("addr");
+    tokio::spawn(async move {
+        let mut index = 0usize;
+        loop {
+            let Ok((mut socket, _)) = listener.accept().await else {
+                break;
+            };
+            let mut buffer = vec![0u8; 2 * 1024 * 1024];
+            let _ = socket.read(&mut buffer).await;
+            let (status, body) = responses
+                .get(index)
+                .cloned()
+                .unwrap_or_else(|| (200, finish_response("done")));
+            index += 1;
+            let reason = if status == 200 { "OK" } else { "Bad Request" };
+            let body = body.to_string();
+            let response = format!(
+                "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = socket.write_all(response.as_bytes()).await;
+        }
+    });
+    format!("http://{address}")
+}
+
 async fn git(repo: &std::path::Path, args: &[&str]) {
     let cancel = CancellationToken::new();
     let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
@@ -1408,4 +1436,98 @@ async fn live_agent_smoke() {
         String::from_utf8_lossy(&ps.stdout)
     );
     workspace.discard().await.expect("discard");
+}
+
+#[tokio::test]
+async fn retries_after_context_overflow_with_the_reported_context() {
+    let repo = tempfile::tempdir().expect("repo");
+    git(repo.path(), &["init", "-q"]).await;
+    git(repo.path(), &["config", "user.email", "test@example.com"]).await;
+    git(repo.path(), &["config", "user.name", "Test"]).await;
+    fs::write(repo.path().join("tracked.txt"), "tracked\n").expect("fixture");
+    git(repo.path(), &["add", "-A"]).await;
+    git(repo.path(), &["commit", "-qm", "init"]).await;
+    let parent = tempfile::tempdir().expect("parent");
+    let workspace = AgentWorkspace::provision(repo.path(), "HEAD", "job", Some(parent.path()))
+        .await
+        .expect("workspace");
+    let overflow = json!({
+        "error": {
+            "code": 400,
+            "message": "request (9000 tokens) exceeds the available context size (8192 tokens), try increasing it",
+            "type": "exceed_context_size_error",
+            "n_prompt_tokens": 9000,
+            "n_ctx": 8192
+        }
+    });
+    let base_url = status_server(vec![(400, overflow), (200, finish_response("done"))]).await;
+    let provider = StoredProvider {
+        base_url,
+        model: "test".to_owned(),
+        context_window: 8192,
+        max_tokens: 512,
+        tool_result_chars: 4096,
+        ..StoredProvider::default()
+    };
+    let config = AgentRunConfig {
+        job_id: "job".to_owned(),
+        repo: repo.path().to_path_buf(),
+        base_ref: workspace.base_ref.clone(),
+        mode: AgentTaskMode::Build,
+        task: "finish".to_owned(),
+        worktree_root: Some(parent.path().to_path_buf()),
+        dockerfile: String::new(),
+        network_allowed: false,
+        use_docker: false,
+        runtime: SandboxRuntime::Docker,
+        exec_timeout_ms: 5_000,
+        tool_result_chars: 4096,
+        test_command: None,
+        question_timeout_ms: 0,
+        provider_id: None,
+        model: None,
+        limits: AgentLimits::default(),
+    };
+    let sessions = tempfile::tempdir().expect("sessions");
+    let job = AgentJob {
+        id: config.job_id.clone(),
+        title: String::new(),
+        mode: AgentTaskMode::Build,
+        state: AgentJobState::Running,
+        todos: Vec::new(),
+        commits: Vec::new(),
+        resumable: false,
+        prompt_count: 0,
+        history_count: 0,
+        llm_duration_ms: 0,
+        trace: Vec::new(),
+        diff_bytes: 0,
+        diff_preview: String::new(),
+        error: None,
+    };
+    let handle = Arc::new(AgentHandle::new(
+        job,
+        config.clone(),
+        workspace.clone(),
+        sessions.path().to_path_buf(),
+    ));
+    let state = run_agent_job(AgentDeps {
+        config,
+        provider,
+        api_key: String::new(),
+        workspace,
+        sandbox: None,
+        checkpoint: None,
+        handle: handle.clone(),
+        plugins: FunctionPlugins::default(),
+    })
+    .await;
+    assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
+    assert!(
+        handle
+            .status()
+            .trace
+            .iter()
+            .any(|step| step.tool == "finish")
+    );
 }

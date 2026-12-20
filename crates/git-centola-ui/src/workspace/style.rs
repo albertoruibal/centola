@@ -130,9 +130,9 @@ fn build_dock_style(ui: &eframe::egui::Ui, spec: DockStyleSpec) -> egui_dock::St
     style.tab_bar.hline_color = Color32::TRANSPARENT;
     style.tab_bar.show_scroll_bar_on_overflow = false;
 
-    let (active_bg, active_text) = tab_colors(&palette, spec.inactive_bg, true, false);
-    let (inactive_bg, inactive_text) = tab_colors(&palette, spec.inactive_bg, false, false);
-    let (hovered_bg, hovered_text) = tab_colors(&palette, spec.inactive_bg, false, true);
+    let (active_bg, active_text) = tab_colors(palette, spec.inactive_bg, true, false);
+    let (inactive_bg, inactive_text) = tab_colors(palette, spec.inactive_bg, false, false);
+    let (hovered_bg, hovered_text) = tab_colors(palette, spec.inactive_bg, false, true);
     let active = egui_dock::TabInteractionStyle {
         outline_color: Color32::TRANSPARENT,
         corner_radius: CornerRadius::same(TAB_CORNER_RADIUS),

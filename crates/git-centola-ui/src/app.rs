@@ -183,7 +183,7 @@ impl eframe::App for CentolaApp {
 
         if self.page == AppPage::History {
             egui::Panel::bottom("status-bar")
-                .frame(controls::status_bar_frame(&palette))
+                .frame(controls::status_bar_frame(palette))
                 .show(ui, |ui| self.status_bar(ui));
         }
 

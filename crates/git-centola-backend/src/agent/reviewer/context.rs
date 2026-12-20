@@ -49,43 +49,23 @@ pub(super) fn adapt_context_budget(
     attempt: usize,
     plugins: &FunctionPlugins,
 ) {
-    let estimate = messages_tokens(messages).max(1) as f64;
+    let estimate = messages_tokens(messages).max(1);
     let mut record = handle.record.lock_or_recover();
-    if let Some(prompt_tokens) = details.prompt_tokens
-        && prompt_tokens > 0
-    {
-        let drift = f64::from(prompt_tokens) / estimate;
-        if drift.is_finite() && drift > record.token_drift {
-            record.token_drift = drift.clamp(1.0, MAX_TOKEN_DRIFT);
-        }
-    }
-    if let Some(context_size) = details.context_size
-        && context_size > 0
-    {
-        let context_size = context_size as usize;
-        let output_reserve = output_reserve_for(context_size, provider);
-        let next = prompt_budget(
-            context_size,
-            provider,
-            tools_tokens(record.rule.suggest_changes, plugins),
-        );
-        record.budget = record.budget.min(next);
-        if let Some(prompt_tokens) = details.prompt_tokens
-            && prompt_tokens > 0
-        {
-            let target = context_size
-                .saturating_sub(output_reserve)
-                .saturating_sub(SAFETY_MARGIN_TOKENS)
-                .max(1024);
-            let scale = (target as f64 / f64::from(prompt_tokens)).clamp(0.05, 0.95);
-            record.budget = ((record.budget as f64) * scale).floor().max(1024.0) as usize;
-        }
-    } else {
-        record.budget = (record.budget / 2).max(1024);
-    }
-    if attempt > 0 {
-        record.budget = ((record.budget as f64) * 0.85).floor() as usize;
-        record.budget = record.budget.max(1024);
+    let suggest_changes = record.rule.suggest_changes;
+    let tools = tools_tokens(suggest_changes, plugins);
+    let (budget, drift) = adjust_budget_for_overflow(
+        record.budget,
+        record.token_drift,
+        provider,
+        details,
+        estimate,
+        attempt,
+        tools,
+        0.5,
+    );
+    record.budget = budget;
+    if drift.is_finite() && drift > record.token_drift {
+        record.token_drift = drift.min(MAX_TOKEN_DRIFT);
     }
 }
 
@@ -142,15 +122,6 @@ pub(super) fn request_tokens(
     messages_tokens(messages)
         .saturating_add(tools_tokens(suggest_changes, plugins))
         .saturating_add(REQUEST_OVERHEAD_TOKENS)
-}
-
-pub(super) fn system_prompt_budget(messages: &[ChatMessage], budget: usize) -> usize {
-    let non_system = messages
-        .iter()
-        .filter(|message| message.role != "system")
-        .map(message_tokens)
-        .sum::<usize>();
-    budget.saturating_sub(non_system).max(512)
 }
 
 pub(super) const DIFF_TRUNCATED_SUFFIX: &str = "\n… [diff truncated to fit the model context; use read_file or search_code to inspect the rest]";
