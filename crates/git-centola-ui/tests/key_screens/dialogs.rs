@@ -310,3 +310,42 @@ fn commit_message_dialog_focuses_its_message() {
 
     assert_role_focused(&harness, egui::accesskit::Role::MultilineTextInput);
 }
+
+#[test]
+fn dialog_header_close_button_is_inside_the_dialog_and_clickable() {
+    let mut dialog = ConfirmDialog::default();
+    dialog.ask(
+        "Delete branch?",
+        "The branch will be removed.",
+        "Delete",
+        true,
+        None,
+        ConfirmIntent::Generic,
+    );
+    let mut harness = Harness::builder()
+        .with_size([900.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, dialog: &mut ConfirmDialog| {
+                dialog.show(ui.ctx());
+            },
+            dialog,
+        );
+    harness.run();
+
+    let content = harness.ctx.content_rect();
+    let title = harness.get_by_label("Delete branch?").rect();
+    let close = harness.get_by_label("Close dialog").rect();
+    assert!(
+        content.contains(close.center()),
+        "close button is outside the window: content={content:?} close={close:?}"
+    );
+    assert!(
+        close.left() > title.right() && (close.center().y - title.center().y).abs() <= 12.0,
+        "close button is not on the header row: title={title:?} close={close:?}"
+    );
+    harness.get_by_label("Close dialog").click();
+    harness.run();
+    assert!(!harness.state().open);
+}

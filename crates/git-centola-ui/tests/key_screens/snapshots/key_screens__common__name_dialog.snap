@@ -56,13 +56,8 @@ expression: tree
                     {
                       "children": [
                         {
-                          "children": [
-                            {
-                              "label": "Close dialog",
-                              "role": "Button"
-                            }
-                          ],
-                          "role": "GenericContainer"
+                          "label": "Close dialog",
+                          "role": "Button"
                         }
                       ],
                       "role": "GenericContainer"

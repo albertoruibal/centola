@@ -66,6 +66,7 @@ fn app_with_workspace(workspace: Workspace) -> (CentolaApp, mpsc::Receiver<Comma
         diff_viewer: DiffViewer::default(),
         diff_view: DiffView::default(),
         dialogs: Dialogs::default(),
+        page: AppPage::History,
         coder: AgentWindowState::coder(),
         reviewer: AgentWindowState::reviewer(),
         auditor: AgentWindowState::auditor(),
@@ -718,34 +719,25 @@ fn failed_review_start_keeps_the_conversation_draft_editable() {
 }
 
 #[test]
-fn session_toggles_open_and_close_each_window_independently() {
+fn session_toggles_navigate_between_agent_pages() {
     let (mut app, _commands) = app_with_workspace(Workspace::default());
 
-    assert!(!app.coder.open);
-    assert!(!app.reviewer.open);
-    assert!(!app.auditor.open);
+    assert_eq!(app.page, AppPage::History);
     app.toggle_coder();
+    assert_eq!(app.page, AppPage::Coder);
     assert!(app.coder.open);
-    assert!(!app.reviewer.open);
     app.toggle_reviewer();
-    assert!(app.coder.open);
+    assert_eq!(app.page, AppPage::Reviewer);
     assert!(app.reviewer.open);
     app.toggle_auditor();
-    assert!(app.coder.open);
-    assert!(app.reviewer.open);
+    assert_eq!(app.page, AppPage::Auditor);
     assert!(app.auditor.open);
-    app.toggle_coder();
-    assert!(!app.coder.open);
-    assert!(app.reviewer.open);
-    assert!(app.auditor.open);
-    app.toggle_reviewer();
-    assert!(!app.reviewer.open);
     app.toggle_auditor();
-    assert!(!app.auditor.open);
+    assert_eq!(app.page, AppPage::History);
 }
 
 #[test]
-fn toolbar_shows_independent_coder_and_reviewer_buttons() {
+fn toolbar_shows_logo_and_repo_controls_on_history() {
     use egui_kittest::{Harness, kittest::Queryable};
 
     let mut workspace = Workspace::default();
@@ -761,77 +753,80 @@ fn toolbar_shows_independent_coder_and_reviewer_buttons() {
     harness.run();
 
     assert!(harness.query_by_label("Centola").is_some());
-    assert!(harness.query_by_label("Coder").is_some());
-    assert!(harness.query_by_label("Reviewer").is_some());
-    assert!(harness.query_by_label("Auditor").is_some());
+    assert!(harness.query_by_label("Commit").is_some());
+    assert!(harness.query_by_label("Terminal").is_some());
+    assert!(harness.query_by_label("Coder").is_none());
+    assert!(harness.query_by_label("Reviewer").is_none());
+    assert!(harness.query_by_label("Auditor").is_none());
+    assert!(harness.query_by_label("Settings").is_none());
 }
 
 #[test]
-fn toolbar_compacts_agent_labels_when_space_is_tight() {
+fn centola_logo_returns_to_git_history() {
     use egui_kittest::{Harness, kittest::Queryable};
 
-    let labeled_agent_min = 36.0 + 1.0;
-    let mut saw_labeled_agents = false;
-    for width in [1600.0_f32, 1280.0, 1100.0, 960.0] {
-        let mut workspace = Workspace::default();
-        workspace.open_path(PathBuf::from("/tmp/repo"));
-        workspace.set_active(0);
-        let (mut app, _commands) = app_with_workspace(workspace);
-        app.state.repo = Some(repo("/tmp/repo", 7));
-        let mut harness = Harness::builder()
-            .with_size([width, 120.0])
-            .allow_missing_glyphs()
-            .with_accessibility_check(false)
-            .build_ui_state(|ui, app: &mut CentolaApp| app.toolbar(ui), app);
-        harness.run();
+    let (mut app, _commands) = app_with_workspace(Workspace::default());
+    app.page = AppPage::About;
+    let mut harness = Harness::builder()
+        .with_size([900.0, 120.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.toolbar(ui), app);
+    harness.run();
 
-        let logo = harness.get_by_label("Centola").rect();
-        let coder = harness.get_by_label("Coder").rect();
-        let reviewer = harness.get_by_label("Reviewer").rect();
-        let auditor = harness.get_by_label("Auditor").rect();
-        let search = harness.get_by_role(egui::accesskit::Role::TextInput).rect();
-        let settings = harness.get_by_label("Settings").rect();
-        let close = harness.get_by_label("Close").rect();
+    assert!(harness.query_by_label("Commit").is_none());
+    harness.get_by_label("Centola").click();
+    harness.run();
+    assert_eq!(harness.state().page, AppPage::History);
+}
 
-        for (name, rect) in [
-            ("Centola", logo),
-            ("Coder", coder),
-            ("Reviewer", reviewer),
-            ("Auditor", auditor),
-            ("Settings", settings),
-            ("Close", close),
-        ] {
-            assert!(rect.left() >= 0.0, "{name} at {rect:?} for width {width}");
-            assert!(
-                rect.right() <= width,
-                "{name} at {rect:?} for width {width}"
-            );
-        }
-        assert!(logo.right() <= coder.left(), "width {width}");
-        assert!(coder.right() <= reviewer.left(), "width {width}");
-        assert!(reviewer.right() <= auditor.left(), "width {width}");
-        assert!(
-            auditor.right() <= search.left(),
-            "agent buttons overlap the toolbar search at width {width}: {auditor:?} vs {search:?}"
+#[test]
+fn sidebar_switches_pages_and_has_about_and_settings() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let (app, _commands) = app_with_workspace(Workspace::default());
+    let mut harness = Harness::builder()
+        .with_size([240.0, 640.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, app: &mut CentolaApp| {
+                egui::Frame::new()
+                    .inner_margin(egui::Margin::same(8))
+                    .show(ui, |ui| app.sidebar(ui));
+            },
+            app,
         );
+    harness.run();
 
-        if width == 1280.0 {
-            assert!(logo.width() > labeled_agent_min);
-            assert!(coder.width() < labeled_agent_min);
-            assert!(reviewer.width() < labeled_agent_min);
-            assert!(auditor.width() < labeled_agent_min);
-        }
-        if coder.width() > labeled_agent_min {
-            saw_labeled_agents = true;
-            assert!(logo.width() > labeled_agent_min);
-            assert!(reviewer.width() > labeled_agent_min);
-            assert!(auditor.width() > labeled_agent_min);
-        }
-        if width == 960.0 {
-            assert!(settings.width() <= 40.5);
-        }
+    for label in [
+        "Git history",
+        "Coder",
+        "Reviewer",
+        "Auditor",
+        "Settings",
+        "About",
+    ] {
+        assert!(harness.query_by_label(label).is_some(), "missing {label}");
     }
-    assert!(saw_labeled_agents);
+
+    harness.get_by_label("Coder").click();
+    harness.run();
+    assert_eq!(harness.state().page, AppPage::Coder);
+
+    harness.get_by_label("About").click();
+    harness.run();
+    assert_eq!(harness.state().page, AppPage::About);
+
+    harness.get_by_label("Settings").click();
+    harness.run();
+    assert_eq!(harness.state().page, AppPage::Settings);
+    assert!(harness.state().dialogs.settings.open);
+
+    harness.get_by_label("Git history").click();
+    harness.run();
+    assert_eq!(harness.state().page, AppPage::History);
+    assert!(!harness.state().dialogs.settings.open);
 }
 
 #[test]

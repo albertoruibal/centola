@@ -213,3 +213,32 @@ fn settings_fields_stay_clear_of_the_scrollbar() {
         );
     }
 }
+
+#[test]
+fn settings_page_renders_inline_and_close_leaves_the_page() {
+    let mut dialog = SettingsDialog::default();
+    dialog.start(Theme::Dark);
+    dialog.loaded = true;
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, dialog: &mut SettingsDialog| {
+                dialog.show_page(ui);
+            },
+            dialog,
+        );
+    harness.run();
+
+    assert!(
+        harness
+            .query_by_role(egui::accesskit::Role::Window)
+            .is_none()
+    );
+    assert!(harness.query_by_label("Settings").is_some());
+    assert!(harness.query_by_label("Save").is_some());
+    harness.get_by_label("Close").click();
+    harness.run();
+    assert!(!harness.state().open);
+}

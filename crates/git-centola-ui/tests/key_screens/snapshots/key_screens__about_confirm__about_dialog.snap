@@ -1090,15 +1090,15 @@ expression: tree
                       ],
                       "role": "Label",
                       "value": "(SIL OFL)"
-                    },
+                    }
+                  ],
+                  "role": "GenericContainer"
+                },
+                {
+                  "children": [
                     {
-                      "children": [
-                        {
-                          "label": "Close",
-                          "role": "Button"
-                        }
-                      ],
-                      "role": "GenericContainer"
+                      "label": "Close",
+                      "role": "Button"
                     }
                   ],
                   "role": "GenericContainer"

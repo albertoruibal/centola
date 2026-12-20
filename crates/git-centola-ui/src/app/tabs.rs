@@ -121,21 +121,36 @@ impl CentolaApp {
         self.persist_workspace();
     }
 
+    #[cfg(test)]
     pub(in crate::app) fn toggle_coder(&mut self) {
         if self.ai_available {
-            self.coder.open = !self.coder.open;
+            if self.page == AppPage::Coder {
+                self.navigate_to(AppPage::History);
+            } else {
+                self.show_agent_page(AppPage::Coder);
+            }
         }
     }
 
+    #[cfg(test)]
     pub(in crate::app) fn toggle_reviewer(&mut self) {
         if self.ai_available {
-            self.reviewer.open = !self.reviewer.open;
+            if self.page == AppPage::Reviewer {
+                self.navigate_to(AppPage::History);
+            } else {
+                self.show_agent_page(AppPage::Reviewer);
+            }
         }
     }
 
+    #[cfg(test)]
     pub(in crate::app) fn toggle_auditor(&mut self) {
         if self.ai_available {
-            self.auditor.open = !self.auditor.open;
+            if self.page == AppPage::Auditor {
+                self.navigate_to(AppPage::History);
+            } else {
+                self.show_agent_page(AppPage::Auditor);
+            }
         }
     }
 
@@ -146,6 +161,12 @@ impl CentolaApp {
             self.reviewer.open = false;
             self.auditor.open = false;
             self.dialogs.ai_conflict.open = false;
+            if matches!(
+                self.page,
+                AppPage::Coder | AppPage::Reviewer | AppPage::Auditor
+            ) {
+                self.navigate_to(AppPage::History);
+            }
         }
     }
 }

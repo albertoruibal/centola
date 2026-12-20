@@ -90,3 +90,24 @@ fn snapshots_the_confirmation_screen_and_emits_the_action() {
             if name == "feature" && *force
     ));
 }
+
+#[test]
+fn about_page_renders_inline_without_a_close_dialog_button() {
+    let dialog = AboutDialog::default();
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 800.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, dialog: &mut AboutDialog| {
+                dialog.show_page(ui);
+            },
+            dialog,
+        );
+    harness.run();
+
+    assert!(harness.query_by_label("Features").is_some());
+    assert!(harness.query_by_label("Agents").is_some());
+    assert!(harness.query_by_label("Keyboard shortcuts").is_some());
+    assert!(harness.query_by_label("Close").is_none());
+}

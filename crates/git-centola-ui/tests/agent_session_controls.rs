@@ -887,14 +887,11 @@ fn pending_review_prompt_lives_in_the_conversation_tab() {
     assert!(harness.query_by_label("Diff").is_some());
     assert!(harness.query_by_label("Comments").is_some());
 
-    let window = harness
-        .ctx
-        .memory(|memory| memory.area_rect(egui::Id::unique(("centola-session-window", "reviewer"))))
-        .expect("reviewer window");
+    let content = harness.ctx.content_rect();
     let start = harness.get_by_label("Start review").rect();
     assert!(
-        start.center().y > window.center().y && start.right() > window.center().x,
-        "Start review should sit in the bottom-right footer: window={window:?} start={start:?}"
+        start.center().y > content.center().y && start.right() > content.center().x,
+        "Start review should sit in the bottom-right footer: content={content:?} start={start:?}"
     );
 
     harness.get_by_label("Start review").click();
@@ -1279,8 +1276,8 @@ fn review_comments_offer_fix_with_ai() {
 fn agent_window_rect(harness: &Harness<'_, (AgentWindowState, DiffViewer)>) -> egui::Rect {
     harness
         .ctx
-        .memory(|memory| memory.area_rect(egui::Id::unique(("centola-session-window", "reviewer"))))
-        .expect("agent window")
+        .memory(|memory| memory.area_rect(egui::Id::unique(("centola-agent-page", "reviewer"))))
+        .expect("agent page")
 }
 
 fn agent_window_harness() -> Harness<'static, (AgentWindowState, DiffViewer)> {
@@ -1310,7 +1307,7 @@ fn agent_window_harness() -> Harness<'static, (AgentWindowState, DiffViewer)> {
 }
 
 #[test]
-fn dragging_a_file_name_does_not_move_the_agent_window() {
+fn dragging_a_file_name_does_not_move_the_agent_page() {
     let mut harness = agent_window_harness();
     let before = agent_window_rect(&harness);
     let start = harness
@@ -1334,7 +1331,7 @@ fn dragging_a_file_name_does_not_move_the_agent_window() {
 }
 
 #[test]
-fn dragging_the_agent_header_moves_the_window() {
+fn dragging_the_agent_header_does_not_move_the_agent_page() {
     let mut harness = agent_window_harness();
     let before = agent_window_rect(&harness);
     let start = harness.get_by_label("Reviewer").rect().center();
@@ -1349,11 +1346,7 @@ fn dragging_the_agent_header_moves_the_window() {
     harness.step();
     harness.drop_at(end);
     harness.run();
-    let after = agent_window_rect(&harness);
-    assert!(
-        after.min.x > before.min.x && after.min.y > before.min.y,
-        "window did not move: {before:?} -> {after:?}"
-    );
+    assert_eq!(agent_window_rect(&harness), before);
 }
 
 fn regression_double_click_at<State>(harness: &mut Harness<'_, State>, pos: egui::Pos2) {
@@ -1376,35 +1369,24 @@ fn regression_double_click_at<State>(harness: &mut Harness<'_, State>, pos: egui
 }
 
 #[test]
-fn agent_window_maximizes_and_restores_on_title_bar_double_click() {
+fn agent_page_fills_the_content_area_and_ignores_title_double_click() {
     let mut harness = agent_window_harness();
-    let before = agent_window_rect(&harness);
-    let title = harness.get_by_label("Reviewer").rect().center();
-    regression_double_click_at(&mut harness, title);
-
     let content = harness.ctx.content_rect();
-    let maximized = agent_window_rect(&harness);
+    let before = agent_window_rect(&harness);
     assert!(
-        maximized.width() > before.width() && maximized.height() > before.height(),
-        "agent window did not maximize: {before:?} -> {maximized:?}"
+        (before.left() - content.left()).abs() < 1.0
+            && (before.top() - content.top()).abs() < 1.0
+            && (before.right() - content.right()).abs() < 1.0
+            && (before.bottom() - content.bottom()).abs() < 1.0,
+        "agent page should fill the content area: content={content:?} page={before:?}"
     );
-    assert!(
-        (maximized.left() - content.left()).abs() < 1.0
-            && (maximized.top() - content.top()).abs() < 1.0
-            && (maximized.right() - content.right()).abs() < 1.0
-            && (maximized.bottom() - content.bottom()).abs() < 1.0,
-        "agent window did not fill the content area: content={content:?} maximized={maximized:?}"
-    );
-
     let title = harness.get_by_label("Reviewer").rect().center();
     regression_double_click_at(&mut harness, title);
-    let restored = agent_window_rect(&harness);
+    assert_eq!(agent_window_rect(&harness), before);
     assert!(
-        (restored.left() - before.left()).abs() < 1.0
-            && (restored.top() - before.top()).abs() < 1.0
-            && (restored.right() - before.right()).abs() < 1.0
-            && (restored.bottom() - before.bottom()).abs() < 1.0,
-        "agent window did not restore: before={before:?} restored={restored:?}"
+        harness
+            .query_by_role(egui::accesskit::Role::Window)
+            .is_none()
     );
 }
 

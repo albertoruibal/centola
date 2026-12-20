@@ -194,7 +194,14 @@ pub fn show_modal<T>(
     id: egui::Id,
     content: impl FnOnce(&mut egui::Ui) -> T,
 ) -> egui::ModalResponse<T> {
+    let palette = crate::theme::palette(
+        crate::theme::active_theme(ctx),
+        ctx.global_style().visuals.dark_mode,
+    );
     let frame = egui::Frame::popup(&ctx.style_of(ctx.theme()))
+        .fill(palette.overlay)
+        .stroke(egui::Stroke::new(1.0, palette.border_strong))
+        .corner_radius(egui::CornerRadius::same(10))
         .inner_margin(egui::Margin::same(DIALOG_MARGIN));
     egui::Modal::new(id).frame(frame).show(ctx, |ui| {
         ui.spacing_mut().item_spacing = egui::vec2(10.0, 10.0);
@@ -288,20 +295,9 @@ fn close_button_in(ui: &mut egui::Ui, margin: f32) -> bool {
     close_button_in_rect(ui, margin).0
 }
 
-fn close_button_in_rect(ui: &mut egui::Ui, margin: f32) -> (bool, egui::Rect) {
-    let gap = (margin * 0.4).clamp(2.0, 8.0);
-    let size = egui::vec2(30.0, 28.0);
-    let top_right = ui.max_rect().right_top() + egui::vec2(margin - gap, -(margin - gap));
-    let rect = egui::Rect::from_min_size(egui::pos2(top_right.x - size.x, top_right.y), size);
-    let mut close_ui = ui.new_child(egui::UiBuilder::new().max_rect(rect));
-    let clicked = crate::icons::button(
-        &mut close_ui,
-        crate::icons::Icon::Close,
-        "Close dialog",
-        true,
-    )
-    .clicked();
-    (clicked, rect)
+fn close_button_in_rect(ui: &mut egui::Ui, _margin: f32) -> (bool, egui::Rect) {
+    let response = crate::icons::button(ui, crate::icons::Icon::Close, "Close dialog", true);
+    (response.clicked(), response.rect)
 }
 
 /// Remembers whether a resizable dialog is maximized and handles double clicks
@@ -613,9 +609,7 @@ impl Dialogs {
             || self.cherry_pick.open
             || self.sync.open
             || self.confirm.open
-            || self.about.open
             || self.approve.open
-            || self.settings.open
             || self.diff.open
             || self.compare.open
             || self.code.open
@@ -730,9 +724,7 @@ impl Dialogs {
         actions.extend(self.cherry_pick.show(ctx));
         actions.extend(self.sync.show(ctx));
         actions.extend(self.confirm.show(ctx));
-        actions.extend(self.about.show(ctx));
         actions.extend(self.approve.show(ctx));
-        actions.extend(self.settings.show(ctx));
         actions.extend(self.diff.show(ctx));
         actions.extend(self.compare.show(ctx, ai_available));
         actions.extend(self.code.show(ctx));
@@ -755,9 +747,9 @@ mod tests {
     fn tracks_whether_any_dialog_is_open() {
         let mut dialogs = Dialogs::default();
         assert!(!dialogs.any_open());
-        dialogs.about.open = true;
+        dialogs.commit.open = true;
         assert!(dialogs.any_open());
-        dialogs.about.open = false;
+        dialogs.commit.open = false;
         dialogs.confirm.open = true;
         assert!(dialogs.any_open());
     }

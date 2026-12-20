@@ -432,7 +432,7 @@ impl CentolaApp {
                     ReviewStartTarget::Commit { hash } => {
                         self.state.selected_commit = Some(hash.clone());
                         self.detail_view = DetailView::Commit;
-                        self.reviewer.open = true;
+                        self.show_agent_page(AppPage::Reviewer);
                         self.send_with(
                             Command::StartCommitReview {
                                 repo,
@@ -449,7 +449,7 @@ impl CentolaApp {
                     }
                     ReviewStartTarget::Compare { base, head } => {
                         self.dialogs.compare.open = false;
-                        self.reviewer.open = true;
+                        self.show_agent_page(AppPage::Reviewer);
                         self.send_with(
                             Command::StartCompareReview {
                                 repo,

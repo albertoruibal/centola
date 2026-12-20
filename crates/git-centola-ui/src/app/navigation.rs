@@ -1,0 +1,248 @@
+use super::*;
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(in crate::app) enum AppPage {
+    #[default]
+    History,
+    Coder,
+    Reviewer,
+    Auditor,
+    Settings,
+    About,
+}
+
+pub(super) const SIDEBAR_WIDTH: f32 = 176.0;
+const NAV_ROW_HEIGHT: f32 = 34.0;
+
+enum NavIcon {
+    Glyph(Icon),
+    Paint(fn(&egui::Painter, egui::Rect)),
+}
+
+impl CentolaApp {
+    pub(in crate::app) fn navigate_to(&mut self, page: AppPage) {
+        if self.page == page {
+            return;
+        }
+        if self.page == AppPage::Settings {
+            self.dialogs.settings.close();
+        }
+        if page == AppPage::Settings {
+            self.open_settings();
+        }
+        self.page = page;
+    }
+
+    pub(in crate::app) fn show_agent_page(&mut self, page: AppPage) {
+        match page {
+            AppPage::Coder => self.coder.open = true,
+            AppPage::Reviewer => self.reviewer.open = true,
+            AppPage::Auditor => self.auditor.open = true,
+            _ => {}
+        }
+        self.navigate_to(page);
+    }
+
+    pub(in crate::app) fn sidebar(&mut self, ui: &mut egui::Ui) {
+        let palette = *theme::active_palette(ui);
+        ui.spacing_mut().item_spacing = egui::vec2(0.0, 4.0);
+        ui.add_space(6.0);
+
+        let mut selected = None;
+        if nav_item(
+            ui,
+            &palette,
+            AppPage::History,
+            "Git history",
+            NavIcon::Glyph(Icon::History),
+            self.page == AppPage::History,
+            false,
+        ) {
+            selected = Some(AppPage::History);
+        }
+
+        if self.ai_available {
+            ui.add_space(14.0);
+            section_label(ui, &palette, "AGENTS");
+            ui.add_space(2.0);
+            let agents = [
+                (
+                    AppPage::Coder,
+                    "Coder",
+                    NavIcon::Paint(icons::paint_coder_logo),
+                    self.coder.has_running_coder(),
+                ),
+                (
+                    AppPage::Reviewer,
+                    "Reviewer",
+                    NavIcon::Paint(icons::paint_reviewer_logo),
+                    self.reviewer.has_running_reviewer(),
+                ),
+                (
+                    AppPage::Auditor,
+                    "Auditor",
+                    NavIcon::Paint(icons::paint_auditor_logo),
+                    self.auditor.has_running_auditor(),
+                ),
+            ];
+            for (page, label, icon, running) in agents {
+                if nav_item(ui, &palette, page, label, icon, self.page == page, running) {
+                    selected = Some(page);
+                }
+            }
+        }
+
+        let bottom_height = 3.0 * NAV_ROW_HEIGHT + 12.0;
+        ui.add_space((ui.available_height() - bottom_height).max(12.0));
+        ui.separator();
+        ui.add_space(4.0);
+        if nav_item(
+            ui,
+            &palette,
+            AppPage::Settings,
+            "Settings",
+            NavIcon::Glyph(Icon::Settings),
+            self.page == AppPage::Settings,
+            false,
+        ) {
+            selected = Some(AppPage::Settings);
+        }
+        if nav_item(
+            ui,
+            &palette,
+            AppPage::About,
+            "About",
+            NavIcon::Paint(icons::paint_logo),
+            self.page == AppPage::About,
+            false,
+        ) {
+            selected = Some(AppPage::About);
+        }
+
+        if let Some(page) = selected {
+            self.navigate_to(page);
+        }
+    }
+}
+
+fn section_label(ui: &mut egui::Ui, palette: &theme::Palette, label: &str) {
+    ui.add_space(2.0);
+    ui.horizontal(|ui| {
+        ui.add_space(10.0);
+        ui.label(
+            egui::RichText::new(label)
+                .size(10.5)
+                .color(palette.text_faint)
+                .strong(),
+        );
+    });
+}
+
+fn nav_item(
+    ui: &mut egui::Ui,
+    palette: &theme::Palette,
+    _page: AppPage,
+    label: &str,
+    icon: NavIcon,
+    selected: bool,
+    running: bool,
+) -> bool {
+    let width = ui.available_width();
+    let (rect, response) =
+        ui.allocate_exact_size(egui::vec2(width, NAV_ROW_HEIGHT), egui::Sense::click());
+    let response = response.on_hover_text(label);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.to_owned()));
+    let painter = ui.painter();
+    if selected {
+        painter.rect_filled(rect, 7.0, palette.tab_selected());
+        let bar = egui::Rect::from_min_size(
+            egui::pos2(rect.left(), rect.top() + 7.0),
+            egui::vec2(3.0, rect.height() - 14.0),
+        );
+        painter.rect_filled(bar, 2.0, palette.accent);
+    } else if response.hovered() {
+        painter.rect_filled(rect, 7.0, palette.hover);
+    }
+    let foreground = if selected {
+        palette.text
+    } else {
+        palette.text_muted
+    };
+    let icon_rect = egui::Rect::from_center_size(
+        egui::pos2(rect.left() + 19.0, rect.center().y),
+        egui::vec2(20.0, 20.0),
+    );
+    match icon {
+        NavIcon::Glyph(glyph) => icons::paint(painter, icon_rect, glyph, foreground),
+        NavIcon::Paint(paint) => paint(painter, icon_rect),
+    }
+    painter.text(
+        egui::pos2(rect.left() + 38.0, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        label,
+        egui::FontId::proportional(13.5),
+        foreground,
+    );
+    if running {
+        painter.circle_filled(
+            egui::pos2(rect.right() - 12.0, rect.center().y),
+            3.0,
+            palette.accent,
+        );
+    }
+    response.clicked()
+}
+
+impl CentolaApp {
+    pub(in crate::app) fn page_content(&mut self, ui: &mut egui::Ui) {
+        let page = self.page;
+        egui::Frame::new()
+            .inner_margin(egui::Margin::symmetric(18, 14))
+            .show(ui, |ui| {
+                ui.set_min_size(ui.available_size());
+                match page {
+                    AppPage::History => {}
+                    AppPage::Coder => {
+                        let repo = self.repo_id();
+                        let response = self.coder.show_page(
+                            ui,
+                            &mut self.diff_viewer,
+                            repo,
+                            &self.ai_settings,
+                        );
+                        self.handle_coder_response(ui.ctx(), response);
+                    }
+                    AppPage::Reviewer => {
+                        let repo = self.repo_id();
+                        let response = self.reviewer.show_page(
+                            ui,
+                            &mut self.diff_viewer,
+                            repo,
+                            &self.ai_settings,
+                        );
+                        self.handle_reviewer_response(ui.ctx(), response);
+                    }
+                    AppPage::Auditor => {
+                        let repo = self.repo_id();
+                        let response = self.auditor.show_page(
+                            ui,
+                            &mut self.diff_viewer,
+                            repo,
+                            &self.ai_settings,
+                        );
+                        self.handle_auditor_response(response);
+                    }
+                    AppPage::Settings => {
+                        let actions = self.dialogs.settings.show_page(ui);
+                        self.handle_dialog_actions(ui.ctx(), actions);
+                        if !self.dialogs.settings.open {
+                            self.navigate_to(AppPage::History);
+                        }
+                    }
+                    AppPage::About => {
+                        self.dialogs.about.show_page(ui);
+                    }
+                }
+            });
+    }
+}

@@ -48,6 +48,7 @@ impl CentolaApp {
             diff_viewer,
             diff_view,
             dialogs: Dialogs::default(),
+            page: AppPage::History,
             coder: AgentWindowState::coder(),
             reviewer: AgentWindowState::reviewer(),
             auditor: AgentWindowState::auditor(),

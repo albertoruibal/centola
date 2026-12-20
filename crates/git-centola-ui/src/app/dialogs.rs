@@ -3,6 +3,7 @@ use git_centola_backend::conflict_fix::CONFLICT_FIX_INSTRUCTIONS;
 
 impl CentolaApp {
     pub(in crate::app) fn open_settings(&mut self) {
+        self.page = AppPage::Settings;
         self.dialogs.settings.start(self.theme);
         self.send(Command::GetSettings);
     }

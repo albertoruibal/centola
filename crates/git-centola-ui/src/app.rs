@@ -51,6 +51,7 @@ mod tables;
 mod window;
 
 use helpers::*;
+use navigation::*;
 use refs::*;
 use tab_viewers::*;
 use tables::*;
@@ -63,6 +64,7 @@ mod events;
 mod history;
 mod menus;
 mod merge_requests_panel;
+mod navigation;
 mod operations_panel;
 mod persistence;
 mod refs_panels;
@@ -97,6 +99,7 @@ pub struct CentolaApp {
     diff_viewer: DiffViewer,
     diff_view: DiffView,
     dialogs: Dialogs,
+    page: AppPage,
     coder: AgentWindowState,
     reviewer: AgentWindowState,
     auditor: AgentWindowState,
@@ -181,27 +184,6 @@ impl eframe::App for CentolaApp {
             )
             .show(ui, |ui| self.status_bar(ui));
 
-        egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(palette.canvas))
-            .show(ui, |ui| {
-                if self.workspace.tabs().is_empty() {
-                    self.repo_content(ui);
-                } else {
-                    self.repo_tab_dock(ui);
-                }
-            });
-
-        let viewport = ui.ctx().input(|input| input.viewport().clone());
-        if !viewport.fullscreen.unwrap_or(false) && !self.dialogs.any_open() {
-            paint_window_border(ui, palette.border_strong);
-        }
-        let custom_resize = !cfg!(target_os = "macos")
-            && !viewport.maximized.unwrap_or(false)
-            && !viewport.fullscreen.unwrap_or(false);
-        show_resize_handles(ui.ctx(), ui.ctx().content_rect(), custom_resize);
-
-        let ctx = ui.ctx().clone();
-        let agent_repo = self.repo_id();
         let open_repos: Vec<_> = self
             .workspace
             .tabs()
@@ -216,20 +198,40 @@ impl eframe::App for CentolaApp {
                 window.open_repos.push(repo.clone());
             }
         }
-        if self.ai_available {
-            let reviewer_response =
-                self.reviewer
-                    .show(&ctx, &mut self.diff_viewer, agent_repo, &self.ai_settings);
-            self.handle_reviewer_response(&ctx, reviewer_response);
-            let coder_response =
-                self.coder
-                    .show(&ctx, &mut self.diff_viewer, agent_repo, &self.ai_settings);
-            self.handle_coder_response(&ctx, coder_response);
-            let auditor_response =
-                self.auditor
-                    .show(&ctx, &mut self.diff_viewer, agent_repo, &self.ai_settings);
-            self.handle_auditor_response(auditor_response);
+
+        egui::Panel::left("app-sidebar")
+            .resizable(false)
+            .exact_size(SIDEBAR_WIDTH)
+            .frame(
+                egui::Frame::new()
+                    .fill(palette.panel)
+                    .inner_margin(egui::Margin::symmetric(8, 8))
+                    .stroke(egui::Stroke::new(1.0, palette.border)),
+            )
+            .show(ui, |ui| self.sidebar(ui));
+
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(palette.canvas))
+            .show(ui, |ui| {
+                if self.page == AppPage::History {
+                    if self.workspace.tabs().is_empty() {
+                        self.repo_content(ui);
+                    } else {
+                        self.repo_tab_dock(ui);
+                    }
+                } else {
+                    self.page_content(ui);
+                }
+            });
+
+        let viewport = ui.ctx().input(|input| input.viewport().clone());
+        if !viewport.fullscreen.unwrap_or(false) && !self.dialogs.any_open() {
+            paint_window_border(ui, palette.border_strong);
         }
+        let custom_resize = !cfg!(target_os = "macos")
+            && !viewport.maximized.unwrap_or(false)
+            && !viewport.fullscreen.unwrap_or(false);
+        show_resize_handles(ui.ctx(), ui.ctx().content_rect(), custom_resize);
 
         let actions = self.dialogs.show_all(ui.ctx(), self.ai_available);
         self.handle_dialog_actions(ui.ctx(), actions);

@@ -1,6 +1,10 @@
 use super::*;
 
 impl SettingsDialog {
+    pub fn close(&mut self) {
+        self.open = false;
+    }
+
     pub fn start(&mut self, theme: Theme) {
         self.open = true;
         self.tab = Some(self.tab.unwrap_or(SettingsTab::General));
@@ -215,6 +219,111 @@ impl SettingsDialog {
         })
     }
 
+    fn show_tabs(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            let selected_fill = crate::theme::active_palette(ui).tab_selected();
+            for (tab, label) in [
+                (SettingsTab::General, "General"),
+                (SettingsTab::Theme, "Theme"),
+                (SettingsTab::Forge, "Git hosting"),
+                (SettingsTab::Ai, "AI providers"),
+                (SettingsTab::Sandbox, "AI sandbox"),
+                (SettingsTab::Commit, "AI commit"),
+                (SettingsTab::Coder, "AI coder"),
+                (SettingsTab::Reviewer, "AI reviewer"),
+                (SettingsTab::Auditor, "AI auditor"),
+            ]
+            .into_iter()
+            .filter(|(tab, _)| {
+                self.ai_enabled
+                    || !matches!(
+                        *tab,
+                        SettingsTab::Sandbox
+                            | SettingsTab::Ai
+                            | SettingsTab::Coder
+                            | SettingsTab::Reviewer
+                            | SettingsTab::Auditor
+                            | SettingsTab::Commit
+                    )
+            }) {
+                let selected = self.tab == Some(tab);
+                let mut button = egui::Button::selectable(selected, label);
+                if selected {
+                    button = button.fill(selected_fill);
+                }
+                if ui.add(button).clicked() {
+                    self.tab = Some(tab);
+                }
+            }
+        });
+    }
+
+    fn show_body(&mut self, ui: &mut egui::Ui, body_height: f32, actions: &mut Vec<DialogAction>) {
+        ui.allocate_ui_with_layout(
+            egui::vec2(ui.available_width(), body_height),
+            egui::Layout::top_down(egui::Align::Min),
+            |ui| {
+                let scroll = ui.style().spacing.scroll;
+                ui.style_mut().spacing.scroll.floating_allocated_width =
+                    scroll.bar_width + scroll.bar_inner_margin;
+                egui::ScrollArea::vertical()
+                    .id_salt("settings-body")
+                    .auto_shrink([false, false])
+                    .max_height(body_height)
+                    .show(ui, |ui| {
+                        ui.set_min_height(body_height);
+                        match self.tab.unwrap_or(SettingsTab::General) {
+                            SettingsTab::General => self.show_general(ui),
+                            SettingsTab::Sandbox => self.show_sandbox(ui, actions),
+                            SettingsTab::Ai => self.show_ai(ui, actions),
+                            SettingsTab::Coder => self.show_coder(ui),
+                            SettingsTab::Reviewer => self.show_reviewer(ui),
+                            SettingsTab::Auditor => self.show_auditor(ui),
+                            SettingsTab::Commit => self.show_commit(ui),
+                            SettingsTab::Forge => self.show_forge(ui, actions),
+                            SettingsTab::Theme => self.show_theme(ui, actions),
+                        }
+                    });
+            },
+        );
+    }
+
+    fn show_footer(&mut self, ui: &mut egui::Ui, actions: &mut Vec<DialogAction>) -> bool {
+        let status = self.status.clone();
+        let mut close = false;
+        ui.add_space(8.0);
+        crate::dialogs::footer_bar(ui, &status, |ui| {
+            if controls_primary_enabled(ui, self.loaded, "Save") {
+                self.status = "Saving…".to_owned();
+                self.saving = true;
+                actions.push(DialogAction::UpdateSettings {
+                    patch: self.patch(),
+                });
+            }
+            if crate::widgets::controls::secondary_button(ui, "Close").clicked() {
+                close = true;
+            }
+        });
+        close
+    }
+
+    pub fn show_page(&mut self, ui: &mut egui::Ui) -> Vec<DialogAction> {
+        if !self.open {
+            return Vec::new();
+        }
+        let mut actions = Vec::new();
+        crate::dialogs::header_title(ui, "Settings", "Changes are applied when you save.");
+        ui.add_space(8.0);
+        self.show_tabs(ui);
+        ui.add_space(8.0);
+        let body_height = (ui.available_height() - 48.0).max(120.0);
+        self.show_body(ui, body_height, &mut actions);
+        if self.show_footer(ui, &mut actions) {
+            self.open = false;
+        }
+        actions
+    }
+
     pub fn show(&mut self, ctx: &egui::Context) -> Vec<DialogAction> {
         if !self.open {
             return Vec::new();
@@ -226,91 +335,24 @@ impl SettingsDialog {
         let response = crate::dialogs::show_modal(ctx, egui::Id::unique("settings-dialog"), |ui| {
             ui.set_width(DIALOG_WIDTH);
             close = header(ui, "Settings", "");
-            ui.horizontal(|ui| {
-                let selected_fill = crate::theme::active_palette(ui).tab_selected();
-                for (tab, label) in [
-                    (SettingsTab::General, "General"),
-                    (SettingsTab::Theme, "Theme"),
-                    (SettingsTab::Forge, "Git hosting"),
-                    (SettingsTab::Ai, "AI providers"),
-                    (SettingsTab::Sandbox, "AI sandbox"),
-                    (SettingsTab::Commit, "AI commit"),
-                    (SettingsTab::Coder, "AI coder"),
-                    (SettingsTab::Reviewer, "AI reviewer"),
-                    (SettingsTab::Auditor, "AI auditor"),
-                ]
-                .into_iter()
-                .filter(|(tab, _)| {
-                    self.ai_enabled
-                        || !matches!(
-                            *tab,
-                            SettingsTab::Sandbox
-                                | SettingsTab::Ai
-                                | SettingsTab::Coder
-                                | SettingsTab::Reviewer
-                                | SettingsTab::Auditor
-                                | SettingsTab::Commit
-                        )
-                }) {
-                    let selected = self.tab == Some(tab);
-                    let mut button = egui::Button::selectable(selected, label);
-                    if selected {
-                        button = button.fill(selected_fill);
-                    }
-                    if ui.add(button).clicked() {
-                        self.tab = Some(tab);
-                    }
-                }
-            });
+            self.show_tabs(ui);
             ui.add_space(8.0);
-            ui.allocate_ui_with_layout(
-                egui::vec2(ui.available_width(), body_height),
-                egui::Layout::top_down(egui::Align::Min),
-                |ui| {
-                    let scroll = ui.style().spacing.scroll;
-                    ui.style_mut().spacing.scroll.floating_allocated_width =
-                        scroll.bar_width + scroll.bar_inner_margin;
-                    egui::ScrollArea::vertical()
-                        .id_salt("settings-body")
-                        .auto_shrink([false, false])
-                        .max_height(body_height)
-                        .show(ui, |ui| {
-                            ui.set_min_height(body_height);
-                            match self.tab.unwrap_or(SettingsTab::General) {
-                                SettingsTab::General => self.show_general(ui),
-                                SettingsTab::Sandbox => self.show_sandbox(ui, &mut actions),
-                                SettingsTab::Ai => self.show_ai(ui, &mut actions),
-                                SettingsTab::Coder => self.show_coder(ui),
-                                SettingsTab::Reviewer => self.show_reviewer(ui),
-                                SettingsTab::Auditor => self.show_auditor(ui),
-                                SettingsTab::Commit => self.show_commit(ui),
-                                SettingsTab::Forge => self.show_forge(ui, &mut actions),
-                                SettingsTab::Theme => self.show_theme(ui, &mut actions),
-                            }
-                        });
-                },
-            );
-            let status = self.status.clone();
-            ui.add_space(8.0);
-            crate::dialogs::footer_bar(ui, &status, |ui| {
-                if ui
-                    .add_enabled(self.loaded, egui::Button::new("Save"))
-                    .clicked()
-                {
-                    self.status = "Saving…".to_owned();
-                    self.saving = true;
-                    actions.push(DialogAction::UpdateSettings {
-                        patch: self.patch(),
-                    });
-                }
-                if ui.button("Close").clicked() {
-                    close = true;
-                }
-            });
+            self.show_body(ui, body_height, &mut actions);
+            if self.show_footer(ui, &mut actions) {
+                close = true;
+            }
         });
         if close || response.should_close() {
             self.open = false;
         }
         actions
     }
+}
+
+fn controls_primary_enabled(ui: &mut egui::Ui, enabled: bool, label: &str) -> bool {
+    ui.add_enabled_ui(enabled, |ui| {
+        crate::widgets::controls::primary_button(ui, label)
+    })
+    .inner
+    .clicked()
 }

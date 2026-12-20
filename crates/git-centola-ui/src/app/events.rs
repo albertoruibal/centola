@@ -249,7 +249,7 @@ impl CentolaApp {
         self.reviewer.sessions[index].review_starting = false;
         self.reviewer.sessions[index].status = message.to_owned();
         self.reviewer.set_active_index(index);
-        self.reviewer.open = true;
+        self.show_agent_page(AppPage::Reviewer);
     }
 
     fn apply_review_started(
@@ -266,13 +266,14 @@ impl CentolaApp {
             }
             self.reviewer.sessions[index].finish_review_start(changes, job);
             self.reviewer.set_active_index(index);
-            self.reviewer.open = true;
+            self.show_agent_page(AppPage::Reviewer);
         } else {
             let mut session = AgentSession::with_job(repo, changes, job);
             if let Some(path) = path {
                 session.repo_path = path;
             }
             self.reviewer.add_session(session);
+            self.show_agent_page(AppPage::Reviewer);
         }
         self.persist_workspace();
     }
@@ -303,7 +304,7 @@ impl CentolaApp {
             }
             PendingTarget::ReviewerStart { key, .. }
             | PendingTarget::ReviewerNewSession { key, .. } => {
-                self.reviewer.open = true;
+                self.show_agent_page(AppPage::Reviewer);
                 self.fail_pending_review(key, message);
             }
             PendingTarget::CoderWindow { key } => {
@@ -485,7 +486,7 @@ impl CentolaApp {
                         .map(|auditor| auditor.status.clone())
                         .unwrap_or_default();
                     self.auditor.sessions[index].status = status;
-                    self.auditor.open = true;
+                    self.show_agent_page(AppPage::Auditor);
                     self.auditor.set_active_index(index);
                 }
                 self.dialogs.review_log.sync_audit_job(&view.job);
@@ -567,7 +568,7 @@ impl CentolaApp {
                         session.id = key;
                         self.reviewer.sessions[index] = session;
                         self.reviewer.set_active_index(index);
-                        self.reviewer.open = true;
+                        self.show_agent_page(AppPage::Reviewer);
                     } else {
                         self.reviewer.add_session(session);
                     }

@@ -138,10 +138,6 @@ impl AgentWindowState {
         }
     }
 
-    fn area_id(&self) -> egui::Id {
-        egui::Id::unique(("centola-session-window", self.kind.id_prefix()))
-    }
-
     pub(super) fn save_dialog_id(&self) -> egui::Id {
         egui::Id::unique(("centola-saved-sessions", self.kind.id_prefix()))
     }
@@ -524,12 +520,29 @@ impl AgentWindowState {
         active_repo: Option<RepoId>,
         ai: &PublicAiSettings,
     ) -> AgentWindowResponse {
+        let rect = ctx.content_rect();
+        egui::Area::new(egui::Id::unique((
+            "centola-agent-page",
+            self.kind.id_prefix(),
+        )))
+        .order(egui::Order::Background)
+        .fixed_pos(rect.min)
+        .show(ctx, |ui| {
+            ui.set_min_size(rect.size());
+            self.show_page(ui, diff, active_repo, ai)
+        })
+        .inner
+    }
+
+    pub fn show_page(
+        &mut self,
+        ui: &mut egui::Ui,
+        diff: &mut DiffViewer,
+        active_repo: Option<RepoId>,
+        ai: &PublicAiSettings,
+    ) -> AgentWindowResponse {
         let mut response = AgentWindowResponse::default();
-        if !self.open {
-            return response;
-        }
         let kind = self.kind;
-        let area_id = self.area_id();
         if kind == AgentWindowKind::Coder
             && let Some(repo) = active_repo
             && self.requested_coder_repos.insert(repo)
@@ -551,224 +564,129 @@ impl AgentWindowState {
             response.sessions_repo = Some(repo);
         }
 
-        // Header drags are applied before `egui::Area` loads its state for the
-        // frame, because the area writes its cached state back at the end.
-        let pending_drag_id = area_id.with("header-drag");
-        let pending_drag = ctx
-            .data_mut(|data| data.remove_temp::<egui::Vec2>(pending_drag_id))
-            .unwrap_or_default();
-        if pending_drag != egui::Vec2::ZERO
-            && let Some(mut state) = egui::AreaState::load(ctx, area_id)
-        {
-            state.set_left_top_pos(state.left_top_pos() + pending_drag);
-            ctx.memory_mut(|memory| {
-                memory
-                    .areas_mut()
-                    .set_state(egui::LayerId::new(egui::Order::Middle, area_id), state);
-            });
-        }
-
-        self.maximize.toggle_on_title_double_click(ctx);
-        let force_rect = self.maximize.take_force_rect();
-        let maximized = self.maximize.is_maximized();
-        let mut open = true;
-        let base_pos = ctx.content_rect().center() - egui::vec2(500.0, 350.0);
-        let default_pos = match kind {
-            AgentWindowKind::Coder => base_pos - egui::vec2(28.0, 28.0),
-            AgentWindowKind::Auditor | AgentWindowKind::Reviewer => base_pos,
-        };
-        let window_name = match kind {
-            AgentWindowKind::Coder => "coder window",
-            AgentWindowKind::Auditor => "auditor window",
-            AgentWindowKind::Reviewer => "reviewer window",
-        };
-        let mut window = egui::Window::new(window_name)
-            .id(area_id)
-            .title_bar(false)
-            .collapsible(false)
-            .movable(false)
-            .resizable(!maximized)
-            .constrain(force_rect.is_none())
-            .default_size(egui::vec2(1000.0, 700.0))
-            .default_pos(default_pos)
-            .min_size(egui::vec2(520.0, 380.0));
-        if let Some(rect) = force_rect {
-            window = window.fixed_rect(rect);
-        }
-        let window = window.show(ctx, |ui| {
-            if maximized {
-                let size = ui.available_size();
-                ui.set_min_size(size);
-            }
-            let palette = theme::active_palette(ui);
-            let mut controls_rect = egui::Rect::NOTHING;
-            let header = ui.horizontal(|ui| {
-                let (logo_rect, _) =
-                    ui.allocate_exact_size(egui::vec2(28.0, 28.0), egui::Sense::hover());
-                match kind {
-                    AgentWindowKind::Coder => {
-                        crate::icons::paint_coder_logo(ui.painter(), logo_rect)
-                    }
-                    AgentWindowKind::Auditor => {
-                        crate::icons::paint_auditor_logo(ui.painter(), logo_rect)
-                    }
-                    AgentWindowKind::Reviewer => {
-                        crate::icons::paint_reviewer_logo(ui.painter(), logo_rect)
-                    }
+        let palette = theme::active_palette(ui);
+        let header = ui.horizontal(|ui| {
+            let (logo_rect, _) =
+                ui.allocate_exact_size(egui::vec2(28.0, 28.0), egui::Sense::hover());
+            match kind {
+                AgentWindowKind::Coder => crate::icons::paint_coder_logo(ui.painter(), logo_rect),
+                AgentWindowKind::Auditor => {
+                    crate::icons::paint_auditor_logo(ui.painter(), logo_rect)
                 }
-                ui.add_space(4.0);
-                ui.label(
-                    egui::RichText::new(kind.title())
-                        .font(egui::FontId::new(16.0, theme::semibold_family()))
-                        .color(palette.text),
-                );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let close_tooltip = match kind {
-                        AgentWindowKind::Coder => "Hide coder window",
-                        AgentWindowKind::Auditor => "Hide auditor window",
-                        AgentWindowKind::Reviewer => "Hide reviewer window",
-                    };
-                    let close =
-                        crate::icons::button(ui, crate::icons::Icon::Close, close_tooltip, true);
-                    controls_rect = controls_rect.union(close.rect);
-                    if close.clicked() {
-                        open = false;
-                    }
-                });
-            });
-            // Only the header moves the window; dragging diff contents (such
-            // as file names) must not shift it. Keep the title-bar controls
-            // out of the drag area so they keep receiving clicks.
-            let mut drag_rect = header.response.rect;
-            if controls_rect != egui::Rect::NOTHING {
-                drag_rect.max.x = controls_rect.min.x - ui.spacing().item_spacing.x;
+                AgentWindowKind::Reviewer => {
+                    crate::icons::paint_reviewer_logo(ui.painter(), logo_rect)
+                }
             }
-            self.maximize.set_title_rect(drag_rect);
-            let drag = ui.interact(
-                drag_rect,
-                ui.scope_id()
-                    .with(("centola-session-drag", kind.id_prefix())),
-                if maximized {
-                    egui::Sense::hover()
-                } else {
-                    egui::Sense::drag()
-                },
+            ui.add_space(4.0);
+            ui.label(
+                egui::RichText::new(kind.title())
+                    .font(egui::FontId::new(16.0, theme::semibold_family()))
+                    .color(palette.text),
             );
-            if !maximized && drag.dragged() {
-                let delta = drag.drag_delta();
-                ui.ctx().data_mut(|data| {
-                    *data.get_temp_mut_or_default::<egui::Vec2>(pending_drag_id) += delta;
-                });
-            }
-
-            ui.add_space(6.0);
-            let status = if self.saved_open && !self.saved_status.is_empty() {
-                self.saved_status.clone()
-            } else {
-                self.active
-                    .and_then(|index| self.sessions.get(index))
-                    .map(|session| session.status.clone())
-                    .unwrap_or_else(|| self.notice.clone())
-            };
-            let active = if self.saved_open { None } else { self.active };
-            egui::Panel::bottom(("centola-session-status", kind.id_prefix()))
-                .frame(
-                    egui::Frame::new()
-                        .fill(palette.overlay)
-                        .inner_margin(egui::Margin::symmetric(6, 5)),
-                )
-                .show(ui, |ui| {
-                    ui.set_min_width(ui.available_width());
-                    egui::Sides::new().shrink_left().truncate().show(
-                        ui,
-                        |ui| {
-                            if status.is_empty() {
-                                ui.weak(egui::RichText::new("Ready").size(theme::STATUS_FONT_SIZE));
-                            } else {
-                                ui.weak(egui::RichText::new(&status).size(theme::STATUS_FONT_SIZE));
-                            }
-                        },
-                        |ui| {
-                            if let Some(index) = active
-                                && let Some(session) = self.sessions.get_mut(index)
-                            {
-                                if session.is_implementation() {
-                                    let actions = session.show_footer_coder_actions(ui);
-                                    response.coding_actions.extend(
-                                        actions.into_iter().map(|action| (session.id, action)),
-                                    );
-                                } else if session.is_auditor() {
-                                    let actions = session.show_footer_auditor_actions(ui);
-                                    response.auditor_actions.extend(
-                                        actions.into_iter().map(|action| (session.id, action)),
-                                    );
-                                } else {
-                                    let actions = session.show_footer_actions(ui, ai);
-                                    response
-                                        .session_actions
-                                        .extend(actions.into_iter().map(|action| (index, action)));
-                                }
-                            }
-                        },
-                    );
-                });
-            let menu_action = if self.sessions.is_empty() {
-                ui.weak(kind.empty_message());
-                let mut action = None;
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = AGENT_ACTION_GAP;
-                    action = session_icon_buttons(ui, kind);
-                });
-                ui.set_min_height(ui.available_height());
-                action
-            } else {
-                self.show_session_dock(ui, diff, &mut response, ai)
-            };
-            match menu_action {
-                Some(SessionAction::NewSession) if kind.allows_new_session() => {
-                    let repo = active_repo
-                        .or(self.saved_repo)
-                        .or_else(|| self.open_repos.first().map(|repo| repo.id));
-                    if let Some(repo) = repo {
-                        match kind {
-                            AgentWindowKind::Auditor => {
-                                self.add_auditor_session(repo, None);
-                            }
-                            _ => {
-                                self.add_coder_session(repo, None);
-                            }
-                        }
-                    } else {
-                        self.notice = "Open a repository first.".to_owned();
-                    }
-                }
-                Some(SessionAction::NewSession) => {}
-                Some(SessionAction::RestorePrevious) => {
-                    self.saved_open = true;
-                    self.saved_generation = self.saved_generation.wrapping_add(1);
-                    if let Some(repo) = active_repo {
-                        if self.saved_repo != Some(repo) {
-                            self.saved_repo = Some(repo);
-                            self.saved_sessions.clear();
-                            self.pending_delete = None;
-                        }
-                        response.sessions_repo = Some(repo);
-                    } else if let Some(repo) = self.saved_repo {
-                        response.sessions_repo = Some(repo);
-                    }
-                    response.refresh_sessions = true;
-                }
-                None => {}
-            }
         });
-        if let Some(window) = &window {
-            self.maximize.observe_rect(window.response.rect);
-        }
-        if !open {
-            self.open = false;
+        let _ = header;
+
+        ui.add_space(6.0);
+        let status = if self.saved_open && !self.saved_status.is_empty() {
+            self.saved_status.clone()
+        } else {
+            self.active
+                .and_then(|index| self.sessions.get(index))
+                .map(|session| session.status.clone())
+                .unwrap_or_else(|| self.notice.clone())
+        };
+        let active = if self.saved_open { None } else { self.active };
+        egui::Panel::bottom(("centola-session-status", kind.id_prefix()))
+            .frame(
+                egui::Frame::new()
+                    .fill(palette.overlay)
+                    .inner_margin(egui::Margin::symmetric(6, 5)),
+            )
+            .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                egui::Sides::new().shrink_left().truncate().show(
+                    ui,
+                    |ui| {
+                        if status.is_empty() {
+                            ui.weak(egui::RichText::new("Ready").size(theme::STATUS_FONT_SIZE));
+                        } else {
+                            ui.weak(egui::RichText::new(&status).size(theme::STATUS_FONT_SIZE));
+                        }
+                    },
+                    |ui| {
+                        if let Some(index) = active
+                            && let Some(session) = self.sessions.get_mut(index)
+                        {
+                            if session.is_implementation() {
+                                let actions = session.show_footer_coder_actions(ui);
+                                response
+                                    .coding_actions
+                                    .extend(actions.into_iter().map(|action| (session.id, action)));
+                            } else if session.is_auditor() {
+                                let actions = session.show_footer_auditor_actions(ui);
+                                response
+                                    .auditor_actions
+                                    .extend(actions.into_iter().map(|action| (session.id, action)));
+                            } else {
+                                let actions = session.show_footer_actions(ui, ai);
+                                response
+                                    .session_actions
+                                    .extend(actions.into_iter().map(|action| (index, action)));
+                            }
+                        }
+                    },
+                );
+            });
+        let menu_action = if self.sessions.is_empty() {
+            ui.weak(kind.empty_message());
+            let mut action = None;
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = AGENT_ACTION_GAP;
+                action = session_icon_buttons(ui, kind);
+            });
+            ui.set_min_height(ui.available_height());
+            action
+        } else {
+            self.show_session_dock(ui, diff, &mut response, ai)
+        };
+        match menu_action {
+            Some(SessionAction::NewSession) if kind.allows_new_session() => {
+                let repo = active_repo
+                    .or(self.saved_repo)
+                    .or_else(|| self.open_repos.first().map(|repo| repo.id));
+                if let Some(repo) = repo {
+                    match kind {
+                        AgentWindowKind::Auditor => {
+                            self.add_auditor_session(repo, None);
+                        }
+                        _ => {
+                            self.add_coder_session(repo, None);
+                        }
+                    }
+                } else {
+                    self.notice = "Open a repository first.".to_owned();
+                }
+            }
+            Some(SessionAction::NewSession) => {}
+            Some(SessionAction::RestorePrevious) => {
+                self.saved_open = true;
+                self.saved_generation = self.saved_generation.wrapping_add(1);
+                if let Some(repo) = active_repo {
+                    if self.saved_repo != Some(repo) {
+                        self.saved_repo = Some(repo);
+                        self.saved_sessions.clear();
+                        self.pending_delete = None;
+                    }
+                    response.sessions_repo = Some(repo);
+                } else if let Some(repo) = self.saved_repo {
+                    response.sessions_repo = Some(repo);
+                }
+                response.refresh_sessions = true;
+            }
+            None => {}
         }
         if self.saved_open {
-            show_saved_sessions_dialog(ctx, self, &mut response);
+            show_saved_sessions_dialog(ui.ctx(), self, &mut response);
         }
         response
     }

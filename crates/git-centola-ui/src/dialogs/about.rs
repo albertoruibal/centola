@@ -31,47 +31,68 @@ impl AboutDialog {
         let mut close = false;
         let response = super::show_modal(ctx, egui::Id::unique("about-dialog"), |ui| {
             ui.set_width(960.0);
-            ui.spacing_mut().item_spacing = egui::vec2(10.0, 6.0);
-            let palette = *active_palette(ui);
-
-            hero(ui, &palette);
-            if super::close_button(ui) {
-                close = true;
-            }
-
-            ui.add_space(10.0);
-            section_heading(ui, &palette, "Features", "");
-            ui.add_space(2.0);
-            features(ui, &palette);
-
-            ui.add_space(14.0);
-            section_heading(
-                ui,
-                &palette,
-                "Agents",
-                "All three agents are optimized for small local models, run entirely on your machine, and share one sandbox container image",
-            );
-            ui.add_space(2.0);
-            agents(ui, &palette);
-
-            ui.add_space(14.0);
-            section_heading(ui, &palette, "Keyboard shortcuts", "");
-            ui.add_space(2.0);
-            shortcuts(ui, &palette);
-
-            ui.add_space(8.0);
-            ui.separator();
-            ui.add_space(2.0);
-            footer(ui, &palette, &mut close);
+            self.show_content(ui, &mut close, true);
         });
         if close || response.should_close() {
             self.open = false;
         }
         Vec::new()
     }
+
+    pub fn show_page(&mut self, ui: &mut egui::Ui) {
+        let mut close = false;
+        egui::ScrollArea::vertical()
+            .id_salt("about-page-scroll")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                ui.set_min_size(ui.available_size());
+                self.show_content(ui, &mut close, false);
+            });
+    }
+
+    fn show_content(&self, ui: &mut egui::Ui, close: &mut bool, modal: bool) {
+        ui.spacing_mut().item_spacing = egui::vec2(10.0, 6.0);
+        let palette = *active_palette(ui);
+        let hero_rect = hero(ui, &palette);
+        if modal {
+            let close_rect = egui::Rect::from_min_size(
+                egui::pos2(hero_rect.right() - 46.0, hero_rect.top() + 12.0),
+                egui::vec2(30.0, 28.0),
+            );
+            let mut close_ui = ui.new_child(egui::UiBuilder::new().max_rect(close_rect));
+            if super::close_button(&mut close_ui) {
+                *close = true;
+            }
+        }
+
+        ui.add_space(10.0);
+        section_heading(ui, &palette, "Features", "");
+        ui.add_space(2.0);
+        features(ui, &palette);
+
+        ui.add_space(14.0);
+        section_heading(
+            ui,
+            &palette,
+            "Agents",
+            "All three agents are optimized for small local models, run entirely on your machine, and share one sandbox container image",
+        );
+        ui.add_space(2.0);
+        agents(ui, &palette);
+
+        ui.add_space(14.0);
+        section_heading(ui, &palette, "Keyboard shortcuts", "");
+        ui.add_space(2.0);
+        shortcuts(ui, &palette);
+
+        ui.add_space(8.0);
+        ui.separator();
+        ui.add_space(2.0);
+        footer(ui, &palette, close, modal);
+    }
 }
 
-fn hero(ui: &mut egui::Ui, palette: &Palette) {
+fn hero(ui: &mut egui::Ui, palette: &Palette) -> egui::Rect {
     let width = ui.available_width();
     let height = 120.0;
     let (rect, _) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
@@ -138,6 +159,7 @@ fn hero(ui: &mut egui::Ui, palette: &Palette) {
             );
         });
     });
+    rect
 }
 
 fn pill(ui: &mut egui::Ui, text: &str, color: egui::Color32, fill: egui::Color32) {
@@ -497,8 +519,8 @@ fn keycap(ui: &mut egui::Ui, palette: &Palette, keys: &str) {
         });
 }
 
-fn footer(ui: &mut egui::Ui, palette: &Palette, close: &mut bool) {
-    ui.horizontal(|ui| {
+fn footer(ui: &mut egui::Ui, palette: &Palette, close: &mut bool, show_close: bool) {
+    ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = egui::vec2(4.0, 2.0);
         let faint = palette.text_faint;
         ui.label(egui::RichText::new("MIT License").size(11.5).color(faint));
@@ -515,12 +537,15 @@ fn footer(ui: &mut egui::Ui, palette: &Palette, close: &mut bool) {
         ui.label(egui::RichText::new("and").size(11.0).color(faint));
         link(ui, "JetBrains Mono", JETBRAINS_MONO_URL);
         ui.label(egui::RichText::new("(SIL OFL)").size(11.0).color(faint));
+    });
+    if show_close {
+        ui.add_space(4.0);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if controls::secondary_button(ui, "Close").clicked() {
                 *close = true;
             }
         });
-    });
+    }
 }
 fn link(ui: &mut egui::Ui, text: &str, url: &str) {
     ui.hyperlink_to(egui::RichText::new(text).size(11.0), url);
