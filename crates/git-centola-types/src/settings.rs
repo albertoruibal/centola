@@ -142,6 +142,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 pub const AUDIT_DOCKERFILE: &str = DEFAULT_DOCKERFILE;
 pub const REVIEWER_DOCKERFILE: &str = DEFAULT_DOCKERFILE;
+pub const DEFAULT_FIRECRAWL_URL: &str = "https://api.firecrawl.dev";
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -408,6 +409,18 @@ pub struct PublicUiSettings {
     pub diff_view: DiffView,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PublicFirecrawlSettings {
+    pub enabled: bool,
+    pub url: String,
+    pub has_api_key: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PublicFunctionPlugins {
+    pub firecrawl: PublicFirecrawlSettings,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PublicSettings {
     pub ui: PublicUiSettings,
@@ -416,6 +429,7 @@ pub struct PublicSettings {
     pub dockerfile: String,
     pub exec_timeout_ms: u64,
     pub worktree_root: Option<PathBuf>,
+    pub function_plugins: PublicFunctionPlugins,
     pub ai: PublicAiSettings,
     pub review: ReviewRule,
     pub audit: AuditRule,
@@ -488,6 +502,8 @@ pub struct SettingsPatch {
         deserialize_with = "double_option"
     )]
     pub worktree_root: Option<Option<PathBuf>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub function_plugins: Option<FunctionPluginsPatch>,
     /// Legacy alias for `ui.theme`; ignored when `ui.theme` is present.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub theme: Option<Theme>,
@@ -571,6 +587,24 @@ pub struct GitHubPatch {
     pub token: Option<String>,
 }
 
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FirecrawlPluginPatch {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub api_key: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FunctionPluginsPatch {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub firecrawl: Option<FirecrawlPluginPatch>,
+}
+
 const REDACTED: &str = "<redacted>";
 
 impl std::fmt::Debug for ProviderPatch {
@@ -599,6 +633,16 @@ impl std::fmt::Debug for GitHubPatch {
         f.debug_struct("GitHubPatch")
             .field("base_url", &self.base_url)
             .field("token", &self.token.as_ref().map(|_| REDACTED))
+            .finish()
+    }
+}
+
+impl std::fmt::Debug for FirecrawlPluginPatch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FirecrawlPluginPatch")
+            .field("enabled", &self.enabled)
+            .field("url", &self.url)
+            .field("api_key", &self.api_key.as_ref().map(|_| REDACTED))
             .finish()
     }
 }

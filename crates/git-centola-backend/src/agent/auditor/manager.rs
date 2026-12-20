@@ -3,6 +3,7 @@ use crate::LockExt;
 
 use crate::agent::engine::registry;
 use crate::agent::engine::sandbox::start_run_sandbox;
+use crate::agent::plugins::FunctionPlugins;
 use crate::agent::sandbox::Sandbox;
 use crate::agent::sessions::now_ms;
 use crate::agent::workspace::AgentWorkspace;
@@ -52,6 +53,7 @@ impl AuditManager {
         api_key: &str,
         rule: Option<AuditRule>,
         sandbox_config: crate::agent::engine::RunSandboxConfig,
+        plugins: FunctionPlugins,
         cancel: &CancellationToken,
     ) -> Result<AuditJob, BackendError> {
         if provider.model.trim().is_empty() {
@@ -120,6 +122,7 @@ impl AuditManager {
             provider.clone(),
             api_key.to_owned(),
             sandbox,
+            plugins,
         );
         Ok(lean_job(&handle.snapshot().job))
     }
@@ -167,6 +170,7 @@ impl AuditManager {
         provider: &StoredProvider,
         api_key: &str,
         sandbox_config: crate::agent::engine::RunSandboxConfig,
+        plugins: FunctionPlugins,
     ) -> Result<AuditJob, BackendError> {
         let handle = self
             .handle_for(id)
@@ -223,6 +227,7 @@ impl AuditManager {
             provider.clone(),
             api_key.to_owned(),
             sandbox,
+            plugins,
         );
         Ok(lean_job(&handle.snapshot().job))
     }
@@ -349,14 +354,21 @@ fn spawn_run(
     provider: StoredProvider,
     api_key: String,
     sandbox: Option<Sandbox>,
+    plugins: FunctionPlugins,
 ) {
     crate::agent::engine::run::spawn_run(
         handle,
         provider,
         api_key,
         sandbox,
-        |handle, provider, api_key, token, generation, sandbox| {
-            run_audit(handle, provider, api_key, token, generation, sandbox)
+        move |handle, provider, api_key, token, generation, sandbox| {
+            let plugins = plugins.clone();
+            async move {
+                run_audit(
+                    handle, provider, api_key, token, generation, sandbox, plugins,
+                )
+                .await
+            }
         },
     );
 }

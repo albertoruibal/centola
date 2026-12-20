@@ -1,6 +1,7 @@
 use super::*;
 
 use crate::agent::engine::batch::BatchHarness;
+use crate::agent::plugins::FunctionPlugins;
 
 pub(super) struct ReviewBatchHarness {
     pub(super) changes: ReviewChanges,
@@ -116,7 +117,12 @@ impl BatchHarness<StoredReviewSession> for ReviewBatchHarness {
         WRAPUP_NUDGE
     }
 
-    fn prompt_budget(&self, handle: &JobHandle, _provider: &StoredProvider) -> usize {
+    fn prompt_budget(
+        &self,
+        handle: &JobHandle,
+        _provider: &StoredProvider,
+        _plugins: &FunctionPlugins,
+    ) -> usize {
         handle.with_record(effective_budget)
     }
 
@@ -125,10 +131,11 @@ impl BatchHarness<StoredReviewSession> for ReviewBatchHarness {
         messages: &[ChatMessage],
         budget: usize,
         _tools_tokens: usize,
+        plugins: &FunctionPlugins,
     ) -> BackendError {
         BackendError::InvalidInput(format!(
             "review prompt is too large for the model context ({} estimated tokens including the tool schema; message budget {budget}); increase Context (K) or review a smaller change.",
-            request_tokens(messages, self.rule.suggest_changes)
+            request_tokens(messages, self.rule.suggest_changes, plugins)
         ))
     }
 
@@ -140,8 +147,9 @@ impl BatchHarness<StoredReviewSession> for ReviewBatchHarness {
         messages: &[ChatMessage],
         attempt: usize,
         _tools_tokens: usize,
+        plugins: &FunctionPlugins,
     ) -> bool {
-        adapt_context_budget(handle, provider, details, messages, attempt);
+        adapt_context_budget(handle, provider, details, messages, attempt, plugins);
         true
     }
 

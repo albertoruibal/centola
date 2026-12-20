@@ -48,6 +48,60 @@ impl SettingsDialog {
              a task needs to fetch dependencies; the model can then reach the network.",
         );
         ui.add_space(10.0);
+        ui.label("Function plugins");
+        hint(
+            ui,
+            "Optional functions the coder, reviewer, and auditor models can call. Plugins run on \
+             the host backend; only enabled plugins are exposed to the model.",
+        );
+        ui.add_space(4.0);
+        toggle_row_plain(
+            ui,
+            "Enable Firecrawl LLM functions",
+            &mut self.firecrawl_enabled,
+        );
+        hint(
+            ui,
+            "Warning: enabling Firecrawl lets models send queries, URLs, and extracted data to \
+             the configured Firecrawl service and pull external web content into the run. This \
+             can expose sensitive repository or environment information. Only enable it for an \
+             endpoint you trust.",
+        );
+        if self.firecrawl_enabled {
+            ui.add_space(4.0);
+            field_row(ui, "Firecrawl URL", |ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.firecrawl_url)
+                        .hint_text(git_centola_types::DEFAULT_FIRECRAWL_URL)
+                        .desired_width(FIELD_WIDTH),
+                );
+            });
+            field_row(ui, "Firecrawl API key", |ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.firecrawl_api_key)
+                        .password(true)
+                        .hint_text("Leave blank to keep the saved key")
+                        .desired_width(FIELD_WIDTH),
+                );
+            });
+            ui.weak(if self.firecrawl_has_api_key {
+                "An API key is saved. Leave the field blank to keep it."
+            } else {
+                "No API key saved yet."
+            });
+            if !self.docker_network {
+                ui.colored_label(
+                    egui::Color32::from_rgb(220, 120, 40),
+                    "Firecrawl requires network access. Enable \"Allow network in the container\" above.",
+                );
+            } else if !self.firecrawl_has_api_key && self.firecrawl_api_key.trim().is_empty() {
+                ui.colored_label(
+                    egui::Color32::from_rgb(220, 120, 40),
+                    "Enter a Firecrawl API key to enable this plugin.",
+                );
+            }
+        }
+        ui.add_space(10.0);
         field_row(ui, "Shell timeout (seconds)", |ui| {
             ui.add(egui::DragValue::new(&mut self.exec_timeout_ms).range(1..=3600));
         });

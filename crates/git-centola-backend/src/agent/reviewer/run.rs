@@ -1,5 +1,6 @@
 use super::*;
 use crate::LockExt;
+use crate::agent::plugins::FunctionPlugins;
 
 pub(super) async fn run_review(
     handle: Arc<JobHandle>,
@@ -8,6 +9,7 @@ pub(super) async fn run_review(
     cancel: CancellationToken,
     generation: u64,
     sandbox: Option<Sandbox>,
+    plugins: FunctionPlugins,
 ) -> Result<(), BackendError> {
     let result = run_review_loop(
         handle,
@@ -16,6 +18,7 @@ pub(super) async fn run_review(
         cancel,
         generation,
         sandbox.as_ref(),
+        &plugins,
     )
     .await;
     if let Some(sandbox) = sandbox {
@@ -29,8 +32,13 @@ struct ReviewLoop;
 impl crate::agent::engine::batch::BatchLoopSpec<StoredReviewSession> for ReviewLoop {
     type Harness = ReviewBatchHarness;
 
-    fn plan(&self, handle: &JobHandle, provider: &StoredProvider) -> (usize, usize) {
-        plan_review(handle, provider);
+    fn plan(
+        &self,
+        handle: &JobHandle,
+        provider: &StoredProvider,
+        plugins: &FunctionPlugins,
+    ) -> (usize, usize) {
+        plan_review(handle, provider, plugins);
         handle.batch_plan()
     }
 
@@ -81,6 +89,7 @@ async fn run_review_loop(
     cancel: CancellationToken,
     generation: u64,
     sandbox: Option<&Sandbox>,
+    plugins: &FunctionPlugins,
 ) -> Result<(), BackendError> {
     if handle.generation() != generation {
         return Ok(());
@@ -111,6 +120,7 @@ async fn run_review_loop(
         &api_key,
         &cancel,
         sandbox,
+        plugins,
         generation,
     )
     .await
@@ -178,12 +188,16 @@ pub(super) fn checkpoint_from_logged_batch(
     ))
 }
 
-pub(super) fn plan_review(handle: &JobHandle, provider: &StoredProvider) {
+pub(super) fn plan_review(
+    handle: &JobHandle,
+    provider: &StoredProvider,
+    plugins: &FunctionPlugins,
+) {
     let output_reserve = output_reserve_for(provider.context_window as usize, provider);
     let suggest_changes = handle.with_record(|record| record.rule.suggest_changes);
     let configured_budget = (provider.context_window as usize)
         .saturating_sub(output_reserve)
-        .saturating_sub(tools_tokens(suggest_changes))
+        .saturating_sub(tools_tokens(suggest_changes, plugins))
         .saturating_sub(SAFETY_MARGIN_TOKENS)
         .max(1024);
     let mut record = handle.record.lock_or_recover();

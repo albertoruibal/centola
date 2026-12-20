@@ -173,6 +173,7 @@ async fn setup_seeded(
         sandbox: None,
         checkpoint: None,
         handle: handle.clone(),
+        plugins: FunctionPlugins::default(),
     };
     let task = tokio::spawn(run_agent_job(deps));
     (
@@ -345,7 +346,7 @@ async fn finish_snapshots_dirty_edits() {
 #[test]
 fn plan_mode_exposes_inspection_and_shell_tools() {
     let names = |mode| {
-        native_tools(mode)
+        native_tools(mode, &FunctionPlugins::default())
             .into_iter()
             .filter_map(|tool| tool["function"]["name"].as_str().map(ToOwned::to_owned))
             .collect::<Vec<_>>()
@@ -696,6 +697,7 @@ async fn plan_follow_up_can_switch_to_implementation_mode() {
             Some(AgentTaskMode::Build),
             provider,
             String::new(),
+            FunctionPlugins::default(),
         )
         .await
         .expect("implement plan");
@@ -796,7 +798,14 @@ async fn follow_up_after_done_continues_and_keeps_history() {
         ..StoredProvider::default()
     };
     manager
-        .send_prompt("job", "do more".to_owned(), None, provider, String::new())
+        .send_prompt(
+            "job",
+            "do more".to_owned(),
+            None,
+            provider,
+            String::new(),
+            FunctionPlugins::default(),
+        )
         .await
         .expect("send follow-up");
 
@@ -855,7 +864,14 @@ async fn follow_up_rejected_for_cancelled_job() {
         ..StoredProvider::default()
     };
     let error = manager
-        .send_prompt("job", "continue".to_owned(), None, provider, String::new())
+        .send_prompt(
+            "job",
+            "continue".to_owned(),
+            None,
+            provider,
+            String::new(),
+            FunctionPlugins::default(),
+        )
         .await
         .expect_err("cancelled jobs cannot continue");
     assert!(error.to_string().contains("cannot continue"), "{error}");
@@ -917,7 +933,7 @@ async fn resume_after_restart_finishes() {
         ..StoredProvider::default()
     };
     manager
-        .resume("job", provider, String::new())
+        .resume("job", provider, String::new(), FunctionPlugins::default())
         .await
         .expect("resume");
 
@@ -993,10 +1009,24 @@ fn coder_requests_stream_by_default() {
         model: "test".to_owned(),
         ..StoredProvider::default()
     };
-    let streaming = build_request(&provider, &[], false, AgentTaskMode::Build, true);
+    let streaming = build_request(
+        &provider,
+        &[],
+        false,
+        AgentTaskMode::Build,
+        true,
+        &FunctionPlugins::default(),
+    );
     assert_eq!(streaming["stream"], json!(true));
     assert_eq!(streaming["stream_options"]["include_usage"], json!(true));
-    let fallback = build_request(&provider, &[], false, AgentTaskMode::Build, false);
+    let fallback = build_request(
+        &provider,
+        &[],
+        false,
+        AgentTaskMode::Build,
+        false,
+        &FunctionPlugins::default(),
+    );
     assert!(fallback.get("stream").is_none());
 }
 
@@ -1098,6 +1128,7 @@ async fn live_agent_smoke() {
         sandbox: Some(sandbox),
         checkpoint: None,
         handle: handle.clone(),
+        plugins: FunctionPlugins::default(),
     };
     let mut task = tokio::spawn(run_agent_job(deps));
     let state = timeout(Duration::from_secs(1800), async {

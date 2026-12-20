@@ -4,6 +4,7 @@ use crate::agent::engine::budget::{
     MAX_CONTEXT_RETRIES, MAX_STREAM_RETRIES, STREAM_RETRY_BASE_DELAY,
 };
 use crate::agent::engine::run::{prompt_step, push_segment};
+use crate::agent::plugins::FunctionPlugins;
 
 pub(super) fn job_repo(config: &AgentRunConfig) -> PathBuf {
     config.repo.clone()
@@ -19,6 +20,7 @@ pub async fn run_agent_job(deps: AgentDeps) -> AgentJobState {
         sandbox,
         checkpoint,
         handle,
+        plugins,
     } = deps;
     let state = run_agent_loop(
         &handle,
@@ -28,6 +30,7 @@ pub async fn run_agent_job(deps: AgentDeps) -> AgentJobState {
         &provider,
         &api_key,
         checkpoint,
+        &plugins,
     )
     .await;
     if let Some(sandbox) = sandbox {
@@ -36,6 +39,7 @@ pub async fn run_agent_job(deps: AgentDeps) -> AgentJobState {
     state
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn run_agent_loop(
     handle: &AgentHandle,
     workspace: &AgentWorkspace,
@@ -44,6 +48,7 @@ pub(super) async fn run_agent_loop(
     provider: &StoredProvider,
     api_key: &str,
     checkpoint: Option<AgentCheckpoint>,
+    plugins: &FunctionPlugins,
 ) -> AgentJobState {
     let limits = &config.limits;
     let mut messages = checkpoint
@@ -181,7 +186,8 @@ pub(super) async fn run_agent_loop(
         }
 
         step += 1;
-        let budget = ((message_budget(provider, config.mode) as f64) * context_budget_scale)
+        let budget = ((message_budget(provider, config.mode, plugins) as f64)
+            * context_budget_scale)
             .floor()
             .max(1024.0) as usize;
         if !prune_messages(&mut messages, budget) {
@@ -207,7 +213,14 @@ pub(super) async fn run_agent_loop(
         let mut streaming = true;
         let mut stream_retries = 0u32;
         let (request, result, segments, duration_ms) = loop {
-            let request = build_request(provider, &messages, limit_ask, config.mode, streaming);
+            let request = build_request(
+                provider,
+                &messages,
+                limit_ask,
+                config.mode,
+                streaming,
+                plugins,
+            );
             let segments = Mutex::new(Vec::new());
             let started = Instant::now();
             let response = {
@@ -360,7 +373,8 @@ pub(super) async fn run_agent_loop(
         let parallel_ready = !limit_ask
             && !calls.is_empty()
             && calls.iter().all(|call| {
-                is_parallel_read_tool(&call.name) && tool_allowed_in_mode(config.mode, &call.name)
+                is_parallel_read_tool(&call.name)
+                    && tool_allowed_in_mode(config.mode, &call.name, plugins)
             })
             && empty_searches.saturating_add(
                 calls
@@ -375,6 +389,7 @@ pub(super) async fn run_agent_loop(
             let context = AgentToolContext {
                 workspace,
                 sandbox,
+                plugins,
                 exec_timeout_ms: config.exec_timeout_ms,
                 tool_result_chars: config.tool_result_chars,
             };
@@ -435,7 +450,7 @@ pub(super) async fn run_agent_loop(
                 let text = if limit_ask && call.name != "finish" {
                     "(round limit: only finish is executable — call finish with a summary of the work.)"
                     .to_owned()
-                } else if !tool_allowed_in_mode(config.mode, &call.name) {
+                } else if !tool_allowed_in_mode(config.mode, &call.name, plugins) {
                     "(this run does not allow file writes or commits; inspect the repository, use bash or the structured tools, and call finish with a plan.)"
                     .to_owned()
                 } else if call.name == "search_code"
@@ -450,6 +465,7 @@ pub(super) async fn run_agent_loop(
                     let context = AgentToolContext {
                         workspace,
                         sandbox,
+                        plugins,
                         exec_timeout_ms: config.exec_timeout_ms,
                         tool_result_chars: config.tool_result_chars,
                     };

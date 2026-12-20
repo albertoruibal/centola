@@ -13,6 +13,37 @@ fn builds_a_partial_patch_that_preserves_blank_secrets() {
 }
 
 #[test]
+fn firecrawl_patch_preserves_blank_key_and_sends_new_one() {
+    let mut dialog = SettingsDialog::default();
+    dialog.loaded = true;
+    dialog.firecrawl_enabled = true;
+    dialog.firecrawl_url = "https://api.firecrawl.dev/".to_owned();
+    dialog.firecrawl_api_key.clear();
+    let patch = dialog.patch();
+    let firecrawl = patch
+        .function_plugins
+        .as_ref()
+        .expect("plugins")
+        .firecrawl
+        .as_ref()
+        .expect("firecrawl");
+    assert_eq!(firecrawl.enabled, Some(true));
+    assert_eq!(firecrawl.url.as_deref(), Some("https://api.firecrawl.dev/"));
+    assert!(firecrawl.api_key.is_none());
+
+    dialog.firecrawl_api_key = "fc-secret".to_owned();
+    let patch = dialog.patch();
+    let firecrawl = patch
+        .function_plugins
+        .as_ref()
+        .expect("plugins")
+        .firecrawl
+        .as_ref()
+        .expect("firecrawl");
+    assert_eq!(firecrawl.api_key.as_deref(), Some("fc-secret"));
+}
+
+#[test]
 fn sends_newly_typed_secrets_once() {
     let mut dialog = SettingsDialog::default();
     dialog.loaded = true;

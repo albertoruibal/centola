@@ -4,10 +4,16 @@ use std::path::Path;
 use serde_json::{Value, json};
 
 use super::*;
+use crate::agent::plugins::FunctionPlugins;
 use crate::agent::tools::ToolCall;
 use crate::agent::workspace::AgentWorkspace;
 use crate::error::BackendError;
 use crate::exec::run_git_checked;
+
+fn no_plugins() -> &'static FunctionPlugins {
+    static PLUGINS: std::sync::OnceLock<FunctionPlugins> = std::sync::OnceLock::new();
+    PLUGINS.get_or_init(FunctionPlugins::default)
+}
 
 async fn fixture() -> (tempfile::TempDir, tempfile::TempDir, AgentWorkspace) {
     let repo = tempfile::tempdir().expect("repo");
@@ -55,6 +61,7 @@ async fn writes_reads_and_edits_inside_the_worktree() {
     let context = AgentToolContext {
         workspace: &workspace,
         sandbox: None,
+        plugins: no_plugins(),
         exec_timeout_ms: 120_000,
         tool_result_chars: 10_000,
     };
@@ -103,6 +110,7 @@ async fn reads_see_uncommitted_edits_and_list_includes_untracked() {
     let context = AgentToolContext {
         workspace: &workspace,
         sandbox: None,
+        plugins: no_plugins(),
         exec_timeout_ms: 120_000,
         tool_result_chars: 10_000,
     };
@@ -137,6 +145,7 @@ async fn rejects_paths_outside_the_worktree() {
     let context = AgentToolContext {
         workspace: &workspace,
         sandbox: None,
+        plugins: no_plugins(),
         exec_timeout_ms: 120_000,
         tool_result_chars: 10_000,
     };
@@ -174,6 +183,7 @@ async fn edit_requires_a_unique_match() {
     let context = AgentToolContext {
         workspace: &workspace,
         sandbox: None,
+        plugins: no_plugins(),
         exec_timeout_ms: 120_000,
         tool_result_chars: 10_000,
     };
@@ -211,6 +221,7 @@ async fn edit_can_replace_every_occurrence() {
     let context = AgentToolContext {
         workspace: &workspace,
         sandbox: None,
+        plugins: no_plugins(),
         exec_timeout_ms: 120_000,
         tool_result_chars: 10_000,
     };
@@ -252,6 +263,7 @@ async fn todo_ask_and_finish_are_control_outcomes() {
     let context = AgentToolContext {
         workspace: &workspace,
         sandbox: None,
+        plugins: no_plugins(),
         exec_timeout_ms: 120_000,
         tool_result_chars: 10_000,
     };
@@ -301,6 +313,7 @@ async fn scratch_commit_commits_and_bash_degrades_without_sandbox() {
     let context = AgentToolContext {
         workspace: &workspace,
         sandbox: None,
+        plugins: no_plugins(),
         exec_timeout_ms: 120_000,
         tool_result_chars: 10_000,
     };
@@ -332,6 +345,7 @@ async fn read_file_numbers_lines_and_returns_a_continuation_hint() {
     let context = AgentToolContext {
         workspace: &workspace,
         sandbox: None,
+        plugins: no_plugins(),
         exec_timeout_ms: 120_000,
         tool_result_chars: 90,
     };

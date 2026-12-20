@@ -1,4 +1,5 @@
 use super::*;
+use crate::agent::plugins::FunctionPlugins;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -138,6 +139,7 @@ async fn runs_a_read_only_audit_and_exports_findings() {
             "",
             None,
             sandbox,
+            FunctionPlugins::default(),
             &CancellationToken::new(),
         )
         .await

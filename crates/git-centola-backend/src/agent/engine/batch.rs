@@ -18,6 +18,7 @@ use crate::agent::engine::run::{
     BatchCheckpoint, RunHandle, RunSession, chat_error, now_duration_ms, prompt_step, push_segment,
 };
 use crate::agent::harness::{self, HarnessToolContext};
+use crate::agent::plugins::FunctionPlugins;
 use crate::agent::sandbox::Sandbox;
 use crate::agent::tools::{ChatMessage, estimate_tokens, messages_tokens, summarize_result};
 use crate::ai::{CompletionResult, CompletionUsage, ContextOverflowDetails, chat_completion};
@@ -67,12 +68,18 @@ pub(crate) trait BatchHarness<S: RunSession> {
     ) -> String;
     fn round_limit_nudge(&self) -> &'static str;
     fn wrapup_nudge(&self) -> &'static str;
-    fn prompt_budget(&self, handle: &RunHandle<S>, provider: &StoredProvider) -> usize;
+    fn prompt_budget(
+        &self,
+        handle: &RunHandle<S>,
+        provider: &StoredProvider,
+        plugins: &FunctionPlugins,
+    ) -> usize;
     fn context_limit_error(
         &self,
         messages: &[ChatMessage],
         budget: usize,
         tools_tokens: usize,
+        plugins: &FunctionPlugins,
     ) -> BackendError;
     #[allow(clippy::too_many_arguments)]
     fn adapt_context_budget(
@@ -83,6 +90,7 @@ pub(crate) trait BatchHarness<S: RunSession> {
         _messages: &[ChatMessage],
         _attempt: usize,
         _tools_tokens: usize,
+        _plugins: &FunctionPlugins,
     ) -> bool {
         false
     }
@@ -99,6 +107,7 @@ pub(crate) async fn run_batch<S, H>(
     api_key: &str,
     cancel: &CancellationToken,
     sandbox: Option<&Sandbox>,
+    plugins: &FunctionPlugins,
 ) -> Result<(H::State, bool), BackendError>
 where
     S: RunSession,
@@ -118,6 +127,7 @@ where
     let context = HarnessToolContext {
         workspace: harness.worktree(),
         sandbox,
+        plugins,
         exec_timeout_ms,
         tool_result_chars: harness.tool_result_chars(provider),
     };
@@ -175,12 +185,13 @@ where
             if handle.control.is_cancelled() || handle.control.is_paused() {
                 return Ok((state, false));
             }
-            let budget = harness.prompt_budget(handle, provider);
-            let tools = harness.tools();
+            let budget = harness.prompt_budget(handle, provider, plugins);
+            let mut tools = harness.tools();
+            tools.extend(plugins.native_tools());
             let tools_tokens = estimate_tokens(&serde_json::to_string(&tools).unwrap_or_default());
             harness.refresh_system_prompt(handle, &mut messages, budget);
             if !prune_messages(&mut messages, budget) {
-                return Err(harness.context_limit_error(&messages, budget, tools_tokens));
+                return Err(harness.context_limit_error(&messages, budget, tools_tokens, plugins));
             }
             {
                 let mut record = handle.record.lock_or_recover();
@@ -259,6 +270,7 @@ where
                                 &messages,
                                 context_attempts,
                                 tools_tokens,
+                                plugins,
                             )
                         {
                             return Err(chat_error(error));
@@ -447,7 +459,12 @@ fn user_message(content: &str) -> ChatMessage {
 pub(crate) trait BatchLoopSpec<S: RunSession> {
     type Harness: BatchHarness<S>;
 
-    fn plan(&self, handle: &RunHandle<S>, provider: &StoredProvider) -> (usize, usize);
+    fn plan(
+        &self,
+        handle: &RunHandle<S>,
+        provider: &StoredProvider,
+        plugins: &FunctionPlugins,
+    ) -> (usize, usize);
     fn prepare(&self, _handle: &RunHandle<S>, _index: usize) -> bool {
         false
     }
@@ -464,6 +481,7 @@ pub(crate) trait BatchLoopSpec<S: RunSession> {
     ) -> bool;
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn run_batches<S, L>(
     spec: &L,
     handle: &RunHandle<S>,
@@ -471,13 +489,14 @@ pub(crate) async fn run_batches<S, L>(
     api_key: &str,
     cancel: &CancellationToken,
     sandbox: Option<&Sandbox>,
+    plugins: &FunctionPlugins,
     generation: u64,
 ) -> Result<(), BackendError>
 where
     S: RunSession,
     L: BatchLoopSpec<S>,
 {
-    let (start, total) = spec.plan(handle, provider);
+    let (start, total) = spec.plan(handle, provider, plugins);
     for index in start..total {
         if handle.generation() != generation
             || handle.control.is_cancelled()
@@ -495,8 +514,10 @@ where
             continue;
         }
         let harness = spec.harness(handle, index, total)?;
-        let (state, finished) =
-            run_batch(&harness, handle, provider, api_key, cancel, sandbox).await?;
+        let (state, finished) = run_batch(
+            &harness, handle, provider, api_key, cancel, sandbox, plugins,
+        )
+        .await?;
         if handle.generation() != generation
             || handle.control.is_cancelled()
             || handle.control.is_paused()

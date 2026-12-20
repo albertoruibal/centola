@@ -16,6 +16,7 @@ use git_centola_types::{
 use crate::agent::coder::tools::{
     AgentToolContext, AgentToolOutcome, AskUserRequest, tool_definitions,
 };
+use crate::agent::plugins::FunctionPlugins;
 use crate::agent::sandbox::{Sandbox, SandboxRuntime};
 use crate::agent::sessions;
 use crate::agent::tools::{ChatMessage, estimate_tokens, summarize_result, truncate_head_tail};
@@ -91,6 +92,7 @@ pub struct AgentDeps {
     pub sandbox: Option<Sandbox>,
     pub checkpoint: Option<AgentCheckpoint>,
     pub handle: Arc<AgentHandle>,
+    pub plugins: FunctionPlugins,
 }
 
 mod checkpoint;

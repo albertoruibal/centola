@@ -8,6 +8,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
 use super::*;
+use crate::agent::plugins::FunctionPlugins;
 use crate::agent::tools::ToolCall;
 use crate::engine::loop_utils::{
     MAX_REPEAT_ROUNDS, MAX_SIGNATURE_OCCURRENCES, looks_repeated, prune_messages, repeats_cycle,
@@ -309,6 +310,7 @@ async fn retries_when_the_stream_is_cut_off() {
             "",
             None,
             test_sandbox(&root),
+            FunctionPlugins::default(),
             &CancellationToken::new(),
         )
         .await
@@ -356,6 +358,7 @@ async fn nudges_about_truncation_when_finish_reason_is_length() {
             "",
             None,
             test_sandbox(&root),
+            FunctionPlugins::default(),
             &CancellationToken::new(),
         )
         .await
@@ -401,6 +404,7 @@ async fn pauses_on_an_alternating_tool_loop() {
             "",
             None,
             test_sandbox(&root),
+            FunctionPlugins::default(),
             &CancellationToken::new(),
         )
         .await
@@ -455,6 +459,7 @@ async fn pauses_on_a_wandering_tool_loop() {
             "",
             None,
             test_sandbox(&root),
+            FunctionPlugins::default(),
             &CancellationToken::new(),
         )
         .await
@@ -511,6 +516,7 @@ async fn finishes_after_a_wrapup_nudge_when_findings_are_in() {
             "",
             None,
             test_sandbox(&root),
+            FunctionPlugins::default(),
             &CancellationToken::new(),
         )
         .await
@@ -560,6 +566,7 @@ async fn still_pauses_a_loop_without_findings() {
             "",
             None,
             test_sandbox(&root),
+            FunctionPlugins::default(),
             &CancellationToken::new(),
         )
         .await
@@ -603,6 +610,7 @@ async fn wraps_up_after_the_round_cap_even_without_repeats() {
             "",
             None,
             test_sandbox(&root),
+            FunctionPlugins::default(),
             &CancellationToken::new(),
         )
         .await
@@ -683,6 +691,7 @@ async fn capped_prose_round_ends_with_banked_findings() {
             "",
             None,
             test_sandbox(&root),
+            FunctionPlugins::default(),
             &CancellationToken::new(),
         )
         .await
@@ -737,6 +746,7 @@ async fn capped_round_refuses_exploration_without_running_it() {
             "",
             None,
             test_sandbox(&root),
+            FunctionPlugins::default(),
             &CancellationToken::new(),
         )
         .await
@@ -806,6 +816,7 @@ async fn refuses_searches_after_the_no_match_budget() {
             "",
             None,
             test_sandbox(&root),
+            FunctionPlugins::default(),
             &CancellationToken::new(),
         )
         .await
@@ -871,6 +882,7 @@ async fn still_searches_when_the_results_are_hits() {
             "",
             None,
             test_sandbox(&root),
+            FunctionPlugins::default(),
             &CancellationToken::new(),
         )
         .await
@@ -925,6 +937,7 @@ async fn refuses_typo_reads_after_the_budget() {
             "",
             None,
             test_sandbox(&root),
+            FunctionPlugins::default(),
             &CancellationToken::new(),
         )
         .await
@@ -967,6 +980,7 @@ async fn runs_a_review_and_persists_the_session() {
             "",
             None,
             test_sandbox(&root),
+            FunctionPlugins::default(),
             &CancellationToken::new(),
         )
         .await
@@ -1051,6 +1065,7 @@ async fn prepends_the_configured_prefix_to_generated_comments() {
             "",
             Some(rule),
             test_sandbox(&root),
+            FunctionPlugins::default(),
             &CancellationToken::new(),
         )
         .await
@@ -1080,6 +1095,7 @@ async fn live_settings_changes_update_the_comment_prefix() {
             "",
             None,
             test_sandbox(&root),
+            FunctionPlugins::default(),
             &CancellationToken::new(),
         )
         .await
@@ -1111,6 +1127,7 @@ async fn pauses_and_resumes_at_the_saved_checkpoint() {
             "",
             None,
             test_sandbox(&root),
+            FunctionPlugins::default(),
             &CancellationToken::new(),
         )
         .await
@@ -1134,7 +1151,14 @@ async fn pauses_and_resumes_at_the_saved_checkpoint() {
     // A fresh manager (as after an app restart) rebuilds the job from disk.
     let restarted = ReviewManager::new(sessions);
     let resumed = restarted
-        .resume(&root, &id, &provider, "", test_sandbox(&root))
+        .resume(
+            &root,
+            &id,
+            &provider,
+            "",
+            test_sandbox(&root),
+            FunctionPlugins::default(),
+        )
         .await
         .expect("resume from disk");
     assert_eq!(resumed.state, ReviewJobState::Running);
@@ -1165,6 +1189,7 @@ async fn resumes_from_a_logged_step() {
             "",
             None,
             test_sandbox(&root),
+            FunctionPlugins::default(),
             &CancellationToken::new(),
         )
         .await
@@ -1176,7 +1201,15 @@ async fn resumes_from_a_logged_step() {
     assert_eq!(done.comments.len(), 1);
 
     let resumed = manager
-        .resume_at_step(&root, &id, 0, &provider, "", test_sandbox(&root))
+        .resume_at_step(
+            &root,
+            &id,
+            0,
+            &provider,
+            "",
+            test_sandbox(&root),
+            FunctionPlugins::default(),
+        )
         .await
         .expect("resume from step");
     assert_eq!(resumed.state, ReviewJobState::Running);
@@ -1208,6 +1241,7 @@ async fn trace_keeps_the_full_tool_result() {
             "",
             None,
             test_sandbox(&root),
+            FunctionPlugins::default(),
             &CancellationToken::new(),
         )
         .await
@@ -1393,15 +1427,22 @@ fn request_tokens_count_the_tool_schema() {
         tool_call_id: None,
         tool_calls: Vec::new(),
     }];
-    assert!(tools_tokens(false) > 0);
-    assert!(tools_tokens(true) > tools_tokens(false));
-    assert_eq!(
-        request_tokens(&messages, false),
-        messages_tokens(&messages) + tools_tokens(false) + REQUEST_OVERHEAD_TOKENS
+    assert!(tools_tokens(false, &FunctionPlugins::default()) > 0);
+    assert!(
+        tools_tokens(true, &FunctionPlugins::default())
+            > tools_tokens(false, &FunctionPlugins::default())
     );
     assert_eq!(
-        request_tokens(&messages, true),
-        messages_tokens(&messages) + tools_tokens(true) + REQUEST_OVERHEAD_TOKENS
+        request_tokens(&messages, false, &FunctionPlugins::default()),
+        messages_tokens(&messages)
+            + tools_tokens(false, &FunctionPlugins::default())
+            + REQUEST_OVERHEAD_TOKENS
+    );
+    assert_eq!(
+        request_tokens(&messages, true, &FunctionPlugins::default()),
+        messages_tokens(&messages)
+            + tools_tokens(true, &FunctionPlugins::default())
+            + REQUEST_OVERHEAD_TOKENS
     );
 }
 
@@ -1470,6 +1511,7 @@ async fn retries_after_context_overflow_and_shrinks_the_prompt() {
             "",
             None,
             test_sandbox(&root),
+            FunctionPlugins::default(),
             &CancellationToken::new(),
         )
         .await
@@ -1490,10 +1532,10 @@ async fn retries_after_context_overflow_and_shrinks_the_prompt() {
     let ceiling =
         provider.context_window as usize - provider.max_tokens as usize - SAFETY_MARGIN_TOKENS;
     assert!(
-        messages_tokens(&second) + tools_tokens(false) <= ceiling,
+        messages_tokens(&second) + tools_tokens(false, &FunctionPlugins::default()) <= ceiling,
         "retry prompt {} + tools {} exceeds {ceiling}",
         messages_tokens(&second),
-        tools_tokens(false)
+        tools_tokens(false, &FunctionPlugins::default())
     );
 }
 
@@ -1512,6 +1554,7 @@ async fn export_keeps_the_model_input_that_status_strips() {
             "",
             None,
             test_sandbox(&root),
+            FunctionPlugins::default(),
             &CancellationToken::new(),
         )
         .await
@@ -1561,6 +1604,7 @@ async fn reviewer_tools_operate_on_a_scratch_worktree() {
             "",
             None,
             test_sandbox(&root),
+            FunctionPlugins::default(),
             &CancellationToken::new(),
         )
         .await
@@ -1623,6 +1667,7 @@ async fn required_sandbox_failure_discards_the_review_worktree() {
             "",
             None,
             config,
+            FunctionPlugins::default(),
             &CancellationToken::new(),
         )
         .await

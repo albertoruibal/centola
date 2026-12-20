@@ -27,6 +27,10 @@ impl SettingsDialog {
             .as_ref()
             .map(|path| path.display().to_string())
             .unwrap_or_default();
+        self.firecrawl_enabled = settings.function_plugins.firecrawl.enabled;
+        self.firecrawl_url = settings.function_plugins.firecrawl.url;
+        self.firecrawl_has_api_key = settings.function_plugins.firecrawl.has_api_key;
+        self.firecrawl_api_key.clear();
         self.ai_enabled = settings.ai.enabled;
         self.providers = settings
             .ai
@@ -167,6 +171,14 @@ impl SettingsDialog {
                 (!self.worktree_root.trim().is_empty())
                     .then(|| PathBuf::from(self.worktree_root.trim())),
             ),
+            function_plugins: Some(FunctionPluginsPatch {
+                firecrawl: Some(FirecrawlPluginPatch {
+                    enabled: Some(self.firecrawl_enabled),
+                    url: Some(self.firecrawl_url.trim().to_owned()),
+                    api_key: (!self.firecrawl_api_key.is_empty())
+                        .then(|| self.firecrawl_api_key.clone()),
+                }),
+            }),
             theme: Some(self.theme),
             ai: Some(AiSettingsPatch {
                 enabled: Some(self.ai_enabled),
@@ -293,7 +305,10 @@ impl SettingsDialog {
         let mut close = false;
         ui.add_space(8.0);
         crate::dialogs::footer_bar(ui, &status, |ui| {
-            if controls_primary_enabled(ui, self.loaded, "Save") {
+            let plugins_valid = !self.firecrawl_enabled
+                || (self.docker_network
+                    && (self.firecrawl_has_api_key || !self.firecrawl_api_key.trim().is_empty()));
+            if controls_primary_enabled(ui, self.loaded && plugins_valid, "Save") {
                 self.status = "Saving…".to_owned();
                 self.saving = true;
                 actions.push(DialogAction::UpdateSettings {

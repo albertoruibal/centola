@@ -32,11 +32,12 @@ pub use models::{
 pub use sessions::{SessionKind, SessionState, SessionSummary, StoredSession};
 pub use settings::{
     AUDIT_DOCKERFILE, AgentSettings, AgentSettingsPatch, AiModelInfo, AiSettingsPatch, AuditRule,
-    AuditRulePatch, CommitRule, CommitRulePatch, DEFAULT_DOCKERFILE, DiffView, ForgeInfo,
-    ForgeKind, ForgePreference, GitHubPatch, GitLabPatch, ModelRef, ProviderModel, ProviderPatch,
-    PublicAgentSettings, PublicAiSettings, PublicGitHub, PublicGitLab, PublicProvider,
-    PublicSettings, PublicUiSettings, REVIEWER_DOCKERFILE, ReviewRule, ReviewRulePatch,
-    ReviewSeverity, SandboxBackend, SettingsPatch, Theme, UiSettingsPatch,
+    AuditRulePatch, CommitRule, CommitRulePatch, DEFAULT_DOCKERFILE, DEFAULT_FIRECRAWL_URL,
+    DiffView, FirecrawlPluginPatch, ForgeInfo, ForgeKind, ForgePreference, FunctionPluginsPatch,
+    GitHubPatch, GitLabPatch, ModelRef, ProviderModel, ProviderPatch, PublicAgentSettings,
+    PublicAiSettings, PublicFirecrawlSettings, PublicFunctionPlugins, PublicGitHub, PublicGitLab,
+    PublicProvider, PublicSettings, PublicUiSettings, REVIEWER_DOCKERFILE, ReviewRule,
+    ReviewRulePatch, ReviewSeverity, SandboxBackend, SettingsPatch, Theme, UiSettingsPatch,
 };
 
 pub(crate) fn is_false(value: &bool) -> bool {

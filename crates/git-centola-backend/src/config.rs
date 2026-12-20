@@ -7,8 +7,9 @@ use serde::{Deserialize, Serialize};
 pub use git_centola_types::Theme;
 
 use git_centola_types::{
-    AgentSettings, AuditRule, CommitRule, DEFAULT_DOCKERFILE, DiffView, ForgePreference, ModelRef,
-    ProviderModel, PublicAiSettings, PublicGitHub, PublicGitLab, PublicProvider, PublicSettings,
+    AgentSettings, AuditRule, CommitRule, DEFAULT_DOCKERFILE, DEFAULT_FIRECRAWL_URL, DiffView,
+    ForgePreference, ModelRef, ProviderModel, PublicAiSettings, PublicFirecrawlSettings,
+    PublicFunctionPlugins, PublicGitHub, PublicGitLab, PublicProvider, PublicSettings,
     PublicUiSettings, ReviewRule, SandboxBackend, SettingsPatch,
 };
 
@@ -23,6 +24,7 @@ pub struct Settings {
     pub dockerfile: String,
     pub exec_timeout_ms: u64,
     pub worktree_root: Option<PathBuf>,
+    pub function_plugins: FunctionPluginsSettings,
     pub ai: AiSettings,
     pub review: ReviewRule,
     pub audit: AuditRule,
@@ -44,6 +46,7 @@ impl Default for Settings {
             dockerfile: DEFAULT_DOCKERFILE.to_owned(),
             exec_timeout_ms: 120_000,
             worktree_root: None,
+            function_plugins: FunctionPluginsSettings::default(),
             ai: AiSettings::default(),
             review: ReviewRule::default(),
             audit: AuditRule::default(),
@@ -68,6 +71,40 @@ fn apply_agent_patch(target: &mut AgentSettings, patch: git_centola_types::Agent
     if let Some(worktree_root) = patch.worktree_root {
         target.worktree_root = worktree_root;
     }
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FirecrawlSettings {
+    pub enabled: bool,
+    pub url: String,
+    pub api_key: String,
+}
+
+impl Default for FirecrawlSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            url: DEFAULT_FIRECRAWL_URL.to_owned(),
+            api_key: String::new(),
+        }
+    }
+}
+
+impl std::fmt::Debug for FirecrawlSettings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FirecrawlSettings")
+            .field("enabled", &self.enabled)
+            .field("url", &self.url)
+            .field("api_key", &REDACTED)
+            .finish()
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FunctionPluginsSettings {
+    pub firecrawl: FirecrawlSettings,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -296,6 +333,23 @@ impl Settings {
         if let Some(worktree_root) = patch.worktree_root {
             self.worktree_root = worktree_root;
         }
+        if let Some(plugins) = patch.function_plugins
+            && let Some(firecrawl) = plugins.firecrawl
+        {
+            let target = &mut self.function_plugins.firecrawl;
+            if let Some(enabled) = firecrawl.enabled {
+                target.enabled = enabled;
+            }
+            if let Some(url) = firecrawl.url {
+                let url = strip_trailing_slashes(url.trim().to_owned());
+                if !url.is_empty() {
+                    target.url = url;
+                }
+            }
+            if let Some(api_key) = firecrawl.api_key {
+                target.api_key = api_key;
+            }
+        }
         let mut ui_theme = None;
         if let Some(ui) = patch.ui {
             ui_theme = ui.theme;
@@ -460,6 +514,7 @@ impl Settings {
         let ai_key = env_non_empty(&mut env, "CENTOLA_AI_API_KEY");
         let gitlab_token = env_non_empty(&mut env, "CENTOLA_GITLAB_TOKEN");
         let github_token = env_non_empty(&mut env, "CENTOLA_GITHUB_TOKEN");
+        let firecrawl_api_key = env_non_empty(&mut env, "CENTOLA_FIRECRAWL_API_KEY");
 
         let review = self.review.clone();
         let audit = self.audit.clone();
@@ -473,6 +528,14 @@ impl Settings {
             dockerfile: self.dockerfile.clone(),
             exec_timeout_ms: self.exec_timeout_ms,
             worktree_root: self.worktree_root.clone(),
+            function_plugins: PublicFunctionPlugins {
+                firecrawl: PublicFirecrawlSettings {
+                    enabled: self.function_plugins.firecrawl.enabled,
+                    url: self.function_plugins.firecrawl.url.clone(),
+                    has_api_key: !self.function_plugins.firecrawl.api_key.is_empty()
+                        || firecrawl_api_key.is_some(),
+                },
+            },
             ai: PublicAiSettings {
                 enabled: self.ai.enabled,
                 providers: self
@@ -588,6 +651,44 @@ impl Settings {
     pub fn github_token(&self) -> String {
         env_override("CENTOLA_GITHUB_TOKEN", &self.github.token)
     }
+
+    pub fn firecrawl_api_key(&self) -> String {
+        env_override(
+            "CENTOLA_FIRECRAWL_API_KEY",
+            &self.function_plugins.firecrawl.api_key,
+        )
+    }
+
+    pub fn firecrawl_url(&self) -> String {
+        env_override(
+            "CENTOLA_FIRECRAWL_URL",
+            &self.function_plugins.firecrawl.url,
+        )
+    }
+
+    /// Reject function plugin settings that cannot be used safely or at all.
+    pub fn validate(&self) -> Result<(), String> {
+        let firecrawl = &self.function_plugins.firecrawl;
+        if !firecrawl.enabled {
+            return Ok(());
+        }
+        if !self.docker_network {
+            return Err(
+                "Firecrawl LLM functions require network access; enable Allow network in the container in Settings -> Sandbox"
+                    .to_owned(),
+            );
+        }
+        let url = self.firecrawl_url();
+        let parsed = reqwest::Url::parse(url.trim())
+            .map_err(|_| "Firecrawl URL must be a valid http(s) URL".to_owned())?;
+        if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
+            return Err("Firecrawl URL must be a valid http(s) URL".to_owned());
+        }
+        if self.firecrawl_api_key().trim().is_empty() {
+            return Err("Enter a Firecrawl API key to enable Firecrawl LLM functions".to_owned());
+        }
+        Ok(())
+    }
 }
 
 fn env_override(key: &str, stored: &str) -> String {
@@ -624,8 +725,8 @@ where
 #[cfg(test)]
 mod tests {
     use git_centola_types::{
-        AiSettingsPatch, ForgePreference, GitHubPatch, ProviderPatch, ReviewSeverity,
-        SandboxBackend, UiSettingsPatch,
+        AiSettingsPatch, FirecrawlPluginPatch, ForgePreference, FunctionPluginsPatch, GitHubPatch,
+        ProviderPatch, ReviewSeverity, SandboxBackend, UiSettingsPatch,
     };
 
     use super::*;
@@ -1090,5 +1191,102 @@ mod tests {
         let serialized = serde_json::to_string(&public).expect("serialize");
         assert!(!serialized.contains("stored"));
         assert!(!serialized.contains("stored-gl"));
+    }
+    #[test]
+    fn firecrawl_plugin_defaults_round_trips_and_preserves_secret() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let path = directory.path().join("config.json");
+        let mut settings = Settings::default();
+        assert!(!settings.function_plugins.firecrawl.enabled);
+        assert_eq!(
+            settings.function_plugins.firecrawl.url,
+            git_centola_types::DEFAULT_FIRECRAWL_URL
+        );
+        settings.apply_patch(SettingsPatch {
+            function_plugins: Some(FunctionPluginsPatch {
+                firecrawl: Some(FirecrawlPluginPatch {
+                    enabled: Some(true),
+                    url: Some("http://localhost:3002/".to_owned()),
+                    api_key: Some("fc-secret".to_owned()),
+                }),
+            }),
+            docker_network: Some(true),
+            ..SettingsPatch::default()
+        });
+        assert_eq!(
+            settings.function_plugins.firecrawl.url,
+            "http://localhost:3002"
+        );
+        assert_eq!(settings.function_plugins.firecrawl.api_key, "fc-secret");
+        settings.save_to(&path).expect("save");
+
+        let loaded = Settings::load_from(&path).expect("load");
+        assert!(loaded.function_plugins.firecrawl.enabled);
+        assert_eq!(
+            loaded.function_plugins.firecrawl.url,
+            "http://localhost:3002"
+        );
+        assert_eq!(loaded.function_plugins.firecrawl.api_key, "fc-secret");
+        let public = loaded.public();
+        assert!(public.function_plugins.firecrawl.enabled);
+        assert!(public.function_plugins.firecrawl.has_api_key);
+        let serialized = serde_json::to_string(&public).expect("serialize");
+        assert!(!serialized.contains("fc-secret"));
+        let debug = format!("{loaded:?}");
+        assert!(!debug.contains("fc-secret"));
+
+        settings.apply_patch(SettingsPatch {
+            function_plugins: Some(FunctionPluginsPatch {
+                firecrawl: Some(FirecrawlPluginPatch {
+                    enabled: Some(true),
+                    url: Some("".to_owned()),
+                    api_key: None,
+                }),
+            }),
+            ..SettingsPatch::default()
+        });
+        assert_eq!(
+            settings.function_plugins.firecrawl.url,
+            "http://localhost:3002"
+        );
+        assert_eq!(settings.function_plugins.firecrawl.api_key, "fc-secret");
+    }
+
+    #[test]
+    fn firecrawl_plugin_validation_requires_network_url_and_key() {
+        let mut settings = Settings::default();
+        settings.apply_patch(SettingsPatch {
+            function_plugins: Some(FunctionPluginsPatch {
+                firecrawl: Some(FirecrawlPluginPatch {
+                    enabled: Some(true),
+                    url: Some("not-a-url".to_owned()),
+                    api_key: Some("key".to_owned()),
+                }),
+            }),
+            ..SettingsPatch::default()
+        });
+        assert!(settings.validate().unwrap_err().contains("network"));
+
+        settings.docker_network = true;
+        assert!(settings.validate().unwrap_err().contains("URL"));
+
+        settings.function_plugins.firecrawl.url =
+            git_centola_types::DEFAULT_FIRECRAWL_URL.to_owned();
+        settings.function_plugins.firecrawl.api_key.clear();
+        assert!(settings.validate().unwrap_err().contains("API key"));
+
+        settings.function_plugins.firecrawl.api_key = "key".to_owned();
+        assert!(settings.validate().is_ok());
+    }
+
+    #[test]
+    fn public_settings_honor_firecrawl_env_key() {
+        let settings = Settings::default();
+        let public = settings.public_with_env(|key| {
+            (key == "CENTOLA_FIRECRAWL_API_KEY").then(|| "env-fc".to_owned())
+        });
+        assert!(public.function_plugins.firecrawl.has_api_key);
+        let serialized = serde_json::to_string(&public).expect("serialize");
+        assert!(!serialized.contains("env-fc"));
     }
 }

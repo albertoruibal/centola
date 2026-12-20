@@ -4,6 +4,7 @@ use super::*;
 
 use crate::agent::engine::registry;
 use crate::agent::engine::sandbox::start_run_sandbox;
+use crate::agent::plugins::FunctionPlugins;
 use crate::agent::sandbox::Sandbox;
 use crate::agent::workspace::{AgentWorkspace, WorkspaceKind};
 
@@ -54,6 +55,7 @@ impl ReviewManager {
         api_key: &str,
         rule: Option<ReviewRule>,
         sandbox_config: ReviewSandboxConfig,
+        plugins: FunctionPlugins,
         cancel: &CancellationToken,
     ) -> Result<ReviewJob, BackendError> {
         if provider.model.trim().is_empty() {
@@ -109,7 +111,13 @@ impl ReviewManager {
         let handle = Arc::new(JobHandle::new(session, self.sessions_dir.clone(), None));
         self.insert(handle.clone());
         handle.persist();
-        spawn_run(handle, provider.clone(), api_key.to_owned(), sandbox);
+        spawn_run(
+            handle,
+            provider.clone(),
+            api_key.to_owned(),
+            sandbox,
+            plugins,
+        );
         Ok(self.lean_job(&self.handle_for(&id).expect("job")))
     }
 
@@ -186,6 +194,7 @@ impl ReviewManager {
         provider: &StoredProvider,
         api_key: &str,
         sandbox_config: ReviewSandboxConfig,
+        plugins: FunctionPlugins,
     ) -> Result<ReviewJob, BackendError> {
         let handle = self
             .handle_for(id)
@@ -238,10 +247,12 @@ impl ReviewManager {
             provider.clone(),
             api_key.to_owned(),
             sandbox,
+            plugins,
         );
         Ok(self.lean_job(&handle))
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn resume_at_step(
         &self,
         repo_path: &Path,
@@ -250,6 +261,7 @@ impl ReviewManager {
         provider: &StoredProvider,
         api_key: &str,
         sandbox_config: ReviewSandboxConfig,
+        plugins: FunctionPlugins,
     ) -> Result<ReviewJob, BackendError> {
         let handle = self
             .handle_for(id)
@@ -330,6 +342,7 @@ impl ReviewManager {
             provider.clone(),
             api_key.to_owned(),
             sandbox,
+            plugins,
         );
         Ok(self.lean_job(&handle))
     }
@@ -485,14 +498,21 @@ pub(super) fn spawn_run(
     provider: StoredProvider,
     api_key: String,
     sandbox: Option<Sandbox>,
+    plugins: FunctionPlugins,
 ) {
     crate::agent::engine::run::spawn_run(
         handle,
         provider,
         api_key,
         sandbox,
-        |handle, provider, api_key, token, generation, sandbox| {
-            run_review(handle, provider, api_key, token, generation, sandbox)
+        move |handle, provider, api_key, token, generation, sandbox| {
+            let plugins = plugins.clone();
+            async move {
+                run_review(
+                    handle, provider, api_key, token, generation, sandbox, plugins,
+                )
+                .await
+            }
         },
     );
 }

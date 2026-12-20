@@ -4,6 +4,7 @@ use crate::LockExt;
 use git_centola_types::{SessionKind, SessionState, SessionSummary};
 
 use crate::agent::engine::sandbox::start_run_sandbox;
+use crate::agent::plugins::FunctionPlugins;
 use crate::agent::sandbox::Sandbox;
 
 /// In-memory job registry beside `ReviewManager`. Persistence/resume after a
@@ -141,6 +142,7 @@ impl AgentManager {
         mut config: AgentRunConfig,
         provider: StoredProvider,
         api_key: String,
+        plugins: FunctionPlugins,
     ) -> Result<AgentJob, BackendError> {
         let workspace = AgentWorkspace::provision(
             &config.repo,
@@ -185,7 +187,7 @@ impl AgentManager {
         self.handles
             .lock_or_recover()
             .insert(job.id.clone(), handle.clone());
-        spawn_agent(handle, provider, api_key, sandbox, None);
+        spawn_agent(handle, provider, api_key, sandbox, None, plugins);
         Ok(job)
     }
 
@@ -194,6 +196,7 @@ impl AgentManager {
         id: &str,
         provider: StoredProvider,
         api_key: String,
+        plugins: FunctionPlugins,
     ) -> Result<AgentJob, BackendError> {
         let handle = self
             .handles
@@ -224,7 +227,14 @@ impl AgentManager {
         let sandbox = start_agent_sandbox(&config, handle.workspace()).await?;
         handle.reset_for_resume();
         handle.set_state(AgentJobState::Running);
-        spawn_agent(handle.clone(), provider, api_key, sandbox, Some(checkpoint));
+        spawn_agent(
+            handle.clone(),
+            provider,
+            api_key,
+            sandbox,
+            Some(checkpoint),
+            plugins,
+        );
         Ok(handle.status())
     }
 
@@ -238,6 +248,7 @@ impl AgentManager {
         mode: Option<AgentTaskMode>,
         provider: StoredProvider,
         api_key: String,
+        plugins: FunctionPlugins,
     ) -> Result<AgentJob, BackendError> {
         let prompt = prompt.trim().to_owned();
         if prompt.is_empty() {
@@ -284,7 +295,14 @@ impl AgentManager {
                 handle.enqueue_prompt(prompt);
                 handle.reset_for_resume();
                 handle.set_state(AgentJobState::Running);
-                spawn_agent(handle.clone(), provider, api_key, sandbox, Some(checkpoint));
+                spawn_agent(
+                    handle.clone(),
+                    provider,
+                    api_key,
+                    sandbox,
+                    Some(checkpoint),
+                    plugins,
+                );
                 Ok(handle.status())
             }
             AgentJobState::Cancelled { .. } | AgentJobState::Failed { .. } => {
@@ -366,6 +384,13 @@ impl AgentManager {
 
     pub fn repo_of(&self, id: &str) -> Option<PathBuf> {
         self.handle(id).map(|handle| handle.repo.clone())
+    }
+
+    pub fn network_allowed(&self, id: &str) -> Option<bool> {
+        self.handles
+            .lock_or_recover()
+            .get(id)
+            .map(|handle| handle.config().network_allowed)
     }
 
     pub fn provider_id(&self, id: &str) -> Option<String> {
@@ -582,6 +607,7 @@ fn spawn_agent(
     api_key: String,
     sandbox: Option<Sandbox>,
     checkpoint: Option<AgentCheckpoint>,
+    plugins: FunctionPlugins,
 ) {
     let deps = AgentDeps {
         config: handle.config(),
@@ -591,6 +617,7 @@ fn spawn_agent(
         sandbox,
         checkpoint,
         handle: handle.clone(),
+        plugins,
     };
     tokio::spawn(async move {
         let _ = run_agent_job(deps).await;

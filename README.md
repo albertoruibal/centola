@@ -53,8 +53,8 @@ Centola uses XDG-style paths on every platform.
 
 - Settings and secrets: `~/.config/centola/config.json` (POSIX `0600`,
   Windows ACL equivalent) or the `CENTOLA_AI_API_KEY`,
-  `CENTOLA_GITLAB_TOKEN`, and `CENTOLA_GITHUB_TOKEN` environment
-  overrides.
+  `CENTOLA_GITLAB_TOKEN`, `CENTOLA_GITHUB_TOKEN`, and
+  `CENTOLA_FIRECRAWL_API_KEY` environment overrides.
 - Sessions: `~/.config/centola/sessions/` (`0700` directory, `0600` files,
   Windows ACL equivalent; at most 12 review and 12 agent sessions per
   repository, plus their shared prompt journals). Agent sessions also keep a
@@ -70,7 +70,12 @@ Centola uses XDG-style paths on every platform.
   is preferred on Windows and WSL is used only when Docker is unavailable. The
   default image includes the Auditor's static scanners. The image is built on
   first use and reused across runs and restarts; use Rebuild sandbox image in
-  Settings → Sandbox to refresh it.
+  Settings → Sandbox to refresh it. Function plugins can be enabled in
+  Settings → Sandbox; the Firecrawl plugin adds host-side web search, scrape,
+  and extract tools to all three agents, requires container network access, and
+  can expose sensitive information to the configured Firecrawl service. The
+  Firecrawl URL defaults to `https://api.firecrawl.dev`, and its API key is
+  stored locally and never echoed or logged.
 
 Secrets are never echoed or logged; settings only expose `hasKey` / `hasToken`.
 

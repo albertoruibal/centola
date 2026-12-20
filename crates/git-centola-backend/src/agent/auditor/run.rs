@@ -2,6 +2,7 @@ use super::*;
 use crate::agent::auditor::tools::{is_read_only_tool, native_tools, tools_tokens};
 use crate::agent::engine::batch::{BatchHarness, BatchLoopSpec, run_batches};
 use crate::agent::engine::budget::tool_result_chars_for;
+use crate::agent::plugins::FunctionPlugins;
 
 /// Audits compare many files, so keep even a deliberately small configured
 /// result limit large enough to hold a full scanner report.
@@ -14,6 +15,7 @@ pub async fn run_audit(
     cancel: CancellationToken,
     generation: u64,
     sandbox: Option<Sandbox>,
+    plugins: FunctionPlugins,
 ) -> Result<(), BackendError> {
     let result = run_audit_loop(
         handle,
@@ -22,6 +24,7 @@ pub async fn run_audit(
         cancel,
         generation,
         sandbox.as_ref(),
+        &plugins,
     )
     .await;
     if let Some(sandbox) = sandbox {
@@ -35,7 +38,12 @@ struct AuditLoop;
 impl BatchLoopSpec<StoredAuditSession> for AuditLoop {
     type Harness = AuditBatchHarness;
 
-    fn plan(&self, handle: &JobHandle, _provider: &StoredProvider) -> (usize, usize) {
+    fn plan(
+        &self,
+        handle: &JobHandle,
+        _provider: &StoredProvider,
+        _plugins: &FunctionPlugins,
+    ) -> (usize, usize) {
         handle.with_record(|record| {
             (
                 record.job.batch_index.saturating_sub(1) as usize,
@@ -84,17 +92,22 @@ async fn run_audit_loop(
     cancel: CancellationToken,
     generation: u64,
     sandbox: Option<&Sandbox>,
+    plugins: &FunctionPlugins,
 ) -> Result<(), BackendError> {
     if handle.generation() != generation {
         return Ok(());
     }
     run_batches(
-        &AuditLoop, &handle, &provider, &api_key, &cancel, sandbox, generation,
+        &AuditLoop, &handle, &provider, &api_key, &cancel, sandbox, plugins, generation,
     )
     .await
 }
 
-fn audit_budget(_handle: &JobHandle, provider: &StoredProvider) -> usize {
+fn audit_budget(
+    _handle: &JobHandle,
+    provider: &StoredProvider,
+    plugins: &FunctionPlugins,
+) -> usize {
     let window = if provider.context_window == 0 {
         4096
     } else {
@@ -104,6 +117,7 @@ fn audit_budget(_handle: &JobHandle, provider: &StoredProvider) -> usize {
     window
         .saturating_sub(output)
         .saturating_sub(tools_tokens())
+        .saturating_sub(plugins.tools_tokens())
         .saturating_sub(SAFETY_MARGIN_TOKENS)
         .max(1024)
 }
@@ -353,8 +367,13 @@ impl BatchHarness<StoredAuditSession> for AuditBatchHarness {
         WRAPUP_NUDGE
     }
 
-    fn prompt_budget(&self, handle: &JobHandle, provider: &StoredProvider) -> usize {
-        audit_budget(handle, provider)
+    fn prompt_budget(
+        &self,
+        handle: &JobHandle,
+        provider: &StoredProvider,
+        plugins: &FunctionPlugins,
+    ) -> usize {
+        audit_budget(handle, provider, plugins)
     }
 
     fn context_limit_error(
@@ -362,6 +381,7 @@ impl BatchHarness<StoredAuditSession> for AuditBatchHarness {
         _messages: &[ChatMessage],
         _budget: usize,
         _tools_tokens: usize,
+        _plugins: &FunctionPlugins,
     ) -> BackendError {
         BackendError::InvalidInput(
             "audit prompt is too large for the model context; increase Context or audit a smaller scope"

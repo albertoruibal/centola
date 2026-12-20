@@ -4,6 +4,7 @@ pub mod engine;
 pub(crate) mod git_config;
 pub mod harness;
 pub(crate) mod model_log;
+pub(crate) mod plugins;
 pub mod reviewer;
 pub mod sandbox;
 pub mod sessions;

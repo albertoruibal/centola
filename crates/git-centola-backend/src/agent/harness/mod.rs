@@ -1,6 +1,7 @@
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
+use crate::agent::plugins::FunctionPlugins;
 use crate::agent::sandbox::Sandbox;
 use crate::agent::tools::{glob_matches, missing_path_result, safe_repo_path, truncate_head_tail};
 use crate::agent::workspace::AgentWorkspace;
@@ -11,6 +12,7 @@ use crate::exec::{run_git, run_git_checked};
 pub struct HarnessToolContext<'a> {
     pub workspace: &'a AgentWorkspace,
     pub sandbox: Option<&'a Sandbox>,
+    pub plugins: &'a FunctionPlugins,
     pub exec_timeout_ms: u64,
     pub tool_result_chars: usize,
 }
@@ -44,7 +46,10 @@ pub async fn execute_common(
         "write_file" => edit::write_file(context, args)?,
         "edit_file" => edit::edit_file(context, args)?,
         "bash" => edit::bash(context, args).await?,
-        _ => return Ok(None),
+        _ => match context.plugins.execute(name, args, cancel).await? {
+            Some(text) => text,
+            None => return Ok(None),
+        },
     };
     Ok(Some(truncate_head_tail(&text, context.tool_result_chars)))
 }

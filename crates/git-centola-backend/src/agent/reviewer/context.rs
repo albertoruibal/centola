@@ -1,5 +1,6 @@
 use super::*;
 use crate::LockExt;
+use crate::agent::plugins::FunctionPlugins;
 
 pub(super) fn handle_add_comment(
     handle: &JobHandle,
@@ -46,6 +47,7 @@ pub(super) fn adapt_context_budget(
     details: crate::ai::ContextOverflowDetails,
     messages: &[ChatMessage],
     attempt: usize,
+    plugins: &FunctionPlugins,
 ) {
     let estimate = messages_tokens(messages).max(1) as f64;
     let mut record = handle.record.lock_or_recover();
@@ -64,7 +66,7 @@ pub(super) fn adapt_context_budget(
         let output_reserve = output_reserve_for(context_size, provider);
         let next = context_size
             .saturating_sub(output_reserve)
-            .saturating_sub(tools_tokens(record.rule.suggest_changes))
+            .saturating_sub(tools_tokens(record.rule.suggest_changes, plugins))
             .saturating_sub(SAFETY_MARGIN_TOKENS)
             .max(1024);
         record.budget = record.budget.min(next);
@@ -128,7 +130,7 @@ pub(super) fn native_tools(suggest_changes: bool) -> Vec<Value> {
         .collect()
 }
 
-pub(super) fn tools_tokens(suggest_changes: bool) -> usize {
+pub(super) fn tools_tokens(suggest_changes: bool, plugins: &FunctionPlugins) -> usize {
     static TOOLS_TOKENS: OnceLock<[usize; 2]> = OnceLock::new();
     let tokens = TOOLS_TOKENS.get_or_init(|| {
         let mut out = [0usize; 2];
@@ -138,12 +140,16 @@ pub(super) fn tools_tokens(suggest_changes: bool) -> usize {
         }
         out
     });
-    tokens[usize::from(suggest_changes)]
+    tokens[usize::from(suggest_changes)].saturating_add(plugins.tools_tokens())
 }
 
-pub(super) fn request_tokens(messages: &[ChatMessage], suggest_changes: bool) -> usize {
+pub(super) fn request_tokens(
+    messages: &[ChatMessage],
+    suggest_changes: bool,
+    plugins: &FunctionPlugins,
+) -> usize {
     messages_tokens(messages)
-        .saturating_add(tools_tokens(suggest_changes))
+        .saturating_add(tools_tokens(suggest_changes, plugins))
         .saturating_add(REQUEST_OVERHEAD_TOKENS)
 }
 

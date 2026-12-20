@@ -5,6 +5,7 @@ use git_centola_types::{AuditRule, AuditScope, SandboxBackend};
 use crate::StoredProvider;
 use crate::agent::engine::RunSandboxConfig as ReviewSandboxConfig;
 use crate::agent::engine::budget::tool_result_chars_for;
+use crate::agent::plugins::FunctionPlugins;
 use crate::agent::sandbox::{SandboxRuntime, resolve_runtime};
 
 impl Backend {
@@ -112,6 +113,8 @@ impl Backend {
                     self.review_sandbox_enabled,
                 )
                 .await;
+                let plugins =
+                    FunctionPlugins::resolve(&self.settings, self.settings.docker_network)?;
                 let job = self
                     .reviews
                     .start(
@@ -121,6 +124,7 @@ impl Backend {
                         &api_key,
                         Some(rule),
                         sandbox,
+                        plugins,
                         cancel,
                     )
                     .await?;
@@ -152,6 +156,8 @@ impl Backend {
                     self.review_sandbox_enabled,
                 )
                 .await;
+                let plugins =
+                    FunctionPlugins::resolve(&self.settings, self.settings.docker_network)?;
                 let job = self
                     .reviews
                     .start(
@@ -161,6 +167,7 @@ impl Backend {
                         &api_key,
                         Some(rule),
                         sandbox,
+                        plugins,
                         cancel,
                     )
                     .await?;
@@ -193,6 +200,8 @@ impl Backend {
                     self.review_sandbox_enabled,
                 )
                 .await;
+                let plugins =
+                    FunctionPlugins::resolve(&self.settings, self.settings.docker_network)?;
                 let job = self
                     .reviews
                     .start(
@@ -202,6 +211,7 @@ impl Backend {
                         &api_key,
                         Some(rule),
                         sandbox,
+                        plugins,
                         cancel,
                     )
                     .await?;
@@ -221,6 +231,8 @@ impl Backend {
                 let (provider, api_key) =
                     self.resolve_ai_provider(provider_id.as_deref(), model.as_deref())?;
                 let runtime = resolve_runtime(self.settings.sandbox_backend).await;
+                let network_allowed = network_allowed.unwrap_or(self.settings.docker_network);
+                let plugins = FunctionPlugins::resolve(&self.settings, network_allowed)?;
                 self.next_agent_id = self.next_agent_id.wrapping_add(1);
                 let config = AgentRunConfig {
                     job_id: format!(
@@ -238,7 +250,7 @@ impl Backend {
                         .clone()
                         .or_else(|| self.settings.agent.worktree_root.clone()),
                     dockerfile: self.settings.dockerfile.clone(),
-                    network_allowed: network_allowed.unwrap_or(self.settings.docker_network),
+                    network_allowed,
                     use_docker: true,
                     runtime,
                     exec_timeout_ms: self.settings.exec_timeout_ms,
@@ -251,7 +263,12 @@ impl Backend {
                 };
                 let job = match self
                     .agents
-                    .start(config.clone(), provider.clone(), api_key.clone())
+                    .start(
+                        config.clone(),
+                        provider.clone(),
+                        api_key.clone(),
+                        plugins.clone(),
+                    )
                     .await
                 {
                     Ok(job) => job,
@@ -265,7 +282,7 @@ impl Backend {
                             wsl.runtime = SandboxRuntime::Wsl;
                             if let Ok(job) = self
                                 .agents
-                                .start(wsl, provider.clone(), api_key.clone())
+                                .start(wsl, provider.clone(), api_key.clone(), plugins.clone())
                                 .await
                             {
                                 return Ok(CommandResult::AgentStarted { job });
@@ -277,7 +294,7 @@ impl Backend {
                         let mut fallback = config;
                         fallback.use_docker = false;
                         self.agents
-                            .start(fallback, provider, api_key)
+                            .start(fallback, provider, api_key, plugins)
                             .await
                             .map_err(|_| error)?
                     }
@@ -345,9 +362,11 @@ impl Backend {
                     self.review_sandbox_enabled,
                 )
                 .await;
+                let plugins =
+                    FunctionPlugins::resolve(&self.settings, self.settings.docker_network)?;
                 let job = self
                     .reviews
-                    .resume(&info.path, &job_id, &provider, &api_key, sandbox)
+                    .resume(&info.path, &job_id, &provider, &api_key, sandbox, plugins)
                     .await?;
                 Ok(CommandResult::ReviewResumed { job })
             }
@@ -373,6 +392,8 @@ impl Backend {
                     self.review_sandbox_enabled,
                 )
                 .await;
+                let plugins =
+                    FunctionPlugins::resolve(&self.settings, self.settings.docker_network)?;
                 let job = self
                     .reviews
                     .resume_at_step(
@@ -382,6 +403,7 @@ impl Backend {
                         &provider,
                         &api_key,
                         sandbox,
+                        plugins,
                     )
                     .await?;
                 Ok(CommandResult::ReviewResumed { job })
@@ -441,9 +463,14 @@ impl Backend {
                 let saved_model = self.agents.model(&job_id);
                 let (provider, api_key) =
                     self.resolve_agent_provider(saved.as_deref(), saved_model.as_deref())?;
+                let network = self
+                    .agents
+                    .network_allowed(&job_id)
+                    .unwrap_or(self.settings.docker_network);
+                let plugins = FunctionPlugins::resolve(&self.settings, network)?;
                 let job = self
                     .agents
-                    .send_prompt(&job_id, prompt, mode, provider, api_key)
+                    .send_prompt(&job_id, prompt, mode, provider, api_key, plugins)
                     .await?;
                 Ok(CommandResult::AgentPromptQueued { job })
             }
@@ -461,7 +488,15 @@ impl Backend {
                 let saved_model = self.agents.model(&job_id);
                 let (provider, api_key) =
                     self.resolve_agent_provider(saved.as_deref(), saved_model.as_deref())?;
-                let job = self.agents.resume(&job_id, provider, api_key).await?;
+                let network = self
+                    .agents
+                    .network_allowed(&job_id)
+                    .unwrap_or(self.settings.docker_network);
+                let plugins = FunctionPlugins::resolve(&self.settings, network)?;
+                let job = self
+                    .agents
+                    .resume(&job_id, provider, api_key, plugins)
+                    .await?;
                 Ok(CommandResult::AgentResumed { job })
             }
             Command::AnswerAgentQuestion {
@@ -542,6 +577,8 @@ impl Backend {
                     self.review_sandbox_enabled,
                 )
                 .await;
+                let plugins =
+                    FunctionPlugins::resolve(&self.settings, self.settings.docker_network)?;
                 let job = self
                     .audits
                     .start(
@@ -552,6 +589,7 @@ impl Backend {
                         &api_key,
                         Some(rule),
                         sandbox,
+                        plugins,
                         cancel,
                     )
                     .await?;
@@ -632,9 +670,11 @@ impl Backend {
                     self.review_sandbox_enabled,
                 )
                 .await;
+                let plugins =
+                    FunctionPlugins::resolve(&self.settings, self.settings.docker_network)?;
                 let job = self
                     .audits
-                    .resume(&info.path, &job_id, &provider, &api_key, sandbox)
+                    .resume(&info.path, &job_id, &provider, &api_key, sandbox, plugins)
                     .await?;
                 Ok(CommandResult::AuditResumed { job })
             }

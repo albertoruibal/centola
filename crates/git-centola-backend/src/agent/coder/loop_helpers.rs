@@ -1,5 +1,6 @@
 use super::*;
 use crate::agent::engine::budget::{SAFETY_MARGIN_TOKENS, output_reserve_for};
+use crate::agent::plugins::FunctionPlugins;
 
 pub(super) fn fresh_messages(config: &AgentRunConfig) -> Vec<ChatMessage> {
     vec![
@@ -55,11 +56,12 @@ pub(super) fn build_request(
     limit_ask: bool,
     mode: AgentTaskMode,
     streaming: bool,
+    plugins: &FunctionPlugins,
 ) -> Value {
     let mut request = json!({
         "model": provider.model,
         "messages": messages.iter().map(to_wire).collect::<Vec<_>>(),
-        "tools": native_tools(mode),
+        "tools": native_tools(mode, plugins),
         "tool_choice": if limit_ask { "required" } else { "auto" },
     });
     if streaming {
@@ -72,10 +74,10 @@ pub(super) fn build_request(
     request
 }
 
-pub(super) fn native_tools(mode: AgentTaskMode) -> Vec<Value> {
-    tool_definitions()
+pub(super) fn native_tools(mode: AgentTaskMode, plugins: &FunctionPlugins) -> Vec<Value> {
+    let mut tools: Vec<Value> = tool_definitions()
         .into_iter()
-        .filter(|tool| tool_allowed_in_mode(mode, &tool.name))
+        .filter(|tool| tool_allowed_in_mode(mode, &tool.name, plugins))
         .map(|tool| {
             json!({
                 "type": "function",
@@ -86,11 +88,17 @@ pub(super) fn native_tools(mode: AgentTaskMode) -> Vec<Value> {
                 }
             })
         })
-        .collect()
+        .collect();
+    tools.extend(plugins.native_tools());
+    tools
 }
 
-pub(super) fn message_budget(provider: &StoredProvider, mode: AgentTaskMode) -> usize {
-    let tools = serde_json::to_string(&native_tools(mode)).unwrap_or_default();
+pub(super) fn message_budget(
+    provider: &StoredProvider,
+    mode: AgentTaskMode,
+    plugins: &FunctionPlugins,
+) -> usize {
+    let tools = serde_json::to_string(&native_tools(mode, plugins)).unwrap_or_default();
     let window = provider.context_window as usize;
     let reserve = estimate_tokens(&tools)
         .saturating_add(output_reserve_for(window, provider))
@@ -98,20 +106,26 @@ pub(super) fn message_budget(provider: &StoredProvider, mode: AgentTaskMode) -> 
     window.saturating_sub(reserve).max(1024)
 }
 
-pub(super) fn tool_allowed_in_mode(mode: AgentTaskMode, name: &str) -> bool {
+pub(super) fn tool_allowed_in_mode(
+    mode: AgentTaskMode,
+    name: &str,
+    plugins: &FunctionPlugins,
+) -> bool {
     match mode {
-        AgentTaskMode::Plan => matches!(
-            name,
-            "list_files"
-                | "read_file"
-                | "search_code"
-                | "git_log"
-                | "show_commit"
-                | "bash"
-                | "todo_write"
-                | "ask_user"
-                | "finish"
-        ),
+        AgentTaskMode::Plan => {
+            matches!(
+                name,
+                "list_files"
+                    | "read_file"
+                    | "search_code"
+                    | "git_log"
+                    | "show_commit"
+                    | "bash"
+                    | "todo_write"
+                    | "ask_user"
+                    | "finish"
+            ) || plugins.provides(name)
+        }
         _ => true,
     }
 }
