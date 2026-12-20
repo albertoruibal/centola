@@ -103,6 +103,29 @@ pub(crate) fn signature_occurrences(signatures: &VecDeque<String>) -> usize {
     })
 }
 
+/// Sliding window of round signatures used to pause repeated or cycling
+/// tool-call loops.
+#[derive(Default)]
+pub(crate) struct LoopDetector {
+    recent: VecDeque<String>,
+}
+
+impl LoopDetector {
+    pub(crate) fn clear(&mut self) {
+        self.recent.clear();
+    }
+
+    /// Record one tool-call round and report whether the model is looping.
+    pub(crate) fn record(&mut self, calls: &[ToolCall]) -> bool {
+        self.recent.push_back(round_signature(calls));
+        while self.recent.len() > MAX_REPEAT_PERIOD * (MAX_REPEAT_ROUNDS + 1) {
+            self.recent.pop_front();
+        }
+        repeats_cycle(&self.recent)
+            || signature_occurrences(&self.recent) > MAX_SIGNATURE_OCCURRENCES
+    }
+}
+
 pub(crate) fn to_wire(message: &ChatMessage) -> Value {
     if message.role == "tool" {
         return json!({
