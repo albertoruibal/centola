@@ -2,6 +2,7 @@ use eframe::egui;
 use git_centola_types::{
     AgentAnswer, AgentJob, AgentJobState, AgentPromptStep, AgentTaskMode, AgentTodoStatus,
     AgentTurn, AgentTurnRole, CommandResult, ModelRef, PublicAiSettings, ReviewFile,
+    ReviewTraceStep,
 };
 
 use crate::status::StatusMessage;
@@ -370,7 +371,18 @@ impl CoderState {
                 ui.weak("No prompts yet.");
             }
         }
-        for turn in &self.history {
+        let mut trace_index = 0;
+        for (index, turn) in self.history.iter().enumerate() {
+            // Tool calls from steps before this turn belong between the previous
+            // turn and this one.
+            let before = trace_index;
+            while trace_index < job.trace.len() && job.trace[trace_index].step < turn.step {
+                trace_index += 1;
+            }
+            if trace_index > before {
+                show_tool_calls(ui, &job.trace[before..trace_index]);
+            }
+
             ui.add_space(4.0);
             let (label, color) = match turn.role {
                 AgentTurnRole::User => ("You", ui.visuals().strong_text_color()),
@@ -384,8 +396,23 @@ impl CoderState {
             } else {
                 ui.add(egui::Label::new(&turn.text).wrap());
             }
+
+            // Hold a step's tool calls until the last turn of that step, so a
+            // question and its answer stay together before the call's trace.
+            let next_step = self.history.get(index + 1).map(|next| next.step);
+            if next_step != Some(turn.step) {
+                let before = trace_index;
+                while trace_index < job.trace.len() && job.trace[trace_index].step <= turn.step {
+                    trace_index += 1;
+                }
+                if trace_index > before {
+                    show_tool_calls(ui, &job.trace[before..trace_index]);
+                }
+            }
         }
-        self.show_tool_calls(ui, job);
+        if trace_index < job.trace.len() {
+            show_tool_calls(ui, &job.trace[trace_index..]);
+        }
         if !job.todos.is_empty() {
             ui.separator();
             ui.label("Todo");
@@ -397,32 +424,6 @@ impl CoderState {
                 };
                 ui.label(format!("{mark} {}", todo.text));
             }
-        }
-    }
-
-    /// List every tool call the run made, including calls whose assistant
-    /// turn had no text and therefore is not part of the transcript. The
-    /// call's result stays out of the chat; open the model log to read it.
-    fn show_tool_calls(&self, ui: &mut egui::Ui, job: &AgentJob) {
-        if job.trace.is_empty() {
-            return;
-        }
-        ui.separator();
-        ui.label(egui::RichText::new("Tool calls").strong());
-        for trace in &job.trace {
-            ui.horizontal(|ui| {
-                ui.add(
-                    egui::Label::new(egui::RichText::new(&trace.tool).monospace().small())
-                        .truncate(),
-                );
-                if let Some(argument) =
-                    crate::dialogs::review_log::trace_argument_value(&trace.tool, &trace.args)
-                {
-                    ui.add(
-                        egui::Label::new(egui::RichText::new(argument).small().weak()).truncate(),
-                    );
-                }
-            });
         }
     }
 
@@ -825,6 +826,29 @@ impl CoderState {
         } else {
             self.jobs.push(job);
         }
+    }
+}
+
+/// List a step's tool calls in the conversation, including calls whose
+/// assistant turn had no text and therefore is not part of the transcript. The
+/// call's result stays out of the chat; open the model log to read it.
+fn show_tool_calls(ui: &mut egui::Ui, traces: &[ReviewTraceStep]) {
+    if traces.is_empty() {
+        return;
+    }
+    ui.separator();
+    ui.label(egui::RichText::new("Tool calls").strong());
+    for trace in traces {
+        ui.horizontal(|ui| {
+            ui.add(
+                egui::Label::new(egui::RichText::new(&trace.tool).monospace().small()).truncate(),
+            );
+            if let Some(argument) =
+                crate::dialogs::review_log::trace_argument_value(&trace.tool, &trace.args)
+            {
+                ui.add(egui::Label::new(egui::RichText::new(argument).small().weak()).truncate());
+            }
+        });
     }
 }
 

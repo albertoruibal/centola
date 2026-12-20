@@ -297,6 +297,94 @@ fn coder_history_shows_questions_and_answers() {
 }
 
 #[test]
+fn coder_tool_calls_are_interleaved_between_turns() {
+    let mut job = agent_job(
+        "agent-7",
+        AgentJobState::Done {
+            commits: Vec::new(),
+        },
+    );
+    job.history_count = 3;
+    job.trace = vec![
+        git_centola_types::ReviewTraceStep {
+            batch_index: 0,
+            step: 1,
+            tool: "read_file".to_owned(),
+            args: serde_json::json!({ "path": "src/a.rs" }),
+            result_summary: String::new(),
+            result: String::new(),
+            duration_ms: 1,
+        },
+        git_centola_types::ReviewTraceStep {
+            batch_index: 0,
+            step: 2,
+            tool: "search_code".to_owned(),
+            args: serde_json::json!({ "pattern": "fn x" }),
+            result_summary: String::new(),
+            result: String::new(),
+            duration_ms: 1,
+        },
+    ];
+    let mut state = CoderState::default();
+    state.jobs = vec![job];
+    state.selected = Some("agent-7".to_owned());
+    state.history = vec![
+        AgentTurn {
+            role: AgentTurnRole::User,
+            text: "fix the test".to_owned(),
+            step: 0,
+            at: 0,
+        },
+        AgentTurn {
+            role: AgentTurnRole::Assistant,
+            text: "first reply".to_owned(),
+            step: 1,
+            at: 0,
+        },
+        AgentTurn {
+            role: AgentTurnRole::Assistant,
+            text: "last reply".to_owned(),
+            step: 3,
+            at: 0,
+        },
+    ];
+
+    let mut harness = Harness::builder().allow_missing_glyphs().build_ui_state(
+        |ui, state: &mut CoderState| {
+            let _ = state.show_in_session(ui, true);
+        },
+        state,
+    );
+    harness.run();
+    let user = harness.get_by_label("fix the test").rect();
+    let first = harness.get_by_label("first reply").rect();
+    let read = harness
+        .query_all_by_label_contains("read_file")
+        .next()
+        .expect("read_file call")
+        .rect();
+    let search = harness
+        .query_all_by_label_contains("search_code")
+        .next()
+        .expect("search_code call")
+        .rect();
+    let last = harness.get_by_label("last reply").rect();
+    assert!(user.bottom() < first.top());
+    assert!(
+        first.bottom() < read.top(),
+        "first tool call should follow its turn: first={first:?} read={read:?}"
+    );
+    assert!(
+        read.bottom() < search.top(),
+        "tool calls should keep their order: read={read:?} search={search:?}"
+    );
+    assert!(
+        search.bottom() < last.top(),
+        "the next turn should follow the previous step's tool calls: search={search:?} last={last:?}"
+    );
+}
+
+#[test]
 fn coder_follow_up_mode_sits_beside_the_send_button() {
     let mut state = CoderState::default();
     state.jobs = vec![agent_job(
