@@ -245,7 +245,7 @@ pub(super) fn show_saved_sessions_dialog(
                 response.sessions_repo = state.saved_repo;
             }
             if !state.saved_status.is_empty() {
-                ui.weak(egui::RichText::new(&state.saved_status).size(theme::STATUS_FONT_SIZE));
+                crate::widgets::controls::status_message(ui, &state.saved_status);
             }
         });
         ui.add_space(4.0);

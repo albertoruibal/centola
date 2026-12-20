@@ -70,15 +70,12 @@ fn app_with_workspace(workspace: Workspace) -> (CentolaApp, mpsc::Receiver<Comma
         coder: AgentWindowState::coder(),
         reviewer: AgentWindowState::reviewer(),
         auditor: AgentWindowState::auditor(),
-        toasts: Toasts::default(),
         theme: Theme::default(),
         ai_available: true,
         ai_settings: PublicAiSettings::default(),
         review_rule: ReviewRule::default(),
         pending_theme: None,
         ui_state_path: state_dir.path().join("ui-state.json"),
-        last_notice: None,
-        last_error: None,
         last_activity_poll: 0.0,
         last_review_poll: 0.0,
         refresh_pending: false,
@@ -312,7 +309,7 @@ fn history_stops_loading_after_the_final_empty_page() {
             },
         })
         .expect("queue final empty page");
-    app.drain_events(0.0, &egui::Context::default());
+    app.drain_events(&egui::Context::default());
 
     assert!(!app.state.history_loading);
     assert!(app.state.history_exhausted);
@@ -551,7 +548,7 @@ fn ignores_stale_results_from_an_inactive_repository() {
             },
         })
         .expect("queue stale event");
-    app.drain_events(0.0, &egui::Context::default());
+    app.drain_events(&egui::Context::default());
 
     assert!(app.state.commits.is_empty());
 }
@@ -583,7 +580,7 @@ fn background_repo_open_attaches_without_switching_the_active_repository() {
             result: git_centola_types::CommandResult::RepoOpened { repo: two.clone() },
         })
         .expect("queue repo opened event");
-    app.drain_events(0.0, &egui::Context::default());
+    app.drain_events(&egui::Context::default());
 
     assert_eq!(app.workspace.active_index(), Some(0));
     assert_eq!(app.state.repo.as_ref().map(|repo| repo.id), Some(one.id));
@@ -1038,7 +1035,7 @@ fn disabling_ai_closes_both_windows_and_applies_to_the_app() {
             },
         })
         .expect("queue settings event");
-    app.drain_events(0.0, &egui::Context::default());
+    app.drain_events(&egui::Context::default());
 
     assert!(!app.ai_available);
     assert!(!app.coder.open);
@@ -1060,7 +1057,7 @@ fn settings_updates_refresh_the_review_rule_used_for_prompts() {
             },
         })
         .expect("queue settings event");
-    app.drain_events(0.0, &egui::Context::default());
+    app.drain_events(&egui::Context::default());
 
     assert_eq!(app.review_rule.instructions, "new review instructions");
 }
@@ -1083,7 +1080,7 @@ fn enabling_ai_without_a_configured_model_keeps_ai_actions_hidden() {
             },
         })
         .expect("queue settings event");
-    app.drain_events(0.0, &egui::Context::default());
+    app.drain_events(&egui::Context::default());
 
     assert!(!app.ai_available);
     assert!(!app.reviewer.open);
@@ -2058,7 +2055,7 @@ fn coder_rebase_conflict_offers_and_dispatches_a_fix_session() {
             ),
         })
         .expect("queue conflict");
-    app.drain_events(0.0, &egui::Context::default());
+    app.drain_events(&egui::Context::default());
 
     assert!(app.state.error.is_none());
     assert!(app.dialogs.confirm.open);
@@ -3428,7 +3425,7 @@ fn checkout_action_reports_in_flight_feedback() {
             },
         })
         .expect("queue checkout completion");
-    app.drain_events(0.0, &egui::Context::default());
+    app.drain_events(&egui::Context::default());
 
     assert!(app.in_flight_action().is_none());
 }
@@ -3462,7 +3459,7 @@ fn copy_comment_action_reads_and_copies_the_full_message() {
             },
         })
         .expect("queue copy completion");
-    app.drain_events(0.0, &context);
+    app.drain_events(&context);
 
     assert_eq!(app.state.notice.as_deref(), Some("copied comment"));
     let copied = context.output(|output| output.commands.clone());
@@ -3566,7 +3563,7 @@ fn reject_push(app: &mut CentolaApp, force_with_lease: bool) {
             ),
         })
         .expect("queue rejected push");
-    app.drain_events(0.0, &egui::Context::default());
+    app.drain_events(&egui::Context::default());
 }
 
 #[test]
@@ -3592,7 +3589,7 @@ fn the_toolbar_push_offers_a_force_push_after_rejection() {
             ),
         })
         .expect("queue rejected push");
-    app.drain_events(0.0, &egui::Context::default());
+    app.drain_events(&egui::Context::default());
 
     assert!(app.dialogs.confirm.open);
     assert_eq!(
@@ -3641,7 +3638,7 @@ fn a_rejected_force_push_does_not_offer_another_force_push() {
 }
 
 #[test]
-fn errors_are_queued_as_toasts_and_stay_out_of_the_status_bar() {
+fn the_last_error_is_shown_in_the_git_status_bar() {
     use egui_kittest::{Harness, kittest::Queryable};
 
     let (mut app, _commands) = app_with_workspace(Workspace::default());
@@ -3656,7 +3653,7 @@ fn errors_are_queued_as_toasts_and_stay_out_of_the_status_bar() {
             ),
         })
         .expect("queue failure");
-    app.drain_events(0.0, &egui::Context::default());
+    app.drain_events(&egui::Context::default());
 
     let mut harness = Harness::builder()
         .with_size([800.0, 200.0])
@@ -3665,12 +3662,120 @@ fn errors_are_queued_as_toasts_and_stay_out_of_the_status_bar() {
         .build_ui_state(|ui, app: &mut CentolaApp| app.status_bar(ui), app);
     harness.run();
 
-    assert_eq!(harness.state().toasts.len(), 1);
     assert!(
         harness
             .query_by_label("fatal: repository not found")
-            .is_none()
+            .is_some()
     );
+}
+
+#[test]
+fn a_successful_git_action_clears_the_last_error() {
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, _commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+    app.event_tx
+        .try_send(Event::CommandFailed {
+            request_id: RequestId(1),
+            command: CommandKind::Status,
+            error: git_centola_types::ErrorPayload::new(
+                "failed",
+                "fatal: repository not found",
+                "",
+            ),
+        })
+        .expect("queue failure");
+    app.drain_events(&egui::Context::default());
+    assert!(app.state.status_message().is_some_and(|m| m.is_error()));
+
+    let request_id = RequestId(2);
+    app.pending.insert(
+        request_id,
+        PendingRequest {
+            target: None,
+            repo: Some(RepoId(7)),
+            kind: CommandKind::Push,
+            label: None,
+        },
+    );
+    app.event_tx
+        .try_send(Event::CommandCompleted {
+            request_id,
+            result: git_centola_types::CommandResult::PushCompleted,
+        })
+        .expect("queue push completion");
+    app.drain_events(&egui::Context::default());
+
+    assert!(app.state.error.is_none());
+    assert_eq!(app.state.notice.as_deref(), Some("push completed"));
+    let message = app.state.status_message().expect("status message");
+    assert!(!message.is_error());
+    assert_eq!(message.text(), "push completed");
+}
+
+#[test]
+fn agent_failures_stay_in_the_agent_status_bar_and_not_git_state() {
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, _commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+    let key = app.coder.add_coder_session(
+        RepoId(7),
+        Some(sample_agent_job(
+            "agent-1",
+            git_centola_types::AgentJobState::Running,
+        )),
+    );
+    let request_id = RequestId(3);
+    app.pending.insert(
+        request_id,
+        PendingRequest {
+            target: Some(PendingTarget::CoderWindow { key }),
+            repo: Some(RepoId(7)),
+            kind: CommandKind::AgentStatus,
+            label: None,
+        },
+    );
+    app.event_tx
+        .try_send(Event::CommandFailed {
+            request_id,
+            command: CommandKind::AgentStatus,
+            error: git_centola_types::ErrorPayload::new("agent_failed", "agent backend broke", ""),
+        })
+        .expect("queue agent failure");
+    app.drain_events(&egui::Context::default());
+
+    assert!(app.state.error.is_none());
+    let status = app.coder.sessions[0].status.clone();
+    assert!(status.is_error());
+    assert_eq!(status.text(), "agent backend broke");
+
+    let request_id = RequestId(4);
+    app.pending.insert(
+        request_id,
+        PendingRequest {
+            target: Some(PendingTarget::CoderWindow { key }),
+            repo: Some(RepoId(7)),
+            kind: CommandKind::AgentStatus,
+            label: None,
+        },
+    );
+    app.event_tx
+        .try_send(Event::CommandCompleted {
+            request_id,
+            result: git_centola_types::CommandResult::AgentStatus {
+                job: sample_agent_job("agent-1", git_centola_types::AgentJobState::Running),
+            },
+        })
+        .expect("queue agent status");
+    app.drain_events(&egui::Context::default());
+
+    let status = app.coder.sessions[0].status.clone();
+    assert!(!status.is_error());
+    assert_eq!(status.text(), "Agent Running");
 }
 
 fn unmerged_branch_delete(app: &mut CentolaApp, force: bool) {
@@ -3699,7 +3804,7 @@ fn unmerged_branch_delete(app: &mut CentolaApp, force: bool) {
             ),
         })
         .expect("queue unmerged branch delete");
-    app.drain_events(0.0, &egui::Context::default());
+    app.drain_events(&egui::Context::default());
 }
 
 #[test]

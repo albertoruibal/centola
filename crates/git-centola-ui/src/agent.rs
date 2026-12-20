@@ -11,6 +11,7 @@ use git_centola_types::{
 use serde::{Deserialize, Serialize};
 
 use crate::dialogs::DialogMaximize;
+use crate::status::StatusMessage;
 use crate::theme;
 use crate::widgets::diff::{
     ChangeCounts, DiffViewer, EXCERPT_CONTEXT, change_count_job_fitted, change_count_widths,

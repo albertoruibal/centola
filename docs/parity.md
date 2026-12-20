@@ -178,7 +178,7 @@ The dialogs below have native widgets in
 
 `crates/git-centola-ui/tests/key_screens.rs` records `egui_kittest`
 accessibility-tree snapshots and interaction assertions for the About, confirm,
-name, and toast screens.
+and name screens.
 
 ## Background pollers
 
@@ -196,7 +196,7 @@ name, and toast screens.
 - [x] Backend `insta` goldens cover commit details, diffs, worktree diffs, file
       contents, refs, remotes, rebase plans, settings, and sessions.
 - [x] `egui_kittest` interaction tests and accessibility-tree snapshots cover the
-      key dialogs and toasts.
+      key dialogs.
 - [x] Headless automation is available through `centola-cli serve` (NDJSON
       command/event stream) and `centola-cli exec <json>`.
 - [x] `--date-order` and lane assignment remain covered by the commit-graph tests.

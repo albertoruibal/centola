@@ -17,7 +17,6 @@ use git_centola_ui::dialogs::{
     ConfirmIntent, ConflictDialog, DialogAction, DiffDialog, NameDialog, NameMode, PromptDialog,
     PromptIntent, ResetDialog, ReviewLogDialog, SettingsDialog, StashDialog,
 };
-use git_centola_ui::toasts::{ToastKind, Toasts};
 use serde_json::{Value, json};
 
 #[path = "key_screens/about_confirm.rs"]
@@ -46,5 +45,3 @@ mod review_step;
 mod settings;
 #[path = "key_screens/settings_prefix.rs"]
 mod settings_prefix;
-#[path = "key_screens/toasts.rs"]
-mod toasts;

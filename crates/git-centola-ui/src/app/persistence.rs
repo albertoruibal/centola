@@ -39,7 +39,8 @@ impl CentolaApp {
         }
         self.workspace.set_agent_state(agent_state);
         if let Err(error) = self.workspace.save(&self.ui_state_path) {
-            self.state.error = Some(format!("could not save UI state: {error}"));
+            self.state
+                .set_error(format!("could not save UI state: {error}"));
         }
     }
 

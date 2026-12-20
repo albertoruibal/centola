@@ -112,7 +112,7 @@ cargo test --workspace
 - Backend integration tests use deterministic fixture repositories (pinned
   author, committer, date, timezone, and CRLF) and `insta` goldens.
 - `crates/git-centola-ui/tests/key_screens.rs` uses `egui_kittest` for headless
-  dialog/toast interaction tests and accessibility-tree snapshots.
+  dialog interaction tests and accessibility-tree snapshots.
 - `docs/parity.md` is the command/dialog/action coverage matrix and manual
   sign-off record; a conformance test keeps it in sync with `CommandKind::ALL`.
 - CI runs format, clippy, tests, `cargo-deny`/`cargo-audit`, and native packaging

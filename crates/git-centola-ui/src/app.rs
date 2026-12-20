@@ -28,7 +28,6 @@ use crate::icons::{self, Icon};
 use crate::search::{branch_matches, filter_commits, tag_matches};
 use crate::state::{AppState, HISTORY_PAGE_SIZE};
 use crate::theme;
-use crate::toasts::{ToastKind, Toasts};
 use crate::widgets::commit_graph::{
     CommitGraph, GraphAction, GraphInteraction, GraphLayout, GraphNodeKind, GraphRow, ROW_HEIGHT,
 };
@@ -76,11 +75,11 @@ mod status_panel;
 mod tab_dock;
 mod tabs;
 mod terminal;
-mod top_bar;
 mod terminal_panel;
 #[cfg(test)]
 mod tests;
 mod toolbar;
+mod top_bar;
 mod worktree_panels;
 
 const REFRESH_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(100);
@@ -105,15 +104,12 @@ pub struct CentolaApp {
     coder: AgentWindowState,
     reviewer: AgentWindowState,
     auditor: AgentWindowState,
-    toasts: Toasts,
     theme: Theme,
     ai_available: bool,
     ai_settings: PublicAiSettings,
     review_rule: ReviewRule,
     pending_theme: Option<Theme>,
     ui_state_path: PathBuf,
-    last_notice: Option<String>,
-    last_error: Option<String>,
     last_activity_poll: f64,
     last_review_poll: f64,
     refresh_pending: bool,
@@ -142,8 +138,7 @@ impl eframe::App for CentolaApp {
         if let Some(theme) = self.pending_theme.take() {
             theme::apply(ui.ctx(), theme);
         }
-        let now = ui.input(|input| input.time);
-        self.drain_events(now, ui.ctx());
+        self.drain_events(ui.ctx());
         self.poll_activity(ui);
         self.poll_reviewer_jobs(ui);
         self.graph.ai_available = self.ai_available;
@@ -161,9 +156,7 @@ impl eframe::App for CentolaApp {
             .show(ui, |ui| self.sidebar(ui));
 
         let _title_bar = egui::Panel::top("toolbar")
-            .exact_size(
-                TITLE_BAR_CONTENT_HEIGHT + 2.0 * TITLE_BAR_VERTICAL_MARGIN as f32,
-            )
+            .exact_size(TITLE_BAR_CONTENT_HEIGHT + 2.0 * TITLE_BAR_VERTICAL_MARGIN as f32)
             .frame(
                 egui::Frame::new()
                     .fill(palette.canvas)
@@ -234,7 +227,6 @@ impl eframe::App for CentolaApp {
         let actions = self.dialogs.show_all(ui.ctx(), self.ai_available);
         self.handle_dialog_actions(ui.ctx(), actions);
         self.sync_diff_view(ui.ctx());
-        self.toasts.show(ui);
         ui.ctx().request_repaint_after(Duration::from_millis(100));
     }
 }

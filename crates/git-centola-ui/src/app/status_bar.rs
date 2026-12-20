@@ -116,8 +116,8 @@ impl CentolaApp {
                 controls::chip_sized(ui, &label, color, theme::STATUS_FONT_SIZE)
                     .on_hover_text(tooltip);
             }
-            if let Some(notice) = &self.state.notice {
-                ui.add(egui::Label::new(small(notice.clone(), palette.text_muted)).truncate());
+            if let Some(message) = self.state.status_message() {
+                controls::status_message(ui, &message);
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if let Some(repo) = &self.state.repo {

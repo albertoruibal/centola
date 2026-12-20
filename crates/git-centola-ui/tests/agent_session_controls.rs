@@ -407,7 +407,7 @@ fn active_session_status_appears_in_the_status_bar() {
         changes(),
         job(ReviewJobState::Running),
     ));
-    window.sessions[0].status = "posted 2 comment(s)".to_owned();
+    window.sessions[0].status = git_centola_ui::status::StatusMessage::info("posted 2 comment(s)");
     let mut harness = Harness::builder()
         .with_size([1000.0, 700.0])
         .allow_missing_glyphs()
@@ -1000,7 +1000,7 @@ fn pending_review_start_shows_starting_once_in_status_bar() {
         "focus on security".to_owned(),
     );
     session.review_starting = true;
-    session.status = "Starting…".to_owned();
+    session.status = git_centola_ui::status::StatusMessage::info("Starting…");
     let mut window = AgentWindowState::default();
     window.add_session(session);
     let mut harness = Harness::builder()

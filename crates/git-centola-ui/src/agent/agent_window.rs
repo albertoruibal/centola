@@ -65,11 +65,11 @@ pub struct AgentWindowState {
     pub saved_open: bool,
     pub saved_generation: u64,
     pub pending_delete: Option<String>,
-    pub saved_status: String,
+    pub saved_status: StatusMessage,
     pub saved_repo: Option<RepoId>,
     pub open_repos: Vec<RepoInfo>,
     pub repos: Vec<RepoInfo>,
-    pub notice: String,
+    pub notice: StatusMessage,
     pub maximize: DialogMaximize,
     /// Repositories whose backend agent jobs were already requested this run,
     /// so opening the window does not recreate tabs on every frame.
@@ -89,11 +89,11 @@ impl Default for AgentWindowState {
             saved_open: false,
             saved_generation: 0,
             pending_delete: None,
-            saved_status: String::new(),
+            saved_status: StatusMessage::default(),
             saved_repo: None,
             open_repos: Vec::new(),
             repos: Vec::new(),
-            notice: String::new(),
+            notice: StatusMessage::default(),
             maximize: DialogMaximize::default(),
             requested_coder_repos: std::collections::HashSet::new(),
         }
@@ -615,12 +615,9 @@ impl AgentWindowState {
         } else {
             active
                 .and_then(|index| self.sessions.get(index))
-                .map(AgentSession::status_line)
+                .map(|session| session.status_message().clone())
                 .unwrap_or_else(|| self.notice.clone())
         };
-        let status_is_error = active
-            .and_then(|index| self.sessions.get(index))
-            .is_some_and(AgentSession::status_is_error);
         let mut log_action = None;
         egui::Panel::bottom(("centola-session-status", kind.id_prefix()))
             .frame(crate::widgets::controls::status_bar_frame(palette))
@@ -634,20 +631,12 @@ impl AgentWindowState {
                         .show(
                             ui,
                             |ui| {
-                                let text = if status.is_empty() { "Ready" } else { &status };
-                                let color = if status_is_error {
-                                    palette.danger
+                                let status = if status.is_empty() {
+                                    StatusMessage::info("Ready")
                                 } else {
-                                    palette.text_muted
+                                    status
                                 };
-                                ui.label(
-                                    egui::RichText::new(text)
-                                        .font(egui::FontId::new(
-                                            theme::STATUS_FONT_SIZE,
-                                            theme::monospace_family(),
-                                        ))
-                                        .color(color),
-                                );
+                                crate::widgets::controls::status_message(ui, &status);
                             },
                             |ui| {
                                 if let Some(index) = active
@@ -737,7 +726,7 @@ impl AgentWindowState {
                         }
                     }
                 } else {
-                    self.notice = "Open a repository first.".to_owned();
+                    self.notice.set_error("Open a repository first.");
                 }
             }
             Some(SessionAction::NewSession) => {}

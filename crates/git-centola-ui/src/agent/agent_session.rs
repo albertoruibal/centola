@@ -19,7 +19,7 @@ pub struct AgentSession {
     pub panel: ReviewerPanelTab,
     pub show_hidden_comments: bool,
     pub pending_save: bool,
-    pub status: String,
+    pub status: StatusMessage,
     /// Editable initial prompt for a pending review, or the prompt a started
     /// review was launched with.
     pub review_prompt: String,
@@ -44,7 +44,7 @@ impl AgentSession {
             panel: ReviewerPanelTab::Diff,
             show_hidden_comments: false,
             pending_save: false,
-            status: String::new(),
+            status: StatusMessage::default(),
             review_prompt: String::new(),
             review_model: None,
             pending_review: None,
@@ -54,9 +54,11 @@ impl AgentSession {
 
     pub fn with_job(repo: RepoId, changes: ReviewChanges, job: ReviewJob) -> Self {
         let review_prompt = job.instructions.clone();
+        let status = Self::status_for_review_job(&job);
         Self {
             changes,
             job: Some(job),
+            status,
             review_prompt,
             ..Self::base(repo)
         }
@@ -64,13 +66,30 @@ impl AgentSession {
 
     pub fn from_view(repo: RepoId, view: ReviewSessionView) -> Self {
         let review_prompt = view.job.instructions.clone();
+        let status = if view.job.state == ReviewJobState::Error {
+            Self::status_for_review_job(&view.job)
+        } else {
+            StatusMessage::info(format!("loaded session {}", view.session.id))
+        };
         Self {
             changes: view.changes,
             job: Some(view.job),
-            status: format!("loaded session {}", view.session.id),
+            status,
             review_prompt,
             ..Self::base(repo)
         }
+    }
+
+    fn status_for_review_job(job: &ReviewJob) -> StatusMessage {
+        if job.state != ReviewJobState::Error {
+            return StatusMessage::default();
+        }
+        let error = job.error.as_deref().map(str::trim).unwrap_or("");
+        StatusMessage::error(if error.is_empty() {
+            "Review failed"
+        } else {
+            error
+        })
     }
 
     /// A new review draft waiting for its initial prompt in the Conversation
@@ -113,9 +132,15 @@ impl AgentSession {
         agent.selected = Some(job.id.clone());
         agent.jobs = vec![job.clone()];
         agent.loaded = true;
-        agent.status = format!("restored agent session {}", job.id);
+        agent.status = if matches!(job.state, git_centola_types::AgentJobState::Failed { .. }) {
+            super::coder::job_error_message(&job)
+        } else {
+            StatusMessage::info(format!("restored agent session {}", job.id))
+        };
+        let status = agent.status.clone();
         Self {
             coder: Some(agent),
+            status,
             ..Self::base(repo)
         }
     }
@@ -129,10 +154,16 @@ impl AgentSession {
 
     pub fn new_auditor_with_job(repo: RepoId, job: AuditJob) -> Self {
         let mut auditor = AuditorState::default();
-        auditor.status = format!("loaded audit session {}", job.id);
+        auditor.status = if job.state == git_centola_types::AuditJobState::Error {
+            super::auditor::job_error_message(&job)
+        } else {
+            StatusMessage::info(format!("loaded audit session {}", job.id))
+        };
         auditor.job = Some(job);
+        let status = auditor.status.clone();
         Self {
             auditor: Some(auditor),
+            status,
             ..Self::base(repo)
         }
     }
@@ -285,19 +316,20 @@ impl AgentSession {
             }
             R::ReviewStatus { job } => {
                 if self.job.as_ref().is_none_or(|current| current.id == job.id) {
+                    let was_error = self
+                        .job
+                        .as_ref()
+                        .is_some_and(|current| current.state == ReviewJobState::Error);
                     self.job = Some(job.clone());
-                    if job.state == ReviewJobState::Error {
-                        self.status = job
-                            .error
-                            .clone()
-                            .filter(|error| !error.trim().is_empty())
-                            .unwrap_or_else(|| "Review Error".to_owned());
+                    if job.state == ReviewJobState::Error && !was_error {
+                        self.status = Self::status_for_review_job(job);
                     }
                 }
                 true
             }
             R::ReviewSessions { sessions } => {
-                self.status = format!("{} saved session(s)", sessions.len());
+                self.status
+                    .set_info(format!("{} saved session(s)", sessions.len()));
                 true
             }
             R::ReviewSessionLoaded { view } => {
@@ -306,23 +338,24 @@ impl AgentSession {
                 self.selected_file = 0;
                 self.show_hidden_comments = false;
                 self.pending_save = false;
-                self.status = format!("loaded session {}", view.session.id);
+                self.status
+                    .set_info(format!("loaded session {}", view.session.id));
                 true
             }
             R::ReviewSessionSaved { saved } => {
-                self.status = if *saved {
-                    "saved review comments".to_owned()
+                if *saved {
+                    self.status.set_info("saved review comments");
                 } else {
-                    "could not save review comments".to_owned()
-                };
+                    self.status.set_error("could not save review comments");
+                }
                 true
             }
             R::ReviewSessionDeleted { deleted } => {
-                self.status = if *deleted {
-                    "deleted review session".to_owned()
+                if *deleted {
+                    self.status.set_info("deleted review session");
                 } else {
-                    "could not delete review session".to_owned()
-                };
+                    self.status.set_error("could not delete review session");
+                }
                 true
             }
             R::ReviewPosted { results } => {
@@ -345,8 +378,13 @@ impl AgentSession {
                     }
                 }
                 let posted = results.iter().filter(|result| result.ok).count();
+                let failed = results.iter().any(|result| !result.ok);
                 self.pending_save = true;
-                self.status = format!("posted {posted} comment(s)");
+                if failed && posted == 0 {
+                    self.status.set_error("could not post review comments");
+                } else {
+                    self.status.set_info(format!("posted {posted} comment(s)"));
+                }
                 true
             }
             R::ReviewPaused { paused } => {
@@ -354,15 +392,15 @@ impl AgentSession {
                     if let Some(job) = self.job.as_mut() {
                         job.state = ReviewJobState::Paused;
                     }
-                    self.status = "review paused".to_owned();
+                    self.status.set_info("review paused");
                 } else {
-                    self.status = "review not running".to_owned();
+                    self.status.set_error("review not running");
                 }
                 true
             }
             R::ReviewResumed { job } => {
                 self.job = Some(job.clone());
-                self.status = "review resumed".to_owned();
+                self.status.set_info("review resumed");
                 true
             }
             R::ReviewCancelled { cancelled } => {
@@ -370,18 +408,19 @@ impl AgentSession {
                     if let Some(job) = self.job.as_mut() {
                         job.state = ReviewJobState::Cancelled;
                     }
-                    self.status = "review cancelled".to_owned();
+                    self.status.set_info("review cancelled");
                 } else {
-                    self.status = "review could not be cancelled".to_owned();
+                    self.status.set_error("review could not be cancelled");
                 }
                 true
             }
             R::ReviewApproved => {
-                self.status = "request approved".to_owned();
+                self.status.set_info("request approved");
                 true
             }
             R::ReviewBranchCheckedOut { branch, message } => {
-                self.status = format!("checked out {branch}: {message}");
+                self.status
+                    .set_info(format!("checked out {branch}: {message}"));
                 true
             }
             _ => false,
@@ -630,66 +669,8 @@ impl AgentSession {
         widths + spacing * (controls.len().saturating_sub(1) as f32)
     }
 
-    pub fn status_line(&self) -> String {
-        if let Some(error) = self.session_error() {
-            return error;
-        }
-        self.status.clone()
-    }
-
-    pub fn status_is_error(&self) -> bool {
-        if let Some(agent) = &self.coder {
-            return agent
-                .selected_job()
-                .or_else(|| agent.jobs.first())
-                .is_some_and(|job| matches!(job.state, git_centola_types::AgentJobState::Failed { .. }));
-        }
-        if let Some(auditor) = &self.auditor {
-            return auditor
-                .job
-                .as_ref()
-                .is_some_and(|job| job.state == git_centola_types::AuditJobState::Error);
-        }
-        self.job
-            .as_ref()
-            .is_some_and(|job| job.state == ReviewJobState::Error)
-    }
-
-    fn session_error(&self) -> Option<String> {
-        if let Some(agent) = &self.coder {
-            let job = agent.selected_job().or_else(|| agent.jobs.first())?;
-            if let git_centola_types::AgentJobState::Failed { error } = &job.state {
-                let error = error.trim();
-                return Some(if error.is_empty() {
-                    "Agent failed".to_owned()
-                } else {
-                    error.to_owned()
-                });
-            }
-            return None;
-        }
-        if let Some(auditor) = &self.auditor {
-            let job = auditor.job.as_ref()?;
-            if job.state != git_centola_types::AuditJobState::Error {
-                return None;
-            }
-            let error = job.error.as_deref().map(str::trim).unwrap_or("");
-            return Some(if error.is_empty() {
-                "Audit failed".to_owned()
-            } else {
-                error.to_owned()
-            });
-        }
-        let job = self.job.as_ref()?;
-        if job.state != ReviewJobState::Error {
-            return None;
-        }
-        let error = job.error.as_deref().map(str::trim).unwrap_or("");
-        Some(if error.is_empty() {
-            "Review failed".to_owned()
-        } else {
-            error.to_owned()
-        })
+    pub fn status_message(&self) -> &StatusMessage {
+        &self.status
     }
 
     fn review_status(&self) -> Option<String> {
@@ -713,10 +694,7 @@ impl AgentSession {
         if let Some(agent) = &self.coder {
             let status = agent.model_log_status()?;
             if super::controls::model_log_button(ui, &status) {
-                let job = agent
-                    .selected_job()
-                    .or_else(|| agent.jobs.first())?
-                    .clone();
+                let job = agent.selected_job().or_else(|| agent.jobs.first())?.clone();
                 return Some(SessionLogAction::Coder(
                     self.id,
                     CoderAction::OpenLog {

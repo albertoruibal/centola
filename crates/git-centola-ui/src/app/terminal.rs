@@ -29,7 +29,7 @@ impl CentolaApp {
             tab.active_terminal = Some(path);
         }
         if let Some(error) = error {
-            self.state.error = Some(error);
+            self.state.set_error(error);
         }
         self.persist_workspace();
     }

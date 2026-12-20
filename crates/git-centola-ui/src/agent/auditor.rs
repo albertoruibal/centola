@@ -6,6 +6,8 @@ use git_centola_types::{
     ModelRef, PublicAiSettings, RepoId,
 };
 
+use crate::status::StatusMessage;
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum AuditScopeKind {
     #[default]
@@ -54,7 +56,7 @@ pub struct AuditorState {
     pub base: String,
     pub head: String,
     pub job: Option<AuditJob>,
-    pub status: String,
+    pub status: StatusMessage,
     pub starting: bool,
     pub export_path: String,
     poll: super::controls::PollState,
@@ -70,12 +72,21 @@ impl Default for AuditorState {
             base: String::new(),
             head: String::new(),
             job: None,
-            status: String::new(),
+            status: StatusMessage::default(),
             starting: false,
             export_path: "audit-report.json".to_owned(),
             poll: super::controls::PollState::default(),
         }
     }
+}
+
+pub(super) fn job_error_message(job: &AuditJob) -> StatusMessage {
+    let error = job.error.as_deref().map(str::trim).unwrap_or("");
+    StatusMessage::error(if error.is_empty() {
+        "Audit failed"
+    } else {
+        error
+    })
 }
 
 impl AuditorState {
@@ -112,13 +123,23 @@ impl AuditorState {
     }
 
     pub fn apply_job(&mut self, job: AuditJob) {
+        let was_error = self
+            .job
+            .as_ref()
+            .is_some_and(|current| current.state == AuditJobState::Error);
+        let is_error = job.state == AuditJobState::Error;
         self.starting = false;
-        self.status = format!("audit {:?}", job.state);
+        if is_error && !was_error {
+            self.status = job_error_message(&job);
+        } else if !is_error {
+            self.status.set_info(format!("audit {:?}", job.state));
+        }
         self.job = Some(job);
     }
 
     pub fn apply_view(&mut self, view: AuditSessionView) {
-        self.status = format!("loaded audit session {}", view.session.id);
+        self.status
+            .set_info(format!("loaded audit session {}", view.session.id));
         self.job = Some(view.job);
     }
 
@@ -148,6 +169,7 @@ impl AuditorState {
         ai: &PublicAiSettings,
     ) -> Vec<AuditorAction> {
         let mut actions = Vec::new();
+        ui.add_space(8.0);
         let palette = crate::theme::active_palette(ui);
 
         let summary = self.job.as_ref().map(|job| {
@@ -169,11 +191,6 @@ impl AuditorState {
             .id_salt(ui.scope_id().with("auditor-body"))
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                ui.label(
-                    egui::RichText::new("New audit")
-                        .font(egui::FontId::new(13.0, crate::theme::semibold_family()))
-                        .color(palette.text),
-                );
                 ui.horizontal_wrapped(|ui| {
                     ui.label("Scope");
                     egui::ComboBox::from_id_salt(ui.scope_id().with("auditor-scope-kind"))
@@ -255,11 +272,11 @@ impl AuditorState {
                             };
                             if valid {
                                 self.starting = true;
-                                self.status = "Starting audit…".to_owned();
+                                self.status.set_info("Starting audit…");
                                 actions.push(AuditorAction::Start { repo, scope, model });
                             } else {
-                                self.status =
-                                    "Enter the commit/ref fields for this scope.".to_owned();
+                                self.status
+                                    .set_error("Enter the commit/ref fields for this scope.");
                             }
                         }
                     });
@@ -372,7 +389,7 @@ impl AuditorState {
                                     finding.remediation
                                 );
                                 ui.ctx().copy_text(task);
-                                self.status = "copied fix task to clipboard".to_owned();
+                                self.status.set_info("copied fix task to clipboard");
                             }
                         });
                     ui.add_space(4.0);

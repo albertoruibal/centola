@@ -4,6 +4,7 @@ use git_centola_types::{
     AgentTurn, AgentTurnRole, CommandResult, ModelRef, PublicAiSettings, ReviewFile,
 };
 
+use crate::status::StatusMessage;
 use crate::widgets::diff::DiffViewer;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -30,7 +31,7 @@ pub struct CoderState {
     pub diff_for: Option<String>,
     pub diff_selected: usize,
     pub diff_viewer: DiffViewer,
-    pub status: String,
+    pub status: StatusMessage,
     pub starting: bool,
     pub loaded: bool,
     pub answer_text: String,
@@ -61,7 +62,7 @@ impl Default for CoderState {
             diff_for: None,
             diff_selected: 0,
             diff_viewer: DiffViewer::default(),
-            status: String::new(),
+            status: StatusMessage::default(),
             starting: false,
             loaded: false,
             answer_text: String::new(),
@@ -110,6 +111,30 @@ pub enum CoderAction {
         question_id: String,
         answer: AgentAnswer,
     },
+}
+
+fn agent_state_label(state: &AgentJobState) -> String {
+    let label = match state {
+        AgentJobState::Running => "Running",
+        AgentJobState::AwaitingInput { .. } => "Needs answer",
+        AgentJobState::Done { .. } => "Done",
+        AgentJobState::Paused { .. } => "Paused",
+        AgentJobState::Cancelled { .. } => "Cancelled",
+        AgentJobState::Failed { .. } => "Failed",
+    };
+    format!("Agent {label}")
+}
+
+pub(super) fn job_error_message(job: &AgentJob) -> StatusMessage {
+    let error = match &job.state {
+        AgentJobState::Failed { error } => error.trim(),
+        _ => "",
+    };
+    StatusMessage::error(if error.is_empty() {
+        "Agent failed"
+    } else {
+        error
+    })
 }
 
 impl CoderState {
@@ -551,7 +576,7 @@ impl CoderState {
                     super::controls::model_combo(ui, "coding-agent-model", &mut self.model, ai);
                 if start_clicked {
                     self.starting = true;
-                    self.status = "Starting…".to_owned();
+                    self.status.set_info("Starting…");
                     self.selected = None;
                     self.prompts.clear();
                     self.history.clear();
@@ -641,7 +666,7 @@ impl CoderState {
                     .clicked()
                 {
                     self.starting = true;
-                    self.status = "Sending prompt…".to_owned();
+                    self.status.set_info("Sending prompt…");
                     actions.push(CoderAction::SendPrompt {
                         job_id: job.id.clone(),
                         text: self.follow_up_text.trim().to_owned(),
@@ -662,10 +687,22 @@ impl CoderState {
             | CommandResult::AgentStatus { job }
             | CommandResult::AgentResumed { job }
             | CommandResult::AgentPromptQueued { job } => {
+                let was_failed = self
+                    .jobs
+                    .iter()
+                    .find(|existing| existing.id == job.id)
+                    .is_some_and(|existing| matches!(existing.state, AgentJobState::Failed { .. }));
                 self.upsert(job.clone());
                 self.selected = Some(job.id.clone());
                 self.starting = false;
                 self.poll.clear_refresh();
+                if matches!(job.state, AgentJobState::Failed { .. }) {
+                    if !was_failed {
+                        self.status = job_error_message(job);
+                    }
+                } else if was_failed || self.status.is_error() {
+                    self.status.set_info(agent_state_label(&job.state));
+                }
                 if matches!(
                     job.state,
                     AgentJobState::Done { .. }
@@ -685,7 +722,7 @@ impl CoderState {
                 self.diff = None;
                 self.diff_for = None;
                 self.diff_loading = false;
-                self.status = "Rebased onto current HEAD".to_owned();
+                self.status.set_info("Rebased onto current HEAD");
                 true
             }
             CommandResult::AgentRebaseFixStarted { job } => {
@@ -697,7 +734,7 @@ impl CoderState {
                 self.diff_for = None;
                 self.diff_loading = false;
                 self.panel = CoderPanel::Conversation;
-                self.status = "Fixing rebase conflicts…".to_owned();
+                self.status.set_info("Fixing rebase conflicts…");
                 true
             }
             CommandResult::AgentLog { prompt } => {
@@ -733,11 +770,22 @@ impl CoderState {
                 }
                 true
             }
-            CommandResult::AgentPaused { .. }
-            | CommandResult::AgentAnswered { .. }
-            | CommandResult::AgentCancelled { .. } => {
+            CommandResult::AgentPaused { .. } => {
                 self.starting = false;
                 self.poll.request_refresh();
+                self.status.set_info("Agent paused");
+                true
+            }
+            CommandResult::AgentAnswered { .. } => {
+                self.starting = false;
+                self.poll.request_refresh();
+                self.status.set_info("Answer sent");
+                true
+            }
+            CommandResult::AgentCancelled { .. } => {
+                self.starting = false;
+                self.poll.request_refresh();
+                self.status.set_info("Agent cancelled");
                 true
             }
             CommandResult::AgentDiscarded { .. } | CommandResult::AgentMerged { .. } => {

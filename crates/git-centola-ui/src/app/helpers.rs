@@ -202,6 +202,25 @@ pub(super) enum PendingTarget {
     CompareDialog,
 }
 
+impl PendingTarget {
+    pub(super) fn routes_to_agent(&self) -> bool {
+        matches!(
+            self,
+            Self::MergeRequests { .. }
+                | Self::MergeRequestStart { .. }
+                | Self::ReviewerStart { .. }
+                | Self::ReviewerNewSession { .. }
+                | Self::CoderWindow { .. }
+                | Self::AuditorStart { .. }
+                | Self::AuditorJob { .. }
+                | Self::CoderJobList { .. }
+                | Self::ReviewerSession { .. }
+                | Self::SavedSessions { .. }
+                | Self::ReviewerRestore { .. }
+        )
+    }
+}
+
 #[derive(Debug, Clone)]
 pub(super) struct PendingRequest {
     pub(super) target: Option<PendingTarget>,

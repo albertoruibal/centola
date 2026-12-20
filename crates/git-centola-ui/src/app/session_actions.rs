@@ -96,7 +96,7 @@ impl CentolaApp {
                         if let Some(agent) = self.coder.sessions[index].coder.as_mut() {
                             agent.task = task.clone();
                             agent.starting = true;
-                            agent.status = "Starting…".to_owned();
+                            agent.status.set_info("Starting…");
                         }
                         self.send_with(
                             Command::StartAgentJob {
@@ -327,7 +327,7 @@ impl CentolaApp {
                     if let Some(auditor) = self.auditor.sessions[index].auditor.as_mut() {
                         auditor.job = None;
                         auditor.starting = true;
-                        auditor.status = "Starting audit…".to_owned();
+                        auditor.status.set_info("Starting audit…");
                     }
                     let status = self.auditor.sessions[index]
                         .auditor
@@ -445,7 +445,7 @@ impl CentolaApp {
                 let model_id = model.as_ref().map(|model| model.model_id.clone());
                 session.review_starting = true;
                 session.review_prompt = prompt.clone();
-                session.status = "Starting…".to_owned();
+                session.status.set_info("Starting…");
                 let rule = self.review_rule_with_instructions(prompt);
                 match start_target {
                     ReviewStartTarget::Commit { hash } => {

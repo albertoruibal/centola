@@ -119,7 +119,7 @@ impl CentolaApp {
         if response.action.is_none()
             && let Some(reference) = response.ref_clicked
         {
-            self.state.notice = Some(format!("selected ref {reference}"));
+            self.state.set_notice(format!("selected ref {reference}"));
         }
         if let Some(selector) = response.stash_clicked {
             self.select_stash(&selector);
@@ -336,11 +336,11 @@ impl CentolaApp {
             }
             GraphAction::CopyHash(id) => {
                 context.copy_text(id.clone());
-                self.state.notice = Some(format!("copied {id}"));
+                self.state.set_notice(format!("copied {id}"));
             }
             GraphAction::CopyName(name) => {
                 context.copy_text(name.clone());
-                self.state.notice = Some(format!("copied {name}"));
+                self.state.set_notice(format!("copied {name}"));
             }
             GraphAction::CopyComment(id) => {
                 self.send_with(

@@ -4,6 +4,7 @@ use eframe::egui::{
 };
 
 use crate::icons::{self, Icon};
+use crate::status::StatusMessage;
 use crate::theme::{Palette, active_palette, control_font, medium_family, semibold_family};
 
 pub fn primary_button(ui: &mut egui::Ui, text: impl Into<String>) -> Response {
@@ -764,6 +765,28 @@ pub fn status_bar_row<R>(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui:
         add_contents,
     )
     .inner
+}
+
+/// Render a status message in the shared status-bar style.
+pub fn status_message(ui: &mut egui::Ui, message: &StatusMessage) -> Response {
+    let palette = active_palette(ui);
+    let color = if message.is_error() {
+        palette.danger
+    } else {
+        palette.text_muted
+    };
+    let label = egui::RichText::new(message.text())
+        .font(FontId::new(
+            crate::theme::STATUS_FONT_SIZE,
+            crate::theme::monospace_family(),
+        ))
+        .color(color);
+    let response = ui.add(egui::Label::new(label).truncate());
+    if message.text().is_empty() {
+        response
+    } else {
+        response.on_hover_text(message.text())
+    }
 }
 
 pub fn palette(ui: &egui::Ui) -> &'static Palette {

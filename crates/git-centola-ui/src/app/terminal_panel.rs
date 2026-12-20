@@ -52,7 +52,7 @@ impl CentolaApp {
         }
 
         if let Some(error) = error {
-            self.state.error = Some(error);
+            self.state.set_error(error);
         }
         if let Some(tab) = self.workspace.tabs_mut().get_mut(tab_index) {
             tab.terminals = terminals;

@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use crate::status::StatusMessage;
 use git_centola_types::{
     ActivitySnapshot, Commit, CommitDetails, ConflictEntry, ConflictSides, Event, OperationKind,
     RefInfo, RemoteInfo, RemoteStatus, RepoInfo, RepoStatus, RequestId, ResetMode, StashEntry,
@@ -54,6 +55,29 @@ pub struct AppState {
 pub const HISTORY_PAGE_SIZE: usize = 200;
 
 impl AppState {
+    pub fn status_message(&self) -> Option<StatusMessage> {
+        if let Some(error) = &self.error {
+            Some(StatusMessage::error(error.clone()))
+        } else {
+            self.notice
+                .as_ref()
+                .map(|notice| StatusMessage::info(notice.clone()))
+        }
+    }
+
+    pub fn set_notice(&mut self, notice: impl Into<String>) {
+        self.notice = Some(notice.into());
+        self.error = None;
+    }
+
+    pub fn set_error(&mut self, error: impl Into<String>) {
+        self.error = Some(error.into());
+    }
+
+    pub fn clear_error(&mut self) {
+        self.error = None;
+    }
+
     pub fn clear_repo_data(&mut self) {
         self.status = None;
         self.commits.clear();
@@ -208,15 +232,15 @@ impl AppState {
                     self.conflict_sides = Some(sides);
                 }
                 git_centola_types::CommandResult::ConflictResolved { path } => {
-                    self.notice = Some(format!("resolved {path}"));
+                    self.set_notice(format!("resolved {path}"));
                     self.needs_refresh = true;
                 }
                 git_centola_types::CommandResult::ConflictSideResolved { path } => {
-                    self.notice = Some(format!("resolved {path} from one side"));
+                    self.set_notice(format!("resolved {path} from one side"));
                     self.needs_refresh = true;
                 }
                 git_centola_types::CommandResult::ConflictFixApplied { path } => {
-                    self.notice = Some(format!("applied AI fix to {path}"));
+                    self.set_notice(format!("applied AI fix to {path}"));
                     self.needs_refresh = true;
                 }
                 git_centola_types::CommandResult::Remotes { remotes } => {
@@ -235,7 +259,7 @@ impl AppState {
                     self.remote_status = Some(status);
                 }
                 git_centola_types::CommandResult::RemoteTested => {
-                    self.notice = Some("remote reachable".to_owned());
+                    self.set_notice("remote reachable".to_owned());
                 }
                 git_centola_types::CommandResult::Submodules { submodules } => {
                     self.submodules = submodules;
@@ -244,52 +268,52 @@ impl AppState {
                     self.worktrees = worktrees;
                 }
                 git_centola_types::CommandResult::SubmoduleUpdated { path } => {
-                    self.notice = Some(match path {
+                    self.set_notice(match path {
                         Some(path) => format!("updated submodule {path}"),
                         None => "updated submodules".to_owned(),
                     });
                     self.needs_refresh = true;
                 }
                 git_centola_types::CommandResult::SubmodulesSynced => {
-                    self.notice = Some("synced submodule URLs".to_owned());
+                    self.set_notice("synced submodule URLs".to_owned());
                     self.needs_refresh = true;
                 }
                 git_centola_types::CommandResult::SubmoduleAdded { path } => {
-                    self.notice = Some(match path {
+                    self.set_notice(match path {
                         Some(path) => format!("added submodule {path}"),
                         None => "added submodule".to_owned(),
                     });
                     self.needs_refresh = true;
                 }
                 git_centola_types::CommandResult::SubmoduleDeinitialized { path } => {
-                    self.notice = Some(format!("deinitialized submodule {path}"));
+                    self.set_notice(format!("deinitialized submodule {path}"));
                     self.needs_refresh = true;
                 }
                 git_centola_types::CommandResult::SubmoduleLog { path, commits } => {
                     self.submodule_log = Some((path, commits));
                 }
                 git_centola_types::CommandResult::WorktreeAdded { path, branch } => {
-                    self.notice = Some(format!("added worktree {} ({branch})", path.display()));
+                    self.set_notice(format!("added worktree {} ({branch})", path.display()));
                     self.needs_refresh = true;
                 }
                 git_centola_types::CommandResult::WorktreeRemoved { path } => {
-                    self.notice = Some(format!("removed worktree {}", path.display()));
+                    self.set_notice(format!("removed worktree {}", path.display()));
                     self.needs_refresh = true;
                 }
                 git_centola_types::CommandResult::WorktreesPruned => {
-                    self.notice = Some("pruned worktrees".to_owned());
+                    self.set_notice("pruned worktrees".to_owned());
                     self.needs_refresh = true;
                 }
                 git_centola_types::CommandResult::WorktreeLocked { path } => {
-                    self.notice = Some(format!("locked worktree {}", path.display()));
+                    self.set_notice(format!("locked worktree {}", path.display()));
                     self.needs_refresh = true;
                 }
                 git_centola_types::CommandResult::WorktreeUnlocked { path } => {
-                    self.notice = Some(format!("unlocked worktree {}", path.display()));
+                    self.set_notice(format!("unlocked worktree {}", path.display()));
                     self.needs_refresh = true;
                 }
                 git_centola_types::CommandResult::WorktreeMoved { path, to } => {
-                    self.notice = Some(format!(
+                    self.set_notice(format!(
                         "moved worktree {} to {}",
                         path.display(),
                         to.display()
@@ -297,15 +321,15 @@ impl AppState {
                     self.needs_refresh = true;
                 }
                 git_centola_types::CommandResult::CommitCreated { id } => {
-                    self.notice = Some(format!("commit created: {id}"));
+                    self.set_notice(format!("commit created: {id}"));
                     self.needs_refresh = true;
                 }
                 git_centola_types::CommandResult::PathsReverted { paths } => {
-                    self.notice = Some(format!("reverted {} files", paths.len()));
+                    self.set_notice(format!("reverted {} files", paths.len()));
                     self.needs_refresh = true;
                 }
                 git_centola_types::CommandResult::CommitMessageEdited { id } => {
-                    self.notice = Some(format!("commit message updated: {id}"));
+                    self.set_notice(format!("commit message updated: {id}"));
                     self.selected_commit = None;
                     self.commit_details = None;
                     self.diff = None;
@@ -313,7 +337,7 @@ impl AppState {
                     self.needs_refresh = true;
                 }
                 git_centola_types::CommandResult::PushCompleted => {
-                    self.notice = Some("push completed".to_owned());
+                    self.set_notice("push completed".to_owned());
                     self.needs_refresh = true;
                 }
                 git_centola_types::CommandResult::PullCompleted {
@@ -327,15 +351,15 @@ impl AppState {
                     if let Some(warning) = reapply_warning {
                         notice.push_str(&format!("; {warning}"));
                     }
-                    self.notice = Some(notice);
+                    self.set_notice(notice);
                     self.needs_refresh = true;
                 }
                 git_centola_types::CommandResult::FetchCompleted => {
-                    self.notice = Some("remote branches updated".to_owned());
+                    self.set_notice("remote branches updated".to_owned());
                     self.needs_refresh = true;
                 }
                 git_centola_types::CommandResult::BranchCreated { name } => {
-                    self.notice = Some(format!("branch created: {name}"));
+                    self.set_notice(format!("branch created: {name}"));
                     self.branch_name.clear();
                     self.needs_refresh = true;
                 }
@@ -351,7 +375,7 @@ impl AppState {
                     if let Some(warning) = reapply_warning {
                         notice.push_str(&format!("; {warning}"));
                     }
-                    self.notice = Some(notice);
+                    self.set_notice(notice);
                     self.needs_refresh = true;
                 }
                 git_centola_types::CommandResult::BranchFastForwarded {
@@ -359,7 +383,7 @@ impl AppState {
                     target,
                     updated,
                 } => {
-                    self.notice = Some(if updated {
+                    self.set_notice(if updated {
                         format!("updated {branch} to {target}")
                     } else {
                         format!("{branch} already matches {target}")
@@ -367,7 +391,7 @@ impl AppState {
                     self.needs_refresh = true;
                 }
                 git_centola_types::CommandResult::BranchRenamed { name, new_name } => {
-                    self.notice = Some(format!("renamed branch {name} to {new_name}"));
+                    self.set_notice(format!("renamed branch {name} to {new_name}"));
                     self.needs_refresh = true;
                 }
                 git_centola_types::CommandResult::RemoteBranchRenamed {
@@ -375,76 +399,76 @@ impl AppState {
                     name,
                     new_name,
                 } => {
-                    self.notice = Some(format!(
+                    self.set_notice(format!(
                         "renamed remote branch {remote}/{name} to {new_name}"
                     ));
                     self.needs_refresh = true;
                 }
                 git_centola_types::CommandResult::TagCreated { name } => {
-                    self.notice = Some(format!("tag created: {name}"));
+                    self.set_notice(format!("tag created: {name}"));
                     self.tag_name.clear();
                     self.needs_refresh = true;
                 }
                 git_centola_types::CommandResult::TagDeleted { name } => {
-                    self.notice = Some(format!("deleted tag {name}"));
+                    self.set_notice(format!("deleted tag {name}"));
                     self.needs_refresh = true;
                 }
                 git_centola_types::CommandResult::StashCreated => {
-                    self.notice = Some("stash created".to_owned());
+                    self.set_notice("stash created".to_owned());
                     self.stash_message.clear();
                     self.needs_refresh = true;
                 }
                 git_centola_types::CommandResult::StashApplied { selector } => {
-                    self.notice = Some(format!("applied {selector}"));
+                    self.set_notice(format!("applied {selector}"));
                     self.needs_refresh = true;
                 }
                 git_centola_types::CommandResult::StashPopped { selector } => {
-                    self.notice = Some(format!("popped {selector}"));
+                    self.set_notice(format!("popped {selector}"));
                     self.needs_refresh = true;
                 }
                 git_centola_types::CommandResult::StashDropped { selector } => {
-                    self.notice = Some(format!("dropped {selector}"));
+                    self.set_notice(format!("dropped {selector}"));
                     self.needs_refresh = true;
                 }
                 git_centola_types::CommandResult::MergeCompleted { branch } => {
-                    self.notice = Some(format!("merged {branch}"));
+                    self.set_notice(format!("merged {branch}"));
                     self.merge_branch.clear();
                     self.needs_refresh = true;
                 }
                 git_centola_types::CommandResult::RebaseStarted { upstream } => {
-                    self.notice = Some(format!("rebased onto {upstream}"));
+                    self.set_notice(format!("rebased onto {upstream}"));
                     self.needs_refresh = true;
                 }
                 git_centola_types::CommandResult::RebaseExecuted { output } => {
-                    self.notice = Some(format!("rebase finished: {output}"));
+                    self.set_notice(format!("rebase finished: {output}"));
                     self.needs_refresh = true;
                 }
                 git_centola_types::CommandResult::OperationContinued { operation } => {
-                    self.notice = Some(format!("continued {operation:?}"));
+                    self.set_notice(format!("continued {operation:?}"));
                     self.needs_refresh = true;
                 }
                 git_centola_types::CommandResult::OperationSkipped { operation } => {
-                    self.notice = Some(format!("skipped {operation:?}"));
+                    self.set_notice(format!("skipped {operation:?}"));
                     self.needs_refresh = true;
                 }
                 git_centola_types::CommandResult::BranchDeleted { name } => {
-                    self.notice = Some(format!("deleted branch {name}"));
+                    self.set_notice(format!("deleted branch {name}"));
                     self.needs_refresh = true;
                 }
                 git_centola_types::CommandResult::ResetCompleted { target, mode } => {
-                    self.notice = Some(format!("reset to {target} ({mode:?})"));
+                    self.set_notice(format!("reset to {target} ({mode:?})"));
                     self.needs_refresh = true;
                 }
                 git_centola_types::CommandResult::CherryPickCompleted { id } => {
-                    self.notice = Some(format!("cherry-picked {id}"));
+                    self.set_notice(format!("cherry-picked {id}"));
                     self.needs_refresh = true;
                 }
                 git_centola_types::CommandResult::RevertCompleted { id } => {
-                    self.notice = Some(format!("reverted {id}"));
+                    self.set_notice(format!("reverted {id}"));
                     self.needs_refresh = true;
                 }
                 git_centola_types::CommandResult::OperationAborted { operation } => {
-                    self.notice = Some(format!("aborted {operation:?}"));
+                    self.set_notice(format!("aborted {operation:?}"));
                     self.needs_refresh = true;
                 }
                 git_centola_types::CommandResult::Activity { activity } => {
@@ -453,7 +477,7 @@ impl AppState {
                 _ => {}
             },
             Event::CommandFailed { error, .. } => {
-                self.error = Some(error.message);
+                self.set_error(error.message);
                 self.history_loading = false;
             }
             Event::Progress { message, .. } => {
@@ -471,7 +495,7 @@ impl AppState {
                 }
             }
             Event::ShutdownRequested => {
-                self.notice = Some("backend stopped".to_owned());
+                self.set_notice("backend stopped".to_owned());
             }
             _ => {}
         }

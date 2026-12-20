@@ -79,7 +79,7 @@ impl CentolaApp {
             .find(|stash| stash.selector == selector)
             .cloned()
         else {
-            self.state.notice = Some(format!("selected {selector}"));
+            self.state.set_notice(format!("selected {selector}"));
             return;
         };
         self.state.commit_details = None;

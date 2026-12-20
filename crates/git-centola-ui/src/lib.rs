@@ -6,8 +6,8 @@ pub mod host;
 pub mod icons;
 pub mod search;
 mod state;
+pub mod status;
 pub mod theme;
-pub mod toasts;
 pub mod widgets;
 pub mod workspace;
 

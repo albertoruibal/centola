@@ -52,15 +52,12 @@ impl CentolaApp {
             coder: AgentWindowState::coder(),
             reviewer: AgentWindowState::reviewer(),
             auditor: AgentWindowState::auditor(),
-            toasts: Toasts::default(),
             theme: settings.ui.theme,
             ai_available,
             ai_settings,
             review_rule: settings.review.clone(),
             pending_theme: None,
             ui_state_path,
-            last_notice: None,
-            last_error: None,
             last_activity_poll: 0.0,
             last_review_poll: 0.0,
             refresh_pending: false,
@@ -192,7 +189,8 @@ impl CentolaApp {
                 .commands
                 .try_send(CommandEnvelope::new(request_id, command))
             {
-                self.state.error = Some(format!("backend unavailable: {error}"));
+                self.state
+                    .set_error(format!("backend unavailable: {error}"));
             }
             return;
         }
@@ -213,7 +211,8 @@ impl CentolaApp {
             .try_send(CommandEnvelope::new(request_id, command))
         {
             self.pending.remove(&request_id);
-            self.state.error = Some(format!("backend unavailable: {error}"));
+            self.state
+                .set_error(format!("backend unavailable: {error}"));
         }
     }
 

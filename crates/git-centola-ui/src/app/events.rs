@@ -25,7 +25,7 @@ impl CentolaApp {
         }
     }
 
-    pub(in crate::app) fn drain_events(&mut self, now: f64, context: &egui::Context) {
+    pub(in crate::app) fn drain_events(&mut self, context: &egui::Context) {
         let mut opened = None;
         while let Ok(event) = self.event_rx.try_recv() {
             if matches!(
@@ -47,6 +47,15 @@ impl CentolaApp {
                 pending.as_ref().and_then(|request| request.target.as_ref()),
                 Some(PendingTarget::WorkspaceRepo)
             );
+            let agent_target = pending
+                .as_ref()
+                .and_then(|request| request.target.as_ref())
+                .is_some_and(PendingTarget::routes_to_agent);
+            let user_initiated = pending
+                .as_ref()
+                .is_some_and(|request| request.kind.is_user_initiated());
+            let success_needs_clear =
+                matches!(&event, Event::CommandCompleted { .. }) && user_initiated && !agent_target;
             if let Event::CommandCompleted {
                 result: git_centola_types::CommandResult::RepoOpened { repo },
                 ..
@@ -140,12 +149,17 @@ impl CentolaApp {
             ) = (&event, pending.as_ref())
             {
                 context.copy_text(message.clone());
-                self.state.notice = Some("copied comment".to_owned());
+                self.state.set_notice("copied comment");
             }
             self.route_review_event(&event, pending);
             self.dialogs.handle_event(&event);
             if !stale && !workspace_repo {
-                self.state.apply_event(event);
+                if !(matches!(&event, Event::CommandFailed { .. }) && agent_target) {
+                    if success_needs_clear {
+                        self.state.clear_error();
+                    }
+                    self.state.apply_event(event);
+                }
                 if let Some((remote, branch)) = rejected_push
                     && !self.dialogs.confirm.open
                 {
@@ -205,21 +219,6 @@ impl CentolaApp {
                     );
                 }
             }
-        }
-
-        let notice = self.state.notice.clone();
-        if notice != self.last_notice {
-            if let Some(notice) = &notice {
-                self.toasts.push(notice.clone(), ToastKind::Info, now);
-            }
-            self.last_notice = notice;
-        }
-        let error = self.state.error.clone();
-        if error != self.last_error {
-            if let Some(error) = &error {
-                self.toasts.push(error.clone(), ToastKind::Error, now);
-            }
-            self.last_error = error;
         }
 
         if let Some(repo) = opened {
@@ -285,7 +284,7 @@ impl CentolaApp {
             return;
         };
         self.reviewer.sessions[index].review_starting = false;
-        self.reviewer.sessions[index].status = message.to_owned();
+        self.reviewer.sessions[index].status.set_error(message);
         self.reviewer.set_active_index(index);
         self.show_agent_page(AppPage::Reviewer);
     }
@@ -349,15 +348,17 @@ impl CentolaApp {
                 if let Some(index) = self.coder.index_of_key(key)
                     && let Some(agent) = self.coder.sessions[index].coder.as_mut()
                 {
-                    agent.status = message.to_owned();
+                    agent.status.set_error(message);
                     agent.starting = false;
+                    let status = agent.status.clone();
+                    self.coder.sessions[index].status = status;
                 }
             }
             PendingTarget::AuditorStart { key } => {
                 if let Some(index) = self.auditor.index_of_key(key) {
                     if let Some(auditor) = self.auditor.sessions[index].auditor.as_mut() {
                         auditor.starting = false;
-                        auditor.status = message.to_owned();
+                        auditor.status.set_error(message);
                     }
                     let status = self.auditor.sessions[index]
                         .auditor
@@ -370,7 +371,7 @@ impl CentolaApp {
             PendingTarget::AuditorJob { key } => {
                 if let Some(index) = self.auditor.index_of_key(key) {
                     if let Some(auditor) = self.auditor.sessions[index].auditor.as_mut() {
-                        auditor.status = message.to_owned();
+                        auditor.status.set_error(message);
                     }
                     let status = self.auditor.sessions[index]
                         .auditor
@@ -381,11 +382,11 @@ impl CentolaApp {
                 }
             }
             PendingTarget::SavedSessions { kind, .. } => {
-                self.window_mut(kind).saved_status = message.to_owned();
+                self.window_mut(kind).saved_status.set_error(message);
             }
             PendingTarget::ReviewerSession { session_id } => {
                 if let Some(index) = self.reviewer.session_index(&session_id) {
-                    self.reviewer.sessions[index].status = message.to_owned();
+                    self.reviewer.sessions[index].status.set_error(message);
                 }
             }
             _ => {}
@@ -461,7 +462,7 @@ impl CentolaApp {
                     && let Some(index) = self.auditor.index_of_key(*key)
                 {
                     if let Some(auditor) = self.auditor.sessions[index].auditor.as_mut() {
-                        auditor.status = status;
+                        auditor.status.set_info(status);
                     }
                     let status = self.auditor.sessions[index]
                         .auditor
@@ -470,7 +471,6 @@ impl CentolaApp {
                         .unwrap_or_default();
                     self.auditor.sessions[index].status = status;
                 }
-                self.state.notice = Some(format!("exported audit report to {}", path.display()));
                 return;
             }
             R::AuditPaused { paused } => {
@@ -480,7 +480,7 @@ impl CentolaApp {
                         && let Some(index) = self.auditor.index_of_key(*key)
                     {
                         if let Some(auditor) = self.auditor.sessions[index].auditor.as_mut() {
-                            auditor.status = message;
+                            auditor.status.set_error(message);
                         }
                         let status = self.auditor.sessions[index]
                             .auditor
@@ -499,7 +499,7 @@ impl CentolaApp {
                         && let Some(index) = self.auditor.index_of_key(*key)
                     {
                         if let Some(auditor) = self.auditor.sessions[index].auditor.as_mut() {
-                            auditor.status = message;
+                            auditor.status.set_error(message);
                         }
                         let status = self.auditor.sessions[index]
                             .auditor
@@ -571,6 +571,12 @@ impl CentolaApp {
                 .as_mut()
                 .is_some_and(|agent| agent.apply_result(result));
             if applied {
+                let status = self.coder.sessions[index]
+                    .coder
+                    .as_ref()
+                    .map(|agent| agent.status.clone())
+                    .unwrap_or_default();
+                self.coder.sessions[index].status = status;
                 self.sync_open_agent_log(index, result);
                 if close {
                     self.coder.remove_session(index);
@@ -629,7 +635,9 @@ impl CentolaApp {
                     session.selected_file = *selected_file;
                     session.panel = *panel;
                     session.show_hidden_comments = *show_hidden_comments;
-                    session.status = format!("restored session {}", view.session.id);
+                    session
+                        .status
+                        .set_info(format!("restored session {}", view.session.id));
                     let key = self.reviewer.insert_session_at(*position, session);
                     if *active {
                         self.reviewer.set_active_key(key);
@@ -660,7 +668,9 @@ impl CentolaApp {
                         .collect();
                     let window = self.window_mut(*kind);
                     window.saved_repo = Some(*repo);
-                    window.saved_status = format!("{} saved session(s)", filtered.len());
+                    window
+                        .saved_status
+                        .set_info(format!("{} saved session(s)", filtered.len()));
                     window.saved_sessions = filtered;
                 }
             }
@@ -676,9 +686,11 @@ impl CentolaApp {
                     if *deleted {
                         let id = pending.as_deref().unwrap_or(id.as_str());
                         window.saved_sessions.retain(|session| session.id != id);
-                        window.saved_status = "deleted saved session".to_owned();
+                        window.saved_status.set_info("deleted saved session");
                     } else {
-                        window.saved_status = "could not delete saved session".to_owned();
+                        window
+                            .saved_status
+                            .set_error("could not delete saved session");
                     }
                 }
             }
@@ -699,7 +711,7 @@ impl CentolaApp {
                         .and_then(|tab| tab.repo.as_ref())
                         .map(|repo| repo.id);
                     if let Some(repo) = repo {
-                        self.state.notice = Some(format!("starting review of #{iid}"));
+                        self.state.set_notice(format!("starting review of #{iid}"));
                         self.send_with(
                             Command::StartReview {
                                 repo,
