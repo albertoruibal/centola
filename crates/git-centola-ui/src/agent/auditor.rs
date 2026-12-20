@@ -252,9 +252,14 @@ impl AuditorState {
                 let can_start = !self.has_running_auditor() && !self.starting;
                 ui.horizontal(|ui| {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let start_clicked = ui
-                            .add_enabled(can_start, egui::Button::new("Start audit"))
-                            .clicked();
+                        let start_clicked = crate::widgets::controls::primary_icon_button(
+                            ui,
+                            crate::icons::Icon::Play,
+                            "Start audit",
+                            "Start the audit",
+                            can_start,
+                        )
+                        .clicked();
                         let model = super::controls::model_combo(
                             ui,
                             ui.scope_id().with("auditor-model"),

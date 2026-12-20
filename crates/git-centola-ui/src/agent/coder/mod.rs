@@ -566,12 +566,14 @@ impl CoderState {
                 .response
                 .labelled_by(mode_caption.id);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let start_clicked = ui
-                    .add_enabled(
-                        !self.starting && !self.task.trim().is_empty(),
-                        egui::Button::new("Start").min_size(egui::vec2(0.0, 30.0)),
-                    )
-                    .clicked();
+                let start_clicked = crate::widgets::controls::primary_icon_button(
+                    ui,
+                    crate::icons::Icon::Play,
+                    "Start",
+                    "Start the agent",
+                    !self.starting && !self.task.trim().is_empty(),
+                )
+                .clicked();
                 let model =
                     super::controls::model_combo(ui, "coding-agent-model", &mut self.model, ai);
                 if start_clicked {
