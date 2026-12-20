@@ -73,48 +73,22 @@ impl CentolaApp {
                             request_id: RequestId(0),
                         });
                     }
-                } else if let Some(activity) = &self.state.activity
-                    && let Some(last) = &activity.last
-                {
-                    let ok = last.success == Some(true);
-                    controls::chip_sized(
-                        ui,
-                        if ok { "Ready" } else { "Failed" },
-                        if ok { palette.success } else { palette.danger },
-                        theme::STATUS_FONT_SIZE,
-                    );
-                    if !ok {
-                        ui.label(small(
-                            format!("{} failed", last.command),
-                            palette.text_muted,
-                        ));
-                    }
                 }
             }
-            if let Some(status) = &self.state.status {
-                let (label, color, tooltip) = if status.clean {
-                    (
-                        "clean".to_owned(),
-                        palette.success,
-                        "Working tree clean".to_owned(),
-                    )
-                } else {
-                    (
-                        format!("{} changed", status.files.len()),
-                        palette.warning,
-                        format!(
-                            "{} uncommitted {}",
-                            status.files.len(),
-                            if status.files.len() == 1 {
-                                "change"
-                            } else {
-                                "changes"
-                            }
-                        ),
-                    )
-                };
-                controls::chip_sized(ui, &label, color, theme::STATUS_FONT_SIZE)
-                    .on_hover_text(tooltip);
+            if let Some(status) = &self.state.status
+                && !status.clean
+            {
+                let count = status.files.len();
+                controls::chip_sized(
+                    ui,
+                    &format!("{count} changed"),
+                    palette.warning,
+                    theme::STATUS_FONT_SIZE,
+                )
+                .on_hover_text(format!(
+                    "{count} uncommitted {}",
+                    if count == 1 { "change" } else { "changes" }
+                ));
             }
             if let Some(message) = self.state.status_message() {
                 controls::status_message(ui, &message);
