@@ -300,7 +300,6 @@ impl CoderState {
                     self.scroll_to_bottom = false;
                 }
                 if !at_bottom && !self.scroll_to_bottom {
-                    let palette = crate::theme::active_palette(ui);
                     let context = ui.ctx().clone();
                     let clicked = egui::Area::new(ui.scope_id().with("agent-jump-to-bottom"))
                         .order(egui::Order::Foreground)
@@ -309,13 +308,14 @@ impl CoderState {
                             scroll_output.inner_rect.right_bottom() + egui::vec2(-16.0, -12.0),
                         )
                         .show(&context, |ui| {
-                            egui::Frame::new()
-                                .fill(palette.overlay)
-                                .stroke(egui::Stroke::new(1.0, palette.border))
-                                .corner_radius(egui::CornerRadius::same(8))
-                                .inner_margin(egui::Margin::symmetric(3, 3))
-                                .show(ui, |ui| ui.button("Jump to bottom").clicked())
-                                .inner
+                            crate::widgets::controls::compact_secondary_icon_button(
+                                ui,
+                                crate::icons::Icon::ChevronDown,
+                                "Jump to bottom",
+                                "Jump to bottom",
+                                true,
+                            )
+                            .clicked()
                         })
                         .inner;
                     if clicked {
