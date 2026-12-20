@@ -180,6 +180,9 @@ impl CoderState {
         repos: &[(git_centola_types::RepoId, String)],
     ) -> Vec<CoderAction> {
         let mut actions = Vec::new();
+        // The dock tab body has no inner margin, so the session body insets
+        // itself from the tab bar above it, matching review sessions.
+        ui.add_space(8.0);
         if !ai_available {
             ui.weak("Configure an AI provider in Settings to use the coding agent.");
             return actions;

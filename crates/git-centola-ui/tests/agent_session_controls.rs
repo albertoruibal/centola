@@ -786,6 +786,15 @@ fn new_session_icon_adds_an_implementation_session() {
     assert!(start.top() < mode.bottom() && mode.top() < start.bottom());
 
     let empty = harness.get_by_label("No agent jobs yet.").rect();
+    let tab = harness
+        .query_all_by_role(egui::accesskit::Role::Tab)
+        .next()
+        .expect("session tab")
+        .rect();
+    assert!(
+        empty.top() - tab.bottom() >= 4.0,
+        "the empty state should be inset from the tab bar: tab={tab:?} empty={empty:?}"
+    );
     let task_input = harness
         .get_by_role(egui::accesskit::Role::MultilineTextInput)
         .rect();
@@ -1806,6 +1815,15 @@ fn implementation_session_metadata_stays_outside_the_conversation_tab() {
 
     let conversation = harness.get_by_label("Conversation").rect();
     let log = harness.get_by_label_contains("Agent Paused").rect();
+    let tab = harness
+        .query_all_by_role(egui::accesskit::Role::Tab)
+        .next()
+        .expect("session tab")
+        .rect();
+    assert!(
+        log.top() - tab.bottom() >= 4.0,
+        "the session body should be inset from the tab bar: tab={tab:?} log={log:?}"
+    );
     assert!(
         log.top() < conversation.top(),
         "the model log should stay outside the conversation tab: conversation={conversation:?} log={log:?}"
