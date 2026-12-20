@@ -151,6 +151,12 @@ pub(super) async fn ask_question(
         _ = cancel.cancelled() => ParkOutcome::Cancelled,
         _ = sleep_optional(timeout_ms) => ParkOutcome::TimedOut,
     };
+    let outcome = match outcome {
+        ParkOutcome::Cancelled if handle.is_paused() && !handle.is_cancelled() => {
+            ParkOutcome::Paused
+        }
+        other => other,
+    };
     if matches!(outcome, ParkOutcome::Answered(_)) {
         handle.set_state(AgentJobState::Running);
     }
@@ -229,6 +235,21 @@ pub(super) async fn finish_state(
     let state = AgentJobState::Done { commits };
     handle.set_state(state.clone());
     state
+}
+
+/// Terminal state for an operation interrupted by the stop controls. A pause
+/// keeps the checkpoint and worktree so the run can be resumed; only an
+/// explicit cancel clears them.
+pub(super) async fn stopped_state(
+    handle: &AgentHandle,
+    workspace: &AgentWorkspace,
+    base: &str,
+) -> AgentJobState {
+    if handle.is_paused() && !handle.is_cancelled() {
+        paused_state(handle, workspace, base, "paused by user").await
+    } else {
+        cancelled_state(handle, workspace, base).await
+    }
 }
 
 pub(super) async fn paused_state(

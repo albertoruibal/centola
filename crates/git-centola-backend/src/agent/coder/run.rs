@@ -91,6 +91,23 @@ pub(super) async fn run_agent_loop(
         handle.append_user_turn(config.task.clone(), step as u32);
         handle.persist();
     }
+    // Seed a checkpoint before the first model call so pausing immediately
+    // after start is still resumable.
+    if handle.checkpoint().is_none() {
+        set_checkpoint(
+            handle,
+            step,
+            turn_start_step,
+            &messages,
+            llm_ms,
+            turn_start_llm_ms,
+            questions_asked,
+            capped_rounds,
+            pending_question.clone(),
+            &todos,
+            last_commit.clone(),
+        );
+    }
 
     // A resumed run re-asks the question that was pending when it paused.
     if let Some(question) = pending_question.clone() {
@@ -123,7 +140,7 @@ pub(super) async fn run_agent_loop(
                 .await;
             }
             ParkOutcome::Cancelled => {
-                return cancelled_state(handle, workspace, &config.base_ref).await;
+                return stopped_state(handle, workspace, &config.base_ref).await;
             }
         }
     }
@@ -230,7 +247,7 @@ pub(super) async fn run_agent_loop(
                     break (request, call.result, call.segments, duration_ms);
                 }
                 Err(ChatError::Backend(BackendError::Cancelled)) => {
-                    return cancelled_state(handle, workspace, &config.base_ref).await;
+                    return stopped_state(handle, workspace, &config.base_ref).await;
                 }
                 Err(error) if error.context_overflow().is_some() => {
                     if overflow_retries >= MAX_CONTEXT_RETRIES {
@@ -250,7 +267,7 @@ pub(super) async fn run_agent_loop(
                         .await
                         .is_err()
                     {
-                        return cancelled_state(handle, workspace, &config.base_ref).await;
+                        return stopped_state(handle, workspace, &config.base_ref).await;
                     }
                     stream_retries += 1;
                 }
@@ -410,7 +427,7 @@ pub(super) async fn run_agent_loop(
                     }
                     Ok(_) => "(unknown tool: expected a read-only result)".to_owned(),
                     Err(BackendError::Cancelled) => {
-                        return cancelled_state(handle, workspace, &config.base_ref).await;
+                        return stopped_state(handle, workspace, &config.base_ref).await;
                     }
                     Err(error) => format!("error: {error}"),
                 };
@@ -581,7 +598,7 @@ pub(super) async fn run_agent_loop(
                                         .await;
                                     }
                                     ParkOutcome::Cancelled => {
-                                        return cancelled_state(
+                                        return stopped_state(
                                             handle,
                                             workspace,
                                             &config.base_ref,
@@ -592,7 +609,7 @@ pub(super) async fn run_agent_loop(
                             }
                         }
                         Err(BackendError::Cancelled) => {
-                            return cancelled_state(handle, workspace, &config.base_ref).await;
+                            return stopped_state(handle, workspace, &config.base_ref).await;
                         }
                         Err(error) => format!("error: {error}"),
                     }

@@ -195,7 +195,7 @@ impl AgentHandle {
     }
 
     pub fn pause(&self) {
-        self.control.pause();
+        self.control.stop(false);
     }
 
     pub fn is_paused(&self) -> bool {
