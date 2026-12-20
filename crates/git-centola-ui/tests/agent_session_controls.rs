@@ -1334,7 +1334,7 @@ fn dragging_a_file_name_does_not_move_the_agent_page() {
 fn dragging_the_agent_header_does_not_move_the_agent_page() {
     let mut harness = agent_window_harness();
     let before = agent_window_rect(&harness);
-    let start = harness.get_by_label("Reviewer").rect().center();
+    let start = egui::pos2(before.center().x, before.top() + 10.0);
     let end = start + egui::vec2(60.0, 40.0);
     harness.hover_at(start);
     harness.step();
@@ -1380,7 +1380,7 @@ fn agent_page_fills_the_content_area_and_ignores_title_double_click() {
             && (before.bottom() - content.bottom()).abs() < 1.0,
         "agent page should fill the content area: content={content:?} page={before:?}"
     );
-    let title = harness.get_by_label("Reviewer").rect().center();
+    let title = egui::pos2(before.center().x, before.top() + 10.0);
     regression_double_click_at(&mut harness, title);
     assert_eq!(agent_window_rect(&harness), before);
     assert!(

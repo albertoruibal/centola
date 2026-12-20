@@ -182,13 +182,13 @@ impl CoderState {
         }
 
         if self.jobs.is_empty() {
-            let overlay = crate::theme::active_palette(ui).overlay;
+            let background = crate::theme::active_palette(ui).canvas;
             let composer_actions = egui::Panel::bottom(ui.scope_id().with("agent-draft-composer"))
                 .resizable(false)
                 .frame(
                     egui::Frame::side_top_panel(ui.style())
                         .inner_margin(egui::Margin::symmetric(0, 2))
-                        .fill(overlay),
+                        .fill(background),
                 )
                 .show(ui, |ui| {
                     self.show_composer(ui, ai_available, ai, repo, repos)
@@ -241,14 +241,14 @@ impl CoderState {
 
         match self.panel {
             CoderPanel::Conversation => {
-                let overlay = crate::theme::active_palette(ui).overlay;
+                let background = crate::theme::active_palette(ui).canvas;
                 let composer_actions =
                     egui::Panel::bottom(ui.scope_id().with("agent-follow-up-composer"))
                         .resizable(false)
                         .frame(
                             egui::Frame::side_top_panel(ui.style())
                                 .inner_margin(egui::Margin::symmetric(0, 2))
-                                .fill(overlay),
+                                .fill(background),
                         )
                         .show(ui, |ui| self.show_follow_up_composer(ui, ai_available))
                         .inner;

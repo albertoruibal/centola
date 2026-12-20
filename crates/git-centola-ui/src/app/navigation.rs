@@ -275,8 +275,16 @@ fn nav_item(
 impl CentolaApp {
     pub(in crate::app) fn page_content(&mut self, ui: &mut egui::Ui) {
         let page = self.page;
+        let margin = if matches!(
+            page,
+            AppPage::Coder | AppPage::Reviewer | AppPage::Auditor
+        ) {
+            egui::Margin::same(8)
+        } else {
+            egui::Margin::symmetric(18, 14)
+        };
         egui::Frame::new()
-            .inner_margin(egui::Margin::symmetric(18, 14))
+            .inner_margin(margin)
             .show(ui, |ui| {
                 ui.set_min_size(ui.available_size());
                 match page {

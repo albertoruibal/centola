@@ -6,6 +6,54 @@ use super::*;
 pub const SIDEBAR_TAB_GUTTER: i8 = 30;
 pub const SIDEBAR_TAB_SPACING: f32 = 4.0;
 pub const REPO_TAB_SPACING: f32 = 4.0;
+pub(crate) const TAB_HEIGHT: f32 = 32.0;
+pub(crate) const TAB_CORNER_RADIUS: u8 = 6;
+
+fn tab_colors(
+    palette: &theme::Palette,
+    inactive_bg: Color32,
+    selected: bool,
+    hovered: bool,
+) -> (Color32, Color32) {
+    let bg = if selected {
+        palette.tab_selected()
+    } else if hovered {
+        palette.hover
+    } else {
+        inactive_bg
+    };
+    let text = if selected || hovered {
+        palette.text
+    } else {
+        palette.text_muted
+    };
+    (bg, text)
+}
+
+/// A standalone tab button using the same visuals as the Git dock tabs.
+pub(crate) fn tab_button(ui: &mut egui::Ui, label: &str, selected: bool) -> egui::Response {
+    let palette = *theme::active_palette(ui);
+    let galley = egui::WidgetText::from(label).into_galley(
+        ui,
+        None,
+        f32::INFINITY,
+        egui::TextStyle::Button,
+    );
+    let width = galley.size().x + 16.0;
+    let (rect, response) =
+        ui.allocate_exact_size(egui::vec2(width, TAB_HEIGHT), egui::Sense::click());
+    let hovered = response.hovered();
+    let (bg_fill, text_color) = tab_colors(&palette, palette.canvas, selected, hovered);
+    let painter = ui.painter();
+    painter.rect_filled(rect, egui::CornerRadius::same(TAB_CORNER_RADIUS), bg_fill);
+    let pos = egui::Align2::CENTER_CENTER.pos_in_rect(&rect.shrink2(egui::vec2(8.0, 0.0)))
+        - galley.size() / 2.0;
+    painter.galley(pos, galley, text_color);
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Button, true, selected, label)
+    });
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
 
 struct DockStyleSpec {
     main_surface_rounding: u8,
@@ -40,23 +88,26 @@ fn build_dock_style(ui: &eframe::egui::Ui, spec: DockStyleSpec) -> egui_dock::St
     style.tab_bar.hline_color = Color32::TRANSPARENT;
     style.tab_bar.show_scroll_bar_on_overflow = false;
 
+    let (active_bg, active_text) = tab_colors(&palette, spec.inactive_bg, true, false);
+    let (inactive_bg, inactive_text) = tab_colors(&palette, spec.inactive_bg, false, false);
+    let (hovered_bg, hovered_text) = tab_colors(&palette, spec.inactive_bg, false, true);
     let active = egui_dock::TabInteractionStyle {
         outline_color: Color32::TRANSPARENT,
-        corner_radius: CornerRadius::same(6),
-        bg_fill: palette.tab_selected(),
-        text_color: palette.text,
+        corner_radius: CornerRadius::same(TAB_CORNER_RADIUS),
+        bg_fill: active_bg,
+        text_color: active_text,
     };
     let inactive = egui_dock::TabInteractionStyle {
         outline_color: Color32::TRANSPARENT,
-        corner_radius: CornerRadius::same(6),
-        bg_fill: spec.inactive_bg,
-        text_color: palette.text_muted,
+        corner_radius: CornerRadius::same(TAB_CORNER_RADIUS),
+        bg_fill: inactive_bg,
+        text_color: inactive_text,
     };
     let hovered = egui_dock::TabInteractionStyle {
         outline_color: Color32::TRANSPARENT,
-        corner_radius: CornerRadius::same(6),
-        bg_fill: palette.hover,
-        text_color: palette.text,
+        corner_radius: CornerRadius::same(TAB_CORNER_RADIUS),
+        bg_fill: hovered_bg,
+        text_color: hovered_text,
     };
     style.tab.active = active.clone();
     style.tab.focused = active.clone();
@@ -149,39 +200,6 @@ pub fn dock_style(ui: &eframe::egui::Ui, reserve_tab_arrows: bool) -> egui_dock:
             tab_body_rounding: 8,
             tab_body_bg: palette.panel,
             add_button_colors: false,
-        },
-    )
-}
-
-pub(crate) fn dialog_dock_style(
-    ui: &eframe::egui::Ui,
-    reserve_tab_arrows: bool,
-    gutter: i8,
-    spacing: f32,
-) -> egui_dock::Style {
-    let palette = theme::active_palette(ui);
-    let side_margin = if reserve_tab_arrows { gutter } else { 8 };
-    let left_margin = if reserve_tab_arrows { side_margin } else { 0 };
-    build_dock_style(
-        ui,
-        DockStyleSpec {
-            main_surface_rounding: 0,
-            dock_area_padding: None,
-            tab_bar_bg: palette.overlay,
-            tab_bar_height: 32.0,
-            inner_margin: Margin {
-                left: left_margin,
-                right: side_margin,
-                top: 2,
-                bottom: 0,
-            },
-            tab_bar_rounding: 0,
-            inactive_bg: palette.overlay,
-            tab_spacing: spacing,
-            tab_body_margin: 0,
-            tab_body_rounding: 0,
-            tab_body_bg: palette.overlay,
-            add_button_colors: true,
         },
     )
 }

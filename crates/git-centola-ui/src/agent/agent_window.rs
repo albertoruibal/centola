@@ -565,28 +565,6 @@ impl AgentWindowState {
         }
 
         let palette = theme::active_palette(ui);
-        let header = ui.horizontal(|ui| {
-            let (logo_rect, _) =
-                ui.allocate_exact_size(egui::vec2(28.0, 28.0), egui::Sense::hover());
-            match kind {
-                AgentWindowKind::Coder => crate::icons::paint_coder_logo(ui.painter(), logo_rect),
-                AgentWindowKind::Auditor => {
-                    crate::icons::paint_auditor_logo(ui.painter(), logo_rect)
-                }
-                AgentWindowKind::Reviewer => {
-                    crate::icons::paint_reviewer_logo(ui.painter(), logo_rect)
-                }
-            }
-            ui.add_space(4.0);
-            ui.label(
-                egui::RichText::new(kind.title())
-                    .font(egui::FontId::new(16.0, theme::semibold_family()))
-                    .color(palette.text),
-            );
-        });
-        let _ = header;
-
-        ui.add_space(6.0);
         let status = if self.saved_open && !self.saved_status.is_empty() {
             self.saved_status.clone()
         } else {
@@ -832,20 +810,13 @@ fn agent_action_buttons(
     action
 }
 
-/// Dock styling for the tabs inside a session dialog: the tab bar and tab
-/// bodies use the dialog background so the dock does not punch a canvas-colored
-/// hole through the window.
+/// Dock styling for agent session tabs, sharing the Git repository tab style.
 pub(super) fn agent_dock_style(
     ui: &egui::Ui,
     reserve_tab_arrows: bool,
     kind: AgentWindowKind,
 ) -> egui_dock::Style {
-    let mut style = crate::workspace::dialog_dock_style(
-        ui,
-        reserve_tab_arrows,
-        AGENT_TAB_GUTTER as i8,
-        AGENT_TAB_SPACING,
-    );
+    let mut style = crate::workspace::repo_dock_style(ui, reserve_tab_arrows);
     style.tab_bar.inner_margin.right += agent_action_bar_width(kind).ceil() as i8;
     style
 }

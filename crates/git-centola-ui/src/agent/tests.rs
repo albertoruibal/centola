@@ -409,7 +409,7 @@ fn auditor_window_uses_the_shared_session_shell() {
         );
     harness.run_steps(2);
 
-    assert!(harness.query_by_label("Auditor").is_some());
+    assert!(harness.query_by_label("Auditor").is_none());
     assert!(harness.query_by_label("centola auditor window").is_none());
     assert!(
         harness
@@ -520,14 +520,14 @@ fn removing_a_session_also_removes_its_dock_tab() {
 }
 
 #[test]
-fn the_agent_dock_uses_the_dialog_background() {
+fn the_agent_dock_uses_the_main_window_background() {
     egui::__run_test_ui(|ui| {
         let palette = crate::theme::active_palette(ui);
         let style = agent_dock_style(ui, false, AgentWindowKind::Reviewer);
-        assert_eq!(style.tab_bar.bg_fill, palette.overlay);
-        assert_eq!(style.tab.tab_body.bg_fill, palette.overlay);
-        assert_eq!(style.tab.inactive.bg_fill, palette.overlay);
-        assert_eq!(style.tab_bar.inner_margin.left, 0);
+        assert_eq!(style.tab_bar.bg_fill, palette.canvas);
+        assert_eq!(style.tab.tab_body.bg_fill, palette.canvas);
+        assert_eq!(style.tab.inactive.bg_fill, palette.canvas);
+        assert_eq!(style.tab_bar.inner_margin.left, 8);
         assert_eq!(
             style.tab_bar.inner_margin.right,
             8 + agent_action_bar_width(AgentWindowKind::Reviewer) as i8

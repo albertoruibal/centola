@@ -233,7 +233,7 @@ impl SettingsDialog {
 
     fn show_tabs(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            let selected_fill = crate::theme::active_palette(ui).tab_selected();
+            ui.spacing_mut().item_spacing.x = crate::workspace::REPO_TAB_SPACING;
             for (tab, label) in [
                 (SettingsTab::General, "General"),
                 (SettingsTab::Theme, "Theme"),
@@ -259,11 +259,7 @@ impl SettingsDialog {
                     )
             }) {
                 let selected = self.tab == Some(tab);
-                let mut button = egui::Button::selectable(selected, label);
-                if selected {
-                    button = button.fill(selected_fill);
-                }
-                if ui.add(button).clicked() {
+                if crate::workspace::tab_button(ui, label, selected).clicked() {
                     self.tab = Some(tab);
                 }
             }
