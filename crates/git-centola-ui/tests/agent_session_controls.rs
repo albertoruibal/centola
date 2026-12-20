@@ -1093,6 +1093,7 @@ fn auditor_draft_lets_you_choose_the_repository_and_starts_with_it() {
         );
     harness.run_steps(2);
 
+    assert!(harness.query_by_label("Whole repository at HEAD").is_some());
     assert_eq!(harness.state().0.sessions[0].repo, RepoId(1));
     harness.get_by_label("Repo").click();
     harness.run_steps(2);
@@ -1107,6 +1108,145 @@ fn auditor_draft_lets_you_choose_the_repository_and_starts_with_it() {
         [(_, AuditorAction::Start { repo, instructions, .. })]
             if *repo == RepoId(2) && !instructions.is_empty()
     ));
+}
+
+#[test]
+fn auditor_commit_scope_hides_repository_and_hash_controls() {
+    let mut window = AgentWindowState::auditor();
+    window.open_repos = vec![repo_info(1, "one"), repo_info(2, "two")];
+    window.add_session(AgentSession::new_pending_audit(
+        RepoId(1),
+        AuditScope::Commit {
+            hash: "abcdef1234567890".to_owned(),
+        },
+        "focus on secrets".to_owned(),
+    ));
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (AgentWindowState, DiffViewer, Vec<(AgentKey, AuditorAction)>)| {
+                let response = show_with_top_bar(
+                    ui,
+                    &mut state.0,
+                    &mut state.1,
+                    &git_centola_types::PublicAiSettings::default(),
+                );
+                state.2.extend(response.auditor_actions);
+            },
+            (window, DiffViewer::default(), Vec::new()),
+        );
+    harness.run_steps(2);
+
+    assert!(harness.query_by_label("Commit abcdef12").is_some());
+    assert!(harness.query_by_label("Repo").is_none());
+    assert_eq!(
+        harness
+            .query_all_by_role(egui::accesskit::Role::TextInput)
+            .count(),
+        0
+    );
+
+    harness.get_by_label("Start audit").click();
+    harness.run_steps(2);
+    assert!(matches!(
+        harness.state().2.as_slice(),
+        [(_, AuditorAction::Start { repo, scope: AuditScope::Commit { hash }, .. })]
+            if *repo == RepoId(1) && hash == "abcdef1234567890"
+    ));
+}
+
+#[test]
+fn auditor_compare_scope_hides_repository_and_ref_controls() {
+    let mut window = AgentWindowState::auditor();
+    window.open_repos = vec![repo_info(1, "one"), repo_info(2, "two")];
+    window.add_session(AgentSession::new_pending_audit(
+        RepoId(1),
+        AuditScope::Compare {
+            base: "main".to_owned(),
+            head: "feature".to_owned(),
+        },
+        "focus on secrets".to_owned(),
+    ));
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (AgentWindowState, DiffViewer, Vec<(AgentKey, AuditorAction)>)| {
+                let response = show_with_top_bar(
+                    ui,
+                    &mut state.0,
+                    &mut state.1,
+                    &git_centola_types::PublicAiSettings::default(),
+                );
+                state.2.extend(response.auditor_actions);
+            },
+            (window, DiffViewer::default(), Vec::new()),
+        );
+    harness.run_steps(2);
+
+    assert!(
+        harness
+            .query_by_label("Branch compare: main → feature")
+            .is_some()
+    );
+    assert!(harness.query_by_label("Repo").is_none());
+    assert_eq!(
+        harness
+            .query_all_by_role(egui::accesskit::Role::TextInput)
+            .count(),
+        0
+    );
+
+    harness.get_by_label("Start audit").click();
+    harness.run_steps(2);
+    assert!(matches!(
+        harness.state().2.as_slice(),
+        [(_, AuditorAction::Start { repo, scope: AuditScope::Compare { base, head }, .. })]
+            if *repo == RepoId(1) && base == "main" && head == "feature"
+    ));
+}
+
+#[test]
+fn restored_auditor_job_shows_its_commit_scope_message() {
+    let mut window = AgentWindowState::auditor();
+    let mut job = audit_job("audit-1", AuditJobState::Done);
+    job.scope = AuditScope::Commit {
+        hash: "abcdef1234567890".to_owned(),
+    };
+    window.add_auditor_session(RepoId(1), Some(job));
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (AgentWindowState, DiffViewer)| {
+                let _ = state.0.show(
+                    ui.ctx(),
+                    &mut state.1,
+                    Some(RepoId(1)),
+                    &git_centola_types::PublicAiSettings::default(),
+                );
+            },
+            (window, DiffViewer::default()),
+        );
+    harness.run_steps(2);
+
+    assert_eq!(
+        harness.query_all_by_label("Commit abcdef12").count(),
+        2,
+        "the scope message and the session tab should both show the commit"
+    );
+    assert!(harness.query_by_label("Repo").is_none());
+    assert_eq!(
+        harness
+            .query_all_by_role(egui::accesskit::Role::TextInput)
+            .count(),
+        1,
+        "only the export path input should remain"
+    );
 }
 
 #[test]

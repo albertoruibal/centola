@@ -98,25 +98,57 @@ impl AuditorState {
             instructions,
             ..Self::default()
         };
+        state.set_scope(scope);
+        state
+    }
+
+    pub(super) fn set_scope(&mut self, scope: &AuditScope) {
         match scope {
             AuditScope::Repository { rev } => {
-                state.scope_kind = AuditScopeKind::Repository;
+                self.scope_kind = AuditScopeKind::Repository;
                 if !rev.trim().is_empty() {
-                    state.rev = rev.trim().to_owned();
+                    self.rev = rev.trim().to_owned();
                 }
             }
             AuditScope::Commit { hash } => {
-                state.scope_kind = AuditScopeKind::Commit;
-                state.hash = hash.trim().to_owned();
+                self.scope_kind = AuditScopeKind::Commit;
+                self.hash = hash.trim().to_owned();
             }
             AuditScope::Compare { base, head } => {
-                state.scope_kind = AuditScopeKind::Compare;
-                state.base = base.trim().to_owned();
-                state.head = head.trim().to_owned();
+                self.scope_kind = AuditScopeKind::Compare;
+                self.base = base.trim().to_owned();
+                self.head = head.trim().to_owned();
             }
             AuditScope::Request { .. } => {}
         }
-        state
+    }
+
+    pub fn scope_label(&self) -> String {
+        match self.scope_kind {
+            AuditScopeKind::Repository => {
+                let rev = self.rev.trim();
+                let rev = if rev.is_empty() { "HEAD" } else { rev };
+                format!("Whole repository at {rev}")
+            }
+            AuditScopeKind::Commit => {
+                let hash = self.hash.trim();
+                let short: String = hash.chars().take(8).collect();
+                if short.is_empty() {
+                    "Commit".to_owned()
+                } else {
+                    format!("Commit {short}")
+                }
+            }
+            AuditScopeKind::Compare => {
+                let base = self.base.trim();
+                let head = self.head.trim();
+                if base.is_empty() && head.is_empty() {
+                    "Branch compare".to_owned()
+                } else {
+                    format!("Branch compare: {base} → {head}")
+                }
+            }
+        }
     }
 
     pub fn has_running_auditor(&self) -> bool {
@@ -172,6 +204,7 @@ impl AuditorState {
     pub fn apply_view(&mut self, view: AuditSessionView) {
         self.status
             .set_info(format!("loaded audit session {}", view.session.id));
+        self.set_scope(&view.job.scope);
         if !view.job.instructions.trim().is_empty() {
             self.instructions = view.job.instructions.clone();
         }
@@ -208,10 +241,10 @@ impl AuditorState {
         ui.add_space(8.0);
         let palette = crate::theme::active_palette(ui);
 
+        ui.add(egui::Label::new(egui::RichText::new(self.scope_label()).strong()).truncate());
         let summary = self.job.as_ref().map(|job| {
             format!(
-                "{} · {:?} · batch {}/{} · {} finding(s)",
-                job.scope.summary(),
+                "{:?} · batch {}/{} · {} finding(s)",
                 job.state,
                 job.batch_index,
                 job.batch_total.max(1),
@@ -238,65 +271,23 @@ impl AuditorState {
                 ui.add_space(4.0);
                 let can_start = !self.has_running_auditor() && !self.starting;
                 ui.horizontal(|ui| {
-                    let repo_caption = ui.label("Repo");
-                    egui::ComboBox::from_id_salt(ui.scope_id().with("auditor-repo"))
-                        .selected_text(repo_label(*repo, repos))
-                        .show_ui(ui, |ui| {
-                            for (id, name) in repos {
-                                ui.selectable_value(repo, *id, name);
-                            }
-                        })
-                        .response
-                        .labelled_by(repo_caption.id);
-                    match self.scope_kind {
-                        AuditScopeKind::Repository => {
-                            let scope_caption = ui.label("Scope");
-                            egui::ComboBox::from_id_salt(
-                                ui.scope_id().with("auditor-scope-kind"),
-                            )
-                            .selected_text("Whole repository")
+                    if self.scope_kind == AuditScopeKind::Repository {
+                        let repo_caption = ui.label("Repo");
+                        egui::ComboBox::from_id_salt(ui.scope_id().with("auditor-repo"))
+                            .selected_text(repo_label(*repo, repos))
                             .show_ui(ui, |ui| {
-                                ui.selectable_value(
-                                    &mut self.scope_kind,
-                                    AuditScopeKind::Repository,
-                                    "Whole repository",
-                                );
+                                for (id, name) in repos {
+                                    ui.selectable_value(repo, *id, name);
+                                }
                             })
                             .response
-                            .labelled_by(scope_caption.id);
-                            ui.label("Revision");
-                            ui.add(
-                                egui::TextEdit::singleline(&mut self.rev)
-                                    .hint_text("HEAD")
-                                    .desired_width(120.0),
-                            );
-                        }
-                        AuditScopeKind::Commit => {
-                            ui.label("Scope");
-                            ui.label("Commit diff");
-                            ui.label("Commit");
-                            ui.add(
-                                egui::TextEdit::singleline(&mut self.hash)
-                                    .hint_text("hash or ref")
-                                    .desired_width(180.0),
-                            );
-                        }
-                        AuditScopeKind::Compare => {
-                            ui.label("Scope");
-                            ui.label("Branch compare");
-                            ui.label("Base");
-                            ui.add(
-                                egui::TextEdit::singleline(&mut self.base)
-                                    .hint_text("main")
-                                    .desired_width(120.0),
-                            );
-                            ui.label("Head");
-                            ui.add(
-                                egui::TextEdit::singleline(&mut self.head)
-                                    .hint_text("feature")
-                                    .desired_width(120.0),
-                            );
-                        }
+                            .labelled_by(repo_caption.id);
+                        ui.label("Revision");
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.rev)
+                                .hint_text("HEAD")
+                                .desired_width(120.0),
+                        );
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let start_clicked = crate::widgets::controls::primary_icon_button(

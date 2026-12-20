@@ -161,6 +161,7 @@ impl AgentSession {
 
     pub fn new_auditor_with_job(repo: RepoId, job: AuditJob) -> Self {
         let mut auditor = AuditorState::default();
+        auditor.set_scope(&job.scope);
         if !job.instructions.trim().is_empty() {
             auditor.instructions = job.instructions.clone();
         }
