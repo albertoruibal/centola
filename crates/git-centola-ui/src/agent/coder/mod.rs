@@ -40,6 +40,7 @@ pub struct CoderState {
     log_loading: bool,
     diff_loading: bool,
     history_loading: bool,
+    scroll_to_bottom: bool,
     pending_log_job: Option<String>,
     pending_diff_job: Option<String>,
     pending_history_job: Option<String>,
@@ -71,6 +72,7 @@ impl Default for CoderState {
             log_loading: false,
             diff_loading: false,
             history_loading: false,
+            scroll_to_bottom: false,
             pending_log_job: None,
             pending_diff_job: None,
             pending_history_job: None,
@@ -238,6 +240,7 @@ impl CoderState {
             self.prompts.clear();
             self.history.clear();
             self.follow_up_mode = None;
+            self.scroll_to_bottom = false;
             self.diff = None;
             self.diff_for = None;
             self.diff_selected = 0;
@@ -279,13 +282,46 @@ impl CoderState {
                         .show(ui, |ui| self.show_follow_up_composer(ui, ai_available))
                         .inner;
                 actions.extend(composer_actions);
-                egui::ScrollArea::vertical()
+                let scroll_output = egui::ScrollArea::vertical()
                     .id_salt(ui.scope_id().with("agent-conversation"))
                     .auto_shrink([false, false])
                     .stick_to_bottom(true)
                     .show(ui, |ui| {
                         self.show_conversation(ui, &job, &mut actions);
+                        if self.scroll_to_bottom {
+                            ui.scroll_to_cursor(Some(egui::Align::BOTTOM));
+                        }
                     });
+                let max_scroll =
+                    (scroll_output.content_size.y - scroll_output.inner_rect.height()).max(0.0);
+                let at_bottom =
+                    max_scroll <= 8.0 || max_scroll - scroll_output.state.clamped_offset().y <= 8.0;
+                if at_bottom {
+                    self.scroll_to_bottom = false;
+                }
+                if !at_bottom && !self.scroll_to_bottom {
+                    let palette = crate::theme::active_palette(ui);
+                    let context = ui.ctx().clone();
+                    let clicked = egui::Area::new(ui.scope_id().with("agent-jump-to-bottom"))
+                        .order(egui::Order::Foreground)
+                        .pivot(egui::Align2::RIGHT_BOTTOM)
+                        .fixed_pos(
+                            scroll_output.inner_rect.right_bottom() + egui::vec2(-16.0, -12.0),
+                        )
+                        .show(&context, |ui| {
+                            egui::Frame::new()
+                                .fill(palette.overlay)
+                                .stroke(egui::Stroke::new(1.0, palette.border))
+                                .corner_radius(egui::CornerRadius::same(8))
+                                .inner_margin(egui::Margin::symmetric(3, 3))
+                                .show(ui, |ui| ui.button("Jump to bottom").clicked())
+                                .inner
+                        })
+                        .inner;
+                    if clicked {
+                        self.scroll_to_bottom = true;
+                    }
+                }
             }
             CoderPanel::Diff => {
                 self.show_diff(ui, &job, &mut actions);

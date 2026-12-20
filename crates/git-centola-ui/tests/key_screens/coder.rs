@@ -421,3 +421,66 @@ fn coder_follow_up_mode_sits_beside_the_send_button() {
         "send should be aligned to the right edge of the input: input={input:?} send={send:?}"
     );
 }
+
+#[test]
+fn coder_conversation_offers_a_jump_to_bottom_when_scrolled_up() {
+    let mut job = agent_job(
+        "agent-jump",
+        AgentJobState::Done {
+            commits: Vec::new(),
+        },
+    );
+    job.history_count = 30;
+    let mut state = CoderState::default();
+    state.jobs = vec![job];
+    state.selected = Some("agent-jump".to_owned());
+    state.history = (0..30)
+        .map(|index| AgentTurn {
+            role: AgentTurnRole::Assistant,
+            text: format!("turn {index} with enough text to wrap across the conversation pane"),
+            step: index,
+            at: 0,
+        })
+        .collect();
+
+    let mut harness = Harness::builder()
+        .with_size([560.0, 380.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut CoderState| {
+                let _ = state.show_in_session(ui, true);
+            },
+            state,
+        );
+    harness.run_steps(2);
+    assert!(harness.query_by_label("Jump to bottom").is_none());
+
+    let last = harness.get_by_label_contains("turn 29").rect();
+    harness
+        .input_mut()
+        .events
+        .push(egui::Event::PointerMoved(last.center()));
+    harness.input_mut().events.push(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, 2000.0),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Unknown,
+        modifiers: egui::Modifiers::NONE,
+    });
+    harness.run_steps(3);
+    let jump = harness
+        .query_by_label("Jump to bottom")
+        .expect("scrolling up should reveal the jump-to-bottom control");
+    let jump_rect = jump.rect();
+    let conversation = harness.get_by_label("Diff").rect();
+    assert!(
+        jump_rect.bottom() > conversation.bottom(),
+        "the jump control should sit in the conversation area: control={jump_rect:?} tabs={conversation:?}"
+    );
+
+    harness.get_by_label("Jump to bottom").click();
+    harness.run_steps(60);
+    assert!(harness.query_by_label("Jump to bottom").is_none());
+    assert!(harness.query_by_label_contains("turn 29").is_some());
+}
