@@ -15,12 +15,17 @@ impl CentolaApp {
         let title_font = egui::FontId::new(theme::CONTROL_FONT_SIZE, theme::semibold_family());
         let title_width = ui
             .painter()
-            .layout_no_wrap(self.page_title().to_owned(), title_font.clone(), palette.text)
+            .layout_no_wrap(
+                self.page_title().to_owned(),
+                title_font.clone(),
+                palette.text,
+            )
             .size()
             .x;
         let left_compact_width = inset + title_width + 24.0;
         let bar_rect = ui.max_rect();
-        let compact_right = self.section_top_bar_width(ui, false) + left_compact_width > total_width;
+        let compact_right =
+            self.section_top_bar_width(ui, false) + left_compact_width > total_width;
         let drag_response = ui.interact(
             bar_rect,
             egui::Id::unique("centola-title-bar-drag"),
@@ -87,7 +92,21 @@ impl CentolaApp {
     fn section_top_bar_width(&self, ui: &egui::Ui, compact: bool) -> f32 {
         match self.page {
             AppPage::History => self.history_top_bar_width(ui, compact),
-            _ => 0.0,
+            AppPage::Coder | AppPage::Reviewer | AppPage::Auditor => {
+                let window = match self.page {
+                    AppPage::Coder => &self.coder,
+                    AppPage::Reviewer => &self.reviewer,
+                    AppPage::Auditor => &self.auditor,
+                    _ => unreachable!(),
+                };
+                let width = window.top_bar_actions_width(ui, &self.ai_settings, compact);
+                if width > 0.0 {
+                    width + 8.0 + 2.0 * ui.spacing().item_spacing.x
+                } else {
+                    0.0
+                }
+            }
+            AppPage::Settings | AppPage::About => 0.0,
         }
     }
 
@@ -101,7 +120,30 @@ impl CentolaApp {
         }
     }
 
-    fn agent_top_bar(&mut self, _bar: &mut TopBar<'_>, _page: AppPage) {}
+    fn agent_top_bar(&mut self, bar: &mut TopBar<'_>, page: AppPage) {
+        let compact = bar.compact();
+        let response = match page {
+            AppPage::Coder => self
+                .coder
+                .show_top_bar_actions(bar.ui(), &self.ai_settings, compact),
+            AppPage::Reviewer => {
+                self.reviewer
+                    .show_top_bar_actions(bar.ui(), &self.ai_settings, compact)
+            }
+            AppPage::Auditor => {
+                self.auditor
+                    .show_top_bar_actions(bar.ui(), &self.ai_settings, compact)
+            }
+            _ => return,
+        };
+        let ctx = bar.ui().ctx().clone();
+        match page {
+            AppPage::Coder => self.handle_coder_response(&ctx, response),
+            AppPage::Reviewer => self.handle_reviewer_response(&ctx, response),
+            AppPage::Auditor => self.handle_auditor_response(response),
+            _ => {}
+        }
+    }
 
     fn history_top_bar_width(&self, ui: &egui::Ui, compact: bool) -> f32 {
         let spacing = ui.spacing().item_spacing.x;
@@ -163,7 +205,8 @@ impl CentolaApp {
                     .clicked()
         } else {
             has_repo
-                && controls::primary_icon_button(ui, Icon::Commit, "Commit", "Commit", true).clicked()
+                && controls::primary_icon_button(ui, Icon::Commit, "Commit", "Commit", true)
+                    .clicked()
         };
         if commit_clicked || open_commit_key {
             self.open_commit();
@@ -243,10 +286,8 @@ impl CentolaApp {
                         self.state.search.clear();
                         search.request_focus();
                     }
-                    let (icon_rect, _) = ui.allocate_exact_size(
-                        egui::vec2(15.0, 15.0),
-                        egui::Sense::hover(),
-                    );
+                    let (icon_rect, _) =
+                        ui.allocate_exact_size(egui::vec2(15.0, 15.0), egui::Sense::hover());
                     icons::paint(ui.painter(), icon_rect, Icon::Search, palette.text_faint);
                 });
             });

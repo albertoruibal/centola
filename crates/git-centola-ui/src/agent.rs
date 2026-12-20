@@ -124,6 +124,7 @@ mod saved_sessions;
 mod tests;
 
 pub use agent_session::AgentSession;
+pub(super) use agent_session::SessionLogAction;
 pub use agent_window::{AgentWindowKind, AgentWindowResponse, AgentWindowState};
 pub use auditor::{AuditScopeKind, AuditorAction, AuditorState};
 pub use coder::{CoderAction, CoderPanel, CoderState};

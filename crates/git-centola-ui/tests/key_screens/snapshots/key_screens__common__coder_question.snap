@@ -1,5 +1,6 @@
 ---
 source: crates/git-centola-ui/tests/key_screens/common.rs
+assertion_line: 25
 expression: tree
 ---
 {
@@ -13,26 +14,12 @@ expression: tree
                 {
                   "children": [
                     {
-                      "label": "Agent Needs answer · 0 prompts",
-                      "role": "Button"
-                    }
-                  ],
-                  "role": "GenericContainer"
-                },
-                {
-                  "children": [
-                    {
-                      "children": [
-                        {
-                          "role": "TextRun",
-                          "value": "Agent session"
-                        }
-                      ],
-                      "role": "Label",
+                      "role": "TextRun",
                       "value": "Agent session"
                     }
                   ],
-                  "role": "GenericContainer"
+                  "role": "Label",
+                  "value": "Agent session"
                 },
                 {
                   "children": [

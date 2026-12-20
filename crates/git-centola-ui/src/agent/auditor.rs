@@ -102,6 +102,15 @@ impl AuditorState {
         self.job.as_ref().map(|job| job.id.as_str())
     }
 
+    pub(super) fn model_log_status(&self) -> Option<String> {
+        let job = self.job.as_ref()?;
+        Some(format!(
+            "Audit {:?} · {} prompts",
+            job.state,
+            job.prompts.len()
+        ))
+    }
+
     pub fn apply_job(&mut self, job: AuditJob) {
         self.starting = false;
         self.status = format!("audit {:?}", job.state);
@@ -151,25 +160,9 @@ impl AuditorState {
                 job.findings.len()
             )
         });
-        egui::Sides::new().shrink_left().truncate().show(
-            ui,
-            |ui| {
-                if let Some(summary) = &summary {
-                    ui.add(egui::Label::new(egui::RichText::new(summary).weak()).truncate());
-                }
-            },
-            |ui| {
-                if let Some(job) = &self.job {
-                    if let Some(error) = &job.error {
-                        ui.colored_label(palette.danger, error);
-                    }
-                    let status = format!("Audit {:?} · {} prompts", job.state, job.prompts.len());
-                    if super::controls::model_log_button(ui, &status) {
-                        actions.push(AuditorAction::OpenLog(Box::new(job.clone())));
-                    }
-                }
-            },
-        );
+        if let Some(summary) = &summary {
+            ui.add(egui::Label::new(egui::RichText::new(summary).weak()).truncate());
+        }
         ui.add_space(4.0);
 
         egui::ScrollArea::vertical()
@@ -393,10 +386,11 @@ impl AuditorState {
         actions
     }
 
-    pub(super) fn show_footer_actions(
+    pub(super) fn show_actions(
         &self,
         ui: &mut egui::Ui,
         repo: RepoId,
+        compact: bool,
     ) -> Vec<AuditorAction> {
         use super::controls::{RunControl, run_control_button};
 
@@ -405,7 +399,7 @@ impl AuditorState {
             return actions;
         };
         if matches!(job.state, AuditJobState::Running | AuditJobState::Paused)
-            && run_control_button(ui, RunControl::Cancel, "audit")
+            && run_control_button(ui, RunControl::Cancel, "audit", compact)
         {
             actions.push(AuditorAction::Cancel {
                 repo,
@@ -414,7 +408,7 @@ impl AuditorState {
         }
         match job.state {
             AuditJobState::Running => {
-                if run_control_button(ui, RunControl::Pause, "audit") {
+                if run_control_button(ui, RunControl::Pause, "audit", compact) {
                     actions.push(AuditorAction::Pause {
                         repo,
                         job_id: job.id.clone(),
@@ -422,7 +416,7 @@ impl AuditorState {
                 }
             }
             AuditJobState::Paused | AuditJobState::Error => {
-                if run_control_button(ui, RunControl::Resume, "audit") {
+                if run_control_button(ui, RunControl::Resume, "audit", compact) {
                     actions.push(AuditorAction::Resume {
                         repo,
                         job_id: job.id.clone(),
@@ -432,6 +426,28 @@ impl AuditorState {
             AuditJobState::Done | AuditJobState::Cancelled => {}
         }
         actions
+    }
+
+    pub(super) fn actions_width(&self, ui: &egui::Ui, compact: bool) -> f32 {
+        use super::controls::{RunControl, run_control_width};
+        let spacing = ui.spacing().item_spacing.x;
+        let Some(job) = &self.job else {
+            return 0.0;
+        };
+        let mut controls = Vec::new();
+        if matches!(job.state, AuditJobState::Running | AuditJobState::Paused) {
+            controls.push(RunControl::Cancel);
+        }
+        match job.state {
+            AuditJobState::Running => controls.push(RunControl::Pause),
+            AuditJobState::Paused | AuditJobState::Error => controls.push(RunControl::Resume),
+            AuditJobState::Done | AuditJobState::Cancelled => {}
+        }
+        let widths: f32 = controls
+            .iter()
+            .map(|control| run_control_width(ui, *control, compact))
+            .sum();
+        widths + spacing * (controls.len().saturating_sub(1) as f32)
     }
 }
 

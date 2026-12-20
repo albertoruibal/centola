@@ -513,6 +513,56 @@ impl AgentWindowState {
         action
     }
 
+    pub fn top_bar_actions_width(
+        &self,
+        ui: &egui::Ui,
+        ai: &PublicAiSettings,
+        compact: bool,
+    ) -> f32 {
+        if self.saved_open {
+            return 0.0;
+        }
+        self.active
+            .and_then(|index| self.sessions.get(index))
+            .map(|session| session.top_bar_actions_width(ui, ai, compact))
+            .unwrap_or(0.0)
+    }
+
+    pub fn show_top_bar_actions(
+        &mut self,
+        ui: &mut egui::Ui,
+        ai: &PublicAiSettings,
+        compact: bool,
+    ) -> AgentWindowResponse {
+        let mut response = AgentWindowResponse::default();
+        if self.saved_open {
+            return response;
+        }
+        let Some(index) = self.active else {
+            return response;
+        };
+        let Some(session) = self.sessions.get_mut(index) else {
+            return response;
+        };
+        if session.is_implementation() {
+            let actions = session.show_coder_actions(ui, compact);
+            response
+                .coding_actions
+                .extend(actions.into_iter().map(|action| (session.id, action)));
+        } else if session.is_auditor() {
+            let actions = session.show_auditor_actions(ui, compact);
+            response
+                .auditor_actions
+                .extend(actions.into_iter().map(|action| (session.id, action)));
+        } else {
+            let actions = session.show_review_actions(ui, ai, compact);
+            response
+                .session_actions
+                .extend(actions.into_iter().map(|action| (index, action)));
+        }
+        response
+    }
+
     pub fn show(
         &mut self,
         ctx: &egui::Context,
@@ -565,17 +615,21 @@ impl AgentWindowState {
         }
 
         let palette = theme::active_palette(ui);
+        let active = if self.saved_open { None } else { self.active };
         let status = if self.saved_open && !self.saved_status.is_empty() {
             self.saved_status.clone()
         } else {
-            self.active
+            active
                 .and_then(|index| self.sessions.get(index))
-                .map(|session| session.status.clone())
+                .map(AgentSession::status_line)
                 .unwrap_or_else(|| self.notice.clone())
         };
-        let active = if self.saved_open { None } else { self.active };
+        let status_is_error = active
+            .and_then(|index| self.sessions.get(index))
+            .is_some_and(AgentSession::status_is_error);
+        let mut log_action = None;
         egui::Panel::bottom(("centola-session-status", kind.id_prefix()))
-            .frame(crate::widgets::controls::status_bar_frame(&palette))
+            .frame(crate::widgets::controls::status_bar_frame(palette))
             .show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
                 crate::widgets::controls::status_bar_row(ui, |ui| {
@@ -587,7 +641,11 @@ impl AgentWindowState {
                             ui,
                             |ui| {
                                 let text = if status.is_empty() { "Ready" } else { &status };
-                                let color = palette.text_muted;
+                                let color = if status_is_error {
+                                    palette.danger
+                                } else {
+                                    palette.text_muted
+                                };
                                 ui.label(
                                     egui::RichText::new(text)
                                         .font(egui::FontId::new(
@@ -599,29 +657,29 @@ impl AgentWindowState {
                             },
                             |ui| {
                                 if let Some(index) = active
-                                    && let Some(session) = self.sessions.get_mut(index)
+                                    && let Some(session) = self.sessions.get(index)
                                 {
-                                    if session.is_implementation() {
-                                        let actions = session.show_footer_coder_actions(ui);
-                                        response.coding_actions.extend(
-                                            actions.into_iter().map(|action| (session.id, action)),
-                                        );
-                                    } else if session.is_auditor() {
-                                        let actions = session.show_footer_auditor_actions(ui);
-                                        response.auditor_actions.extend(
-                                            actions.into_iter().map(|action| (session.id, action)),
-                                        );
-                                    } else {
-                                        let actions = session.show_footer_actions(ui, ai);
-                                        response.session_actions.extend(
-                                            actions.into_iter().map(|action| (index, action)),
-                                        );
-                                    }
+                                    log_action = session.show_model_log(ui);
                                 }
                             },
                         );
                 });
             });
+        if let Some(action) = log_action {
+            match action {
+                SessionLogAction::Reviewer(action) => {
+                    if let Some(index) = active {
+                        response.session_actions.push((index, action));
+                    }
+                }
+                SessionLogAction::Coder(key, action) => {
+                    response.coding_actions.push((key, action));
+                }
+                SessionLogAction::Auditor(key, action) => {
+                    response.auditor_actions.push((key, action));
+                }
+            }
+        }
         let menu_action = if self.sessions.is_empty() {
             let style = agent_dock_style(ui, false, kind);
             let bar_height = style.tab_bar.height.max(0.0);
@@ -629,11 +687,8 @@ impl AgentWindowState {
                 egui::vec2(ui.available_width(), bar_height),
                 egui::Sense::hover(),
             );
-            ui.painter().rect_filled(
-                bar.0,
-                style.tab_bar.corner_radius,
-                style.tab_bar.bg_fill,
-            );
+            ui.painter()
+                .rect_filled(bar.0, style.tab_bar.corner_radius, style.tab_bar.bg_fill);
             let width = agent_action_bar_width(kind);
             let bar_top = style.tab_bar.inner_margin.top as f32;
             let bar_content_height = (bar_height

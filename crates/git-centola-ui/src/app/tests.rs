@@ -783,8 +783,95 @@ fn top_bar_title_matches_the_current_section() {
             .build_ui_state(|ui, app: &mut CentolaApp| app.toolbar(ui), app);
         harness.run();
 
-        assert!(harness.query_by_label(title).is_some(), "missing title {title}");
+        assert!(
+            harness.query_by_label(title).is_some(),
+            "missing title {title}"
+        );
     }
+}
+
+#[test]
+fn agent_actions_render_and_dispatch_from_the_top_bar() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    // Reviewer
+    let (mut app, mut commands) = app_with_workspace(Workspace::default());
+    app.page = AppPage::Reviewer;
+    let repo = RepoId(7);
+    app.reviewer.add_session(AgentSession::with_job(
+        repo,
+        sample_changes(7),
+        sample_job("rev-1"),
+    ));
+    let mut harness = Harness::builder()
+        .with_size([900.0, 120.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.toolbar(ui), app);
+    harness.run_steps(2);
+    harness.get_by_label("Pause").click();
+    harness.run_steps(2);
+    assert!(matches!(
+        commands.try_recv().expect("pause review command").command,
+        Command::PauseReview { repo: r, job_id } if r == repo && job_id == "rev-1"
+    ));
+
+    // Coder
+    let (mut app, mut commands) = app_with_workspace(Workspace::default());
+    app.page = AppPage::Coder;
+    app.coder.add_coder_session(
+        repo,
+        Some(sample_agent_job(
+            "agent-1",
+            git_centola_types::AgentJobState::Running,
+        )),
+    );
+    let mut harness = Harness::builder()
+        .with_size([900.0, 120.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.toolbar(ui), app);
+    harness.run_steps(2);
+    harness.get_by_label("Pause").click();
+    harness.run_steps(2);
+    assert!(matches!(
+        commands.try_recv().expect("pause agent command").command,
+        Command::PauseAgent { repo: r, job_id } if r == repo && job_id == "agent-1"
+    ));
+
+    // Auditor
+    let (mut app, mut commands) = app_with_workspace(Workspace::default());
+    app.page = AppPage::Auditor;
+    let job = git_centola_types::AuditJob {
+        id: "audit-1".to_owned(),
+        instructions: String::new(),
+        scope: git_centola_types::AuditScope::Repository {
+            rev: "HEAD".to_owned(),
+        },
+        state: git_centola_types::AuditJobState::Running,
+        batch_index: 1,
+        batch_total: 1,
+        batch_step: 0,
+        trace: Vec::new(),
+        prompts: Vec::new(),
+        findings: Vec::new(),
+        llm_duration_ms: 0,
+        error: None,
+        stalled_batch: None,
+    };
+    app.auditor.add_auditor_session(repo, Some(job));
+    let mut harness = Harness::builder()
+        .with_size([900.0, 120.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.toolbar(ui), app);
+    harness.run_steps(2);
+    harness.get_by_label("Pause").click();
+    harness.run_steps(2);
+    assert!(matches!(
+        commands.try_recv().expect("pause audit command").command,
+        Command::PauseAudit { repo: r, job_id } if r == repo && job_id == "audit-1"
+    ));
 }
 
 #[test]
@@ -806,14 +893,7 @@ fn sidebar_switches_pages_and_has_about_and_settings() {
         );
     harness.run();
 
-    for label in [
-        "Git",
-        "Coder",
-        "Reviewer",
-        "Auditor",
-        "Settings",
-        "About",
-    ] {
+    for label in ["Git", "Coder", "Reviewer", "Auditor", "Settings", "About"] {
         assert!(harness.query_by_label(label).is_some(), "missing {label}");
     }
 

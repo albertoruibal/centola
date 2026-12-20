@@ -132,7 +132,7 @@ impl CoderState {
     }
 
     /// Short caption for an agent session tab: the task title. The job status
-    /// lives in the session header and footer, not the tab.
+    /// lives in the session header and top bar, not the tab.
     pub fn tab_label(&self) -> String {
         if let Some(job) = self.selected_job().or_else(|| self.jobs.last()) {
             let title = tab_title(&job.title);
@@ -155,7 +155,7 @@ impl CoderState {
 
     /// Render an agent session tab. Each tab owns a single agent job, or is a
     /// draft waiting for a task; pause/resume and the other job actions live in
-    /// the session footer.
+    /// the session top bar.
     pub fn show_in_session(&mut self, ui: &mut egui::Ui, ai_available: bool) -> Vec<CoderAction> {
         let mut repo = git_centola_types::RepoId(0);
         let ai = PublicAiSettings::default();
@@ -204,7 +204,7 @@ impl CoderState {
             return actions;
         }
 
-        // One tab owns one job. Pin the selection to it so the footer and the
+        // One tab owns one job. Pin the selection to it so the top bar and the
         // prompt/diff loaders always target the same job.
         let job = self.jobs[0].clone();
         if self.selected.as_deref() != Some(job.id.as_str()) {
@@ -230,7 +230,7 @@ impl CoderState {
             actions.push(CoderAction::Poll(job.id.clone()));
         }
 
-        self.show_job_status(ui, &job, &mut actions);
+        self.show_job_status(ui, &job);
         ui.add_space(4.0);
 
         ui.horizontal(|ui| {
@@ -401,7 +401,7 @@ impl CoderState {
         }
     }
 
-    fn show_job_status(&self, ui: &mut egui::Ui, job: &AgentJob, actions: &mut Vec<CoderAction>) {
+    fn show_job_status(&self, ui: &mut egui::Ui, job: &AgentJob) {
         let task = self.task.trim();
         let title = if !task.is_empty() {
             task
@@ -410,6 +410,11 @@ impl CoderState {
         } else {
             "Agent session"
         };
+        ui.add(egui::Label::new(egui::RichText::new(title).weak()).truncate());
+    }
+
+    pub(super) fn model_log_status(&self) -> Option<String> {
+        let job = self.selected_job().or_else(|| self.jobs.first())?;
         let state = match &job.state {
             AgentJobState::Running => "Running",
             AgentJobState::AwaitingInput { .. } => "Needs answer",
@@ -418,25 +423,12 @@ impl CoderState {
             AgentJobState::Cancelled { .. } => "Cancelled",
             AgentJobState::Failed { .. } => "Failed",
         };
-        egui::Sides::new().shrink_left().truncate().show(
-            ui,
-            |ui| {
-                ui.add(egui::Label::new(egui::RichText::new(title).weak()).truncate());
-            },
-            |ui| {
-                let mut status = format!("Agent {state} · {} prompts", job.prompt_count);
-                if job.llm_duration_ms > 0 {
-                    status.push_str(" · ");
-                    status.push_str(&crate::agent::format_duration_ms(job.llm_duration_ms));
-                }
-                if super::controls::model_log_button(ui, &status) {
-                    actions.push(CoderAction::OpenLog {
-                        job: Box::new(job.clone()),
-                        prompts: self.prompts.clone(),
-                    });
-                }
-            },
-        );
+        let mut status = format!("Agent {state} · {} prompts", job.prompt_count);
+        if job.llm_duration_ms > 0 {
+            status.push_str(" · ");
+            status.push_str(&crate::agent::format_duration_ms(job.llm_duration_ms));
+        }
+        Some(status)
     }
 
     /// The conversation keeps the run's final result, while the single session
@@ -459,9 +451,8 @@ impl CoderState {
                 }
                 ui.add_space(4.0);
             }
-            AgentJobState::Failed { error } => {
+            AgentJobState::Failed { .. } => {
                 ui.label(egui::RichText::new("Finished").strong());
-                ui.colored_label(ui.visuals().error_fg_color, error);
                 ui.add_space(4.0);
             }
             AgentJobState::Running

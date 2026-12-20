@@ -66,6 +66,43 @@ fn job(state: ReviewJobState) -> ReviewJob {
     }
 }
 
+fn show_with_top_bar(
+    ui: &mut egui::Ui,
+    window: &mut AgentWindowState,
+    diff: &mut DiffViewer,
+    ai: &git_centola_types::PublicAiSettings,
+) -> AgentWindowResponse {
+    let kind = window.kind;
+    let mut response = AgentWindowResponse::default();
+    egui::Panel::top(("test-agent-top-bar", kind.id_prefix()))
+        .frame(egui::Frame::NONE)
+        .show(ui, |ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                response = window.show_top_bar_actions(ui, ai, false);
+            });
+        });
+    let page = window.show_page(ui, diff, Some(RepoId(1)), ai);
+    response.coding_actions.extend(page.coding_actions);
+    response.auditor_actions.extend(page.auditor_actions);
+    response.session_actions.extend(page.session_actions);
+    response.close_sessions.extend(page.close_sessions);
+    if response.open_saved_session.is_none() {
+        response.open_saved_session = page.open_saved_session;
+    }
+    if response.delete_saved_session.is_none() {
+        response.delete_saved_session = page.delete_saved_session;
+    }
+    response.refresh_sessions |= page.refresh_sessions;
+    if response.sessions_repo.is_none() {
+        response.sessions_repo = page.sessions_repo;
+    }
+    if response.load_coder_jobs.is_none() {
+        response.load_coder_jobs = page.load_coder_jobs;
+    }
+    response.changed |= page.changed;
+    response
+}
+
 fn controls(state: ReviewJobState) -> (bool, bool, bool) {
     let mut window = AgentWindowState::default();
     window.add_session(AgentSession::with_job(RepoId(1), changes(), job(state)));
@@ -75,10 +112,10 @@ fn controls(state: ReviewJobState) -> (bool, bool, bool) {
         .with_accessibility_check(false)
         .build_ui_state(
             |ui, state: &mut (AgentWindowState, DiffViewer)| {
-                let _ = state.0.show(
-                    ui.ctx(),
+                let _ = show_with_top_bar(
+                    ui,
+                    &mut state.0,
                     &mut state.1,
-                    Some(RepoId(1)),
                     &git_centola_types::PublicAiSettings::default(),
                 );
             },
@@ -166,7 +203,7 @@ fn status_button_opens_the_model_log() {
 }
 
 #[test]
-fn footer_actions_follow_the_requested_order() {
+fn top_bar_actions_follow_the_requested_order() {
     let mut window = AgentWindowState::default();
     window.add_session(AgentSession::with_job(
         RepoId(1),
@@ -179,10 +216,10 @@ fn footer_actions_follow_the_requested_order() {
         .with_accessibility_check(false)
         .build_ui_state(
             |ui, state: &mut (AgentWindowState, DiffViewer)| {
-                let _ = state.0.show(
-                    ui.ctx(),
+                let _ = show_with_top_bar(
+                    ui,
+                    &mut state.0,
                     &mut state.1,
-                    Some(RepoId(1)),
                     &git_centola_types::PublicAiSettings::default(),
                 );
             },
@@ -190,14 +227,26 @@ fn footer_actions_follow_the_requested_order() {
         );
     harness.run_steps(2);
 
+    let tab = harness
+        .query_all_by_role(egui::accesskit::Role::Tab)
+        .next()
+        .expect("session tab")
+        .rect();
     let order = ["Checkout", "Open in browser", "Pause", "Approve"];
-    let lefts: Vec<f32> = order
+    let rects: Vec<egui::Rect> = order
         .iter()
-        .map(|label| harness.get_by_label(label).rect().left())
+        .map(|label| harness.get_by_label(label).rect())
         .collect();
     assert!(
+        rects
+            .iter()
+            .all(|rect| rect.bottom() <= tab.top() && rect.top() < tab.top()),
+        "actions should sit in the top bar above the tabs: tab={tab:?} actions={rects:?}"
+    );
+    let lefts: Vec<f32> = rects.iter().map(|rect| rect.left()).collect();
+    assert!(
         lefts.windows(2).all(|pair| pair[0] < pair[1]),
-        "unexpected footer order: {lefts:?}"
+        "unexpected top bar order: {lefts:?}"
     );
 }
 
@@ -379,6 +428,33 @@ fn active_session_status_appears_in_the_status_bar() {
 }
 
 #[test]
+fn failed_review_shows_its_error_in_the_status_bar() {
+    let error = "HTTP request failed: error sending request for url \
+        (http://localhost:11434/v1/chat/completions)";
+    let mut job = job(ReviewJobState::Error);
+    job.error = Some(error.to_owned());
+    let mut window = AgentWindowState::default();
+    window.add_session(AgentSession::with_job(RepoId(1), changes(), job));
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (AgentWindowState, DiffViewer)| {
+                let _ = state.0.show(
+                    ui.ctx(),
+                    &mut state.1,
+                    Some(RepoId(1)),
+                    &git_centola_types::PublicAiSettings::default(),
+                );
+            },
+            (window, DiffViewer::default()),
+        );
+    harness.run_steps(2);
+    assert_eq!(harness.query_all_by_label(error).count(), 1);
+}
+
+#[test]
 fn review_status_appears_in_the_header() {
     let mut job = job(ReviewJobState::Done);
     job.llm_duration_ms = 65_000;
@@ -413,7 +489,7 @@ fn review_status_appears_in_the_header() {
     );
     assert!(
         harness.query_by_label("Model log").is_none(),
-        "the footer model log button should be removed"
+        "the status bar should have no model log button"
     );
 }
 
@@ -868,10 +944,10 @@ fn pending_review_prompt_lives_in_the_conversation_tab() {
         .with_accessibility_check(false)
         .build_ui_state(
             |ui, state: &mut (AgentWindowState, DiffViewer, Vec<(usize, ReviewerAction)>)| {
-                let response = state.0.show(
-                    ui.ctx(),
+                let response = show_with_top_bar(
+                    ui,
+                    &mut state.0,
                     &mut state.1,
-                    Some(RepoId(1)),
                     &git_centola_types::PublicAiSettings::default(),
                 );
                 state.2.extend(response.session_actions);
@@ -887,11 +963,11 @@ fn pending_review_prompt_lives_in_the_conversation_tab() {
     assert!(harness.query_by_label("Diff").is_some());
     assert!(harness.query_by_label("Comments").is_some());
 
-    let content = harness.ctx.content_rect();
+    let tab = harness.get_by_label("Conversation").rect();
     let start = harness.get_by_label("Start review").rect();
     assert!(
-        start.center().y > content.center().y && start.right() > content.center().x,
-        "Start review should sit in the bottom-right footer: content={content:?} start={start:?}"
+        start.bottom() <= tab.top() && start.right() > harness.ctx.content_rect().center().x,
+        "Start review should sit in the top bar: tab={tab:?} start={start:?}"
     );
 
     harness.get_by_label("Start review").click();
@@ -921,10 +997,10 @@ fn pending_review_start_shows_starting_once_in_status_bar() {
         .with_accessibility_check(false)
         .build_ui_state(
             |ui, state: &mut (AgentWindowState, DiffViewer)| {
-                let _ = state.0.show(
-                    ui.ctx(),
+                let _ = show_with_top_bar(
+                    ui,
+                    &mut state.0,
                     &mut state.1,
-                    Some(RepoId(1)),
                     &git_centola_types::PublicAiSettings::default(),
                 );
             },
@@ -1571,7 +1647,7 @@ fn implementation_session_body_scrolls_when_it_does_not_fit() {
 }
 
 #[test]
-fn implementation_session_footer_pauses_and_resumes_its_job() {
+fn implementation_session_top_bar_pauses_and_resumes_its_job() {
     for (state, pause, resume) in [
         (AgentJobState::Running, true, false),
         (
@@ -1592,10 +1668,10 @@ fn implementation_session_footer_pauses_and_resumes_its_job() {
             .with_accessibility_check(false)
             .build_ui_state(
                 |ui, state: &mut (AgentWindowState, DiffViewer, Vec<(AgentKey, CoderAction)>)| {
-                    let response = state.0.show(
-                        ui.ctx(),
+                    let response = show_with_top_bar(
+                        ui,
+                        &mut state.0,
                         &mut state.1,
-                        Some(RepoId(1)),
                         &git_centola_types::PublicAiSettings::default(),
                     );
                     state.2.extend(response.coding_actions);
@@ -1856,8 +1932,12 @@ fn implementation_session_metadata_stays_outside_the_conversation_tab() {
         "the session body should be inset from the tab bar: tab={tab:?} log={log:?}"
     );
     assert!(
-        log.top() < conversation.top(),
-        "the model log should stay outside the conversation tab: conversation={conversation:?} log={log:?}"
+        log.top() > conversation.bottom(),
+        "the model log should sit in the bottom status bar: conversation={conversation:?} log={log:?}"
+    );
+    assert!(
+        log.right() > harness.ctx.content_rect().center().x,
+        "the model log should sit on the right side of the status bar: log={log:?}"
     );
     assert!(
         harness
@@ -1924,20 +2004,43 @@ fn implementation_diff_tab_uses_the_file_list_and_diff_layout() {
 }
 
 #[test]
-fn implementation_footer_holds_the_job_actions_at_the_bottom_right() {
+fn implementation_top_bar_holds_the_job_actions() {
     let job = agent_job(
         "agent-1",
         AgentJobState::Done {
             commits: Vec::new(),
         },
     );
-    let harness = implementation_harness(job);
-    let window = agent_window_rect(&harness);
+    let mut window = AgentWindowState::default();
+    window.open = true;
+    window.add_coder_session(RepoId(1), Some(job));
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (AgentWindowState, DiffViewer)| {
+                let _ = show_with_top_bar(
+                    ui,
+                    &mut state.0,
+                    &mut state.1,
+                    &git_centola_types::PublicAiSettings::default(),
+                );
+            },
+            (window, DiffViewer::default()),
+        );
+    harness.run_steps(2);
+    let content = harness.ctx.content_rect();
+    let tab = harness
+        .query_all_by_role(egui::accesskit::Role::Tab)
+        .next()
+        .expect("session tab")
+        .rect();
     for label in ["Merge…", "Discard"] {
         let rect = harness.get_by_label(label).rect();
         assert!(
-            rect.center().y > window.center().y && rect.right() > window.center().x,
-            "{label} should be in the bottom-right footer: window={window:?} button={rect:?}"
+            rect.bottom() <= tab.top() && rect.right() > content.center().x,
+            "{label} should be in the top bar: tab={tab:?} content={content:?} button={rect:?}"
         );
     }
 }

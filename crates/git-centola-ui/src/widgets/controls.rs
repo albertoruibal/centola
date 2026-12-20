@@ -63,6 +63,68 @@ pub fn secondary_icon_button(
     icon_button(ui, icon, label, tooltip, enabled, false, false)
 }
 
+/// An icon-and-label action rendered without button chrome, for status bars.
+pub fn plain_icon_button(ui: &mut egui::Ui, icon: Icon, label: &str, tooltip: &str) -> Response {
+    let palette = active_palette(ui);
+    let font = FontId::new(
+        crate::theme::STATUS_FONT_SIZE,
+        crate::theme::monospace_family(),
+    );
+    let galley = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), font, Color32::PLACEHOLDER);
+    let icon_size = 14.0;
+    let gap = 5.0;
+    let size = vec2(icon_size + gap + galley.size().x, 20.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let color = if response.hovered() || response.has_focus() {
+        palette.text
+    } else {
+        palette.text_muted
+    };
+    let icon_rect = Rect::from_center_size(
+        pos2(rect.left() + icon_size / 2.0, rect.center().y),
+        Vec2::splat(icon_size),
+    );
+    icons::paint(ui.painter(), icon_rect, icon, color);
+    ui.painter().galley_with_override_text_color(
+        pos2(
+            rect.left() + icon_size + gap,
+            rect.center().y - galley.size().y / 2.0,
+        ),
+        galley,
+        color,
+    );
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(tooltip)
+}
+
+/// A compact secondary icon-only button that keeps its accessible label.
+pub fn compact_secondary_icon_button(
+    ui: &mut egui::Ui,
+    icon: Icon,
+    label: &str,
+    tooltip: &str,
+    enabled: bool,
+) -> Response {
+    icon_button(ui, icon, label, tooltip, enabled, false, true)
+}
+
+pub fn secondary_icon_button_width(ui: &egui::Ui, label: &str, compact: bool) -> f32 {
+    let base = 10.0 * 2.0 + 14.0;
+    if compact {
+        base
+    } else {
+        base + 6.0 + control_galley(ui, label).size().x
+    }
+}
+
+pub fn button_text_width(ui: &egui::Ui, label: &str) -> f32 {
+    control_galley(ui, label).size().x
+}
+
 pub fn primary_icon_button_width(ui: &egui::Ui, label: &str, compact: bool) -> f32 {
     let base = 10.0 * 2.0 + 14.0;
     if compact {

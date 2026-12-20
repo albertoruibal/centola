@@ -1,5 +1,11 @@
 use super::*;
 
+pub(crate) enum SessionLogAction {
+    Reviewer(ReviewerAction),
+    Coder(AgentKey, CoderAction),
+    Auditor(AgentKey, AuditorAction),
+}
+
 pub struct AgentSession {
     pub id: AgentKey,
     pub repo: RepoId,
@@ -280,6 +286,13 @@ impl AgentSession {
             R::ReviewStatus { job } => {
                 if self.job.as_ref().is_none_or(|current| current.id == job.id) {
                     self.job = Some(job.clone());
+                    if job.state == ReviewJobState::Error {
+                        self.status = job
+                            .error
+                            .clone()
+                            .filter(|error| !error.trim().is_empty())
+                            .unwrap_or_else(|| "Review Error".to_owned());
+                    }
                 }
                 true
             }
@@ -375,29 +388,43 @@ impl AgentSession {
         }
     }
 
-    /// Render the review actions for the Centola Reviewer window footer.
+    /// Render the review actions for the Centola Reviewer top bar.
     ///
-    /// Must be called from a right-to-left layout so the buttons line up with
-    /// the dialog's bottom-right edge.
-    pub(super) fn show_footer_actions(
+    /// Called from a right-to-left layout so the buttons sit to the left of
+    /// the window controls.
+    pub(super) fn show_review_actions(
         &mut self,
         ui: &mut egui::Ui,
         ai: &PublicAiSettings,
+        compact: bool,
     ) -> Vec<ReviewerAction> {
         use super::controls::{RunControl, run_control_button};
-        use crate::widgets::controls;
 
         let mut actions = Vec::new();
         if self.is_implementation() {
             return actions;
         }
         if self.pending_review.is_some() {
-            let start_clicked = ui
-                .add_enabled(
-                    !self.review_starting && !self.review_prompt.trim().is_empty(),
-                    egui::Button::new("Start review"),
+            let enabled = !self.review_starting && !self.review_prompt.trim().is_empty();
+            let start_clicked = if compact {
+                crate::widgets::controls::compact_primary_icon_button(
+                    ui,
+                    crate::icons::Icon::Play,
+                    "Start review",
+                    "Start the review",
+                    enabled,
                 )
-                .clicked();
+                .clicked()
+            } else {
+                crate::widgets::controls::primary_icon_button(
+                    ui,
+                    crate::icons::Icon::Play,
+                    "Start review",
+                    "Start the review",
+                    enabled,
+                )
+                .clicked()
+            };
             let model = super::controls::model_combo(
                 ui,
                 ui.scope_id().with("review-model"),
@@ -415,23 +442,23 @@ impl AgentSession {
         let is_merge_request = self.is_merge_request();
         let has_merge_request = is_merge_request && self.changes.mr.iid > 0;
 
-        // The footer is laid out right-to-left, so widgets are added from the
+        // The bar is laid out right-to-left, so widgets are added from the
         // right edge leftwards. Add them in reverse of the visual order:
         // Checkout · Open in browser · Pause/Resume · Approve.
-        if has_merge_request {
-            let response = controls::secondary_icon_button(
+        if has_merge_request
+            && super::controls::action_button(
                 ui,
                 crate::icons::Icon::Review,
                 "Approve",
                 "Approve the merge request",
                 true,
-            );
-            if response.clicked() {
-                actions.push(ReviewerAction::Approve {
-                    iid: self.changes.mr.iid,
-                    forge: Some(self.changes.forge),
-                });
-            }
+                compact,
+            )
+        {
+            actions.push(ReviewerAction::Approve {
+                iid: self.changes.mr.iid,
+                forge: Some(self.changes.forge),
+            });
         }
         if let Some(job) = &self.job {
             let toggle = match job.state {
@@ -444,50 +471,50 @@ impl AgentSession {
                 ReviewJobState::Done => None,
             };
             if let Some((control, action)) = toggle
-                && run_control_button(ui, control, "review")
+                && run_control_button(ui, control, "review", compact)
             {
                 actions.push(action);
             }
         }
         if is_merge_request {
             let openable = crate::host::is_openable_url(&self.changes.mr.web_url);
-            let response = controls::secondary_icon_button(
+            if super::controls::action_button(
                 ui,
                 crate::icons::Icon::Open,
                 "Open in browser",
                 "Open the merge request in your browser",
                 openable,
-            );
-            if response.clicked() {
+                compact,
+            ) {
                 actions.push(ReviewerAction::OpenUrl(self.changes.mr.web_url.clone()));
             }
         }
-        if has_merge_request {
-            let response = controls::secondary_icon_button(
+        if has_merge_request
+            && super::controls::action_button(
                 ui,
                 crate::icons::Icon::Branch,
                 "Checkout",
                 "Checkout the merge request branch",
                 true,
-            );
-            if response.clicked() {
-                actions.push(ReviewerAction::Checkout {
-                    iid: self.changes.mr.iid,
-                    kind: Some(self.changes.forge),
-                    branch: self.changes.mr.source_branch.clone(),
-                });
-            }
+                compact,
+            )
+        {
+            actions.push(ReviewerAction::Checkout {
+                iid: self.changes.mr.iid,
+                kind: Some(self.changes.forge),
+                branch: self.changes.mr.source_branch.clone(),
+            });
         }
         actions
     }
 
-    /// Render the implementation session's job actions for the window footer.
+    /// Render the implementation session's job actions for the top bar.
     ///
-    /// Must be called from a right-to-left layout so the buttons line up with
-    /// the dialog's bottom-right edge. Buttons are added right-to-left in
-    /// reverse of their visual order: Merge/Discard, then Cancel, then
-    /// Pause/Resume on the far left of the group.
-    pub(super) fn show_footer_coder_actions(&self, ui: &mut egui::Ui) -> Vec<CoderAction> {
+    /// Called from a right-to-left layout so the buttons sit to the left of
+    /// the window controls. Buttons are added right-to-left in reverse of
+    /// their visual order: Merge/Discard, then Cancel, then Pause/Resume on
+    /// the far left of the group.
+    pub(super) fn show_coder_actions(&self, ui: &mut egui::Ui, compact: bool) -> Vec<CoderAction> {
         use super::controls::{RunControl, run_control_button};
         use git_centola_types::AgentJobState;
 
@@ -501,37 +528,47 @@ impl AgentSession {
 
         match &job.state {
             AgentJobState::Done { .. } => {
-                if run_control_button(ui, RunControl::Discard, "the agent worktree") {
+                if run_control_button(ui, RunControl::Discard, "the agent worktree", compact) {
                     actions.push(CoderAction::Discard(job.id.clone()));
                 }
-                if run_control_button(ui, RunControl::Merge, "the agent result") {
+                if run_control_button(ui, RunControl::Merge, "the agent result", compact) {
                     actions.push(CoderAction::Merge(job.id.clone()));
                 }
-                if run_control_button(ui, RunControl::Rebase, "the agent worktree onto HEAD") {
+                if run_control_button(
+                    ui,
+                    RunControl::Rebase,
+                    "the agent worktree onto HEAD",
+                    compact,
+                ) {
                     actions.push(CoderAction::Rebase(job.id.clone()));
                 }
             }
             AgentJobState::Paused { .. } => {
-                if run_control_button(ui, RunControl::Discard, "the agent worktree") {
+                if run_control_button(ui, RunControl::Discard, "the agent worktree", compact) {
                     actions.push(CoderAction::Discard(job.id.clone()));
                 }
-                if run_control_button(ui, RunControl::Resume, "agent") {
+                if run_control_button(ui, RunControl::Resume, "agent", compact) {
                     actions.push(CoderAction::Resume(job.id.clone()));
                 }
-                if run_control_button(ui, RunControl::Rebase, "the agent worktree onto HEAD") {
+                if run_control_button(
+                    ui,
+                    RunControl::Rebase,
+                    "the agent worktree onto HEAD",
+                    compact,
+                ) {
                     actions.push(CoderAction::Rebase(job.id.clone()));
                 }
             }
-            AgentJobState::Cancelled { .. } | AgentJobState::Failed { .. } => {
-                if run_control_button(ui, RunControl::Discard, "the agent worktree") {
+            AgentJobState::Cancelled { .. } | git_centola_types::AgentJobState::Failed { .. } => {
+                if run_control_button(ui, RunControl::Discard, "the agent worktree", compact) {
                     actions.push(CoderAction::Discard(job.id.clone()));
                 }
             }
             AgentJobState::Running | AgentJobState::AwaitingInput { .. } => {
-                if run_control_button(ui, RunControl::Cancel, "the agent run") {
+                if run_control_button(ui, RunControl::Cancel, "the agent run", compact) {
                     actions.push(CoderAction::Cancel(job.id.clone()));
                 }
-                if run_control_button(ui, RunControl::Pause, "agent") {
+                if run_control_button(ui, RunControl::Pause, "agent", compact) {
                     actions.push(CoderAction::Pause(job.id.clone()));
                 }
             }
@@ -540,11 +577,162 @@ impl AgentSession {
         actions
     }
 
-    pub(super) fn show_footer_auditor_actions(&self, ui: &mut egui::Ui) -> Vec<AuditorAction> {
+    pub(super) fn show_auditor_actions(
+        &self,
+        ui: &mut egui::Ui,
+        compact: bool,
+    ) -> Vec<AuditorAction> {
         self.auditor
             .as_ref()
-            .map(|auditor| auditor.show_footer_actions(ui, self.repo))
+            .map(|auditor| auditor.show_actions(ui, self.repo, compact))
             .unwrap_or_default()
+    }
+
+    pub(super) fn top_bar_actions_width(
+        &self,
+        ui: &egui::Ui,
+        ai: &PublicAiSettings,
+        compact: bool,
+    ) -> f32 {
+        if self.is_implementation() {
+            self.coder_actions_width(ui, compact)
+        } else if self.is_auditor() {
+            self.auditor
+                .as_ref()
+                .map(|auditor| auditor.actions_width(ui, compact))
+                .unwrap_or(0.0)
+        } else {
+            self.review_actions_width(ui, ai, compact)
+        }
+    }
+
+    fn review_actions_width(&self, ui: &egui::Ui, ai: &PublicAiSettings, compact: bool) -> f32 {
+        use crate::widgets::controls::toolbar_button_width as button_width;
+        let spacing = ui.spacing().item_spacing.x;
+        let mut labels: Vec<String> = Vec::new();
+        if self.pending_review.is_some() {
+            let start = super::controls::review_start_width(ui, compact);
+            let combo = super::controls::model_combo_width(ui, &self.review_model, ai);
+            return start + spacing + combo;
+        }
+        let is_merge_request = self.is_merge_request();
+        let has_merge_request = is_merge_request && self.changes.mr.iid > 0;
+        if has_merge_request {
+            labels.push("Approve".to_owned());
+        }
+        if let Some(job) = &self.job {
+            match job.state {
+                ReviewJobState::Running => labels.push("Pause".to_owned()),
+                ReviewJobState::Paused | ReviewJobState::Error | ReviewJobState::Cancelled => {
+                    labels.push("Resume".to_owned())
+                }
+                ReviewJobState::Done => {}
+            }
+        }
+        if is_merge_request {
+            labels.push("Open in browser".to_owned());
+        }
+        if has_merge_request {
+            labels.push("Checkout".to_owned());
+        }
+        let widths: f32 = labels
+            .iter()
+            .map(|label| button_width(ui, label, compact))
+            .sum();
+        widths + spacing * (labels.len().saturating_sub(1) as f32)
+    }
+
+    fn coder_actions_width(&self, ui: &egui::Ui, compact: bool) -> f32 {
+        use super::controls::{RunControl, run_control_width};
+        use git_centola_types::AgentJobState;
+        let spacing = ui.spacing().item_spacing.x;
+        let Some(agent) = &self.coder else {
+            return 0.0;
+        };
+        let Some(job) = agent.selected_job().or_else(|| agent.jobs.last()) else {
+            return 0.0;
+        };
+        let controls: Vec<RunControl> = match &job.state {
+            AgentJobState::Done { .. } => {
+                vec![RunControl::Discard, RunControl::Merge, RunControl::Rebase]
+            }
+            AgentJobState::Paused { .. } => {
+                vec![RunControl::Discard, RunControl::Resume, RunControl::Rebase]
+            }
+            AgentJobState::Cancelled { .. } | git_centola_types::AgentJobState::Failed { .. } => {
+                vec![RunControl::Discard]
+            }
+            AgentJobState::Running | AgentJobState::AwaitingInput { .. } => {
+                vec![RunControl::Cancel, RunControl::Pause]
+            }
+        };
+        let widths: f32 = controls
+            .iter()
+            .map(|control| run_control_width(ui, *control, compact))
+            .sum();
+        widths + spacing * (controls.len().saturating_sub(1) as f32)
+    }
+
+    pub fn status_line(&self) -> String {
+        if let Some(error) = self.session_error() {
+            return error;
+        }
+        self.status.clone()
+    }
+
+    pub fn status_is_error(&self) -> bool {
+        if let Some(agent) = &self.coder {
+            return agent
+                .selected_job()
+                .or_else(|| agent.jobs.first())
+                .is_some_and(|job| matches!(job.state, git_centola_types::AgentJobState::Failed { .. }));
+        }
+        if let Some(auditor) = &self.auditor {
+            return auditor
+                .job
+                .as_ref()
+                .is_some_and(|job| job.state == git_centola_types::AuditJobState::Error);
+        }
+        self.job
+            .as_ref()
+            .is_some_and(|job| job.state == ReviewJobState::Error)
+    }
+
+    fn session_error(&self) -> Option<String> {
+        if let Some(agent) = &self.coder {
+            let job = agent.selected_job().or_else(|| agent.jobs.first())?;
+            if let git_centola_types::AgentJobState::Failed { error } = &job.state {
+                let error = error.trim();
+                return Some(if error.is_empty() {
+                    "Agent failed".to_owned()
+                } else {
+                    error.to_owned()
+                });
+            }
+            return None;
+        }
+        if let Some(auditor) = &self.auditor {
+            let job = auditor.job.as_ref()?;
+            if job.state != git_centola_types::AuditJobState::Error {
+                return None;
+            }
+            let error = job.error.as_deref().map(str::trim).unwrap_or("");
+            return Some(if error.is_empty() {
+                "Audit failed".to_owned()
+            } else {
+                error.to_owned()
+            });
+        }
+        let job = self.job.as_ref()?;
+        if job.state != ReviewJobState::Error {
+            return None;
+        }
+        let error = job.error.as_deref().map(str::trim).unwrap_or("");
+        Some(if error.is_empty() {
+            "Review failed".to_owned()
+        } else {
+            error.to_owned()
+        })
     }
 
     fn review_status(&self) -> Option<String> {
@@ -564,6 +752,45 @@ impl AgentSession {
         })
     }
 
+    pub(super) fn show_model_log(&self, ui: &mut egui::Ui) -> Option<SessionLogAction> {
+        if let Some(agent) = &self.coder {
+            let status = agent.model_log_status()?;
+            if super::controls::model_log_button(ui, &status) {
+                let job = agent
+                    .selected_job()
+                    .or_else(|| agent.jobs.first())?
+                    .clone();
+                return Some(SessionLogAction::Coder(
+                    self.id,
+                    CoderAction::OpenLog {
+                        job: Box::new(job),
+                        prompts: agent.prompts.clone(),
+                    },
+                ));
+            }
+            return None;
+        }
+        if let Some(auditor) = &self.auditor {
+            let status = auditor.model_log_status()?;
+            if super::controls::model_log_button(ui, &status) {
+                let job = (*auditor.job.as_ref()?).clone();
+                return Some(SessionLogAction::Auditor(
+                    self.id,
+                    AuditorAction::OpenLog(Box::new(job)),
+                ));
+            }
+            return None;
+        }
+        let job = self.job.as_ref()?;
+        let status = self.review_status()?;
+        if super::controls::model_log_button(ui, &status) {
+            return Some(SessionLogAction::Reviewer(ReviewerAction::OpenLog(
+                Box::new(job.clone()),
+            )));
+        }
+        None
+    }
+
     pub fn show(&mut self, ui: &mut egui::Ui, diff: &mut DiffViewer) -> Vec<ReviewerAction> {
         let mut actions = Vec::new();
         if self.is_implementation() {
@@ -572,8 +799,6 @@ impl AgentSession {
         let pending_review = self.pending_review.clone();
         ui.add_space(8.0);
         let is_merge_request = self.is_merge_request();
-
-        let status = self.review_status();
 
         egui::Sides::new().shrink_left().truncate().show(
             ui,
@@ -638,20 +863,8 @@ impl AgentSession {
                         format!("batch {} appears stalled", batch.max(1)),
                     );
                 }
-                if let Some(status) = &status
-                    && controls::model_log_button(ui, status)
-                    && let Some(job) = &self.job
-                {
-                    actions.push(ReviewerAction::OpenLog(Box::new(job.clone())));
-                }
             },
         );
-        if let Some(job) = &self.job
-            && let Some(error) = &job.error
-        {
-            ui.colored_label(theme::DANGER, error);
-        }
-
         let iid = self.changes.mr.iid;
         let diff_refs = self.changes.diff_refs.clone();
         let forge = is_merge_request.then_some(self.changes.forge);
@@ -775,10 +988,7 @@ impl AgentSession {
                 ReviewJobState::Done => {
                     format!("Review finished with {} comment(s).", job.comments.len())
                 }
-                ReviewJobState::Error => job
-                    .error
-                    .clone()
-                    .unwrap_or_else(|| "Review failed.".to_owned()),
+                ReviewJobState::Error => "Review failed.".to_owned(),
                 ReviewJobState::Cancelled => "Review cancelled.".to_owned(),
             };
             ui.add(egui::Label::new(message).wrap());

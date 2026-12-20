@@ -46,12 +46,11 @@ impl PollState {
 }
 
 pub(super) fn model_log_button(ui: &mut egui::Ui, status: &str) -> bool {
-    crate::widgets::controls::secondary_icon_button(
+    crate::widgets::controls::plain_icon_button(
         ui,
         crate::icons::Icon::Document,
         status,
         "Open model log",
-        true,
     )
     .clicked()
 }
@@ -66,17 +65,64 @@ pub(super) enum RunControl {
     Rebase,
 }
 
-pub(super) fn run_control_button(ui: &mut egui::Ui, control: RunControl, noun: &str) -> bool {
-    let (icon, label, verb) = match control {
+fn run_control_parts(control: RunControl) -> (crate::icons::Icon, &'static str, &'static str) {
+    match control {
         RunControl::Pause => (crate::icons::Icon::Pause, "Pause", "Pause"),
         RunControl::Resume => (crate::icons::Icon::Play, "Resume", "Resume"),
         RunControl::Cancel => (crate::icons::Icon::Close, "Cancel", "Cancel"),
         RunControl::Discard => (crate::icons::Icon::Close, "Discard", "Discard"),
         RunControl::Merge => (crate::icons::Icon::Branch, "Merge…", "Merge"),
         RunControl::Rebase => (crate::icons::Icon::Refresh, "Rebase…", "Rebase"),
-    };
+    }
+}
+
+pub(super) fn run_control_button(
+    ui: &mut egui::Ui,
+    control: RunControl,
+    noun: &str,
+    compact: bool,
+) -> bool {
+    let (icon, label, verb) = run_control_parts(control);
     let tooltip = format!("{verb} {noun}");
-    crate::widgets::controls::secondary_icon_button(ui, icon, label, &tooltip, true).clicked()
+    action_button(ui, icon, label, &tooltip, true, compact)
+}
+
+pub(super) fn run_control_width(ui: &egui::Ui, control: RunControl, compact: bool) -> f32 {
+    let (_, label, _) = run_control_parts(control);
+    crate::widgets::controls::toolbar_button_width(ui, label, compact)
+}
+
+pub(super) fn action_button(
+    ui: &mut egui::Ui,
+    icon: crate::icons::Icon,
+    label: &str,
+    tooltip: &str,
+    enabled: bool,
+    compact: bool,
+) -> bool {
+    if compact {
+        crate::widgets::controls::compact_toolbar_button(ui, icon, label, tooltip, enabled)
+            .clicked()
+    } else {
+        crate::widgets::controls::toolbar_button(ui, icon, label, tooltip, enabled).clicked()
+    }
+}
+
+pub(super) fn review_start_width(ui: &egui::Ui, compact: bool) -> f32 {
+    crate::widgets::controls::primary_icon_button_width(ui, "Start review", compact)
+}
+
+pub(super) fn model_combo_width(
+    ui: &egui::Ui,
+    selected: &Option<ModelRef>,
+    ai: &PublicAiSettings,
+) -> f32 {
+    let effective = effective_model(selected, ai);
+    let label = effective
+        .as_ref()
+        .map(|reference| ai.model_label(reference))
+        .unwrap_or_else(|| "Select model".to_owned());
+    crate::widgets::controls::button_text_width(ui, &label) + 44.0
 }
 
 use git_centola_types::{ModelRef, PublicAiSettings};
