@@ -1301,6 +1301,7 @@ async fn live_agent_smoke() {
         &repo.path().join(".git"),
         "rust:1-slim",
         false,
+        false,
     )
     .await
     .expect("sandbox");

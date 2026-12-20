@@ -25,14 +25,14 @@ Each harness provisions a scratch git worktree outside the user's checkout
 
 | Harness | Branch | Worktree directory | Base |
 | --- | --- | --- | --- |
-| Reviewer | `centola/review-<session-id>` | `<worktree root>/centola-review-<session-id>` | Reviewed head commit |
-| Coder | `centola/coder-<run-id>` | `<worktree root>/centola-coder-<run-id>` | Selected base ref |
-| Auditor | `centola/audit-<run-id>` | `<worktree root>/centola-audit-<run-id>` | Audit revision or diff head |
+| Reviewer | `centola/review-<session-id>` | `<worktree root>/centola-repo-<repo-key>/centola-review-<session-id>` | Reviewed head commit |
+| Coder | `centola/coder-<run-id>` | `<worktree root>/centola-repo-<repo-key>/centola-coder-<run-id>` | Selected base ref |
+| Auditor | `centola/audit-<run-id>` | `<worktree root>/centola-repo-<repo-key>/centola-audit-<run-id>` | Audit revision or diff head |
 
 The worktree root comes from the shared `worktree_root` sandbox setting
 (default: the system temp directory). All shared file, search, and git tools operate on the
-worktree, including uncommitted edits, and `bash` mounts the same worktree at
-`/workspace` plus the repository's `.git` read-only.
+worktree, including uncommitted edits, and `bash` mounts the repository's
+worktree parent at `/workspaces` plus the repository's `.git` read-only.
 
 Reviewer worktree changes are scratch-only: the reviewer may write, edit, and
 run commands to verify behavior or reproduce an issue, but changes are never
@@ -72,29 +72,30 @@ a 32 KB ceiling (`engine/budget.rs::tool_result_chars_for`).
 
 ### Sandbox
 
-The coder starts a per-run sandbox container (Docker, Apple container, or WSL
-container) from the repository's image built from the Settings → Sandbox Containerfile,
-using the shared shell timeout. Bash calls reuse one persistent shell process in
+The coder starts or reuses a persistent per-repository sandbox container (Docker,
+Apple container, or WSL container) created from the repository's image built
+from the Settings → Sandbox Containerfile, using the shared shell timeout. Bash calls reuse one persistent shell process in
 the container, preserving exported environment state between calls; every
-command starts in `/workspace`, and a timed-out command restarts the shell while
-keeping the container.
+command starts in the current run's worktree under `/workspaces`, and a timed-out
+command restarts the shell while keeping the container.
 CPU and memory caps default to 2 CPUs and 2 GB (`CENTOLA_SANDBOX_CPUS` and
-`CENTOLA_SANDBOX_MEMORY` override them). The repository image is built on first use and reused
-across runs and restarts; rebuild it explicitly from Settings → Sandbox to reset
-it or after changing the base image or package versions. If the auto-selected container runtime cannot
+`CENTOLA_SANDBOX_MEMORY` override them). The repository container is created on first use and stopped—not removed—when
+the sandbox ends, so its writable filesystem layer persists across later runs.
+Rebuild it explicitly from Settings → Sandbox to reset it or after changing the
+base image or package versions. If the auto-selected container runtime cannot
 start, the coder may fall back to a structured-tools-only run. The reviewer
 requires the sandbox: if image build or sandbox startup fails, review startup
 fails with an actionable error and the scratch worktree is discarded. The
-reviewer sandbox is stopped on pause, cancel, failure, or completion and a new
-one is created on resume.
+reviewer sandbox releases the persistent container on pause, cancel, failure,
+or completion, and a resume reuses the same container.
 
-Only the worktree is mounted at `/workspace` and `/tmp` is a tmpfs; the host
-checkout is never edited in place. Each repository gets its own sandbox image
-derived from the Containerfile; container filesystem changes are committed back
-to that repository's image when the sandbox stops and persist across later
-runs. The repository's `.git` is always mounted read-only at its host path for
-git-aware builds/tools, so the image must include `git`. Dependency downloads
-still require network access unless the image bakes an offline cache. Before starting a sandbox (and when resuming), the backend scans
+The repository's worktree parent is mounted at `/workspaces` and `/tmp` is a
+tmpfs; the host checkout is never edited in place. Each repository gets its own
+named container derived from the Containerfile; stopping leaves the container in
+place so its filesystem changes persist across later runs. The repository's
+`.git` is always mounted read-only at its host path for git-aware builds/tools,
+so the image must include `git`. Dependency downloads still require network
+access unless the image bakes an offline cache. Before starting a sandbox (and when resuming), the backend scans
 the exposed repo-local git config and refuses to start if it finds
 credential-bearing URLs, authorization headers, or token-like keys/values; the
 error names the affected keys without printing the values. Remove credentials

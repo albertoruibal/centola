@@ -63,15 +63,17 @@ pub(crate) async fn start_run_sandbox(
     if !config.enabled {
         return Ok(None);
     }
-    let image = ensure_repo_image(config.runtime, &config.dockerfile, repo_path, false).await?;
+    let repo_image =
+        ensure_repo_image(config.runtime, &config.dockerfile, repo_path, false).await?;
     let git_dir = repo_path.join(".git");
     Sandbox::start(
         config.runtime,
         id,
         &worktree.root,
         &git_dir,
-        &image,
+        &repo_image.tag,
         config.network_allowed,
+        repo_image.rebuilt,
     )
     .await
     .map(Some)

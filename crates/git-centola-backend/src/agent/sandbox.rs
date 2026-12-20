@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -12,11 +13,11 @@ use tokio_util::sync::CancellationToken;
 use git_centola_types::SandboxBackend;
 
 use crate::agent::tools::truncate_head_tail;
-use crate::agent::workspace::{path_arg, validate_run_id};
+use crate::agent::workspace::{path_arg, repo_key, repo_worktree_parent, validate_run_id};
 use crate::error::BackendError;
 use crate::exec::{GitOutput, run_program};
 
-const CONTAINER_PREFIX: &str = "centola-coder-";
+const CONTAINER_PREFIX: &str = "centola-sandbox-";
 const MEMORY_LIMIT: &str = "2g";
 const MEMORY_LIMIT_UPPER: &str = "2G";
 const CPU_LIMIT: &str = "2";
@@ -142,20 +143,28 @@ pub async fn ensure_image(
     rebuild: bool,
 ) -> Result<String, BackendError> {
     let tag = format!("{BUILT_IMAGE_PREFIX}:{}", dockerfile_tag(dockerfile));
-    ensure_image_with_tag(runtime, dockerfile, tag, rebuild).await
+    let (tag, _) = ensure_image_with_tag(runtime, dockerfile, tag, rebuild).await?;
+    Ok(tag)
 }
 
-/// Ensure the persistent sandbox image for one repository exists. The image
-/// starts from the Containerfile and retains container filesystem changes
-/// committed when earlier sandboxes stopped.
+/// Per-repository sandbox image and whether this call (re)built it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RepoImage {
+    pub tag: String,
+    pub rebuilt: bool,
+}
+
+/// Ensure the base sandbox image for one repository exists. Container state is
+/// kept in the reusable per-repository container, not committed into the image.
 pub async fn ensure_repo_image(
     runtime: SandboxRuntime,
     dockerfile: &str,
     repo_path: &Path,
     rebuild: bool,
-) -> Result<String, BackendError> {
+) -> Result<RepoImage, BackendError> {
     let tag = repo_image_tag(dockerfile, repo_path);
-    ensure_image_with_tag(runtime, dockerfile, tag, rebuild).await
+    let (tag, rebuilt) = ensure_image_with_tag(runtime, dockerfile, tag, rebuild).await?;
+    Ok(RepoImage { tag, rebuilt })
 }
 
 async fn ensure_image_with_tag(
@@ -163,7 +172,7 @@ async fn ensure_image_with_tag(
     dockerfile: &str,
     tag: String,
     rebuild: bool,
-) -> Result<String, BackendError> {
+) -> Result<(String, bool), BackendError> {
     if dockerfile.trim().is_empty() {
         return Err(BackendError::InvalidInput(
             "the Dockerfile is empty".to_owned(),
@@ -175,10 +184,10 @@ async fn ensure_image_with_tag(
     let _guard = lock.lock().await;
 
     if !rebuild && image_exists(runtime, &tag).await {
-        return Ok(tag);
+        return Ok((tag, false));
     }
     build_image(runtime, dockerfile, &tag, rebuild).await?;
-    Ok(tag)
+    Ok((tag, true))
 }
 
 async fn image_exists(runtime: SandboxRuntime, tag: &str) -> bool {
@@ -270,17 +279,99 @@ fn dockerfile_tag(dockerfile: &str) -> String {
 }
 
 fn repo_image_tag(dockerfile: &str, repo_path: &Path) -> String {
-    let digest = Sha256::digest(repo_path.as_os_str().as_encoded_bytes());
-    let key: String = digest
+    format!(
+        "{REPO_IMAGE_PREFIX}:{}-{}",
+        repo_key(repo_path),
+        dockerfile_tag(dockerfile)
+    )
+}
+
+fn repo_path_from_git_dir(git_dir: &Path) -> &Path {
+    if git_dir.file_name().and_then(|name| name.to_str()) == Some(".git") {
+        git_dir.parent().unwrap_or(git_dir)
+    } else {
+        git_dir
+    }
+}
+
+fn path_hash(path: &Path) -> String {
+    let digest = Sha256::digest(path.as_os_str().as_encoded_bytes());
+    digest
         .iter()
         .take(BUILT_IMAGE_HASH_BYTES)
         .map(|byte| format!("{byte:02x}"))
-        .collect();
-    format!("{REPO_IMAGE_PREFIX}:{key}-{}", dockerfile_tag(dockerfile))
+        .collect()
 }
 
-fn commit_args(container: &str, image: &str) -> Vec<String> {
-    vec!["commit".to_owned(), container.to_owned(), image.to_owned()]
+fn sandbox_container_name(repo_path: &Path, mount_parent: &Path) -> String {
+    format!(
+        "{CONTAINER_PREFIX}{}-{}",
+        repo_key(repo_path),
+        path_hash(mount_parent)
+    )
+}
+
+pub(crate) fn configured_container_name(
+    repo_path: &Path,
+    configured_root: Option<&Path>,
+) -> String {
+    let mount_parent = repo_worktree_parent(repo_path, configured_root);
+    sandbox_container_name(repo_path, &mount_parent)
+}
+
+pub(crate) async fn remove_sandbox_container(runtime: SandboxRuntime, container: &str) {
+    let cancel = CancellationToken::new();
+    let _ = run_container(runtime, &remove_args(runtime, container), &cancel).await;
+}
+
+fn start_args(container: &str) -> Vec<String> {
+    vec!["start".to_owned(), container.to_owned()]
+}
+
+fn stop_args(container: &str) -> Vec<String> {
+    vec!["stop".to_owned(), container.to_owned()]
+}
+
+fn active_containers() -> &'static Mutex<HashMap<String, usize>> {
+    static ACTIVE: OnceLock<Mutex<HashMap<String, usize>>> = OnceLock::new();
+    ACTIVE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn acquire_container(container: &str) {
+    let mut active = active_containers()
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    *active.entry(container.to_owned()).or_insert(0) += 1;
+}
+
+fn release_container(container: &str) -> bool {
+    let mut active = active_containers()
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    let Some(count) = active.get_mut(container) else {
+        return false;
+    };
+    *count = count.saturating_sub(1);
+    if *count == 0 {
+        active.remove(container);
+        true
+    } else {
+        false
+    }
+}
+
+fn container_in_use(container: &str) -> usize {
+    active_containers()
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .get(container)
+        .copied()
+        .unwrap_or(0)
+}
+
+fn container_start_lock() -> &'static tokio::sync::Mutex<()> {
+    static START_LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
+    START_LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
 }
 
 /// Result of one `bash` tool call inside the sandbox.
@@ -378,19 +469,21 @@ enum ShellOutcome {
     Backstop,
 }
 
-/// The only place allowed to spawn sandbox containers. A sandbox is one
-/// long-lived container (`sleep infinity`) with the scratch worktree mounted
-/// at `/workspace`; bash calls share one long-lived shell process inside it,
-/// and every command starts in `/workspace`.
+/// The only place allowed to spawn sandbox containers. A sandbox reuses one
+/// persistent per-repository container (`sleep infinity`) with that repository's
+/// worktree parent mounted at `/workspaces`; bash calls share one long-lived
+/// shell process inside it, starting in the current run's worktree.
 #[derive(Debug)]
 pub struct Sandbox {
     pub runtime: SandboxRuntime,
     pub container: String,
     pub worktree_root: PathBuf,
+    pub container_worktree: String,
     pub git_dir: PathBuf,
     pub image: String,
     pub network_allowed: bool,
     dead: AtomicBool,
+    released: AtomicBool,
     shell: ShellSlot,
 }
 
@@ -402,6 +495,7 @@ impl Sandbox {
         git_dir: &Path,
         image: &str,
         network_allowed: bool,
+        reset_container: bool,
     ) -> Result<Self, BackendError> {
         validate_run_id(run_id)?;
         if image.trim().is_empty() {
@@ -425,33 +519,83 @@ impl Sandbox {
         let cancel = CancellationToken::new();
         crate::agent::git_config::ensure_no_git_config_secrets(git_dir, &cancel).await?;
 
+        let repo_path = repo_path_from_git_dir(git_dir);
+        let mount_parent = worktree_root
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or(worktree_root);
+        let worktree_name = worktree_root
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or_else(|| {
+                BackendError::InvalidInput(format!(
+                    "worktree path has no usable name: {}",
+                    worktree_root.display()
+                ))
+            })?;
         let sandbox = Self {
             runtime,
-            container: format!("{CONTAINER_PREFIX}{run_id}"),
+            container: sandbox_container_name(repo_path, mount_parent),
             worktree_root: worktree_root.to_path_buf(),
+            container_worktree: format!("/workspaces/{worktree_name}"),
             git_dir: git_dir.to_path_buf(),
             image: image.to_owned(),
             network_allowed,
             dead: AtomicBool::new(false),
+            released: AtomicBool::new(false),
             shell: ShellSlot::default(),
         };
 
-        let _ = run_container(runtime, &remove_args(runtime, &sandbox.container), &cancel).await;
-        let args = sandbox.run_args(container_user()?)?;
-        run_container(runtime, &args, &cancel)
-            .await?
-            .ensure_success()?;
+        let _guard = container_start_lock().lock().await;
+        if reset_container {
+            let _ =
+                run_container(runtime, &remove_args(runtime, &sandbox.container), &cancel).await;
+        }
+
+        let mut reused = false;
+        if !reset_container && sandbox.container_running().await {
+            reused = true;
+        } else if !reset_container
+            && run_container(runtime, &start_args(&sandbox.container), &cancel)
+                .await
+                .map(|output| output.status.success())
+                .unwrap_or(false)
+        {
+            reused = true;
+        }
+
+        if !reused {
+            let _ =
+                run_container(runtime, &remove_args(runtime, &sandbox.container), &cancel).await;
+            let args = sandbox.run_args(container_user()?)?;
+            run_container(runtime, &args, &cancel)
+                .await?
+                .ensure_success()?;
+        }
 
         if let Err(error) = sandbox.preflight().await {
-            sandbox.kill();
-            return Err(error);
+            let _ =
+                run_container(runtime, &remove_args(runtime, &sandbox.container), &cancel).await;
+            if !reused {
+                return Err(error);
+            }
+            let args = sandbox.run_args(container_user()?)?;
+            run_container(runtime, &args, &cancel)
+                .await?
+                .ensure_success()?;
+            if let Err(error) = sandbox.preflight().await {
+                let _ = run_container(runtime, &remove_args(runtime, &sandbox.container), &cancel)
+                    .await;
+                return Err(error);
+            }
         }
+        acquire_container(&sandbox.container);
         Ok(sandbox)
     }
 
     /// Run one command inside the container through the persistent shell.
-    /// Each command starts in `/workspace`; a timeout is a normal tool result,
-    /// not an error; only the backstop stops the whole sandbox.
+    /// Each command starts in the current run's worktree; a timeout is a normal
+    /// tool result, not an error; only the backstop stops the whole sandbox.
     pub async fn exec(
         &self,
         command: &str,
@@ -520,10 +664,28 @@ impl Sandbox {
             ShellOutcome::Backstop => {
                 drop_shell(&mut shell).await;
                 drop(shell);
-                self.kill();
+                self.dead.store(true, Ordering::Relaxed);
+                if container_in_use(&self.container) <= 1 {
+                    self.stop_container();
+                }
                 Ok(ExecOutput::timeout(seconds, true))
             }
         }
+    }
+
+    async fn container_running(&self) -> bool {
+        let cancel = CancellationToken::new();
+        let args = vec![
+            "exec".to_owned(),
+            self.container.clone(),
+            "bash".to_owned(),
+            "-lc".to_owned(),
+            "timeout 1 true".to_owned(),
+        ];
+        matches!(
+            tokio::time::timeout(PROBE_TIMEOUT, run_container(self.runtime, &args, &cancel)).await,
+            Ok(Ok(output)) if output.status.success()
+        )
     }
 
     fn spawn_shell(&self) -> Result<ShellProcess, BackendError> {
@@ -531,7 +693,7 @@ impl Sandbox {
             "exec".to_owned(),
             "-i".to_owned(),
             "-w".to_owned(),
-            "/workspace".to_owned(),
+            self.container_worktree.clone(),
             "-e".to_owned(),
             "GIT_OPTIONAL_LOCKS=0".to_owned(),
             self.container.clone(),
@@ -590,7 +752,7 @@ impl Sandbox {
         exec_timeout_ms: u64,
         seconds: u64,
     ) -> Result<ShellOutcome, BackendError> {
-        let script = shell_script(command, token, seconds);
+        let script = shell_script(command, token, seconds, &self.container_worktree);
         shell.stdin.write_all(script.as_bytes()).await?;
         shell.stdin.flush().await?;
 
@@ -633,38 +795,38 @@ impl Sandbox {
         }
     }
 
-    /// Persist container filesystem state into the repository image, then
-    /// remove the container. Best-effort and idempotent.
+    /// Stop the persistent container when the last active sandbox releases it.
     pub fn stop(self) {
-        self.persist_image();
-        self.kill();
+        self.release();
     }
 
-    fn persist_image(&self) {
-        if !self.image.starts_with(&format!("{REPO_IMAGE_PREFIX}:")) {
+    fn release(&self) {
+        if self.released.swap(true, Ordering::AcqRel) {
             return;
         }
-        let _ = Command::new(self.runtime.program())
-            .args(commit_args(&self.container, &self.image))
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
+        self.dead.store(true, Ordering::Relaxed);
+        if release_container(&self.container) {
+            self.stop_container();
+        }
     }
 
-    fn kill(&self) {
-        self.dead.store(true, Ordering::Relaxed);
+    fn stop_container(&self) {
         let _ = Command::new(self.runtime.program())
-            .args(remove_args(self.runtime, &self.container))
+            .args(stop_args(&self.container))
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status();
     }
 
     fn run_args(&self, user: Option<(u32, u32)>) -> Result<Vec<String>, BackendError> {
-        let worktree = runtime_path(self.runtime, &self.worktree_root)?;
+        let mount_parent = self
+            .worktree_root
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or(&self.worktree_root);
+        let worktrees = runtime_path(self.runtime, mount_parent)?;
         let mut args: Vec<String> = vec![
             "run".to_owned(),
-            "--rm".to_owned(),
             "-d".to_owned(),
             "--name".to_owned(),
             self.container.clone(),
@@ -710,7 +872,7 @@ impl Sandbox {
                 format!("nproc={PIDS_LIMIT}:{PIDS_LIMIT}"),
             ]);
         }
-        args.extend(["-v".to_owned(), format!("{worktree}:/workspace")]);
+        args.extend(["-v".to_owned(), format!("{worktrees}:/workspaces")]);
         let git_dir = runtime_path(self.runtime, &self.git_dir)?;
         args.extend([
             "-e".to_owned(),
@@ -732,7 +894,7 @@ impl Sandbox {
         }
         args.extend([
             "--workdir".to_owned(),
-            "/workspace".to_owned(),
+            "/workspaces".to_owned(),
             self.image.clone(),
             "sleep".to_owned(),
             "infinity".to_owned(),
@@ -776,6 +938,12 @@ impl Sandbox {
     }
 }
 
+impl Drop for Sandbox {
+    fn drop(&mut self) {
+        self.release();
+    }
+}
+
 async fn drop_shell(slot: &mut Option<ShellProcess>) {
     if let Some(process) = slot.take() {
         let ShellProcess {
@@ -810,14 +978,24 @@ fn next_shell_token() -> String {
     format!("{}_{}_{}", std::process::id(), nanos, count)
 }
 
-fn shell_script(command: &str, token: &str, seconds: u64) -> String {
+fn shell_quote(value: &str) -> String {
+    if value.chars().all(|ch| {
+        ch.is_ascii_alphanumeric() || matches!(ch, '/' | '-' | '_' | '.' | ':' | '@' | '+')
+    }) {
+        return value.to_owned();
+    }
+    format!("'{}'", value.replace('\'', "'\\''"))
+}
+
+fn shell_script(command: &str, token: &str, seconds: u64, workspace: &str) -> String {
     let script = format!("/tmp/.centola-cmd-{token}");
     let out = format!("/tmp/.centola-out-{token}");
     let err = format!("/tmp/.centola-err-{token}");
     let delimiter = format!("__CENTOLA_CMD_{token}__");
+    let workspace = shell_quote(workspace);
     format!(
         "cat > {script} <<'{delimiter}'\n\
-         cd /workspace\n\
+         cd {workspace}\n\
          {command}\n\
          {delimiter}\n\
          timeout -s KILL {seconds} bash {script} </dev/null >{out} 2>{err}\n\
@@ -938,12 +1116,14 @@ mod tests {
     fn sandbox(runtime: SandboxRuntime) -> Sandbox {
         Sandbox {
             runtime,
-            container: "centola-coder-test".to_owned(),
+            container: "centola-sandbox-test".to_owned(),
             worktree_root: PathBuf::from("/tmp/work tree"),
+            container_worktree: "/workspaces/work tree".to_owned(),
             git_dir: PathBuf::from("/tmp/work tree/.git"),
             image: "debian:stable-slim".to_owned(),
             network_allowed: false,
             dead: AtomicBool::new(false),
+            released: AtomicBool::new(false),
             shell: ShellSlot::default(),
         }
     }
@@ -989,6 +1169,7 @@ mod tests {
             root.path(),
             &image(),
             false,
+            false,
         )
         .await
         .expect("sandbox");
@@ -1015,6 +1196,7 @@ mod tests {
             root.path(),
             root.path(),
             &image,
+            false,
             false,
         )
         .await
@@ -1043,6 +1225,7 @@ mod tests {
             root.path(),
             &image,
             false,
+            false,
         )
         .await
         .expect("sandbox");
@@ -1063,12 +1246,14 @@ mod tests {
             root.path(),
             &image(),
             false,
+            false,
         )
         .await
         .expect("sandbox");
 
+        let probe = format!("{}/probe.txt", sandbox.container_worktree);
         let output = sandbox
-            .exec("echo x > /workspace/probe.txt", 5_000, 1_000)
+            .exec(&format!("echo x > {probe}"), 5_000, 1_000)
             .await
             .expect("workspace write");
         assert!(output.success(), "{}", output.render());
@@ -1105,6 +1290,7 @@ mod tests {
             root.path(),
             root.path(),
             &image(),
+            false,
             false,
         )
         .await
@@ -1146,19 +1332,23 @@ mod tests {
             &git_dir,
             &image,
             false,
+            false,
         )
         .await
         .expect("sandbox");
 
+        let container_worktree = sandbox.container_worktree.clone();
         let status = sandbox
-            .exec("git -C /workspace status", 5_000, 1_000)
+            .exec(&format!("git -C {container_worktree} status"), 5_000, 1_000)
             .await
             .expect("git status");
         assert!(status.success(), "{}", status.render());
 
         let commit = sandbox
             .exec(
-                "git -C /workspace -c user.name=a -c user.email=a@b commit --allow-empty -m x",
+                &format!(
+                    "git -C {container_worktree} -c user.name=a -c user.email=a@b commit --allow-empty -m x"
+                ),
                 5_000,
                 1_000,
             )
@@ -1179,6 +1369,7 @@ mod tests {
             root.path(),
             root.path(),
             &image(),
+            false,
             false,
         )
         .await
@@ -1201,6 +1392,7 @@ mod tests {
             root.path(),
             root.path(),
             &image(),
+            false,
             false,
         )
         .await
@@ -1226,6 +1418,7 @@ mod tests {
             root.path(),
             root.path(),
             &image(),
+            false,
             false,
         )
         .await
@@ -1266,6 +1459,7 @@ mod tests {
             root.path(),
             &image(),
             false,
+            false,
         )
         .await
         .expect("sandbox");
@@ -1295,6 +1489,7 @@ mod tests {
             root.path(),
             &image(),
             false,
+            false,
         )
         .await
         .expect("sandbox");
@@ -1320,6 +1515,7 @@ mod tests {
             root.path(),
             &image(),
             false,
+            false,
         )
         .await
         .expect("sandbox");
@@ -1331,10 +1527,11 @@ mod tests {
         assert!(output.success(), "{}", output.render());
         assert_eq!(output.stdout.trim(), "/tmp");
 
+        let workspace = sandbox.container_worktree.clone();
         let output = sandbox.exec("pwd", 5_000, 1_000).await.expect("pwd");
         sandbox.stop();
         assert!(output.success(), "{}", output.render());
-        assert_eq!(output.stdout.trim(), "/workspace");
+        assert_eq!(output.stdout.trim(), workspace);
     }
 
     #[test]
@@ -1346,15 +1543,15 @@ mod tests {
             parse_shell_output(&text, token),
             Some((Some(0), "hello\n".to_owned(), "warn\n".to_owned()))
         );
-        let script = shell_script("echo hi", token, 3);
+        let script = shell_script("echo hi", token, 3, "/workspaces/centola-coder-test");
         assert!(script.contains("echo hi"));
         assert!(script.contains("/tmp/.centola-out-tok"));
         assert!(script.contains("/tmp/.centola-cmd-tok"));
         assert!(script.contains("timeout -s KILL 3 bash /tmp/.centola-cmd-tok"));
         assert!(!script.contains("sleep 3 &"));
         let cd_at = script
-            .find("cd /workspace\n")
-            .expect("each command resets to /workspace");
+            .find("cd /workspaces/centola-coder-test\n")
+            .expect("each command resets to the worktree");
         let command_at = script.find("echo hi").expect("command");
         assert!(cd_at < command_at, "{script}");
     }
@@ -1384,6 +1581,7 @@ mod tests {
             root.path(),
             &git_dir,
             "missing-image",
+            false,
             false,
         )
         .await
@@ -1462,6 +1660,7 @@ mod tests {
             .run_args(Some((1000, 1000)))
             .expect("args");
         assert!(!args.contains(&"--read-only".to_owned()));
+        assert!(!args.contains(&"--rm".to_owned()));
         assert!(args.contains(&"--pids-limit".to_owned()));
         assert!(args.contains(&"--user".to_owned()));
         assert!(args.contains(&"2g".to_owned()));
@@ -1471,6 +1670,7 @@ mod tests {
         );
         assert!(args.contains(&"GIT_CONFIG_GLOBAL=/dev/null".to_owned()));
         assert!(args.contains(&"GIT_CONFIG_NOSYSTEM=1".to_owned()));
+        assert!(args.iter().any(|arg| arg == "/tmp:/workspaces"), "{args:?}");
         assert!(
             args.iter()
                 .any(|arg| arg == "/tmp/work tree/.git:/tmp/work tree/.git:ro"),
@@ -1489,6 +1689,7 @@ mod tests {
         assert!(args.contains(&"2G".to_owned()));
         assert!(args.contains(&"/tmp:size=512M".to_owned()));
         assert!(args.contains(&"GIT_CONFIG_GLOBAL=/dev/null".to_owned()));
+        assert!(args.iter().any(|arg| arg == "/tmp:/workspaces"), "{args:?}");
         assert!(
             args.iter()
                 .any(|arg| arg == "/tmp/work tree/.git:/tmp/work tree/.git:ro"),
@@ -1502,10 +1703,14 @@ mod tests {
         sandbox.worktree_root = PathBuf::from(r"C:\work tree");
         let args = sandbox.run_args(None).expect("args");
         assert!(!args.contains(&"--read-only".to_owned()));
-        assert!(args.contains(&"C:/work tree:/workspace".to_owned()));
+        assert!(!args.contains(&"--rm".to_owned()));
         assert!(args.contains(&"2G".to_owned()));
         assert!(args.contains(&"/tmp:size=512M".to_owned()));
         assert!(args.contains(&"GIT_CONFIG_GLOBAL=/dev/null".to_owned()));
+        assert!(
+            args.iter().any(|arg| arg.ends_with(":/workspaces")),
+            "{args:?}"
+        );
         assert!(
             args.iter()
                 .any(|arg| arg == "/tmp/work tree/.git:/tmp/work tree/.git:ro"),
@@ -1533,11 +1738,45 @@ mod tests {
     }
 
     #[test]
-    fn commit_args_persist_the_repo_image() {
+    fn container_lifecycle_uses_start_and_stop_without_removal() {
         assert_eq!(
-            commit_args("centola-coder-run", "centola-coder-repo:abc"),
-            vec!["commit", "centola-coder-run", "centola-coder-repo:abc"]
+            start_args("centola-sandbox-test"),
+            vec!["start", "centola-sandbox-test"]
         );
+        assert_eq!(
+            stop_args("centola-sandbox-test"),
+            vec!["stop", "centola-sandbox-test"]
+        );
+    }
+
+    #[test]
+    fn active_containers_are_reference_counted() {
+        let name = "centola-sandbox-refcount-test";
+        acquire_container(name);
+        acquire_container(name);
+        assert_eq!(container_in_use(name), 2);
+        assert!(!release_container(name));
+        assert_eq!(container_in_use(name), 1);
+        assert!(release_container(name));
+        assert_eq!(container_in_use(name), 0);
+        assert!(!release_container(name));
+    }
+
+    #[test]
+    fn container_names_are_stable_per_repo_and_mount_root() {
+        let first =
+            sandbox_container_name(Path::new("/tmp/repo-a"), Path::new("/tmp/centola-repo-a"));
+        let again =
+            sandbox_container_name(Path::new("/tmp/repo-a"), Path::new("/tmp/centola-repo-a"));
+        let other_repo =
+            sandbox_container_name(Path::new("/tmp/repo-b"), Path::new("/tmp/centola-repo-b"));
+        let other_root =
+            sandbox_container_name(Path::new("/tmp/repo-a"), Path::new("/other/centola-repo-a"));
+
+        assert_eq!(first, again);
+        assert_ne!(first, other_repo);
+        assert_ne!(first, other_root);
+        assert!(first.starts_with("centola-sandbox-"));
     }
 
     #[test]

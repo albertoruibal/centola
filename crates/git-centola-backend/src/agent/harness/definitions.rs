@@ -104,9 +104,9 @@ pub fn common_tool_definitions() -> Vec<ToolDefinition> {
         ),
         tool(
             "bash",
-            "Run a command inside the per-run sandbox container. /workspace is the repo and /tmp is scratch; \
-             changes elsewhere in the container filesystem persist in this repository's sandbox image. \
-             Every command starts in /workspace (the repo root); use relative paths without prefixing cd /workspace. \
+            "Run a command inside this repository's persistent sandbox container. The current worktree is mounted; \
+             every command starts at its repository root, so use relative paths without prefixing cd. \
+             /tmp is scratch; changes elsewhere in the container filesystem persist across runs. \
              git is available read-only (use the harness's commit tool, not git commit). \
              Network is disabled unless the session granted it. Do not install anything unless asked.",
             json!({

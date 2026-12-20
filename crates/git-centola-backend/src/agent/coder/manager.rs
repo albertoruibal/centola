@@ -99,6 +99,7 @@ impl AgentManager {
                 job.resumable = true;
             }
             let root = crate::agent::workspace::worktree_root_for(
+                &config.repo,
                 &config.job_id,
                 config.worktree_root.as_deref(),
             );

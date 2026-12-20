@@ -32,14 +32,34 @@ impl Backend {
                 let mut image =
                     crate::agent::sandbox::ensure_image(runtime, &self.settings.dockerfile, true)
                         .await?;
+                let worktree_roots = [
+                    self.settings.worktree_root.clone(),
+                    self.settings.agent.worktree_root.clone(),
+                    self.settings.reviewer.worktree_root.clone(),
+                    self.settings.auditor.worktree_root.clone(),
+                ];
+                let mut configured_roots: Vec<Option<std::path::PathBuf>> = Vec::new();
+                for root in worktree_roots {
+                    if !configured_roots.contains(&root) {
+                        configured_roots.push(root);
+                    }
+                }
                 for repo in self.registry.list() {
-                    image = crate::agent::sandbox::ensure_repo_image(
+                    let repo_image = crate::agent::sandbox::ensure_repo_image(
                         runtime,
                         &self.settings.dockerfile,
                         &repo.path,
                         true,
                     )
                     .await?;
+                    image = repo_image.tag;
+                    for root in &configured_roots {
+                        let container = crate::agent::sandbox::configured_container_name(
+                            &repo.path,
+                            root.as_deref(),
+                        );
+                        crate::agent::sandbox::remove_sandbox_container(runtime, &container).await;
+                    }
                 }
                 Ok(CommandResult::SandboxImageRebuilt { image })
             }

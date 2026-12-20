@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
 use crate::error::BackendError;
@@ -13,6 +14,7 @@ const REVIEW_BRANCH_PREFIX: &str = "centola/review-";
 const REVIEW_WORKTREE_PREFIX: &str = "centola-review-";
 const AUDIT_BRANCH_PREFIX: &str = "centola/audit-";
 const AUDIT_WORKTREE_PREFIX: &str = "centola-audit-";
+const REPO_WORKTREE_PREFIX: &str = "centola-repo-";
 const DEFAULT_COMMIT_MESSAGE: &str = "centola agent: snapshot";
 const FALLBACK_AUTHOR_NAME: &str = "Centola Agent";
 const FALLBACK_AUTHOR_EMAIL: &str = "agent@local";
@@ -104,7 +106,7 @@ impl AgentWorkspace {
         validate_base_ref(base_ref)?;
 
         let cancel = CancellationToken::new();
-        let root = worktree_root_for_kind(run_id, configured_root, kind);
+        let root = worktree_root_for_kind(repo, run_id, configured_root, kind);
         let branch = branch_name_for(kind, run_id);
         let root_arg = path_arg(&root)?;
 
@@ -542,22 +544,38 @@ pub fn branch_name_for(kind: WorkspaceKind, run_id: &str) -> String {
     format!("{}{run_id}", kind.branch_prefix())
 }
 
+/// Stable hash identifying one repository on the host.
+pub(crate) fn repo_key(repo: &Path) -> String {
+    let digest = Sha256::digest(repo.as_os_str().as_encoded_bytes());
+    digest
+        .iter()
+        .take(16)
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// Stable parent directory holding all scratch worktrees for one repository.
+pub(crate) fn repo_worktree_parent(repo: &Path, configured_root: Option<&Path>) -> PathBuf {
+    configured_root
+        .map(Path::to_path_buf)
+        .unwrap_or_else(std::env::temp_dir)
+        .join(format!("{REPO_WORKTREE_PREFIX}{}", repo_key(repo)))
+}
+
 /// The full coder worktree path for `run_id` under the configured root (or the
 /// system temp directory).
-pub fn worktree_root_for(run_id: &str, configured_root: Option<&Path>) -> PathBuf {
-    worktree_root_for_kind(run_id, configured_root, WorkspaceKind::Coder)
+pub fn worktree_root_for(repo: &Path, run_id: &str, configured_root: Option<&Path>) -> PathBuf {
+    worktree_root_for_kind(repo, run_id, configured_root, WorkspaceKind::Coder)
 }
 
 /// The full worktree path for `run_id` under `kind`.
 pub fn worktree_root_for_kind(
+    repo: &Path,
     run_id: &str,
     configured_root: Option<&Path>,
     kind: WorkspaceKind,
 ) -> PathBuf {
-    configured_root
-        .map(Path::to_path_buf)
-        .unwrap_or_else(std::env::temp_dir)
-        .join(format!("{}{run_id}", kind.worktree_prefix()))
+    repo_worktree_parent(repo, configured_root).join(format!("{}{run_id}", kind.worktree_prefix()))
 }
 
 pub(crate) fn validate_run_id(run_id: &str) -> Result<(), BackendError> {
@@ -641,9 +659,14 @@ mod tests {
         assert!(branches.contains("centola/coder-run1"));
 
         let root = workspace.root.clone();
+        let repo_parent = root.parent().expect("repo parent").to_path_buf();
         let branch = workspace.branch.clone();
         workspace.discard().await.expect("discard");
         assert!(!root.exists());
+        assert!(
+            repo_parent.is_dir(),
+            "persistent sandbox mount root must remain"
+        );
 
         let list = run_git_checked(
             repo.path(),
