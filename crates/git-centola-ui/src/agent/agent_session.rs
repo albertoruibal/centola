@@ -395,48 +395,12 @@ impl AgentSession {
     pub(super) fn show_review_actions(
         &mut self,
         ui: &mut egui::Ui,
-        ai: &PublicAiSettings,
         compact: bool,
     ) -> Vec<ReviewerAction> {
         use super::controls::{RunControl, run_control_button};
 
         let mut actions = Vec::new();
-        if self.is_implementation() {
-            return actions;
-        }
-        if self.pending_review.is_some() {
-            let enabled = !self.review_starting && !self.review_prompt.trim().is_empty();
-            let start_clicked = if compact {
-                crate::widgets::controls::compact_primary_icon_button(
-                    ui,
-                    crate::icons::Icon::Play,
-                    "Start review",
-                    "Start the review",
-                    enabled,
-                )
-                .clicked()
-            } else {
-                crate::widgets::controls::primary_icon_button(
-                    ui,
-                    crate::icons::Icon::Play,
-                    "Start review",
-                    "Start the review",
-                    enabled,
-                )
-                .clicked()
-            };
-            let model = super::controls::model_combo(
-                ui,
-                ui.scope_id().with("review-model"),
-                &mut self.review_model,
-                ai,
-            );
-            if start_clicked {
-                actions.push(ReviewerAction::Start {
-                    prompt: self.review_prompt.trim().to_owned(),
-                    model,
-                });
-            }
+        if self.is_implementation() || self.pending_review.is_some() {
             return actions;
         }
         let is_merge_request = self.is_merge_request();
@@ -588,12 +552,7 @@ impl AgentSession {
             .unwrap_or_default()
     }
 
-    pub(super) fn top_bar_actions_width(
-        &self,
-        ui: &egui::Ui,
-        ai: &PublicAiSettings,
-        compact: bool,
-    ) -> f32 {
+    pub(super) fn top_bar_actions_width(&self, ui: &egui::Ui, compact: bool) -> f32 {
         if self.is_implementation() {
             self.coder_actions_width(ui, compact)
         } else if self.is_auditor() {
@@ -602,18 +561,16 @@ impl AgentSession {
                 .map(|auditor| auditor.actions_width(ui, compact))
                 .unwrap_or(0.0)
         } else {
-            self.review_actions_width(ui, ai, compact)
+            self.review_actions_width(ui, compact)
         }
     }
 
-    fn review_actions_width(&self, ui: &egui::Ui, ai: &PublicAiSettings, compact: bool) -> f32 {
+    fn review_actions_width(&self, ui: &egui::Ui, compact: bool) -> f32 {
         use crate::widgets::controls::toolbar_button_width as button_width;
         let spacing = ui.spacing().item_spacing.x;
         let mut labels: Vec<String> = Vec::new();
         if self.pending_review.is_some() {
-            let start = super::controls::review_start_width(ui, compact);
-            let combo = super::controls::model_combo_width(ui, &self.review_model, ai);
-            return start + spacing + combo;
+            return 0.0;
         }
         let is_merge_request = self.is_merge_request();
         let has_merge_request = is_merge_request && self.changes.mr.iid > 0;
@@ -791,7 +748,12 @@ impl AgentSession {
         None
     }
 
-    pub fn show(&mut self, ui: &mut egui::Ui, diff: &mut DiffViewer) -> Vec<ReviewerAction> {
+    pub fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        diff: &mut DiffViewer,
+        ai: &PublicAiSettings,
+    ) -> Vec<ReviewerAction> {
         let mut actions = Vec::new();
         if self.is_implementation() {
             return actions;
@@ -879,7 +841,7 @@ impl AgentSession {
         );
         match self.panel {
             ReviewerPanelTab::Conversation => {
-                self.show_conversation(ui, pending_review.is_some());
+                actions.extend(self.show_conversation(ui, pending_review.is_some(), ai));
             }
             ReviewerPanelTab::Diff => {
                 if pending_review.is_some() {
@@ -950,7 +912,13 @@ impl AgentSession {
         actions
     }
 
-    fn show_conversation(&mut self, ui: &mut egui::Ui, pending: bool) {
+    fn show_conversation(
+        &mut self,
+        ui: &mut egui::Ui,
+        pending: bool,
+        ai: &PublicAiSettings,
+    ) -> Vec<ReviewerAction> {
+        let mut actions = Vec::new();
         if pending {
             ui.weak(
                 "Instructions for this review run only; other reviewer settings are unchanged.",
@@ -964,7 +932,32 @@ impl AgentSession {
                     .hint_text("Describe what the reviewer should focus on"),
             );
             ui.add_space(4.0);
-            return;
+            let enabled = !self.review_starting && !self.review_prompt.trim().is_empty();
+            ui.horizontal(|ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let start_clicked = crate::widgets::controls::primary_icon_button(
+                        ui,
+                        crate::icons::Icon::Play,
+                        "Start review",
+                        "Start the review",
+                        enabled,
+                    )
+                    .clicked();
+                    let model = super::controls::model_combo(
+                        ui,
+                        ui.scope_id().with("review-model"),
+                        &mut self.review_model,
+                        ai,
+                    );
+                    if start_clicked {
+                        actions.push(ReviewerAction::Start {
+                            prompt: self.review_prompt.trim().to_owned(),
+                            model,
+                        });
+                    }
+                });
+            });
+            return actions;
         }
 
         let prompt = if self.review_prompt.trim().is_empty() {
@@ -995,5 +988,6 @@ impl AgentSession {
         } else if prompt.trim().is_empty() {
             ui.weak("No review prompt available.");
         }
+        actions
     }
 }

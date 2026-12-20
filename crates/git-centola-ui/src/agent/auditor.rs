@@ -231,34 +231,38 @@ impl AuditorState {
                             );
                         }
                     }
-                    let can_start = !self.has_running_auditor() && !self.starting;
-                    let model = super::controls::model_combo(
-                        ui,
-                        ui.scope_id().with("auditor-model"),
-                        &mut self.model,
-                        ai,
-                    );
-                    if ui
-                        .add_enabled(can_start, egui::Button::new("Start audit"))
-                        .clicked()
-                    {
-                        let scope = self.selected_scope();
-                        let valid = match &scope {
-                            AuditScope::Commit { hash } => !hash.is_empty(),
-                            AuditScope::Compare { base, head } => {
-                                !base.is_empty() && !head.is_empty()
+                });
+                let can_start = !self.has_running_auditor() && !self.starting;
+                ui.horizontal(|ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let start_clicked = ui
+                            .add_enabled(can_start, egui::Button::new("Start audit"))
+                            .clicked();
+                        let model = super::controls::model_combo(
+                            ui,
+                            ui.scope_id().with("auditor-model"),
+                            &mut self.model,
+                            ai,
+                        );
+                        if start_clicked {
+                            let scope = self.selected_scope();
+                            let valid = match &scope {
+                                AuditScope::Commit { hash } => !hash.is_empty(),
+                                AuditScope::Compare { base, head } => {
+                                    !base.is_empty() && !head.is_empty()
+                                }
+                                _ => true,
+                            };
+                            if valid {
+                                self.starting = true;
+                                self.status = "Starting audit…".to_owned();
+                                actions.push(AuditorAction::Start { repo, scope, model });
+                            } else {
+                                self.status =
+                                    "Enter the commit/ref fields for this scope.".to_owned();
                             }
-                            _ => true,
-                        };
-                        if valid {
-                            self.starting = true;
-                            self.status = "Starting audit…".to_owned();
-                            actions.push(AuditorAction::Start { repo, scope, model });
-                        } else {
-                            self.status =
-                                "Enter the commit/ref fields for this scope.".to_owned();
                         }
-                    }
+                    });
                 });
                 ui.separator();
 

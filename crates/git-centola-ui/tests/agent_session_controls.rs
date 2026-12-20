@@ -78,7 +78,7 @@ fn show_with_top_bar(
         .frame(egui::Frame::NONE)
         .show(ui, |ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                response = window.show_top_bar_actions(ui, ai, false);
+                response = window.show_top_bar_actions(ui, false);
             });
         });
     let page = window.show_page(ui, diff, Some(RepoId(1)), ai);
@@ -964,10 +964,22 @@ fn pending_review_prompt_lives_in_the_conversation_tab() {
     assert!(harness.query_by_label("Comments").is_some());
 
     let tab = harness.get_by_label("Conversation").rect();
+    let task_input = harness
+        .get_by_role(egui::accesskit::Role::MultilineTextInput)
+        .rect();
     let start = harness.get_by_label("Start review").rect();
+    let model = harness.get_by_role(egui::accesskit::Role::ComboBox).rect();
     assert!(
-        start.bottom() <= tab.top() && start.right() > harness.ctx.content_rect().center().x,
-        "Start review should sit in the top bar: tab={tab:?} start={start:?}"
+        start.top() >= tab.bottom(),
+        "Start review should sit in the conversation tab, not the top bar: tab={tab:?} start={start:?}"
+    );
+    assert!(
+        start.top() >= task_input.bottom() && model.top() >= task_input.bottom(),
+        "the model chooser and start button should sit below the review prompt: input={task_input:?} start={start:?} model={model:?}"
+    );
+    assert!(
+        (start.right() - task_input.right()).abs() <= 1.0,
+        "start should be aligned to the right edge of the input: input={task_input:?} start={start:?}"
     );
 
     harness.get_by_label("Start review").click();
@@ -1010,6 +1022,40 @@ fn pending_review_start_shows_starting_once_in_status_bar() {
 
     assert!(harness.query_by_label("Start review").is_some());
     assert_eq!(harness.query_all_by_label("Starting…").count(), 1);
+}
+
+#[test]
+fn auditor_start_controls_sit_below_the_scope_inputs() {
+    let mut window = AgentWindowState::auditor();
+    window.add_auditor_session(RepoId(1), None);
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (AgentWindowState, DiffViewer)| {
+                let _ = state.0.show(
+                    ui.ctx(),
+                    &mut state.1,
+                    Some(RepoId(1)),
+                    &git_centola_types::PublicAiSettings::default(),
+                );
+            },
+            (window, DiffViewer::default()),
+        );
+    harness.run_steps(2);
+
+    let scope_input = harness.get_by_role(egui::accesskit::Role::TextInput).rect();
+    let start = harness.get_by_label("Start audit").rect();
+    let model = harness
+        .query_all_by_role(egui::accesskit::Role::ComboBox)
+        .last()
+        .expect("auditor model chooser")
+        .rect();
+    assert!(
+        start.top() >= scope_input.bottom() && model.top() >= scope_input.bottom(),
+        "the model chooser and start button should sit below the scope input: input={scope_input:?} start={start:?} model={model:?}"
+    );
 }
 
 #[test]

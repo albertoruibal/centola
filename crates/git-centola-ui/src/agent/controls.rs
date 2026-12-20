@@ -108,23 +108,6 @@ pub(super) fn action_button(
     }
 }
 
-pub(super) fn review_start_width(ui: &egui::Ui, compact: bool) -> f32 {
-    crate::widgets::controls::primary_icon_button_width(ui, "Start review", compact)
-}
-
-pub(super) fn model_combo_width(
-    ui: &egui::Ui,
-    selected: &Option<ModelRef>,
-    ai: &PublicAiSettings,
-) -> f32 {
-    let effective = effective_model(selected, ai);
-    let label = effective
-        .as_ref()
-        .map(|reference| ai.model_label(reference))
-        .unwrap_or_else(|| "Select model".to_owned());
-    crate::widgets::controls::button_text_width(ui, &label) + 44.0
-}
-
 use git_centola_types::{ModelRef, PublicAiSettings};
 
 pub(super) fn effective_model(

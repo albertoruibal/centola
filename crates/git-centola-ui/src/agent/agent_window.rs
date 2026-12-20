@@ -513,25 +513,19 @@ impl AgentWindowState {
         action
     }
 
-    pub fn top_bar_actions_width(
-        &self,
-        ui: &egui::Ui,
-        ai: &PublicAiSettings,
-        compact: bool,
-    ) -> f32 {
+    pub fn top_bar_actions_width(&self, ui: &egui::Ui, compact: bool) -> f32 {
         if self.saved_open {
             return 0.0;
         }
         self.active
             .and_then(|index| self.sessions.get(index))
-            .map(|session| session.top_bar_actions_width(ui, ai, compact))
+            .map(|session| session.top_bar_actions_width(ui, compact))
             .unwrap_or(0.0)
     }
 
     pub fn show_top_bar_actions(
         &mut self,
         ui: &mut egui::Ui,
-        ai: &PublicAiSettings,
         compact: bool,
     ) -> AgentWindowResponse {
         let mut response = AgentWindowResponse::default();
@@ -555,7 +549,7 @@ impl AgentWindowState {
                 .auditor_actions
                 .extend(actions.into_iter().map(|action| (session.id, action)));
         } else {
-            let actions = session.show_review_actions(ui, ai, compact);
+            let actions = session.show_review_actions(ui, compact);
             response
                 .session_actions
                 .extend(actions.into_iter().map(|action| (index, action)));
@@ -1001,7 +995,7 @@ impl TabViewer for AgentDockViewer<'_> {
                         .extend(actions.into_iter().map(|action| (*tab, action)));
                     return;
                 }
-                let actions = self.sessions[index].show(ui, self.diff);
+                let actions = self.sessions[index].show(ui, self.diff, self.ai);
                 self.actions
                     .extend(actions.into_iter().map(|action| (index, action)));
             });

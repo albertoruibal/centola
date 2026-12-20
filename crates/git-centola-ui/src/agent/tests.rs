@@ -237,7 +237,7 @@ fn saves_edited_comments_automatically() {
     let mut diff = DiffViewer::default();
     let mut actions = Vec::new();
     egui::__run_test_ui(|ui| {
-        actions = session.show(ui, &mut diff);
+        actions = session.show(ui, &mut diff, &PublicAiSettings::default());
     });
     assert!(matches!(
         actions.as_slice(),

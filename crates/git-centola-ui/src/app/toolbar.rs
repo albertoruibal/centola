@@ -99,7 +99,7 @@ impl CentolaApp {
                     AppPage::Auditor => &self.auditor,
                     _ => unreachable!(),
                 };
-                let width = window.top_bar_actions_width(ui, &self.ai_settings, compact);
+                let width = window.top_bar_actions_width(ui, compact);
                 if width > 0.0 {
                     width + 8.0 + 2.0 * ui.spacing().item_spacing.x
                 } else {
@@ -123,17 +123,9 @@ impl CentolaApp {
     fn agent_top_bar(&mut self, bar: &mut TopBar<'_>, page: AppPage) {
         let compact = bar.compact();
         let response = match page {
-            AppPage::Coder => self
-                .coder
-                .show_top_bar_actions(bar.ui(), &self.ai_settings, compact),
-            AppPage::Reviewer => {
-                self.reviewer
-                    .show_top_bar_actions(bar.ui(), &self.ai_settings, compact)
-            }
-            AppPage::Auditor => {
-                self.auditor
-                    .show_top_bar_actions(bar.ui(), &self.ai_settings, compact)
-            }
+            AppPage::Coder => self.coder.show_top_bar_actions(bar.ui(), compact),
+            AppPage::Reviewer => self.reviewer.show_top_bar_actions(bar.ui(), compact),
+            AppPage::Auditor => self.auditor.show_top_bar_actions(bar.ui(), compact),
             _ => return,
         };
         let ctx = bar.ui().ctx().clone();
