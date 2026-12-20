@@ -71,9 +71,13 @@ model instead caps each result at a quarter of its context window, with a
 
 The coder starts a per-run sandbox container (Docker, Apple container, or WSL
 container) from the shared image built from the Settings → Sandbox Containerfile,
-using the shared shell timeout. The image is built on first use and reused across
-runs and restarts; rebuild it explicitly from Settings → Sandbox after changing
-the base image or package versions. If the auto-selected container runtime cannot
+using the shared shell timeout. Bash calls reuse one persistent shell process in
+the container, preserving working directory and exported environment state
+between calls; a timed-out command restarts the shell while keeping the container.
+CPU and memory caps default to 2 CPUs and 2 GB (`CENTOLA_SANDBOX_CPUS` and
+`CENTOLA_SANDBOX_MEMORY` override them). The image is built on first use and reused
+across runs and restarts; rebuild it explicitly from Settings → Sandbox after
+changing the base image or package versions. If the auto-selected container runtime cannot
 start, the coder may fall back to a structured-tools-only run. The reviewer
 requires the sandbox: if image build or sandbox startup fails, review startup
 fails with an actionable error and the scratch worktree is discarded. The
@@ -204,7 +208,7 @@ answered with a hint rather than executed twice.
 | `RunRegistry` helpers | `agent/engine/registry.rs` | Shared session loading, listing, summaries, deletion, restore, pause/cancel/resume lifecycle, and live-job eviction. |
 | `start_run_sandbox` | `agent/engine/sandbox.rs` | Start a harness sandbox for a provisioned scratch worktree. |
 | `provision_kind` | `agent/workspace.rs:79` | Create the scratch worktree and branch for the coder or reviewer. |
-| `prune_messages` | `engine/loop_utils.rs:180` | Condense older messages until they fit the context budget. |
+| `prune_messages` | `engine/loop_utils.rs:200` | Proactively condense older history past 70% of the budget, then prune until messages fit. |
 | `round_signature` / `repeats_cycle` | `engine/loop_utils.rs:72` | Detect repeated and alternating tool-call rounds. |
 | `truncate_head_tail` | `agent/tools.rs:180` | Clamp long tool results while keeping both ends. |
 | Session store | `agent/sessions.rs` | Persist review and coder sessions, transcripts, worktree metadata, and prompt journals. |

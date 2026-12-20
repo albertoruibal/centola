@@ -168,7 +168,45 @@ pub(crate) fn messages_from_prompt(text: &str) -> Option<Vec<ChatMessage>> {
     Some(out)
 }
 
+/// Start condensing older history before the prompt fills the model window.
+/// Compaction only touches messages outside the recent tail, so the stable
+/// prefix stays cacheable until the conversation actually crosses the trigger.
+const COMPACT_TRIGGER_FRACTION: f64 = 0.7;
+const COMPACT_RECENT_MESSAGES: usize = 8;
+const COMPACT_MIN_CHARS: usize = 400;
+
+pub(crate) fn compact_messages(messages: &mut [ChatMessage], budget: usize) {
+    if budget == 0 || messages.len() <= COMPACT_RECENT_MESSAGES + 1 {
+        return;
+    }
+    let trigger = ((budget as f64) * COMPACT_TRIGGER_FRACTION).floor() as usize;
+    if messages_tokens(messages) <= trigger {
+        return;
+    }
+    let cutoff = messages.len().saturating_sub(COMPACT_RECENT_MESSAGES);
+    for message in messages.iter_mut().skip(1).take(cutoff.saturating_sub(1)) {
+        if message.role == "tool" && message.content.chars().count() > COMPACT_MIN_CHARS {
+            message.content = format!(
+                "(earlier observation, condensed) {}",
+                summarize_result(&message.content)
+            );
+        }
+    }
+    if messages_tokens(messages) <= trigger {
+        return;
+    }
+    for message in messages.iter_mut().skip(1).take(cutoff.saturating_sub(1)) {
+        if message.role == "assistant" && message.content.chars().count() > COMPACT_MIN_CHARS {
+            message.content = format!(
+                "(earlier assistant message, condensed) {}",
+                summarize_result(&message.content)
+            );
+        }
+    }
+}
+
 pub(crate) fn prune_messages(messages: &mut [ChatMessage], budget: usize) -> bool {
+    compact_messages(messages, budget);
     if messages_tokens(messages) <= budget {
         return true;
     }
@@ -221,4 +259,48 @@ pub(crate) fn prune_messages(messages: &mut [ChatMessage], budget: usize) -> boo
         }
     }
     messages_tokens(messages) <= budget
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn message(role: &str, content: &str) -> ChatMessage {
+        ChatMessage {
+            role: role.to_owned(),
+            content: content.to_owned(),
+            tool_call_id: (role == "tool").then(|| "call".to_owned()),
+            tool_calls: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn compacts_old_tool_results_before_the_budget_is_full() {
+        let old = "x".repeat(1000);
+        let mut messages = vec![message("system", "rules"), message("user", "task")];
+        for _ in 0..10 {
+            messages.push(message("tool", &old));
+        }
+        let budget = 4000;
+        let before = messages_tokens(&messages);
+        assert!(before > ((budget as f64) * COMPACT_TRIGGER_FRACTION) as usize);
+        assert!(before < budget);
+
+        compact_messages(&mut messages, budget);
+
+        assert!(messages[2].content.contains("condensed"));
+        assert!(messages[3].content.contains("condensed"));
+        assert_eq!(messages[11].content, old, "recent results stay intact");
+        assert!(messages_tokens(&messages) < before);
+    }
+
+    #[test]
+    fn leaves_short_histories_and_recent_messages_alone() {
+        let mut messages = vec![message("system", "rules"), message("user", "task")];
+        messages.push(message("tool", &"x".repeat(1000)));
+        let before = messages_tokens(&messages);
+        compact_messages(&mut messages, 1000);
+        assert_eq!(messages_tokens(&messages), before);
+        assert!(!messages[2].content.contains("condensed"));
+    }
 }

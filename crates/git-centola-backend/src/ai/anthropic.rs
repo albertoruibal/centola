@@ -247,17 +247,31 @@ fn translate_request(provider: &StoredProvider, body: &Value) -> Value {
         }
     }
 
+    if let Some(last) = messages.last_mut()
+        && let Some(blocks) = last["content"].as_array_mut()
+        && let Some(block) = blocks.last_mut()
+    {
+        block["cache_control"] = cache_control();
+    }
+
     let mut request = serde_json::json!({
         "model": body["model"].as_str().unwrap_or(&provider.model),
         "messages": messages,
         "max_tokens": request_max_tokens(provider, body),
     });
     if !system_parts.is_empty() {
-        request["system"] = serde_json::json!(system_parts.join("\n\n"));
+        let mut blocks: Vec<Value> = system_parts.into_iter().map(json_text_block).collect();
+        if let Some(last) = blocks.last_mut() {
+            last["cache_control"] = cache_control();
+        }
+        request["system"] = serde_json::json!(blocks);
     }
-    if let Some(tools) = translate_tools(&body["tools"])
+    if let Some(mut tools) = translate_tools(&body["tools"])
         && tools.as_array().is_some_and(|tools| !tools.is_empty())
     {
+        if let Some(last) = tools.as_array_mut().and_then(|tools| tools.last_mut()) {
+            last["cache_control"] = cache_control();
+        }
         request["tools"] = tools;
         if let Some(choice) = translate_tool_choice(&body["tool_choice"]) {
             request["tool_choice"] = choice;
@@ -308,6 +322,10 @@ fn content_text(content: &Value) -> Option<String> {
 
 fn json_text_block(text: String) -> Value {
     serde_json::json!({ "type": "text", "text": text })
+}
+
+fn cache_control() -> Value {
+    serde_json::json!({ "type": "ephemeral" })
 }
 
 fn push_message(messages: &mut Vec<Value>, role: &str, blocks: Vec<Value>) {
@@ -632,6 +650,54 @@ mod tests {
             max_tokens,
             ..StoredProvider::default()
         }
+    }
+
+    #[test]
+    fn marks_system_tools_and_latest_turn_for_prompt_caching() {
+        let body = serde_json::json!({
+            "model": "claude-sonnet-4",
+            "messages": [
+                { "role": "system", "content": "rules" },
+                { "role": "user", "content": "fix it" },
+                {
+                    "role": "assistant",
+                    "tool_calls": [{
+                        "id": "call_1",
+                        "type": "function",
+                        "function": { "name": "read_file", "arguments": "{\"path\":\"a.txt\"}" }
+                    }]
+                },
+                { "role": "tool", "tool_call_id": "call_1", "content": "alpha" }
+            ],
+            "tools": [
+                {
+                    "type": "function",
+                    "function": {
+                        "name": "read_file",
+                        "description": "Read",
+                        "parameters": { "type": "object", "properties": {} }
+                    }
+                },
+                {
+                    "type": "function",
+                    "function": {
+                        "name": "bash",
+                        "description": "Run",
+                        "parameters": { "type": "object", "properties": {} }
+                    }
+                }
+            ]
+        });
+        let request = translate_request(&provider(0), &body);
+        assert_eq!(request["system"][0]["cache_control"]["type"], "ephemeral");
+        assert_eq!(request["tools"][1]["cache_control"]["type"], "ephemeral");
+        let messages = request["messages"].as_array().expect("messages");
+        let last = messages.last().expect("last message");
+        let blocks = last["content"].as_array().expect("blocks");
+        assert_eq!(
+            blocks.last().expect("last block")["cache_control"]["type"],
+            "ephemeral"
+        );
     }
 
     #[test]
