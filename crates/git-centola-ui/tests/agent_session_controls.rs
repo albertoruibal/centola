@@ -1,9 +1,10 @@
 use egui_kittest::{Harness, kittest::Queryable};
 use git_centola_types::{
-    AgentJob, AgentJobState, AgentTaskMode, AuditJob, AuditJobState, AuditScope, DiffRefs,
-    ForgeKind, RepoId, ReviewChanges, ReviewComment, ReviewCommentStage, ReviewCommentStatus,
-    ReviewFile, ReviewJob, ReviewJobState, ReviewPromptStep, ReviewRequest, ReviewSession,
-    ReviewSeverity, SessionKind, SessionState, SessionSummary,
+    AgentJob, AgentJobState, AgentTaskMode, AuditConfidence, AuditFinding, AuditJob, AuditJobState,
+    AuditScope, AuditSeverity, DiffRefs, ForgeKind, RepoId, ReviewChanges, ReviewComment,
+    ReviewCommentStage, ReviewCommentStatus, ReviewFile, ReviewJob, ReviewJobState,
+    ReviewPromptStep, ReviewRequest, ReviewSession, ReviewSeverity, SessionKind, SessionState,
+    SessionSummary,
 };
 use git_centola_ui::agent::coder::CoderAction;
 use git_centola_ui::agent::{
@@ -804,6 +805,25 @@ fn audit_job(id: &str, state: AuditJobState) -> AuditJob {
     }
 }
 
+fn audit_finding() -> AuditFinding {
+    AuditFinding {
+        id: "f1".to_owned(),
+        title: "SQL injection".to_owned(),
+        severity: AuditSeverity::High,
+        category: "injection".to_owned(),
+        cwe: Some("CWE-89".to_owned()),
+        file_path: "src/db.rs".to_owned(),
+        line_start: Some(10),
+        line_end: Some(12),
+        evidence: "string query interpolation".to_owned(),
+        impact: "attacker can read data".to_owned(),
+        remediation: "use bound parameters".to_owned(),
+        confidence: AuditConfidence::High,
+        fingerprint: "fp".to_owned(),
+        in_diff: true,
+    }
+}
+
 fn agent_job(id: &str, state: AgentJobState) -> AgentJob {
     AgentJob {
         id: id.to_owned(),
@@ -1246,6 +1266,78 @@ fn restored_auditor_job_shows_its_commit_scope_message() {
             .count(),
         1,
         "only the export path input should remain"
+    );
+}
+
+#[test]
+fn auditor_issues_tab_lists_the_findings() {
+    let mut window = AgentWindowState::auditor();
+    let mut job = audit_job("audit-1", AuditJobState::Done);
+    job.findings.push(audit_finding());
+    window.add_auditor_session(RepoId(1), Some(job));
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (AgentWindowState, DiffViewer)| {
+                let _ = state.0.show(
+                    ui.ctx(),
+                    &mut state.1,
+                    Some(RepoId(1)),
+                    &git_centola_types::PublicAiSettings::default(),
+                );
+            },
+            (window, DiffViewer::default()),
+        );
+    harness.run_steps(2);
+
+    assert!(harness.query_by_label("Start audit").is_some());
+    harness.get_by_label("Issues (1)").click();
+    harness.run_steps(2);
+    assert!(harness.query_by_label("SQL injection").is_some());
+    assert!(
+        harness
+            .query_by_label("Evidence: string query interpolation")
+            .is_some()
+    );
+    assert!(harness.query_by_label("Copy fix task").is_some());
+    assert!(harness.query_by_label("Start audit").is_none());
+
+    harness.get_by_label("Audit").click();
+    harness.run_steps(2);
+    assert!(harness.query_by_label("Start audit").is_some());
+    assert!(harness.query_by_label("SQL injection").is_none());
+}
+
+#[test]
+fn auditor_issues_tab_shows_empty_state_without_findings() {
+    let mut window = AgentWindowState::auditor();
+    let job = audit_job("audit-1", AuditJobState::Done);
+    window.add_auditor_session(RepoId(1), Some(job));
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (AgentWindowState, DiffViewer)| {
+                let _ = state.0.show(
+                    ui.ctx(),
+                    &mut state.1,
+                    Some(RepoId(1)),
+                    &git_centola_types::PublicAiSettings::default(),
+                );
+            },
+            (window, DiffViewer::default()),
+        );
+    harness.run_steps(2);
+
+    harness.get_by_label("Issues").click();
+    harness.run_steps(2);
+    assert!(
+        harness
+            .query_by_label("No findings reported yet.")
+            .is_some()
     );
 }
 

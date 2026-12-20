@@ -16,6 +16,13 @@ pub enum AuditScopeKind {
     Compare,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum AuditorPanel {
+    #[default]
+    Audit,
+    Issues,
+}
+
 #[derive(Debug, Clone)]
 pub enum AuditorAction {
     Start {
@@ -61,6 +68,7 @@ pub struct AuditorState {
     pub status: StatusMessage,
     pub starting: bool,
     pub export_path: String,
+    pub panel: AuditorPanel,
     poll: super::controls::PollState,
 }
 
@@ -78,6 +86,7 @@ impl Default for AuditorState {
             status: StatusMessage::default(),
             starting: false,
             export_path: "audit-report.json".to_owned(),
+            panel: AuditorPanel::Audit,
             poll: super::controls::PollState::default(),
         }
     }
@@ -255,192 +264,213 @@ impl AuditorState {
             ui.add(egui::Label::new(egui::RichText::new(summary).weak()).truncate());
         }
         ui.add_space(4.0);
+        let issue_count = self.job.as_ref().map(|job| job.findings.len()).unwrap_or(0);
+        ui.horizontal(|ui| {
+            ui.selectable_value(&mut self.panel, AuditorPanel::Audit, "Audit");
+            let issues_label = if issue_count > 0 {
+                format!("Issues ({issue_count})")
+            } else {
+                "Issues".to_owned()
+            };
+            ui.selectable_value(&mut self.panel, AuditorPanel::Issues, issues_label);
+        });
+        ui.separator();
 
         egui::ScrollArea::vertical()
             .id_salt(ui.scope_id().with("auditor-body"))
             .auto_shrink([false, false])
-            .show(ui, |ui| {
-                let instructions_caption = ui.label("Instructions");
-                ui.add(
-                    egui::TextEdit::multiline(&mut self.instructions)
-                        .desired_rows(4)
-                        .desired_width(f32::INFINITY)
-                        .hint_text("What should the security auditor focus on?"),
-                )
-                .labelled_by(instructions_caption.id);
-                ui.add_space(4.0);
-                let can_start = !self.has_running_auditor() && !self.starting;
-                ui.horizontal(|ui| {
-                    if self.scope_kind == AuditScopeKind::Repository {
-                        let repo_caption = ui.label("Repo");
-                        egui::ComboBox::from_id_salt(ui.scope_id().with("auditor-repo"))
-                            .selected_text(repo_label(*repo, repos))
-                            .show_ui(ui, |ui| {
-                                for (id, name) in repos {
-                                    ui.selectable_value(repo, *id, name);
+            .show(ui, |ui| match self.panel {
+                AuditorPanel::Audit => {
+                    let instructions_caption = ui.label("Instructions");
+                    ui.add(
+                        egui::TextEdit::multiline(&mut self.instructions)
+                            .desired_rows(4)
+                            .desired_width(f32::INFINITY)
+                            .hint_text("What should the security auditor focus on?"),
+                    )
+                    .labelled_by(instructions_caption.id);
+                    ui.add_space(4.0);
+                    let can_start = !self.has_running_auditor() && !self.starting;
+                    ui.horizontal(|ui| {
+                        if self.scope_kind == AuditScopeKind::Repository {
+                            let repo_caption = ui.label("Repo");
+                            egui::ComboBox::from_id_salt(ui.scope_id().with("auditor-repo"))
+                                .selected_text(repo_label(*repo, repos))
+                                .show_ui(ui, |ui| {
+                                    for (id, name) in repos {
+                                        ui.selectable_value(repo, *id, name);
+                                    }
+                                })
+                                .response
+                                .labelled_by(repo_caption.id);
+                            ui.label("Revision");
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.rev)
+                                    .hint_text("HEAD")
+                                    .desired_width(120.0),
+                            );
+                        }
+                        ui.with_layout(
+                            egui::Layout::right_to_left(egui::Align::Center),
+                            |ui| {
+                                let start_clicked = crate::widgets::controls::primary_icon_button(
+                                    ui,
+                                    crate::icons::Icon::Play,
+                                    "Start audit",
+                                    "Start the audit",
+                                    can_start,
+                                )
+                                .clicked();
+                                let model = super::controls::model_combo(
+                                    ui,
+                                    ui.scope_id().with("auditor-model"),
+                                    &mut self.model,
+                                    ai,
+                                );
+                                if start_clicked {
+                                    let scope = self.selected_scope();
+                                    let valid = match &scope {
+                                        AuditScope::Commit { hash } => !hash.is_empty(),
+                                        AuditScope::Compare { base, head } => {
+                                            !base.is_empty() && !head.is_empty()
+                                        }
+                                        _ => true,
+                                    };
+                                    if valid {
+                                        self.starting = true;
+                                        self.status.set_info("Starting audit…");
+                                        actions.push(AuditorAction::Start {
+                                            repo: *repo,
+                                            scope,
+                                            model,
+                                            instructions: self.instructions.trim().to_owned(),
+                                        });
+                                    } else {
+                                        self.status.set_error(
+                                            "Enter the commit/ref fields for this scope.",
+                                        );
+                                    }
                                 }
-                            })
-                            .response
-                            .labelled_by(repo_caption.id);
-                        ui.label("Revision");
+                            },
+                        );
+                    });
+                    ui.separator();
+
+                    let Some(job) = self.job.clone() else {
+                        ui.weak("No audit selected. Configure a scope and start an audit.");
+                        return;
+                    };
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label("Export to");
                         ui.add(
-                            egui::TextEdit::singleline(&mut self.rev)
-                                .hint_text("HEAD")
-                                .desired_width(120.0),
+                            egui::TextEdit::singleline(&mut self.export_path).desired_width(220.0),
                         );
-                    }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let start_clicked = crate::widgets::controls::primary_icon_button(
-                            ui,
-                            crate::icons::Icon::Play,
-                            "Start audit",
-                            "Start the audit",
-                            can_start,
-                        )
-                        .clicked();
-                        let model = super::controls::model_combo(
-                            ui,
-                            ui.scope_id().with("auditor-model"),
-                            &mut self.model,
-                            ai,
-                        );
-                        if start_clicked {
-                            let scope = self.selected_scope();
-                            let valid = match &scope {
-                                AuditScope::Commit { hash } => !hash.is_empty(),
-                                AuditScope::Compare { base, head } => {
-                                    !base.is_empty() && !head.is_empty()
-                                }
-                                _ => true,
-                            };
-                            if valid {
-                                self.starting = true;
-                                self.status.set_info("Starting audit…");
-                                actions.push(AuditorAction::Start {
-                                    repo: *repo,
-                                    scope,
-                                    model,
-                                    instructions: self.instructions.trim().to_owned(),
-                                });
+                        let base = self.export_path.trim().to_owned();
+                        if ui.button("JSON").clicked() {
+                            let path = if base.is_empty() {
+                                PathBuf::from("audit-report.json")
                             } else {
-                                self.status
-                                    .set_error("Enter the commit/ref fields for this scope.");
-                            }
+                                PathBuf::from(with_extension(&base, "json"))
+                            };
+                            actions.push(AuditorAction::Export {
+                                repo: *repo,
+                                job_id: job.id.clone(),
+                                format: AuditReportFormat::Json,
+                                path,
+                            });
+                        }
+                        if ui.button("Markdown").clicked() {
+                            let path = if base.is_empty() {
+                                PathBuf::from("audit-report.md")
+                            } else {
+                                PathBuf::from(with_extension(&base, "md"))
+                            };
+                            actions.push(AuditorAction::Export {
+                                repo: *repo,
+                                job_id: job.id.clone(),
+                                format: AuditReportFormat::Markdown,
+                                path,
+                            });
+                        }
+                        if ui.button("SARIF").clicked() {
+                            let path = if base.is_empty() {
+                                PathBuf::from("audit-report.sarif.json")
+                            } else {
+                                PathBuf::from(with_extension(&base, "sarif.json"))
+                            };
+                            actions.push(AuditorAction::Export {
+                                repo: *repo,
+                                job_id: job.id.clone(),
+                                format: AuditReportFormat::Sarif,
+                                path,
+                            });
                         }
                     });
-                });
-                ui.separator();
-
-                let Some(job) = self.job.clone() else {
-                    ui.weak("No audit selected. Configure a scope and start an audit.");
-                    return;
-                };
-                ui.horizontal_wrapped(|ui| {
-                    ui.label("Export to");
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.export_path).desired_width(220.0),
-                    );
-                    let base = self.export_path.trim().to_owned();
-                    if ui.button("JSON").clicked() {
-                        let path = if base.is_empty() {
-                            PathBuf::from("audit-report.json")
-                        } else {
-                            PathBuf::from(with_extension(&base, "json"))
-                        };
-                        actions.push(AuditorAction::Export {
-                            repo: *repo,
-                            job_id: job.id.clone(),
-                            format: AuditReportFormat::Json,
-                            path,
-                        });
-                    }
-                    if ui.button("Markdown").clicked() {
-                        let path = if base.is_empty() {
-                            PathBuf::from("audit-report.md")
-                        } else {
-                            PathBuf::from(with_extension(&base, "md"))
-                        };
-                        actions.push(AuditorAction::Export {
-                            repo: *repo,
-                            job_id: job.id.clone(),
-                            format: AuditReportFormat::Markdown,
-                            path,
-                        });
-                    }
-                    if ui.button("SARIF").clicked() {
-                        let path = if base.is_empty() {
-                            PathBuf::from("audit-report.sarif.json")
-                        } else {
-                            PathBuf::from(with_extension(&base, "sarif.json"))
-                        };
-                        actions.push(AuditorAction::Export {
-                            repo: *repo,
-                            job_id: job.id.clone(),
-                            format: AuditReportFormat::Sarif,
-                            path,
-                        });
-                    }
-                });
-                ui.separator();
-
-                let mut findings = job.findings.clone();
-                findings.sort_by_key(|finding| std::cmp::Reverse(finding.severity));
-                if findings.is_empty() {
-                    ui.weak("No findings reported yet.");
                 }
-                for finding in findings {
-                    let color = severity_color(finding.severity, palette);
-                    egui::Frame::new()
-                        .fill(palette.panel)
-                        .stroke(egui::Stroke::new(1.0, palette.border))
-                        .corner_radius(egui::CornerRadius::same(8))
-                        .inner_margin(egui::Margin::symmetric(10, 8))
-                        .show(ui, |ui| {
-                            ui.horizontal_wrapped(|ui| {
-                                ui.colored_label(
-                                    color,
-                                    egui::RichText::new(finding.severity.label()).strong(),
-                                );
-                                ui.label(egui::RichText::new(&finding.title).strong());
+                AuditorPanel::Issues => {
+                    let Some(job) = self.job.clone() else {
+                        ui.weak("No audit selected. Configure a scope and start an audit.");
+                        return;
+                    };
+                    let mut findings = job.findings.clone();
+                    findings.sort_by_key(|finding| std::cmp::Reverse(finding.severity));
+                    if findings.is_empty() {
+                        ui.weak("No findings reported yet.");
+                    }
+                    for finding in findings {
+                        let color = severity_color(finding.severity, palette);
+                        egui::Frame::new()
+                            .fill(palette.panel)
+                            .stroke(egui::Stroke::new(1.0, palette.border))
+                            .corner_radius(egui::CornerRadius::same(8))
+                            .inner_margin(egui::Margin::symmetric(10, 8))
+                            .show(ui, |ui| {
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.colored_label(
+                                        color,
+                                        egui::RichText::new(finding.severity.label()).strong(),
+                                    );
+                                    ui.label(egui::RichText::new(&finding.title).strong());
+                                    ui.weak(format!(
+                                        "{} · {}",
+                                        finding.category,
+                                        finding.cwe.as_deref().unwrap_or("")
+                                    ));
+                                });
+                                let location = match (finding.line_start, finding.line_end) {
+                                    (Some(start), Some(end)) if end != start => {
+                                        format!("{}:{start}-{end}", finding.file_path)
+                                    }
+                                    (Some(start), _) => {
+                                        format!("{}:{start}", finding.file_path)
+                                    }
+                                    _ => finding.file_path.clone(),
+                                };
                                 ui.weak(format!(
-                                    "{} · {}",
-                                    finding.category,
-                                    finding.cwe.as_deref().unwrap_or("")
+                                    "{location} · confidence {:?}{}",
+                                    finding.confidence,
+                                    if finding.in_diff { " · changed line" } else { "" }
                                 ));
+                                ui.add_space(3.0);
+                                ui.label(format!("Evidence: {}", finding.evidence));
+                                ui.label(format!("Impact: {}", finding.impact));
+                                ui.label(format!("Remediation: {}", finding.remediation));
+                                if ui.small_button("Copy fix task").clicked() {
+                                    let task = format!(
+                                        "Fix this security finding.\n\nTitle: {}\nSeverity: {}\nFile: {}\nEvidence: {}\nImpact: {}\nRemediation: {}",
+                                        finding.title,
+                                        finding.severity.label(),
+                                        location,
+                                        finding.evidence,
+                                        finding.impact,
+                                        finding.remediation
+                                    );
+                                    ui.ctx().copy_text(task);
+                                    self.status.set_info("copied fix task to clipboard");
+                                }
                             });
-                            let location = match (finding.line_start, finding.line_end) {
-                                (Some(start), Some(end)) if end != start => {
-                                    format!("{}:{start}-{end}", finding.file_path)
-                                }
-                                (Some(start), _) => {
-                                    format!("{}:{start}", finding.file_path)
-                                }
-                                _ => finding.file_path.clone(),
-                            };
-                            ui.weak(format!(
-                                "{location} · confidence {:?}{}",
-                                finding.confidence,
-                                if finding.in_diff { " · changed line" } else { "" }
-                            ));
-                            ui.add_space(3.0);
-                            ui.label(format!("Evidence: {}", finding.evidence));
-                            ui.label(format!("Impact: {}", finding.impact));
-                            ui.label(format!("Remediation: {}", finding.remediation));
-                            if ui.small_button("Copy fix task").clicked() {
-                                let task = format!(
-                                    "Fix this security finding.\n\nTitle: {}\nSeverity: {}\nFile: {}\nEvidence: {}\nImpact: {}\nRemediation: {}",
-                                    finding.title,
-                                    finding.severity.label(),
-                                    location,
-                                    finding.evidence,
-                                    finding.impact,
-                                    finding.remediation
-                                );
-                                ui.ctx().copy_text(task);
-                                self.status.set_info("copied fix task to clipboard");
-                            }
-                        });
-                    ui.add_space(4.0);
+                        ui.add_space(4.0);
+                    }
                 }
             });
 
