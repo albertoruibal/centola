@@ -378,6 +378,7 @@ impl CentolaApp {
                         continue;
                     }
                     if let Some(repo) = repo {
+                        self.dialogs.compare.open = false;
                         self.open_review_prompt(
                             repo,
                             ReviewStartTarget::Compare { base, head },

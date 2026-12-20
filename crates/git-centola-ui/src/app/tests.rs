@@ -612,6 +612,7 @@ fn review_with_ai_opens_a_reviewer_conversation_draft() {
         &egui::Context::default(),
     );
 
+    assert_eq!(app.page, AppPage::Reviewer);
     assert!(app.reviewer.open);
     assert!(!app.coder.open);
     assert_eq!(app.reviewer.sessions.len(), 1);
@@ -1581,6 +1582,7 @@ fn compare_review_action_opens_a_reviewer_conversation_draft() {
     workspace.set_active(0);
     let (mut app, mut commands) = app_with_workspace(workspace);
     app.state.repo = Some(repo("/tmp/repo", 7));
+    app.dialogs.compare.open = true;
 
     app.handle_dialog_actions(
         &egui::Context::default(),
@@ -1590,6 +1592,8 @@ fn compare_review_action_opens_a_reviewer_conversation_draft() {
         }],
     );
 
+    assert_eq!(app.page, AppPage::Reviewer);
+    assert!(!app.dialogs.compare.open);
     assert!(app.reviewer.open);
     assert_eq!(app.reviewer.sessions.len(), 1);
     let session = &app.reviewer.sessions[0];

@@ -404,6 +404,7 @@ impl CentolaApp {
             session.repo_path = path;
         }
         self.reviewer.add_session(session);
+        self.show_agent_page(AppPage::Reviewer);
     }
 
     pub(in crate::app) fn handle_reviewer_action(
