@@ -1,4 +1,5 @@
 use super::super::*;
+use super::INSTRUCTION_ROWS;
 
 impl SettingsDialog {
     pub(in crate::dialogs::settings) fn show_reviewer(&mut self, ui: &mut egui::Ui) {
@@ -10,7 +11,7 @@ impl SettingsDialog {
         ui.label("Reviewer instructions");
         ui.add(
             egui::TextEdit::multiline(&mut self.reviewer_instructions)
-                .desired_rows(10)
+                .desired_rows(INSTRUCTION_ROWS)
                 .desired_width(f32::INFINITY)
                 .hint_text("What should the reviewer focus on?"),
         );

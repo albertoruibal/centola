@@ -1,4 +1,5 @@
 use super::super::*;
+use super::INSTRUCTION_ROWS;
 
 impl SettingsDialog {
     pub(in crate::dialogs::settings) fn show_auditor(&mut self, ui: &mut egui::Ui) {
@@ -8,10 +9,10 @@ impl SettingsDialog {
              It is read-only and never commits or merges code.",
         );
         ui.add_space(4.0);
-        ui.label("Audit instructions");
+        ui.label("Auditor instructions");
         ui.add(
             egui::TextEdit::multiline(&mut self.auditor_instructions)
-                .desired_rows(8)
+                .desired_rows(INSTRUCTION_ROWS)
                 .desired_width(f32::INFINITY)
                 .hint_text("What should the security auditor focus on?"),
         );
