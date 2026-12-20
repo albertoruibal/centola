@@ -156,8 +156,6 @@ impl AuditorState {
             |ui| {
                 if let Some(summary) = &summary {
                     ui.add(egui::Label::new(egui::RichText::new(summary).weak()).truncate());
-                } else {
-                    ui.weak("New audit");
                 }
             },
             |ui| {
