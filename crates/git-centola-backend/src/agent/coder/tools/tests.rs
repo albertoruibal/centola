@@ -325,3 +325,50 @@ async fn scratch_commit_commits_and_bash_degrades_without_sandbox() {
 
     workspace.discard().await.expect("discard");
 }
+
+#[tokio::test]
+async fn read_file_numbers_lines_and_returns_a_continuation_hint() {
+    let (_repo, _parent, workspace) = fixture().await;
+    let context = AgentToolContext {
+        workspace: &workspace,
+        sandbox: None,
+        exec_timeout_ms: 120_000,
+        tool_result_chars: 90,
+    };
+    run(
+        &context,
+        "write_file",
+        json!({ "path": "lines.txt", "content": "one\ntwo\nthree\nfour\nfive\n" }),
+    )
+    .await
+    .expect("write");
+
+    let outcome = run(&context, "read_file", json!({ "path": "lines.txt" }))
+        .await
+        .expect("read");
+    let AgentToolOutcome::Result(text) = outcome else {
+        panic!("expected read result");
+    };
+    assert!(text.starts_with("1: one"), "{text}");
+    assert!(text.chars().count() <= 90, "{text}");
+    let next = text
+        .rsplit("startLine=")
+        .next()
+        .and_then(|tail| tail.split_whitespace().next())
+        .and_then(|value| value.parse::<usize>().ok())
+        .expect("continuation startLine");
+
+    let outcome = run(
+        &context,
+        "read_file",
+        json!({ "path": "lines.txt", "startLine": next }),
+    )
+    .await
+    .expect("read next page");
+    let AgentToolOutcome::Result(text) = outcome else {
+        panic!("expected read result");
+    };
+    assert!(text.starts_with(&format!("{next}: ")), "{text}");
+
+    workspace.discard().await.expect("discard");
+}

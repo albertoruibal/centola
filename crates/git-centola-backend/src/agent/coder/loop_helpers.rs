@@ -1,4 +1,5 @@
 use super::*;
+use crate::agent::engine::budget::{SAFETY_MARGIN_TOKENS, output_reserve_for};
 
 pub(super) fn fresh_messages(config: &AgentRunConfig) -> Vec<ChatMessage> {
     vec![
@@ -23,7 +24,7 @@ pub(super) fn system_prompt(config: &AgentRunConfig) -> String {
             "Plan mode: investigate the repository and produce an implementation plan. You may run shell commands, including builds and tests, in the writable scratch worktree; commands may modify that scratch worktree, but do not commit. The write_file, edit_file, and scratch_commit tools are unavailable, and finish does not commit. Call finish with a concrete implementation plan: the affected files and symbols, the intended approach, risks, and the checks that should be run."
         }
         AgentTaskMode::Build => {
-            "Build mode: treat this as one end-to-end change. Diagnose any defect, implement the feature following existing repo patterns, keep a todo_write plan, add or update tests, refactor where it reduces risk while preserving behavior, run the project check, and commit in logical steps."
+            "Build mode: diagnose the defect or implement the requested change following existing repo patterns. Keep the worktree clean, add or update tests when the change warrants it, run the relevant checks, and commit completed work with scratch_commit. Todo planning is optional; use todo_write only when it helps track multi-step work."
         }
     };
     let test = config
@@ -44,8 +45,7 @@ pub(super) fn system_prompt(config: &AgentRunConfig) -> String {
          network is disabled unless the session enabled it. Do not install anything unless asked. \
          Keep the worktree free of temporary logs, build outputs, and scratch files; remove them before scratch_commit or finish. \
          {mode} {test}\
-         If you use todo_write, keep its statuses current and mark each item done as its work completes. \
-         When the task is complete, call finish with a summary of what changed, which checks you ran and their result, and any remaining risk."
+         When the task is complete, either call finish with a summary of what changed, which checks you ran and their result, and any remaining risk, or reply with that summary directly."
     )
 }
 
@@ -54,6 +54,7 @@ pub(super) fn build_request(
     messages: &[ChatMessage],
     limit_ask: bool,
     mode: AgentTaskMode,
+    streaming: bool,
 ) -> Value {
     let mut request = json!({
         "model": provider.model,
@@ -61,6 +62,10 @@ pub(super) fn build_request(
         "tools": native_tools(mode),
         "tool_choice": if limit_ask { "required" } else { "auto" },
     });
+    if streaming {
+        request["stream"] = json!(true);
+        request["stream_options"] = json!({ "include_usage": true });
+    }
     if provider.max_tokens > 0 {
         request["max_tokens"] = json!(provider.max_tokens);
     }
@@ -86,10 +91,11 @@ pub(super) fn native_tools(mode: AgentTaskMode) -> Vec<Value> {
 
 pub(super) fn message_budget(provider: &StoredProvider, mode: AgentTaskMode) -> usize {
     let tools = serde_json::to_string(&native_tools(mode)).unwrap_or_default();
-    let reserve = estimate_tokens(&tools).saturating_add(1024);
-    (provider.context_window as usize)
-        .saturating_sub(reserve)
-        .max(1024)
+    let window = provider.context_window as usize;
+    let reserve = estimate_tokens(&tools)
+        .saturating_add(output_reserve_for(window, provider))
+        .saturating_add(SAFETY_MARGIN_TOKENS);
+    window.saturating_sub(reserve).max(1024)
 }
 
 pub(super) fn tool_allowed_in_mode(mode: AgentTaskMode, name: &str) -> bool {

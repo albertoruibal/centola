@@ -22,7 +22,7 @@ pub fn common_tool_definitions() -> Vec<ToolDefinition> {
         ),
         tool(
             "read_file",
-            "Read a text file from the worktree, including uncommitted edits. Optionally return a 1-based line range.",
+            "Read a text file from the worktree, including uncommitted edits. Output is prefixed with 1-based line numbers; optionally pass startLine/endLine for a range. Long output ends with a continuation hint telling you which startLine to request next; strip line-number prefixes before using edit_file.",
             json!({
                 "type": "object",
                 "properties": {

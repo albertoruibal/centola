@@ -1220,8 +1220,8 @@ async fn trace_keeps_the_full_tool_result() {
         .iter()
         .find(|trace| trace.tool == "read_file")
         .expect("read_file trace");
-    assert_eq!(trace.result, "alpha\nbeta\ngamma\n");
-    assert_eq!(trace.result_summary, "alpha");
+    assert_eq!(trace.result, "1: alpha\n2: beta\n3: gamma\n4: ");
+    assert_eq!(trace.result_summary, "1: alpha");
 }
 
 #[test]
@@ -1403,17 +1403,6 @@ fn request_tokens_count_the_tool_schema() {
         request_tokens(&messages, true),
         messages_tokens(&messages) + tools_tokens(true) + REQUEST_OVERHEAD_TOKENS
     );
-}
-
-#[test]
-fn caps_unlimited_tool_results_to_the_context() {
-    let mut provider = provider("http://example");
-    provider.context_window = 8192;
-    provider.tool_result_chars = 0;
-    let cap = (8192.0 * TOOL_RESULT_CONTEXT_FRACTION * CHARS_PER_TOKEN) as usize;
-    assert_eq!(tool_result_limit(&provider), cap);
-    provider.tool_result_chars = 4096;
-    assert_eq!(tool_result_limit(&provider), 4096);
 }
 
 #[test]

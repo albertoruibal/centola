@@ -51,7 +51,7 @@ semantics:
 | Function | Arguments | Purpose |
 | --- | --- | --- |
 | `list_files` | `pattern?` | List tracked and untracked worktree files, respecting `.gitignore`. |
-| `read_file` | `path`, `startLine?`, `endLine?` | Read a worktree file including uncommitted edits, optionally a 1-based line range. Missing paths return "did you mean" suggestions. |
+| `read_file` | `path`, `startLine?`, `endLine?` | Read a worktree file including uncommitted edits. Output is prefixed with 1-based line numbers and long output ends with a `startLine` continuation hint. Missing paths return "did you mean" suggestions. |
 | `search_code` | `pattern`, `glob?`, `ignoreCase?`, `fixedStrings?`, `word?`, `context?`, `filesOnly?`, `maxResults?` | Search worktree contents including untracked files with `git grep --untracked`. |
 | `git_log` | `path?`, `max?` | Recent commits of the worktree branch (default 20). |
 | `show_commit` | `sha` | Show a commit's message, metadata, and changed files. |
@@ -61,7 +61,11 @@ semantics:
 
 All paths are worktree-relative and validated against traversal and symlink
 escapes (`agent/harness/paths.rs`). Tool output is clamped head-and-tail to the
-configured result budget.
+model's per-model result budget, which is unlimited by default; an unlimited
+model instead caps each result at a quarter of its context window, with a
+1024-character floor and a 32 KB ceiling (`engine/budget.rs::tool_result_chars_for`).
+`read_file` paginates by line so truncation always gives the model the next
+`startLine` instead of dropping the middle of a file.
 
 ### Sandbox
 
@@ -156,7 +160,7 @@ The coder composes its catalogue from `common_tool_definitions()` plus:
 | `scratch_commit` | `message` | Stage all changes and commit on the scratch branch; returns the new SHA or "nothing to commit". |
 | `todo_write` | `items` (1-20 of `text`, `status`) | Replace the visible todo list; statuses are `pending`, `in_progress`, `done`. |
 | `ask_user` | `question`, `options` (2-5 of `label`, `description?`), `allow_free_text?` | Ask the human a single-choice question and park the run in `AwaitingInput` until answered. |
-| `finish` | `summary` | End the run. The harness snapshots dirty work into a commit, records the diff, and returns `Done` with the summary and commit list. |
+| `finish` | `summary` | End the run. The harness snapshots dirty work into a commit, records the diff, and returns `Done` with the summary and commit list. A final prose reply without tool calls also finishes the run. |
 
 ### Lifecycle and state
 
@@ -181,9 +185,12 @@ Default limits (`agent/coder/mod.rs`):
 | Failed typo reads | 4 |
 | Questions per turn | 12 |
 
-On top of these, the shared loop guards detect repeated or cycling tool-call
-rounds and pause the run, and repeated exact calls are answered with a hint
-rather than executed twice.
+The coder streams model responses, executes independent read-only tools
+(`list_files`, `read_file`, `search_code`, `git_log`, `show_commit`)
+concurrently while preserving result order, and keeps writes, bash, and commits
+sequential. On top of these limits, the shared loop guards detect repeated or
+cycling tool-call rounds and pause the run, and repeated exact calls are
+answered with a hint rather than executed twice.
 
 ## Shared engine functions
 

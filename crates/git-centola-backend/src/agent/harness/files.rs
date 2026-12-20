@@ -62,21 +62,86 @@ pub(super) async fn read_file(
     let text = read_no_follow(&resolved)?;
     let start = usize_field(args, "startLine");
     let end = usize_field(args, "endLine");
-    if start.is_none() && end.is_none() {
-        return Ok(text);
-    }
     let lines: Vec<&str> = text.split('\n').collect();
+    let total = lines.len();
     let from = start.unwrap_or(1).max(1);
-    let to = end.unwrap_or(lines.len()).min(lines.len());
+    let to = end.unwrap_or(total).min(total);
     if from > to {
         return Ok(String::new());
     }
-    Ok(lines[from - 1..to]
-        .iter()
-        .enumerate()
-        .map(|(offset, line)| format!("{}: {line}", from + offset))
-        .collect::<Vec<_>>()
-        .join("\n"))
+    Ok(format_line_range(
+        &lines,
+        from,
+        to,
+        context.tool_result_chars,
+    ))
+}
+
+fn format_line_range(lines: &[&str], from: usize, to: usize, max_chars: usize) -> String {
+    let max = if max_chars == 0 {
+        usize::MAX
+    } else {
+        max_chars
+    };
+    let mut out = String::new();
+    let mut last = from.saturating_sub(1);
+    let mut truncated_line = false;
+    for (index, body) in lines.iter().enumerate().take(to).skip(from - 1) {
+        let lineno = index + 1;
+        let prefix = format!("{lineno}: ");
+        let separator = usize::from(!out.is_empty());
+        let numbered_len = prefix.chars().count() + body.chars().count() + separator;
+        let footer_reserve = if lineno < to {
+            format!(
+                "\n… showing lines {from}-{lineno} of {to}; call read_file with startLine={} to continue",
+                lineno + 1
+            )
+            .chars()
+            .count()
+        } else {
+            0
+        };
+        if max != usize::MAX && out.chars().count() + numbered_len + footer_reserve > max {
+            if out.is_empty() {
+                let footer = if lineno < to {
+                    format!(
+                        "\n… showing lines {lineno}-{lineno} of {to}; call read_file with startLine={} to continue",
+                        lineno + 1
+                    )
+                } else {
+                    String::new()
+                };
+                let room = max.saturating_sub(
+                    footer.chars().count() + prefix.chars().count() + " … [line truncated]".len(),
+                );
+                if room > 0 {
+                    let clipped: String = body.chars().take(room).collect();
+                    out.push_str(&prefix);
+                    out.push_str(&clipped);
+                    out.push_str(" … [line truncated]");
+                    last = lineno;
+                    truncated_line = true;
+                }
+            }
+            break;
+        }
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        out.push_str(&prefix);
+        out.push_str(body);
+        last = lineno;
+    }
+    if last < from {
+        return "(no readable lines in the requested range)".to_owned();
+    }
+    if last < to && !truncated_line {
+        out.push_str(&format!(
+            "\n… showing lines {from}-{last} of {to}; call read_file with startLine={} to continue",
+            last + 1
+        ));
+    }
+    out
 }
 
 pub(super) async fn search_code(

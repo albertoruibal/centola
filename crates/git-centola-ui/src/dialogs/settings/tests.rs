@@ -30,6 +30,102 @@ fn sends_newly_typed_secrets_once() {
 }
 
 #[test]
+fn new_model_drafts_start_unlimited() {
+    let draft = ModelDraft::default();
+    assert!(draft.unlimited_tokens);
+    assert!(draft.unlimited_chars);
+    assert_eq!(draft.max_tokens, 0);
+    assert_eq!(draft.tool_result_chars, 0);
+}
+
+#[test]
+fn endpoint_models_without_a_reported_limit_stay_unlimited() {
+    let draft = ModelDraft::from(&AiModelInfo {
+        id: "llama3".to_owned(),
+        context_window: Some(16384),
+        max_tokens: None,
+    });
+    assert_eq!(draft.context_window, 16384);
+    assert_eq!(draft.max_tokens, 0);
+    assert!(draft.unlimited_tokens);
+
+    // A model with no metadata at all falls back to the default context.
+    let bare = ModelDraft::from(&AiModelInfo {
+        id: "mystery".to_owned(),
+        context_window: None,
+        max_tokens: Some(0),
+    });
+    assert_eq!(bare.context_window, DEFAULT_CONTEXT_WINDOW);
+    assert!(bare.unlimited_tokens);
+}
+
+#[test]
+fn endpoint_models_with_a_reported_limit_become_limited() {
+    let mut draft = ModelDraft::from(&AiModelInfo {
+        id: "claude".to_owned(),
+        context_window: None,
+        max_tokens: Some(8192),
+    });
+    assert_eq!(draft.max_tokens, 8192);
+    assert!(!draft.unlimited_tokens);
+    // Endpoints never report a result-chars cap, so it stays unlimited.
+    assert_eq!(draft.tool_result_chars, 0);
+    assert!(draft.unlimited_chars);
+
+    // Re-adding a model the user already limited keeps their value when the
+    // endpoint stays silent.
+    draft.context_window = 4096;
+    draft.adopt_reported(&AiModelInfo {
+        id: "claude".to_owned(),
+        context_window: None,
+        max_tokens: None,
+    });
+    assert_eq!(draft.context_window, 4096);
+    assert_eq!(draft.max_tokens, 8192);
+    assert!(!draft.unlimited_tokens);
+}
+
+#[test]
+fn adding_an_endpoint_model_twice_refreshes_instead_of_duplicating() {
+    let mut provider = ProviderDraft {
+        models: Vec::new(),
+        ..ProviderDraft::default()
+    };
+    provider.adopt_endpoint_model(&AiModelInfo {
+        id: "qwen".to_owned(),
+        context_window: Some(32768),
+        max_tokens: None,
+    });
+    assert_eq!(provider.models.len(), 1);
+    assert!(provider.models[0].unlimited_tokens);
+
+    provider.adopt_endpoint_model(&AiModelInfo {
+        id: "qwen".to_owned(),
+        context_window: Some(65536),
+        max_tokens: Some(4096),
+    });
+    assert_eq!(provider.models.len(), 1);
+    assert_eq!(provider.models[0].context_window, 65_536);
+    assert_eq!(provider.models[0].max_tokens, 4096);
+    assert!(!provider.models[0].unlimited_tokens);
+}
+
+#[test]
+fn saved_limits_survive_the_draft_round_trip() {
+    let limited = ProviderModel {
+        id: "m".to_owned(),
+        context_window: 8192,
+        max_tokens: 2048,
+        tool_result_chars: 4096,
+    };
+    let draft = ModelDraft::from(&limited);
+    assert!(!draft.unlimited_tokens);
+    assert!(!draft.unlimited_chars);
+    assert_eq!(draft.max_tokens, 2048);
+    assert_eq!(draft.tool_result_chars, 4096);
+}
+
+#[test]
 fn provider_drafts_preserve_unlimited_zero_values() {
     let provider = PublicProvider {
         id: "p1".to_owned(),

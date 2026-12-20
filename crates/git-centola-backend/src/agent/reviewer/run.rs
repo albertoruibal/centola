@@ -266,16 +266,6 @@ pub(super) fn batch_file_indices(
     }
 }
 
-pub(super) fn tool_result_limit(provider: &StoredProvider) -> usize {
-    let configured = provider.tool_result_chars as usize;
-    if configured > 0 {
-        return configured;
-    }
-    ((provider.context_window as f64 * TOOL_RESULT_CONTEXT_FRACTION) * CHARS_PER_TOKEN)
-        .floor()
-        .max(1024.0) as usize
-}
-
 pub(super) fn effective_budget(session: &StoredReviewSession) -> usize {
     ((session.budget as f64) / session.token_drift.max(1.0))
         .floor()

@@ -1578,6 +1578,7 @@ dependencies = [
 name = "git-centola-backend"
 version = "0.8.0"
 dependencies = [
+ "futures-util",
  "git-centola-types",
  "insta",
  "libc",

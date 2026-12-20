@@ -935,6 +935,72 @@ async fn resume_after_restart_finishes() {
     .expect("resumed job timed out");
 }
 #[tokio::test]
+async fn prose_reply_finishes_without_an_extra_nudge_round() {
+    let responses = vec![json!({
+        "choices": [{
+            "message": { "content": "Implemented and verified the change." },
+            "finish_reason": "stop"
+        }],
+        "usage": { "prompt_tokens": 10, "completion_tokens": 5 }
+    })];
+    let (fixture, task) = setup(
+        responses.clone(),
+        "finish with prose",
+        AgentTaskMode::Build,
+        AgentLimits::default(),
+    )
+    .await;
+    let state = wait_done(task).await;
+    assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
+    assert_eq!(fixture.handle.prompts().len(), 1);
+    let history = fixture.handle.history();
+    assert!(
+        history
+            .iter()
+            .any(|turn| turn.text == "Implemented and verified the change."),
+        "{history:?}"
+    );
+}
+
+#[tokio::test]
+async fn parallel_read_only_tools_return_ordered_results() {
+    let responses = vec![
+        tool_response(vec![
+            ("read_file", json!({ "path": "tracked.txt" })),
+            ("list_files", json!({})),
+        ]),
+        finish_response("done"),
+    ];
+    let (fixture, task) = setup(
+        responses,
+        "inspect files",
+        AgentTaskMode::Plan,
+        AgentLimits::default(),
+    )
+    .await;
+    let state = wait_done(task).await;
+    assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
+    let trace = fixture.handle.status().trace;
+    assert_eq!(trace[0].tool, "read_file");
+    assert!(trace[0].result.contains("1: tracked"), "{trace:?}");
+    assert_eq!(trace[1].tool, "list_files");
+    assert!(trace[1].result.contains("tracked.txt"), "{trace:?}");
+}
+
+#[test]
+fn coder_requests_stream_by_default() {
+    let provider = StoredProvider {
+        model: "test".to_owned(),
+        ..StoredProvider::default()
+    };
+    let streaming = build_request(&provider, &[], false, AgentTaskMode::Build, true);
+    assert_eq!(streaming["stream"], json!(true));
+    assert_eq!(streaming["stream_options"]["include_usage"], json!(true));
+    let fallback = build_request(&provider, &[], false, AgentTaskMode::Build, false);
+    assert!(fallback.get("stream").is_none());
+}
+
+#[tokio::test]
 #[ignore = "requires a live local AI service and a docker-visible worktree root"]
 async fn live_agent_smoke() {
     let base_url = std::env::var("CENTOLA_LIVE_BASE_URL")

@@ -4,6 +4,7 @@ use git_centola_types::{AuditRule, AuditScope, SandboxBackend};
 
 use crate::StoredProvider;
 use crate::agent::engine::RunSandboxConfig as ReviewSandboxConfig;
+use crate::agent::engine::budget::tool_result_chars_for;
 use crate::agent::sandbox::{SandboxRuntime, resolve_runtime};
 
 impl Backend {
@@ -241,7 +242,7 @@ impl Backend {
                     use_docker: true,
                     runtime,
                     exec_timeout_ms: self.settings.exec_timeout_ms,
-                    tool_result_chars: provider.tool_result_chars as usize,
+                    tool_result_chars: tool_result_chars_for(&provider),
                     test_command,
                     question_timeout_ms: self.settings.agent.question_timeout_ms,
                     provider_id: Some(provider.id.clone()),

@@ -1,6 +1,11 @@
 use super::*;
 use crate::agent::auditor::tools::{is_read_only_tool, native_tools, tools_tokens};
 use crate::agent::engine::batch::{BatchHarness, BatchLoopSpec, run_batches};
+use crate::agent::engine::budget::tool_result_chars_for;
+
+/// Audits compare many files, so keep even a deliberately small configured
+/// result limit large enough to hold a full scanner report.
+const MIN_AUDIT_TOOL_RESULT_CHARS: usize = 512;
 
 pub async fn run_audit(
     handle: Arc<JobHandle>,
@@ -261,7 +266,7 @@ impl BatchHarness<StoredAuditSession> for AuditBatchHarness {
     }
 
     fn tool_result_chars(&self, provider: &StoredProvider) -> usize {
-        provider.tool_result_chars.max(512) as usize
+        tool_result_chars_for(provider).max(MIN_AUDIT_TOOL_RESULT_CHARS)
     }
 
     fn initial_messages(

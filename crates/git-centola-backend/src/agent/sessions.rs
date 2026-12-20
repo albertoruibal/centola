@@ -69,16 +69,19 @@ pub fn write(dir: &Path, session: &StoredSession) -> Result<(), BackendError> {
 
     static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
     static WRITE_LOCK: Mutex<()> = Mutex::new(());
+    let existed = file.exists();
     let unique = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
     let temp_path = file.with_extension(format!("json.tmp.{}.{unique}", std::process::id()));
-    let bytes = serde_json::to_vec_pretty(session)?;
+    let bytes = serde_json::to_vec(session)?;
     {
         let _guard = WRITE_LOCK.lock_or_recover();
         fs::write(&temp_path, bytes)?;
         crate::paths::restrict_permissions(&temp_path, 0o600)?;
         fs::rename(&temp_path, &file)?;
     }
-    prune(dir, &session.repo_path);
+    if !existed {
+        prune(dir, &session.repo_path);
+    }
     Ok(())
 }
 

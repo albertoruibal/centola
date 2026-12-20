@@ -303,16 +303,17 @@ pub struct ForgeInfo {
     pub short_label: String,
 }
 
-fn default_tool_result_chars() -> u32 {
-    2048
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProviderModel {
     pub id: String,
     pub context_window: u32,
+    /// Output token cap per reply. `0` (the default) means unlimited: the
+    /// request omits `max_tokens` and the server decides.
+    #[serde(default)]
     pub max_tokens: u32,
-    #[serde(default = "default_tool_result_chars")]
+    /// Character cap for each tool result fed back to the model. `0` (the
+    /// default) means unlimited: the agent falls back to a context-sized cap.
+    #[serde(default)]
     pub tool_result_chars: u32,
 }
 
@@ -671,8 +672,33 @@ mod tests {
             id: id.to_owned(),
             context_window,
             max_tokens,
-            tool_result_chars: 2048,
+            tool_result_chars: 0,
         }
+    }
+
+    #[test]
+    fn provider_model_limits_default_to_unlimited() {
+        let decoded: ProviderModel =
+            serde_json::from_str(r#"{"id":"m","context_window":8192}"#).expect("deserialize");
+        assert_eq!(decoded.max_tokens, 0);
+        assert_eq!(decoded.tool_result_chars, 0);
+
+        let explicit: ProviderModel = serde_json::from_str(
+            r#"{"id":"m","context_window":8192,"max_tokens":2048,"tool_result_chars":4096}"#,
+        )
+        .expect("deserialize");
+        assert_eq!(explicit.max_tokens, 2048);
+        assert_eq!(explicit.tool_result_chars, 4096);
+    }
+
+    #[test]
+    fn provider_models_round_trip_unlimited_limits() {
+        let models = vec![model("m", 8192, 0)];
+        let encoded = serde_json::to_string(&models).expect("serialize");
+        let decoded: Vec<ProviderModel> = serde_json::from_str(&encoded).expect("deserialize");
+        assert_eq!(decoded, models);
+        assert_eq!(decoded[0].max_tokens, 0);
+        assert_eq!(decoded[0].tool_result_chars, 0);
     }
 
     fn provider(id: &str, model_ids: &[&str]) -> PublicProvider {

@@ -104,33 +104,7 @@ impl SettingsDialog {
                                 .show_ui(ui, |ui| {
                                     for model in retrieved {
                                         if ui.selectable_label(false, &model.id).clicked() {
-                                            let context = model
-                                                .context_window
-                                                .filter(|value| *value > 0)
-                                                .unwrap_or(8192);
-                                            let max_tokens = model
-                                                .max_tokens
-                                                .filter(|value| *value > 0)
-                                                .unwrap_or(1024);
-                                            if let Some(existing) = provider
-                                                .models
-                                                .iter_mut()
-                                                .find(|draft| draft.id == model.id)
-                                            {
-                                                existing.context_window = context;
-                                                if model.max_tokens.is_some_and(|value| value > 0) {
-                                                    existing.max_tokens = max_tokens;
-                                                    existing.unlimited_tokens = false;
-                                                }
-                                            } else {
-                                                provider.models.push(ModelDraft {
-                                                    id: model.id.clone(),
-                                                    context_window: context,
-                                                    max_tokens,
-                                                    unlimited_tokens: false,
-                                                    ..ModelDraft::default()
-                                                });
-                                            }
+                                            provider.adopt_endpoint_model(model);
                                         }
                                     }
                                 });
@@ -204,60 +178,22 @@ impl SettingsDialog {
                                             from_k(context_k, model.context_window);
                                     }
                                 });
-                                field_row(ui, "Max tokens (K)", |ui| {
-                                    let mut max_k = to_k(if model.max_tokens == 0 {
-                                        1024
-                                    } else {
-                                        model.max_tokens
-                                    });
-                                    if ui
-                                        .checkbox(&mut model.unlimited_tokens, "Unlimited")
-                                        .changed()
-                                        && !model.unlimited_tokens
-                                        && model.max_tokens == 0
-                                    {
-                                        model.max_tokens = 1024;
-                                    }
-                                    if ui
-                                        .add_enabled(
-                                            !model.unlimited_tokens,
-                                            egui::DragValue::new(&mut max_k)
-                                                .range(0.1..=4_000_000.0)
-                                                .speed(0.1)
-                                                .suffix(" K"),
-                                        )
-                                        .changed()
-                                    {
-                                        model.max_tokens = from_k(max_k, 1024);
-                                    }
-                                });
-                                field_row(ui, "Result chars (K)", |ui| {
-                                    let mut chars_k = to_k(if model.tool_result_chars == 0 {
-                                        2048
-                                    } else {
-                                        model.tool_result_chars
-                                    });
-                                    if ui
-                                        .checkbox(&mut model.unlimited_chars, "Unlimited")
-                                        .changed()
-                                        && !model.unlimited_chars
-                                        && model.tool_result_chars == 0
-                                    {
-                                        model.tool_result_chars = 2048;
-                                    }
-                                    if ui
-                                        .add_enabled(
-                                            !model.unlimited_chars,
-                                            egui::DragValue::new(&mut chars_k)
-                                                .range(0.2..=4_000_000.0)
-                                                .speed(0.1)
-                                                .suffix(" K"),
-                                        )
-                                        .changed()
-                                    {
-                                        model.tool_result_chars = from_k(chars_k, 2048);
-                                    }
-                                });
+                                limit_row(
+                                    ui,
+                                    "Max tokens (K)",
+                                    &mut model.unlimited_tokens,
+                                    &mut model.max_tokens,
+                                    MAX_TOKENS_SEED,
+                                    0.1,
+                                );
+                                limit_row(
+                                    ui,
+                                    "Result chars (K)",
+                                    &mut model.unlimited_chars,
+                                    &mut model.tool_result_chars,
+                                    TOOL_RESULT_CHARS_SEED,
+                                    0.2,
+                                );
                                 ui.add_space(2.0);
                             });
                         }
@@ -328,11 +264,11 @@ impl SettingsDialog {
             ui,
             "Context (K) must match what your server is actually running for each model \
              (llama.cpp --ctx-size); bigger than the server causes failed reviews, smaller just \
-             splits the diff into more batches. Max tokens (K) caps each AI reply including any \
-             reasoning — 8 K is a sensible default; Unlimited (0) lets a looping model run until \
-             the whole context is filled, which is how reviews stall. Result \
-             chars (K) limits how much of each tool output (file reads, git log) reaches the \
-             model — 4 K is a good trade-off; Unlimited is capped at a quarter of the context.",
+             splits the diff into more batches. Max tokens (K) is unlimited by default and leaves \
+             the reply length to the endpoint; set a limit only to stop a looping model from \
+             filling the whole context, which is how reviews stall. Result chars (K) is also \
+             unlimited by default, where a single tool output (file reads, git log) is capped at a \
+             quarter of the context instead of a fixed size.",
         );
         hint(
             ui,

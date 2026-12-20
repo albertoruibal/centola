@@ -102,8 +102,10 @@ pub struct StoredProvider {
     pub model: String,
     #[serde(skip)]
     pub context_window: u32,
+    /// Output token cap for this request; `0` (the default) means unlimited.
     #[serde(skip)]
     pub max_tokens: u32,
+    /// Tool-result character cap for this request; `0` means unlimited.
     #[serde(skip)]
     pub tool_result_chars: u32,
 }
@@ -138,7 +140,7 @@ impl Default for StoredProvider {
             base_url: "http://localhost:11434/v1".to_owned(),
             api_key: String::new(),
             models: Vec::new(),
-            tool_result_chars: 2048,
+            tool_result_chars: 0,
             model: String::new(),
             context_window: 0,
             max_tokens: 0,
@@ -633,7 +635,7 @@ mod tests {
             id: id.to_owned(),
             context_window,
             max_tokens,
-            tool_result_chars: 2048,
+            tool_result_chars: 0,
         }
     }
 
@@ -980,6 +982,35 @@ mod tests {
     }
 
     #[test]
+    fn models_without_persisted_limits_resolve_unlimited() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let path = directory.path().join("config.json");
+        // A config written before the limits existed has neither field.
+        let legacy = serde_json::json!({
+            "ai": {
+                "providers": [{
+                    "id": "p1",
+                    "name": "Local",
+                    "base_url": "http://localhost:11434/v1",
+                    "models": [{ "id": "llama", "context_window": 8192 }],
+                }],
+                "preferred_model": { "provider_id": "p1", "model_id": "llama" },
+            }
+        });
+        std::fs::write(&path, legacy.to_string()).expect("write");
+
+        let settings = Settings::load_from(&path).expect("load");
+        assert_eq!(settings.ai.providers[0].models[0].max_tokens, 0);
+        assert_eq!(settings.ai.providers[0].models[0].tool_result_chars, 0);
+
+        let resolved = settings.resolve_provider(None).expect("provider");
+        assert_eq!(resolved.model, "llama");
+        assert_eq!(resolved.context_window, 8192);
+        assert_eq!(resolved.max_tokens, 0);
+        assert_eq!(resolved.tool_result_chars, 0);
+    }
+
+    #[test]
     fn resolve_provider_model_selects_requested_model_and_limits() {
         let mut settings = Settings::default();
         settings.apply_patch(SettingsPatch {
@@ -1008,7 +1039,7 @@ mod tests {
         assert_eq!(preferred.model, "small");
         assert_eq!(preferred.context_window, 4096);
         assert_eq!(preferred.max_tokens, 512);
-        assert_eq!(preferred.tool_result_chars, 2048);
+        assert_eq!(preferred.tool_result_chars, 0);
 
         let selected = settings
             .resolve_provider_model(Some("p1"), Some("large"))

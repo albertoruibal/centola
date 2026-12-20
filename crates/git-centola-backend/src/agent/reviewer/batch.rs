@@ -19,7 +19,7 @@ impl BatchHarness<StoredReviewSession> for ReviewBatchHarness {
     }
 
     fn tool_result_chars(&self, provider: &StoredProvider) -> usize {
-        tool_result_limit(provider)
+        tool_result_chars_for(provider)
     }
 
     fn initial_messages(&self, handle: &JobHandle, _provider: &StoredProvider) -> Vec<ChatMessage> {

@@ -281,11 +281,17 @@ fn translate_request(provider: &StoredProvider, body: &Value) -> Value {
     request
 }
 
+/// Cap sent to Anthropic when the model is unlimited. Anthropic rejects a
+/// `max_tokens` above the model's own maximum, and that maximum is not derivable
+/// from the context window, so an unlimited model (the default) keeps this
+/// conservative value instead of omitting the required field.
+const UNLIMITED_MAX_TOKENS_FALLBACK: u32 = 4096;
+
 fn request_max_tokens(provider: &StoredProvider, body: &Value) -> u32 {
     let requested = pick_number(&[&body["max_completion_tokens"], &body["max_tokens"]]);
     requested
         .or_else(|| (provider.max_tokens > 0).then_some(provider.max_tokens))
-        .unwrap_or(4096)
+        .unwrap_or(UNLIMITED_MAX_TOKENS_FALLBACK)
 }
 
 fn content_text(content: &Value) -> Option<String> {
@@ -613,4 +619,33 @@ struct StreamBlock {
     name: String,
     args: String,
     streamed: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn provider(max_tokens: u32) -> StoredProvider {
+        StoredProvider {
+            base_url: "https://api.anthropic.com/v1".to_owned(),
+            model: "claude-sonnet-4".to_owned(),
+            max_tokens,
+            ..StoredProvider::default()
+        }
+    }
+
+    #[test]
+    fn unlimited_models_still_send_a_numeric_max_tokens() {
+        let body = serde_json::json!({});
+        let unlimited = provider(0);
+        assert_eq!(
+            request_max_tokens(&unlimited, &body),
+            UNLIMITED_MAX_TOKENS_FALLBACK
+        );
+        assert_eq!(request_max_tokens(&provider(1024), &body), 1024);
+
+        // An explicit request cap always wins.
+        let requested = serde_json::json!({ "max_tokens": 2048 });
+        assert_eq!(request_max_tokens(&unlimited, &requested), 2048);
+    }
 }
