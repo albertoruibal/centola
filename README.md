@@ -75,7 +75,8 @@ Centola uses XDG-style paths on every platform.
   and extract tools to all three agents, requires container network access, and
   can expose sensitive information to the configured Firecrawl service. The
   Firecrawl URL defaults to `https://api.firecrawl.dev`, and its API key is
-  stored locally and never echoed or logged.
+  stored locally and never echoed or logged. A self-hosted Firecrawl instance
+  on localhost does not require an API key.
 
 Secrets are never echoed or logged; settings only expose `hasKey` / `hasToken`.
 

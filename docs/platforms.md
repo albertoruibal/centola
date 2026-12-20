@@ -53,8 +53,9 @@ Sandbox function plugins add optional host-side tools to the coder, reviewer,
 and auditor. The Firecrawl plugin exposes `firecrawl_search`, `firecrawl_scrape`,
 and `firecrawl_extract`; it requires `Allow network in the container`, defaults
 to the cloud URL `https://api.firecrawl.dev`, and takes an API key stored in the
-0600 config file. Enabling it warns that requests and retrieved content can
-expose sensitive repository or environment information. Plugin credentials are
+0600 config file; a self-hosted instance on localhost can omit the key.
+Enabling it warns that requests and retrieved content can expose sensitive
+repository or environment information. Plugin credentials are
 resolved from current settings at start/resume time and are never written to
 session or checkpoint files.
 

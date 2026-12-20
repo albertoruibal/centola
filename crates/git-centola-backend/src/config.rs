@@ -684,11 +684,35 @@ impl Settings {
         if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
             return Err("Firecrawl URL must be a valid http(s) URL".to_owned());
         }
-        if self.firecrawl_api_key().trim().is_empty() {
+        if !is_local_firecrawl_url(&url) && self.firecrawl_api_key().trim().is_empty() {
             return Err("Enter a Firecrawl API key to enable Firecrawl LLM functions".to_owned());
         }
         Ok(())
     }
+}
+
+/// Self-hosted Firecrawl instances on loopback may not require an API key.
+pub fn is_local_firecrawl_url(url: &str) -> bool {
+    let Ok(parsed) = reqwest::Url::parse(url.trim()) else {
+        return false;
+    };
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return false;
+    }
+    let Some(host) = parsed.host_str() else {
+        return false;
+    };
+    let host = host
+        .trim_end_matches('.')
+        .trim_start_matches('[')
+        .trim_end_matches(']');
+    if host.eq_ignore_ascii_case("localhost") {
+        return true;
+    }
+    host.parse::<std::net::IpAddr>().is_ok_and(|ip| match ip {
+        std::net::IpAddr::V4(ip) => ip.is_loopback() || ip.is_unspecified(),
+        std::net::IpAddr::V6(ip) => ip.is_loopback() || ip.is_unspecified(),
+    })
 }
 
 fn env_override(key: &str, stored: &str) -> String {
@@ -1275,8 +1299,41 @@ mod tests {
         settings.function_plugins.firecrawl.api_key.clear();
         assert!(settings.validate().unwrap_err().contains("API key"));
 
+        settings.function_plugins.firecrawl.url = "http://localhost:3002".to_owned();
+        assert!(settings.validate().is_ok());
+
+        settings.function_plugins.firecrawl.url = "http://127.0.0.1:3002".to_owned();
+        assert!(settings.validate().is_ok());
+
+        settings.function_plugins.firecrawl.url = "http://[::1]:3002".to_owned();
+        assert!(settings.validate().is_ok());
+
+        settings.function_plugins.firecrawl.url =
+            git_centola_types::DEFAULT_FIRECRAWL_URL.to_owned();
         settings.function_plugins.firecrawl.api_key = "key".to_owned();
         assert!(settings.validate().is_ok());
+    }
+
+    #[test]
+    fn firecrawl_local_url_detection() {
+        for url in [
+            "http://localhost:3002",
+            "https://localhost",
+            "http://127.0.0.1:3002",
+            "http://[::1]:3002",
+            "http://0.0.0.0:3002",
+        ] {
+            assert!(is_local_firecrawl_url(url), "{url}");
+        }
+        for url in [
+            "https://api.firecrawl.dev",
+            "http://192.168.1.20:3002",
+            "http://example.com",
+            "not-a-url",
+            "ftp://localhost",
+        ] {
+            assert!(!is_local_firecrawl_url(url), "{url}");
+        }
     }
 
     #[test]

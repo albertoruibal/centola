@@ -94,7 +94,10 @@ impl SettingsDialog {
                     egui::Color32::from_rgb(220, 120, 40),
                     "Firecrawl requires network access. Enable \"Allow network in the container\" above.",
                 );
-            } else if !self.firecrawl_has_api_key && self.firecrawl_api_key.trim().is_empty() {
+            } else if !self.firecrawl_has_api_key
+                && self.firecrawl_api_key.trim().is_empty()
+                && !git_centola_backend::config::is_local_firecrawl_url(&self.firecrawl_url)
+            {
                 ui.colored_label(
                     egui::Color32::from_rgb(220, 120, 40),
                     "Enter a Firecrawl API key to enable this plugin.",

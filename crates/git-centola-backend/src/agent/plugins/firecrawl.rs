@@ -49,7 +49,7 @@ impl FirecrawlPlugin {
             ));
         }
         let api_key = settings.firecrawl_api_key();
-        if api_key.trim().is_empty() {
+        if api_key.trim().is_empty() && !crate::config::is_local_firecrawl_url(&url) {
             return Err(BackendError::InvalidInput(
                 "Enter a Firecrawl API key to enable Firecrawl LLM functions".to_owned(),
             ));
@@ -72,6 +72,14 @@ impl FirecrawlPlugin {
         })
     }
 
+    fn request(&self, request: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
+        if self.api_key.trim().is_empty() {
+            request
+        } else {
+            request.bearer_auth(&self.api_key)
+        }
+    }
+
     async fn post(
         &self,
         path: &str,
@@ -79,17 +87,14 @@ impl FirecrawlPlugin {
         cancel: &CancellationToken,
     ) -> Result<Value, BackendError> {
         let url = format!("{}{}", self.api_base, path);
-        self.send(
-            self.client.post(url).bearer_auth(&self.api_key).json(body),
-            cancel,
-        )
-        .await
+        let request = self.request(self.client.post(url).json(body));
+        self.send(request, cancel).await
     }
 
     async fn get(&self, path: &str, cancel: &CancellationToken) -> Result<Value, BackendError> {
         let url = format!("{}{}", self.api_base, path);
-        self.send(self.client.get(url).bearer_auth(&self.api_key), cancel)
-            .await
+        let request = self.request(self.client.get(url));
+        self.send(request, cancel).await
     }
 
     async fn send(
@@ -421,6 +426,9 @@ mod tests {
                 .to_string()
                 .contains("API key")
         );
+        s.function_plugins.firecrawl.url = "http://localhost:3002".to_owned();
+        assert!(FunctionPlugins::resolve(&s, true).is_ok());
+        s.function_plugins.firecrawl.url = "https://api.firecrawl.dev".to_owned();
         s.function_plugins.firecrawl.api_key = "fc-secret".to_owned();
         assert!(
             FunctionPlugins::resolve(&s, false)
@@ -493,6 +501,49 @@ mod tests {
             "{request}"
         );
         assert!(request.contains("\"query\":\"rust\""));
+    }
+
+    #[tokio::test]
+    async fn local_instance_works_without_api_key() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let address = listener.local_addr().expect("addr");
+        let seen = Arc::new(Mutex::new(String::new()));
+        let seen_server = seen.clone();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.expect("accept");
+            let mut buffer = vec![0u8; 65536];
+            let read = socket.read(&mut buffer).await.unwrap_or(0);
+            *seen_server.lock().unwrap() = String::from_utf8_lossy(&buffer[..read]).into_owned();
+            let body = r#"{"success":true,"data":{"web":[{"url":"https://example.com","title":"Example"}]}}"#;
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            socket.write_all(response.as_bytes()).await.expect("write");
+        });
+
+        let plugins = FunctionPlugins::resolve(&settings(&format!("http://{address}"), ""), true)
+            .expect("plugins");
+        let result = plugins
+            .execute(
+                "firecrawl_search",
+                &json!({ "query": "rust" }),
+                &CancellationToken::new(),
+            )
+            .await
+            .expect("execute")
+            .expect("known tool");
+        server.await.expect("server");
+        assert!(result.contains("https://example.com"));
+        let request = seen.lock().unwrap().clone();
+        assert!(request.starts_with("POST /v2/search "), "{request}");
+        assert!(
+            !request
+                .lines()
+                .any(|line| line.to_ascii_lowercase().starts_with("authorization:")),
+            "{request}"
+        );
     }
 
     #[tokio::test]
