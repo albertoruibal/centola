@@ -77,69 +77,79 @@ pub(super) async fn read_file(
     ))
 }
 
+fn line_footer(from: usize, last: usize, to: usize) -> String {
+    format!(
+        "\n… showing lines {from}-{last} of {to}; call read_file with startLine={} to continue",
+        last + 1
+    )
+}
+
 fn format_line_range(lines: &[&str], from: usize, to: usize, max_chars: usize) -> String {
+    const LINE_TRUNCATED: &str = " … [line truncated]";
     let max = if max_chars == 0 {
         usize::MAX
     } else {
         max_chars
     };
     let mut out = String::new();
+    let mut out_len = 0usize;
     let mut last = from.saturating_sub(1);
-    let mut truncated_line = false;
+    let mut saw_line = false;
     for (index, body) in lines.iter().enumerate().take(to).skip(from - 1) {
+        saw_line = true;
         let lineno = index + 1;
         let prefix = format!("{lineno}: ");
         let separator = usize::from(!out.is_empty());
-        let numbered_len = prefix.chars().count() + body.chars().count() + separator;
-        let footer_reserve = if lineno < to {
-            format!(
-                "\n… showing lines {from}-{lineno} of {to}; call read_file with startLine={} to continue",
-                lineno + 1
-            )
-            .chars()
-            .count()
+        let body_len = body.chars().count();
+        let prefix_len = prefix.chars().count();
+        let numbered_len = prefix_len + body_len + separator;
+        let footer_len = if lineno < to {
+            line_footer(from, lineno, to).chars().count()
         } else {
             0
         };
-        if max != usize::MAX && out.chars().count() + numbered_len + footer_reserve > max {
+        if max != usize::MAX && out_len + numbered_len + footer_len > max {
             if out.is_empty() {
-                let footer = if lineno < to {
-                    format!(
-                        "\n… showing lines {lineno}-{lineno} of {to}; call read_file with startLine={} to continue",
-                        lineno + 1
-                    )
+                let footer_len = if lineno < to {
+                    line_footer(lineno, lineno, to).chars().count()
                 } else {
-                    String::new()
+                    0
                 };
-                let room = max.saturating_sub(
-                    footer.chars().count() + prefix.chars().count() + " … [line truncated]".len(),
-                );
+                let fixed = footer_len + prefix_len + LINE_TRUNCATED.chars().count();
+                let room = max.saturating_sub(fixed);
                 if room > 0 {
                     let clipped: String = body.chars().take(room).collect();
                     out.push_str(&prefix);
                     out.push_str(&clipped);
-                    out.push_str(" … [line truncated]");
+                    out.push_str(LINE_TRUNCATED);
+                    out_len = prefix_len + clipped.chars().count() + LINE_TRUNCATED.chars().count();
                     last = lineno;
-                    truncated_line = true;
                 }
             }
             break;
         }
-        if !out.is_empty() {
+        if separator == 1 {
             out.push('\n');
+            out_len += 1;
         }
         out.push_str(&prefix);
         out.push_str(body);
+        out_len += prefix_len + body_len;
         last = lineno;
     }
     if last < from {
-        return "(no readable lines in the requested range)".to_owned();
+        let message = if saw_line {
+            "(line too long to display within the result limit)"
+        } else {
+            "(no readable lines in the requested range)"
+        };
+        return message.chars().take(max).collect();
     }
-    if last < to && !truncated_line {
-        out.push_str(&format!(
-            "\n… showing lines {from}-{last} of {to}; call read_file with startLine={} to continue",
-            last + 1
-        ));
+    if last < to {
+        let footer = line_footer(from, last, to);
+        if max == usize::MAX || out_len + footer.chars().count() <= max {
+            out.push_str(&footer);
+        }
     }
     out
 }
@@ -280,4 +290,28 @@ pub(super) async fn list_worktree_files(
         .collect();
     files.sort();
     Ok(files)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn long_first_line_keeps_the_continuation_hint() {
+        let body = "x".repeat(200);
+        let text = format_line_range(&[body.as_str(), "second"], 1, 2, 120);
+        assert!(text.starts_with("1: "), "{text}");
+        assert!(text.contains("[line truncated]"), "{text}");
+        assert!(text.contains("startLine=2"), "{text}");
+        assert!(text.chars().count() <= 120, "{text}");
+    }
+
+    #[test]
+    fn tiny_cap_reports_a_long_line_instead_of_an_empty_range() {
+        let body = "x".repeat(200);
+        let text = format_line_range(&[body.as_str()], 1, 1, 10);
+        assert!(text.contains("line too"), "{text}");
+        assert!(!text.contains("no readable"), "{text}");
+        assert!(text.chars().count() <= 10, "{text}");
+    }
 }

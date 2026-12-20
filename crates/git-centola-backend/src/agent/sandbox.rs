@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -303,7 +304,24 @@ fn path_hash(path: &Path) -> String {
         .collect()
 }
 
-fn sandbox_container_name(repo_path: &Path, mount_parent: &Path) -> String {
+const CONTAINER_CONFIG_HASH_BYTES: usize = 8;
+
+fn container_base_prefix(repo_path: &Path, mount_parent: &Path) -> String {
+    format!(
+        "{CONTAINER_PREFIX}{}-{}-",
+        repo_key(repo_path),
+        path_hash(mount_parent)
+    )
+}
+
+fn sandbox_container_name(repo_path: &Path, mount_parent: &Path, config_hash: &str) -> String {
+    format!(
+        "{}{config_hash}",
+        container_base_prefix(repo_path, mount_parent)
+    )
+}
+
+fn legacy_sandbox_container_name(repo_path: &Path, mount_parent: &Path) -> String {
     format!(
         "{CONTAINER_PREFIX}{}-{}",
         repo_key(repo_path),
@@ -311,17 +329,140 @@ fn sandbox_container_name(repo_path: &Path, mount_parent: &Path) -> String {
     )
 }
 
-pub(crate) fn configured_container_name(
-    repo_path: &Path,
-    configured_root: Option<&Path>,
-) -> String {
-    let mount_parent = repo_worktree_parent(repo_path, configured_root);
-    sandbox_container_name(repo_path, &mount_parent)
+fn container_config_fingerprint(
+    runtime: SandboxRuntime,
+    mount_parent: &Path,
+    git_dir: &Path,
+    image: &str,
+    network_allowed: bool,
+    user: Option<(u32, u32)>,
+) -> Result<String, BackendError> {
+    let limits = [
+        sandbox_limit(
+            "CENTOLA_SANDBOX_MEMORY",
+            match runtime {
+                SandboxRuntime::Docker => MEMORY_LIMIT,
+                SandboxRuntime::Apple | SandboxRuntime::Wsl => MEMORY_LIMIT_UPPER,
+            },
+        ),
+        sandbox_limit("CENTOLA_SANDBOX_CPUS", CPU_LIMIT),
+        PIDS_LIMIT.to_owned(),
+        TMPFS_SIZE.to_owned(),
+        TMPFS_SIZE_UPPER.to_owned(),
+    ];
+    let user = user
+        .map(|(uid, gid)| format!("{uid}:{gid}"))
+        .unwrap_or_default();
+    let parts = [
+        format!("{runtime:?}"),
+        runtime_path(runtime, mount_parent)?,
+        runtime_path(runtime, git_dir)?,
+        image.to_owned(),
+        network_allowed.to_string(),
+        user,
+        limits.join("|"),
+    ];
+    let digest = Sha256::digest(parts.join("\n").as_bytes());
+    Ok(digest
+        .iter()
+        .take(CONTAINER_CONFIG_HASH_BYTES)
+        .map(|byte| format!("{byte:02x}"))
+        .collect())
 }
 
-pub(crate) async fn remove_sandbox_container(runtime: SandboxRuntime, container: &str) {
+fn sandbox_state_dir() -> PathBuf {
+    std::env::temp_dir().join("centola-sandbox-state")
+}
+
+fn container_marker_path(container: &str) -> PathBuf {
+    sandbox_state_dir().join(container)
+}
+
+fn container_marker_exists(container: &str) -> bool {
+    container_marker_path(container).is_file()
+}
+
+fn write_container_marker(container: &str) -> Result<(), BackendError> {
+    let directory = sandbox_state_dir();
+    fs::create_dir_all(&directory)?;
+    fs::write(container_marker_path(container), b"")?;
+    Ok(())
+}
+
+fn remove_container_marker(container: &str) {
+    let _ = fs::remove_file(container_marker_path(container));
+}
+
+fn stale_container_names(prefix: &str) -> Vec<String> {
+    let Ok(entries) = fs::read_dir(sandbox_state_dir()) else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = entries
+        .flatten()
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|name| name.starts_with(prefix))
+        .collect();
+    names.sort();
+    names
+}
+
+async fn cleanup_stale_containers(
+    runtime: SandboxRuntime,
+    prefix: &str,
+    keep: Option<&str>,
+    invalidate_active: bool,
+) {
+    for name in stale_container_names(prefix) {
+        if Some(name.as_str()) == keep {
+            continue;
+        }
+        if container_in_use(&name) > 0 {
+            if invalidate_active {
+                remove_container_marker(&name);
+            }
+            continue;
+        }
+        remove_container(runtime, &name).await;
+        remove_container_marker(&name);
+    }
+}
+
+async fn remove_container(runtime: SandboxRuntime, container: &str) {
     let cancel = CancellationToken::new();
     let _ = run_container(runtime, &remove_args(runtime, container), &cancel).await;
+}
+
+async fn stop_container(runtime: SandboxRuntime, container: &str) {
+    let cancel = CancellationToken::new();
+    let _ = run_container(runtime, &stop_args(container), &cancel).await;
+}
+
+async fn stop_or_remove_released_container(runtime: SandboxRuntime, container: &str) {
+    let _guard = container_start_lock().lock().await;
+    if container_in_use(container) > 0 {
+        return;
+    }
+    if container_marker_exists(container) {
+        stop_container(runtime, container).await;
+    } else {
+        remove_container(runtime, container).await;
+        remove_container_marker(container);
+    }
+}
+
+pub(crate) async fn remove_sandbox_containers(
+    runtime: SandboxRuntime,
+    repo_path: &Path,
+    configured_root: Option<&Path>,
+) {
+    let mount_parent = repo_worktree_parent(repo_path, configured_root);
+    let prefix = container_base_prefix(repo_path, &mount_parent);
+    let legacy = legacy_sandbox_container_name(repo_path, &mount_parent);
+    let _guard = container_start_lock().lock().await;
+    cleanup_stale_containers(runtime, &prefix, None, true).await;
+    if container_in_use(&legacy) == 0 {
+        remove_container(runtime, &legacy).await;
+    }
 }
 
 fn start_args(container: &str) -> Vec<String> {
@@ -533,9 +674,19 @@ impl Sandbox {
                     worktree_root.display()
                 ))
             })?;
+        let user = container_user()?;
+        let config_hash = container_config_fingerprint(
+            runtime,
+            mount_parent,
+            git_dir,
+            image,
+            network_allowed,
+            user,
+        )?;
+        let container = sandbox_container_name(repo_path, mount_parent, &config_hash);
         let sandbox = Self {
             runtime,
-            container: sandbox_container_name(repo_path, mount_parent),
+            container,
             worktree_root: worktree_root.to_path_buf(),
             container_worktree: format!("/workspaces/{worktree_name}"),
             git_dir: git_dir.to_path_buf(),
@@ -545,49 +696,65 @@ impl Sandbox {
             released: AtomicBool::new(false),
             shell: ShellSlot::default(),
         };
+        let base_prefix = container_base_prefix(repo_path, mount_parent);
+        let legacy_container = legacy_sandbox_container_name(repo_path, mount_parent);
 
         let _guard = container_start_lock().lock().await;
-        if reset_container {
-            let _ =
-                run_container(runtime, &remove_args(runtime, &sandbox.container), &cancel).await;
+        let marker_exists = container_marker_exists(&sandbox.container);
+        let active = container_in_use(&sandbox.container);
+        if (reset_container || !marker_exists) && active > 0 {
+            return Err(BackendError::Conflict(format!(
+                "sandbox container {} is busy; retry after the active agent finishes",
+                sandbox.container
+            )));
+        }
+        cleanup_stale_containers(runtime, &base_prefix, Some(&sandbox.container), false).await;
+        if container_in_use(&legacy_container) == 0 {
+            remove_container(runtime, &legacy_container).await;
+        }
+        if reset_container || !marker_exists {
+            remove_container(runtime, &sandbox.container).await;
+            remove_container_marker(&sandbox.container);
         }
 
         let mut reused = false;
-        if !reset_container && sandbox.container_running().await {
-            reused = true;
-        } else if !reset_container
-            && run_container(runtime, &start_args(&sandbox.container), &cancel)
-                .await
-                .map(|output| output.status.success())
-                .unwrap_or(false)
-        {
-            reused = true;
+        if !reset_container && marker_exists {
+            reused = sandbox.container_running().await
+                || run_container(runtime, &start_args(&sandbox.container), &cancel)
+                    .await
+                    .map(|output| output.status.success())
+                    .unwrap_or(false);
         }
 
         if !reused {
-            let _ =
-                run_container(runtime, &remove_args(runtime, &sandbox.container), &cancel).await;
-            let args = sandbox.run_args(container_user()?)?;
+            remove_container(runtime, &sandbox.container).await;
+            remove_container_marker(&sandbox.container);
+            let args = sandbox.run_args(user)?;
             run_container(runtime, &args, &cancel)
                 .await?
                 .ensure_success()?;
         }
 
         if let Err(error) = sandbox.preflight().await {
-            let _ =
-                run_container(runtime, &remove_args(runtime, &sandbox.container), &cancel).await;
+            remove_container(runtime, &sandbox.container).await;
+            remove_container_marker(&sandbox.container);
             if !reused {
                 return Err(error);
             }
-            let args = sandbox.run_args(container_user()?)?;
+            let args = sandbox.run_args(user)?;
             run_container(runtime, &args, &cancel)
                 .await?
                 .ensure_success()?;
             if let Err(error) = sandbox.preflight().await {
-                let _ = run_container(runtime, &remove_args(runtime, &sandbox.container), &cancel)
-                    .await;
+                remove_container(runtime, &sandbox.container).await;
+                remove_container_marker(&sandbox.container);
                 return Err(error);
             }
+        }
+        if let Err(error) = write_container_marker(&sandbox.container) {
+            remove_container(runtime, &sandbox.container).await;
+            remove_container_marker(&sandbox.container);
+            return Err(error);
         }
         acquire_container(&sandbox.container);
         Ok(sandbox)
@@ -664,10 +831,7 @@ impl Sandbox {
             ShellOutcome::Backstop => {
                 drop_shell(&mut shell).await;
                 drop(shell);
-                self.dead.store(true, Ordering::Relaxed);
-                if container_in_use(&self.container) <= 1 {
-                    self.stop_container();
-                }
+                self.release_async().await;
                 Ok(ExecOutput::timeout(seconds, true))
             }
         }
@@ -796,26 +960,48 @@ impl Sandbox {
     }
 
     /// Stop the persistent container when the last active sandbox releases it.
-    pub fn stop(self) {
-        self.release();
+    pub async fn stop(self) {
+        self.release_async().await;
     }
 
-    fn release(&self) {
+    async fn release_async(&self) {
         if self.released.swap(true, Ordering::AcqRel) {
             return;
         }
         self.dead.store(true, Ordering::Relaxed);
         if release_container(&self.container) {
-            self.stop_container();
+            stop_or_remove_released_container(self.runtime, &self.container).await;
         }
     }
 
-    fn stop_container(&self) {
-        let _ = Command::new(self.runtime.program())
-            .args(stop_args(&self.container))
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
+    fn release_on_drop(&self) {
+        if self.released.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        self.dead.store(true, Ordering::Relaxed);
+        if !release_container(&self.container) {
+            return;
+        }
+        let runtime = self.runtime;
+        let container = self.container.clone();
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            handle.spawn(async move {
+                stop_or_remove_released_container(runtime, &container).await;
+            });
+        } else if container_marker_exists(&container) {
+            let _ = Command::new(runtime.program())
+                .args(stop_args(&container))
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        } else {
+            let _ = Command::new(runtime.program())
+                .args(remove_args(runtime, &container))
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+            remove_container_marker(&container);
+        }
     }
 
     fn run_args(&self, user: Option<(u32, u32)>) -> Result<Vec<String>, BackendError> {
@@ -940,7 +1126,7 @@ impl Sandbox {
 
 impl Drop for Sandbox {
     fn drop(&mut self) {
-        self.release();
+        self.release_on_drop();
     }
 }
 
@@ -1174,7 +1360,7 @@ mod tests {
         .await
         .expect("sandbox");
         let output = sandbox.exec("echo hi", 5_000, 1_000).await.expect("exec");
-        sandbox.stop();
+        sandbox.stop().await;
         assert!(output.success(), "{}", output.render());
         assert!(output.stdout.contains("hi"));
     }
@@ -1202,7 +1388,7 @@ mod tests {
         .await
         .expect("sandbox");
         let output = sandbox.exec("echo hi", 5_000, 1_000).await.expect("exec");
-        sandbox.stop();
+        sandbox.stop().await;
         assert!(output.success(), "{}", output.render());
         assert!(output.stdout.contains("hi"));
     }
@@ -1230,7 +1416,7 @@ mod tests {
         .await
         .expect("sandbox");
         let output = sandbox.exec("echo hi", 5_000, 1_000).await.expect("exec");
-        sandbox.stop();
+        sandbox.stop().await;
         assert!(output.success(), "{}", output.render());
         assert!(output.stdout.contains("hi"));
     }
@@ -1273,7 +1459,7 @@ mod tests {
         assert!(output.success(), "{}", output.render());
         assert!(output.stdout.contains('y'));
 
-        sandbox.stop();
+        sandbox.stop().await;
     }
 
     #[tokio::test]
@@ -1308,7 +1494,7 @@ mod tests {
             .expect("tmp write");
         assert!(output.success(), "{}", output.render());
 
-        sandbox.stop();
+        sandbox.stop().await;
     }
 
     #[tokio::test]
@@ -1354,7 +1540,7 @@ mod tests {
             )
             .await
             .expect("git commit");
-        sandbox.stop();
+        sandbox.stop().await;
         worktree.discard().await.expect("discard");
         assert!(!commit.success(), "the .git mount must be read-only");
     }
@@ -1378,8 +1564,72 @@ mod tests {
             .exec("getent hosts crates.io", 5_000, 1_000)
             .await
             .expect("network check");
-        sandbox.stop();
+        sandbox.stop().await;
         assert!(!output.success(), "network must be off by default");
+    }
+
+    #[tokio::test]
+    #[ignore = "requires docker"]
+    async fn docker_reuses_same_config_and_separates_network_modes() {
+        let root = temp_root("centola-docker-net-switch-");
+        let first = Sandbox::start(
+            SandboxRuntime::Docker,
+            "network-switch",
+            root.path(),
+            root.path(),
+            &image(),
+            false,
+            false,
+        )
+        .await
+        .expect("first sandbox");
+        let first_name = first.container.clone();
+        first.stop().await;
+
+        let again = Sandbox::start(
+            SandboxRuntime::Docker,
+            "network-switch",
+            root.path(),
+            root.path(),
+            &image(),
+            false,
+            false,
+        )
+        .await
+        .expect("reused sandbox");
+        assert_eq!(
+            again.container, first_name,
+            "same config should reuse the container"
+        );
+        again.stop().await;
+
+        let networked = Sandbox::start(
+            SandboxRuntime::Docker,
+            "network-switch",
+            root.path(),
+            root.path(),
+            &image(),
+            true,
+            false,
+        )
+        .await
+        .expect("network sandbox");
+        assert_ne!(
+            networked.container, first_name,
+            "changing network policy must not reuse the old container"
+        );
+        let output = networked
+            .exec("test -e /sys/class/net/eth0", 5_000, 1_000)
+            .await
+            .expect("network interface check");
+        assert!(output.success(), "{}", output.render());
+        let networked_name = networked.container.clone();
+        networked.stop().await;
+
+        remove_container(SandboxRuntime::Docker, &first_name).await;
+        remove_container_marker(&first_name);
+        remove_container(SandboxRuntime::Docker, &networked_name).await;
+        remove_container_marker(&networked_name);
     }
 
     #[tokio::test]
@@ -1403,7 +1653,7 @@ mod tests {
         assert!(!output.stopped);
 
         let output = sandbox.exec("echo ok", 5_000, 1_000).await.expect("echo");
-        sandbox.stop();
+        sandbox.stop().await;
         assert!(output.success(), "{}", output.render());
         assert!(output.stdout.contains("ok"));
     }
@@ -1443,7 +1693,7 @@ mod tests {
         assert_eq!(output.stdout.trim(), "dead");
 
         let output = sandbox.exec("echo ok", 5_000, 1_000).await.expect("echo");
-        sandbox.stop();
+        sandbox.stop().await;
         assert!(output.success(), "{}", output.render());
         assert!(output.stdout.contains("ok"));
     }
@@ -1473,7 +1723,7 @@ mod tests {
             .exec(count_zombies, 5_000, 1_000)
             .await
             .expect("zombie count");
-        sandbox.stop();
+        sandbox.stop().await;
         assert!(output.success(), "{}", output.render());
         assert_eq!(output.stdout.trim(), "0", "{}", output.render());
     }
@@ -1499,7 +1749,7 @@ mod tests {
             .exec(command, 5_000, 1_000)
             .await
             .expect("orphan check");
-        sandbox.stop();
+        sandbox.stop().await;
         assert!(output.success(), "{}", output.render());
         assert_eq!(output.stdout.trim(), "0", "{}", output.render());
     }
@@ -1529,7 +1779,7 @@ mod tests {
 
         let workspace = sandbox.container_worktree.clone();
         let output = sandbox.exec("pwd", 5_000, 1_000).await.expect("pwd");
-        sandbox.stop();
+        sandbox.stop().await;
         assert!(output.success(), "{}", output.render());
         assert_eq!(output.stdout.trim(), workspace);
     }
@@ -1763,20 +2013,99 @@ mod tests {
     }
 
     #[test]
-    fn container_names_are_stable_per_repo_and_mount_root() {
-        let first =
-            sandbox_container_name(Path::new("/tmp/repo-a"), Path::new("/tmp/centola-repo-a"));
-        let again =
-            sandbox_container_name(Path::new("/tmp/repo-a"), Path::new("/tmp/centola-repo-a"));
-        let other_repo =
-            sandbox_container_name(Path::new("/tmp/repo-b"), Path::new("/tmp/centola-repo-b"));
-        let other_root =
-            sandbox_container_name(Path::new("/tmp/repo-a"), Path::new("/other/centola-repo-a"));
+    fn container_names_are_stable_per_configuration() {
+        let first = sandbox_container_name(
+            Path::new("/tmp/repo-a"),
+            Path::new("/tmp/centola-repo-a"),
+            "abc123",
+        );
+        let again = sandbox_container_name(
+            Path::new("/tmp/repo-a"),
+            Path::new("/tmp/centola-repo-a"),
+            "abc123",
+        );
+        let other_config = sandbox_container_name(
+            Path::new("/tmp/repo-a"),
+            Path::new("/tmp/centola-repo-a"),
+            "def456",
+        );
+        let other_repo = sandbox_container_name(
+            Path::new("/tmp/repo-b"),
+            Path::new("/tmp/centola-repo-b"),
+            "abc123",
+        );
+        let other_root = sandbox_container_name(
+            Path::new("/tmp/repo-a"),
+            Path::new("/other/centola-repo-a"),
+            "abc123",
+        );
 
         assert_eq!(first, again);
+        assert_ne!(first, other_config);
         assert_ne!(first, other_repo);
         assert_ne!(first, other_root);
         assert!(first.starts_with("centola-sandbox-"));
+    }
+
+    #[test]
+    fn container_fingerprint_changes_with_network_and_image() {
+        let mount = Path::new("/tmp/centola-repo-a");
+        let git_dir = Path::new("/tmp/repo-a/.git");
+        let base = container_config_fingerprint(
+            SandboxRuntime::Docker,
+            mount,
+            git_dir,
+            "image:a",
+            false,
+            None,
+        )
+        .expect("fingerprint");
+        let network = container_config_fingerprint(
+            SandboxRuntime::Docker,
+            mount,
+            git_dir,
+            "image:a",
+            true,
+            None,
+        )
+        .expect("fingerprint");
+        let image = container_config_fingerprint(
+            SandboxRuntime::Docker,
+            mount,
+            git_dir,
+            "image:b",
+            false,
+            None,
+        )
+        .expect("fingerprint");
+        let same = container_config_fingerprint(
+            SandboxRuntime::Docker,
+            mount,
+            git_dir,
+            "image:a",
+            false,
+            None,
+        )
+        .expect("fingerprint");
+        assert_eq!(base, same);
+        assert_ne!(base, network);
+        assert_ne!(base, image);
+    }
+
+    #[test]
+    fn container_markers_are_scoped_by_prefix_and_removable() {
+        let token = next_shell_token();
+        let prefix = format!("centola-sandbox-marker-test-{token}-");
+        let first = format!("{prefix}a");
+        let second = format!("{prefix}b");
+        write_container_marker(&first).expect("marker");
+        write_container_marker(&second).expect("marker");
+        let found = stale_container_names(&prefix);
+        assert_eq!(found, vec![first.clone(), second.clone()]);
+        remove_container_marker(&first);
+        assert!(!container_marker_exists(&first));
+        assert!(container_marker_exists(&second));
+        remove_container_marker(&second);
     }
 
     #[test]

@@ -458,6 +458,14 @@ mod tests {
         assert!(!format!("{plugins:?}").contains("fc-secret"));
     }
 
+    #[test]
+    fn lenient_resolution_skips_misconfigured_plugins() {
+        let mut s = settings("https://api.firecrawl.dev", "");
+        assert!(FunctionPlugins::resolve_lenient(&s, true).is_empty());
+        s.function_plugins.firecrawl.url = "http://localhost:3002".to_owned();
+        assert!(!FunctionPlugins::resolve_lenient(&s, true).is_empty());
+    }
+
     #[tokio::test]
     async fn calls_search_with_bearer_auth_and_returns_json() {
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");

@@ -640,10 +640,11 @@ impl Dialogs {
             } else if *command == git_centola_types::CommandKind::AuditLog {
                 self.review_log
                     .fail(format!("Could not load model input: {}", error.message));
-            } else if *command == git_centola_types::CommandKind::ExportAgentLog {
-                self.review_log
-                    .fail_export(format!("Could not save model log: {}", error.message));
-            } else if *command == git_centola_types::CommandKind::ExportAuditLog {
+            } else if matches!(
+                *command,
+                git_centola_types::CommandKind::ExportAgentLog
+                    | git_centola_types::CommandKind::ExportAuditLog
+            ) {
                 self.review_log
                     .fail_export(format!("Could not save model log: {}", error.message));
             } else if *command == git_centola_types::CommandKind::ReadCommitMessage {

@@ -711,7 +711,13 @@ pub fn is_local_firecrawl_url(url: &str) -> bool {
     }
     host.parse::<std::net::IpAddr>().is_ok_and(|ip| match ip {
         std::net::IpAddr::V4(ip) => ip.is_loopback() || ip.is_unspecified(),
-        std::net::IpAddr::V6(ip) => ip.is_loopback() || ip.is_unspecified(),
+        std::net::IpAddr::V6(ip) => {
+            ip.is_loopback()
+                || ip.is_unspecified()
+                || ip
+                    .to_ipv4_mapped()
+                    .is_some_and(|ip| ip.is_loopback() || ip.is_unspecified())
+        }
     })
 }
 
@@ -1321,6 +1327,7 @@ mod tests {
             "https://localhost",
             "http://127.0.0.1:3002",
             "http://[::1]:3002",
+            "http://[::ffff:127.0.0.1]:3002",
             "http://0.0.0.0:3002",
         ] {
             assert!(is_local_firecrawl_url(url), "{url}");

@@ -83,6 +83,9 @@ pub fn system_prompt_budget(messages: &[crate::agent::tools::ChatMessage], budge
 /// Shrink a persisted message budget (and record observed token-estimation
 /// drift) after a context-overflow error. The fallback scale applies when the
 /// provider did not report a context size or prompt-token count.
+///
+/// `estimated_tokens` is the message-only estimate; the tool schema and request
+/// overhead are added here because provider prompt-token counts include them.
 #[allow(clippy::too_many_arguments)]
 pub fn adjust_budget_for_overflow(
     current_budget: usize,
@@ -94,7 +97,10 @@ pub fn adjust_budget_for_overflow(
     tools_tokens: usize,
     fallback_scale: f64,
 ) -> (usize, f64) {
-    let estimate = estimated_tokens.max(1) as f64;
+    let estimate = estimated_tokens
+        .saturating_add(tools_tokens)
+        .saturating_add(REQUEST_OVERHEAD_TOKENS)
+        .max(1) as f64;
     let mut drift = current_drift;
     if let Some(prompt_tokens) = details.prompt_tokens
         && prompt_tokens > 0
@@ -227,12 +233,32 @@ mod tests {
             1000,
             0.7,
         );
-        assert_eq!(drift, 1.8);
+        let estimate = 5000 + 1000 + REQUEST_OVERHEAD_TOKENS;
+        assert_eq!(
+            drift,
+            (9000.0 / estimate as f64).clamp(1.0, crate::agent::tools::MAX_TOKEN_DRIFT)
+        );
         let ceiling = 8192 - 512 - 1000 - SAFETY_MARGIN_TOKENS;
         let target = 8192 - 512 - SAFETY_MARGIN_TOKENS;
         let scale = (target as f64 / 9000.0).clamp(0.05, 0.95);
         let expected = ((6000usize.min(ceiling) as f64 * scale).floor() as usize).max(1024);
         assert_eq!(budget, expected);
+    }
+
+    #[test]
+    fn overflow_drift_accounts_for_tool_schema_overhead() {
+        let provider = provider(8192, 512, 0);
+        let (_, drift) = adjust_budget_for_overflow(
+            6000,
+            1.0,
+            &provider,
+            overflow(Some(4000), Some(8192)),
+            3500,
+            0,
+            2000,
+            0.7,
+        );
+        assert_eq!(drift, 1.0);
     }
 
     #[test]

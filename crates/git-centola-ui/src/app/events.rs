@@ -422,6 +422,37 @@ impl CentolaApp {
                     self.reviewer.sessions[index].status.set_error(message);
                 }
             }
+            PendingTarget::CoderJobList { .. } => {
+                self.coder.notice.set_error(message);
+                self.coder.saved_status.set_error(message);
+            }
+            PendingTarget::ReviewerRestore {
+                repo_path,
+                session_id,
+                position,
+                selected_file,
+                panel,
+                show_hidden_comments,
+                active,
+                ..
+            } => {
+                self.reviewer.notice.set_error(message);
+                self.reviewer.saved_status.set_error(message);
+                if let Some(slot) = self.reviewer_restore.get_mut(position)
+                    && slot.is_none()
+                {
+                    *slot = Some(PersistedAgentSession {
+                        repo_path,
+                        session_id,
+                        selected_file,
+                        panel,
+                        show_hidden_comments,
+                    });
+                    if active {
+                        self.reviewer_restore_active = Some(position);
+                    }
+                }
+            }
             _ => {}
         }
     }
@@ -660,6 +691,7 @@ impl CentolaApp {
                     panel,
                     show_hidden_comments,
                     active,
+                    ..
                 }) => {
                     let mut session = AgentSession::from_view(*repo, view.clone());
                     if let Some(path) = self.repo_path_for(*repo) {

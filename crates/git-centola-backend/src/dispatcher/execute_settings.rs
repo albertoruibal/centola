@@ -19,6 +19,9 @@ impl Backend {
                 next.apply_patch(*patch);
                 self.settings = next;
                 self.settings.save(&self.paths)?;
+                if let Err(warning) = self.settings.validate() {
+                    eprintln!("Centola settings warning: {warning}");
+                }
                 if let Some(prefix) = comment_prefix {
                     self.reviews.set_live_comment_prefix(&prefix);
                 }
@@ -54,11 +57,12 @@ impl Backend {
                     .await?;
                     image = repo_image.tag;
                     for root in &configured_roots {
-                        let container = crate::agent::sandbox::configured_container_name(
+                        crate::agent::sandbox::remove_sandbox_containers(
+                            runtime,
                             &repo.path,
                             root.as_deref(),
-                        );
-                        crate::agent::sandbox::remove_sandbox_container(runtime, &container).await;
+                        )
+                        .await;
                     }
                 }
                 Ok(CommandResult::SandboxImageRebuilt { image })

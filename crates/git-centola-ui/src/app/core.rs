@@ -136,10 +136,12 @@ impl CentolaApp {
             self.send_with(
                 Command::LoadReviewSession {
                     repo: repo.id,
-                    session_id: entry.session_id,
+                    session_id: entry.session_id.clone(),
                 },
                 Some(PendingTarget::ReviewerRestore {
                     repo: repo.id,
+                    repo_path: entry.repo_path,
+                    session_id: entry.session_id,
                     position,
                     selected_file: entry.selected_file,
                     panel: entry.panel,

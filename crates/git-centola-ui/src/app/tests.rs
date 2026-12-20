@@ -2388,6 +2388,36 @@ fn auto_loaded_agent_jobs_become_tabs() {
 }
 
 #[test]
+fn coder_job_list_failure_is_reported_instead_of_being_swallowed() {
+    let (mut app, _commands) = app_with_workspace(Workspace::default());
+    let repo = RepoId(7);
+    let request_id = RequestId(9);
+    app.pending.insert(
+        request_id,
+        PendingRequest {
+            target: Some(PendingTarget::CoderJobList { repo }),
+            repo: Some(repo),
+            kind: CommandKind::ListAgentSessions,
+            label: None,
+        },
+    );
+    app.event_tx
+        .try_send(Event::CommandFailed {
+            request_id,
+            command: CommandKind::ListAgentSessions,
+            error: git_centola_types::ErrorPayload::new(
+                "agent_failed",
+                "could not list coder jobs",
+                "",
+            ),
+        })
+        .expect("queue failure");
+    app.drain_events(&egui::Context::default());
+    assert!(app.coder.notice.is_error());
+    assert_eq!(app.coder.notice.text(), "could not list coder jobs");
+}
+
+#[test]
 fn closed_coder_jobs_stay_closed_when_the_job_list_reloads() {
     let (mut app, _commands) = app_with_workspace(Workspace::default());
     let repo = RepoId(7);
@@ -2583,9 +2613,11 @@ fn restored_agent_sessions_keep_their_order_and_do_not_open_the_window() {
         changes: sample_changes(7),
         job: sample_job(id),
     };
-    let restore_target = |position: usize, active: bool| PendingRequest {
+    let restore_target = |id: &str, position: usize, active: bool| PendingRequest {
         target: Some(PendingTarget::ReviewerRestore {
             repo: repo.id,
+            repo_path: repo.path.clone(),
+            session_id: id.to_owned(),
             position,
             selected_file: 0,
             panel: ReviewerPanelTab::Diff,
@@ -2620,7 +2652,7 @@ fn restored_agent_sessions_keep_their_order_and_do_not_open_the_window() {
                 request_id: RequestId(1),
                 result: T::CommandResult::ReviewSessionLoaded { view: view(id) },
             },
-            Some(restore_target(position, active)),
+            Some(restore_target(id, position, active)),
         );
     }
 
@@ -2643,6 +2675,55 @@ fn restored_agent_sessions_keep_their_order_and_do_not_open_the_window() {
         app.reviewer.sessions[0].repo_path,
         PathBuf::from("/tmp/repo")
     );
+}
+
+#[test]
+fn reviewer_restore_failure_keeps_the_entry_and_reports_the_error() {
+    let (mut app, _commands) = app_with_workspace(Workspace::default());
+    let repo = RepoId(7);
+    let repo_path = PathBuf::from("/tmp/repo");
+    let request_id = RequestId(11);
+    app.reviewer_restore = vec![None];
+    app.pending.insert(
+        request_id,
+        PendingRequest {
+            target: Some(PendingTarget::ReviewerRestore {
+                repo,
+                repo_path: repo_path.clone(),
+                session_id: "lost-session".to_owned(),
+                position: 0,
+                selected_file: 2,
+                panel: ReviewerPanelTab::Conversation,
+                show_hidden_comments: true,
+                active: true,
+            }),
+            repo: Some(repo),
+            kind: CommandKind::LoadReviewSession,
+            label: None,
+        },
+    );
+    app.event_tx
+        .try_send(Event::CommandFailed {
+            request_id,
+            command: CommandKind::LoadReviewSession,
+            error: git_centola_types::ErrorPayload::new(
+                "session_missing",
+                "session file is missing",
+                "",
+            ),
+        })
+        .expect("queue failure");
+    app.drain_events(&egui::Context::default());
+    assert!(app.reviewer.notice.is_error());
+    assert_eq!(app.reviewer.notice.text(), "session file is missing");
+    let restored = app.reviewer_restore[0]
+        .as_ref()
+        .expect("restore entry kept");
+    assert_eq!(restored.repo_path, repo_path);
+    assert_eq!(restored.session_id, "lost-session");
+    assert_eq!(restored.selected_file, 2);
+    assert!(restored.show_hidden_comments);
+    assert_eq!(app.reviewer_restore_active, Some(0));
 }
 
 #[test]

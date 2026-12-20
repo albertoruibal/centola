@@ -181,6 +181,8 @@ pub(super) enum PendingTarget {
     },
     ReviewerRestore {
         repo: RepoId,
+        repo_path: PathBuf,
+        session_id: String,
         position: usize,
         selected_file: usize,
         panel: ReviewerPanelTab,

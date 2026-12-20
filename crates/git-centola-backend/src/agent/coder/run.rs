@@ -35,7 +35,7 @@ pub async fn run_agent_job(deps: AgentDeps) -> AgentJobState {
     )
     .await;
     if let Some(sandbox) = sandbox {
-        sandbox.stop();
+        sandbox.stop().await;
     }
     state
 }

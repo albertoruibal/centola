@@ -114,7 +114,7 @@ impl Backend {
                 )
                 .await;
                 let plugins =
-                    FunctionPlugins::resolve(&self.settings, self.settings.docker_network)?;
+                    FunctionPlugins::resolve_lenient(&self.settings, self.settings.docker_network);
                 let job = self
                     .reviews
                     .start(
@@ -157,7 +157,7 @@ impl Backend {
                 )
                 .await;
                 let plugins =
-                    FunctionPlugins::resolve(&self.settings, self.settings.docker_network)?;
+                    FunctionPlugins::resolve_lenient(&self.settings, self.settings.docker_network);
                 let job = self
                     .reviews
                     .start(
@@ -201,7 +201,7 @@ impl Backend {
                 )
                 .await;
                 let plugins =
-                    FunctionPlugins::resolve(&self.settings, self.settings.docker_network)?;
+                    FunctionPlugins::resolve_lenient(&self.settings, self.settings.docker_network);
                 let job = self
                     .reviews
                     .start(
@@ -232,7 +232,7 @@ impl Backend {
                     self.resolve_ai_provider(provider_id.as_deref(), model.as_deref())?;
                 let runtime = resolve_runtime(self.settings.sandbox_backend).await;
                 let network_allowed = network_allowed.unwrap_or(self.settings.docker_network);
-                let plugins = FunctionPlugins::resolve(&self.settings, network_allowed)?;
+                let plugins = FunctionPlugins::resolve_lenient(&self.settings, network_allowed);
                 self.next_agent_id = self.next_agent_id.wrapping_add(1);
                 let config = AgentRunConfig {
                     job_id: format!(
@@ -363,7 +363,7 @@ impl Backend {
                 )
                 .await;
                 let plugins =
-                    FunctionPlugins::resolve(&self.settings, self.settings.docker_network)?;
+                    FunctionPlugins::resolve_lenient(&self.settings, self.settings.docker_network);
                 let job = self
                     .reviews
                     .resume(&info.path, &job_id, &provider, &api_key, sandbox, plugins)
@@ -393,7 +393,7 @@ impl Backend {
                 )
                 .await;
                 let plugins =
-                    FunctionPlugins::resolve(&self.settings, self.settings.docker_network)?;
+                    FunctionPlugins::resolve_lenient(&self.settings, self.settings.docker_network);
                 let job = self
                     .reviews
                     .resume_at_step(
@@ -481,7 +481,7 @@ impl Backend {
                     .agents
                     .network_allowed(&job_id)
                     .unwrap_or(self.settings.docker_network);
-                let plugins = FunctionPlugins::resolve(&self.settings, network)?;
+                let plugins = FunctionPlugins::resolve_lenient(&self.settings, network);
                 let job = self
                     .agents
                     .send_prompt(&job_id, prompt, mode, provider, api_key, plugins)
@@ -506,7 +506,7 @@ impl Backend {
                     .agents
                     .network_allowed(&job_id)
                     .unwrap_or(self.settings.docker_network);
-                let plugins = FunctionPlugins::resolve(&self.settings, network)?;
+                let plugins = FunctionPlugins::resolve_lenient(&self.settings, network);
                 let job = self
                     .agents
                     .resume(&job_id, provider, api_key, plugins)
@@ -589,7 +589,7 @@ impl Backend {
                     .agents
                     .network_allowed(&job_id)
                     .unwrap_or(self.settings.docker_network);
-                let plugins = FunctionPlugins::resolve(&self.settings, network)?;
+                let plugins = FunctionPlugins::resolve_lenient(&self.settings, network);
                 if self
                     .agents
                     .begin_rebase_conflict_fix(&job_id, cancel)
@@ -645,7 +645,7 @@ impl Backend {
                 )
                 .await;
                 let plugins =
-                    FunctionPlugins::resolve(&self.settings, self.settings.docker_network)?;
+                    FunctionPlugins::resolve_lenient(&self.settings, self.settings.docker_network);
                 let job = self
                     .audits
                     .start(
@@ -738,7 +738,7 @@ impl Backend {
                 )
                 .await;
                 let plugins =
-                    FunctionPlugins::resolve(&self.settings, self.settings.docker_network)?;
+                    FunctionPlugins::resolve_lenient(&self.settings, self.settings.docker_network);
                 let job = self
                     .audits
                     .resume(&info.path, &job_id, &provider, &api_key, sandbox, plugins)

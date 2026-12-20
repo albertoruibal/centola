@@ -578,6 +578,57 @@ pub fn worktree_root_for_kind(
     repo_worktree_parent(repo, configured_root).join(format!("{}{run_id}", kind.worktree_prefix()))
 }
 
+fn legacy_worktree_root_for_kind(
+    run_id: &str,
+    configured_root: Option<&Path>,
+    kind: WorkspaceKind,
+) -> PathBuf {
+    configured_root
+        .map(Path::to_path_buf)
+        .unwrap_or_else(std::env::temp_dir)
+        .join(format!("{}{run_id}", kind.worktree_prefix()))
+}
+
+fn migrate_legacy_worktree(repo: &Path, legacy: &Path, target: &Path) -> bool {
+    if !legacy.is_dir() || target.exists() {
+        return false;
+    }
+    if let Some(parent) = target.parent()
+        && std::fs::create_dir_all(parent).is_err()
+    {
+        return false;
+    }
+    let moved = std::process::Command::new("git")
+        .current_dir(repo)
+        .args(["worktree", "move"])
+        .arg(legacy)
+        .arg(target)
+        .status()
+        .is_ok_and(|status| status.success());
+    moved && target.is_dir()
+}
+
+/// Resolve a persisted worktree root, migrating the pre-2026-12-20 path
+/// (`<root>/centola-coder-<run>`) into the per-repository parent when found.
+pub(crate) fn worktree_root_for_restore(
+    repo: &Path,
+    run_id: &str,
+    configured_root: Option<&Path>,
+) -> PathBuf {
+    let root = worktree_root_for(repo, run_id, configured_root);
+    if root.is_dir() {
+        return root;
+    }
+    let legacy = legacy_worktree_root_for_kind(run_id, configured_root, WorkspaceKind::Coder);
+    if legacy.is_dir() {
+        if migrate_legacy_worktree(repo, &legacy, &root) {
+            return root;
+        }
+        return legacy;
+    }
+    root
+}
+
 pub(crate) fn validate_run_id(run_id: &str) -> Result<(), BackendError> {
     if run_id.is_empty()
         || !run_id
@@ -1127,5 +1178,54 @@ mod tests {
         );
 
         workspace.discard().await.expect("discard");
+    }
+
+    #[tokio::test]
+    async fn restores_and_migrates_legacy_worktree_path() {
+        let repo = fixture().await;
+        let parent = tempfile::tempdir().expect("worktree parent");
+        let cancel = CancellationToken::new();
+        let legacy =
+            legacy_worktree_root_for_kind("legacy-run", Some(parent.path()), WorkspaceKind::Coder);
+        if let Some(parent) = legacy.parent() {
+            fs::create_dir_all(parent).expect("legacy parent");
+        }
+        git(
+            repo.path(),
+            &[
+                "worktree",
+                "add",
+                "-b",
+                "centola/coder-legacy-run",
+                legacy.to_str().expect("legacy path"),
+                "HEAD",
+            ],
+        )
+        .await;
+        let restored = worktree_root_for_restore(repo.path(), "legacy-run", Some(parent.path()));
+        assert_ne!(restored, legacy);
+        assert!(restored.is_dir());
+        assert!(!legacy.exists());
+        let _ = run_git(
+            repo.path(),
+            &[
+                "branch".to_owned(),
+                "-D".to_owned(),
+                "centola/coder-legacy-run".to_owned(),
+            ],
+            &cancel,
+        )
+        .await;
+        let _ = run_git(
+            repo.path(),
+            &[
+                "worktree".to_owned(),
+                "remove".to_owned(),
+                "--force".to_owned(),
+                restored.to_str().expect("restored path").to_owned(),
+            ],
+            &cancel,
+        )
+        .await;
     }
 }

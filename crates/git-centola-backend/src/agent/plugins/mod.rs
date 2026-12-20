@@ -69,6 +69,18 @@ impl FunctionPlugins {
         Ok(Self::from_plugins(plugins))
     }
 
+    /// Resolve optional plugins for an agent run. A misconfigured optional
+    /// plugin is skipped with a warning instead of blocking unrelated agents.
+    pub fn resolve_lenient(settings: &Settings, network_allowed: bool) -> Self {
+        match Self::resolve(settings, network_allowed) {
+            Ok(plugins) => plugins,
+            Err(error) => {
+                eprintln!("Centola: optional function plugins disabled: {error}");
+                Self::default()
+            }
+        }
+    }
+
     fn from_plugins(plugins: Vec<Arc<dyn FunctionPlugin>>) -> Self {
         let mut definitions = Vec::new();
         let mut by_name = HashMap::new();

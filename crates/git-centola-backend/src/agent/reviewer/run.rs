@@ -22,7 +22,7 @@ pub(super) async fn run_review(
     )
     .await;
     if let Some(sandbox) = sandbox {
-        sandbox.stop();
+        sandbox.stop().await;
     }
     result
 }

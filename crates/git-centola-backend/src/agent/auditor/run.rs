@@ -32,7 +32,7 @@ pub async fn run_audit(
     )
     .await;
     if let Some(sandbox) = sandbox {
-        sandbox.stop();
+        sandbox.stop().await;
     }
     result
 }
