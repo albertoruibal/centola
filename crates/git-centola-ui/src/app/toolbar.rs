@@ -132,7 +132,7 @@ impl CentolaApp {
         let has_repo = self.repo_id().is_some();
         let terminal_open = self.terminal_open();
         let active_index = self.workspace.active_index();
-        let dismiss_terminal = terminal_open
+        let mut dismiss_terminal = terminal_open
             && bar.ui().input(|input| {
                 input.pointer.any_click()
                     && input
@@ -167,6 +167,7 @@ impl CentolaApp {
         };
         if commit_clicked || open_commit_key {
             self.open_commit();
+            dismiss_terminal = false;
         }
         ui.add_space(4.0);
         let terminal = if compact_right {

@@ -3002,6 +3002,30 @@ fn clicking_the_top_bar_closes_the_terminal() {
 }
 
 #[test]
+fn opening_the_commit_window_keeps_the_terminal_open() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut workspace = Workspace::default();
+    let index = workspace.open_repo(repo("/tmp/wt-one", 1));
+    workspace.reveal_terminal(index);
+    let (mut app, _commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/wt-one", 1));
+
+    let mut harness = Harness::builder()
+        .with_size([900.0, 120.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.toolbar(ui), app);
+    harness.run();
+
+    harness.get_by_label("Commit").click();
+    harness.run();
+
+    assert!(harness.state().dialogs.commit.open);
+    assert!(harness.state().terminal_open());
+}
+
+#[test]
 fn terminal_panel_has_no_tab() {
     use egui_kittest::{Harness, kittest::Queryable};
 
