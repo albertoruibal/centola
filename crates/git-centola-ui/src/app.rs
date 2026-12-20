@@ -187,18 +187,11 @@ impl eframe::App for CentolaApp {
             );
         }
 
-        egui::Panel::bottom("status-bar")
-            .frame(
-                egui::Frame::new()
-                    .fill(palette.canvas)
-                    .inner_margin(egui::Margin {
-                        left: 12,
-                        right: 12,
-                        top: 3,
-                        bottom: 3,
-                    }),
-            )
-            .show(ui, |ui| self.status_bar(ui));
+        if self.page == AppPage::History {
+            egui::Panel::bottom("status-bar")
+                .frame(controls::status_bar_frame(&palette))
+                .show(ui, |ui| self.status_bar(ui));
+        }
 
         let open_repos: Vec<_> = self
             .workspace

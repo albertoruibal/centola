@@ -597,21 +597,22 @@ impl AgentWindowState {
         };
         let active = if self.saved_open { None } else { self.active };
         egui::Panel::bottom(("centola-session-status", kind.id_prefix()))
-            .frame(
-                egui::Frame::new()
-                    .fill(palette.overlay)
-                    .inner_margin(egui::Margin::symmetric(6, 5)),
-            )
+            .frame(crate::widgets::controls::status_bar_frame(&palette))
             .show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
                 egui::Sides::new().shrink_left().truncate().show(
                     ui,
                     |ui| {
-                        if status.is_empty() {
-                            ui.weak(egui::RichText::new("Ready").size(theme::STATUS_FONT_SIZE));
-                        } else {
-                            ui.weak(egui::RichText::new(&status).size(theme::STATUS_FONT_SIZE));
-                        }
+                        let text = if status.is_empty() { "Ready" } else { &status };
+                        let color = palette.text_muted;
+                        ui.label(
+                            egui::RichText::new(text)
+                                .font(egui::FontId::new(
+                                    theme::STATUS_FONT_SIZE,
+                                    theme::monospace_family(),
+                                ))
+                                .color(color),
+                        );
                     },
                     |ui| {
                         if let Some(index) = active

@@ -683,6 +683,13 @@ pub fn window_control(ui: &mut egui::Ui, icon: Icon, tooltip: &str, danger: bool
     response.on_hover_text(tooltip)
 }
 
+/// Shared frame styling for the git and agent status bars.
+pub fn status_bar_frame(palette: &Palette) -> egui::Frame {
+    egui::Frame::new()
+        .fill(palette.canvas)
+        .inner_margin(egui::Margin::symmetric(12, 3))
+}
+
 pub fn palette(ui: &egui::Ui) -> &'static Palette {
     active_palette(ui)
 }
