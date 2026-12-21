@@ -34,6 +34,67 @@ pub fn excerpt_lines(
     Vec::new()
 }
 
+/// New-side lines in the inclusive replacement range, styled as removed.
+pub fn suggestion_target_lines(patch: &str, start_line: u32, end_line: u32) -> Vec<DiffLine> {
+    let (start, end) = if start_line <= end_line {
+        (start_line, end_line)
+    } else {
+        (end_line, start_line)
+    };
+    let mut lines = Vec::new();
+    for section in parse_patch(patch) {
+        for hunk in section.hunks {
+            for line in hunk.lines {
+                if let Some(no) = line.new_no
+                    && (start..=end).contains(&no)
+                {
+                    lines.push(DiffLine {
+                        kind: LineKind::Del,
+                        old_no: None,
+                        new_no: Some(no),
+                        text: line.text,
+                    });
+                }
+            }
+        }
+    }
+    lines.sort_by_key(|line| line.new_no);
+    lines.dedup_by_key(|line| line.new_no);
+    lines
+}
+
+/// Render the lines a suggestion replaces in red. Returns false when none match.
+pub fn show_suggestion_targets(
+    ui: &mut egui::Ui,
+    patch: &str,
+    path: &str,
+    start_line: u32,
+    end_line: u32,
+) -> bool {
+    let lines = suggestion_target_lines(patch, start_line, end_line);
+    if lines.is_empty() {
+        return false;
+    }
+    let language = language_for_path(path);
+    let palette = HighlightPalette::for_visuals(ui.visuals());
+    let base = ui.visuals().text_color();
+    let font = FontId::monospace(12.0);
+    let code = ui.visuals().code;
+    egui::Frame::new()
+        .fill(code.bg_color)
+        .stroke(code.stroke)
+        .corner_radius(code.corner_radius)
+        .inner_margin(egui::Margin::symmetric(6, 4))
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            for line in &lines {
+                let parts = line_parts(line, Gutter::New, language, &palette, base, &font);
+                show_line_parts(ui, parts, egui::TextWrapMode::Truncate).on_hover_text(&line.text);
+            }
+        });
+    true
+}
+
 /// Render the code around a comment's anchor line. Returns false when no line matches.
 pub fn show_code_excerpt(
     ui: &mut egui::Ui,

@@ -1350,6 +1350,8 @@ fn suggestion_instructions_appear_only_when_enabled() {
     };
     let enabled = build_system_prompt(&rule, &changes, &changes.files, 1, 1);
     assert!(enabled.contains("suggestionStartLine"));
+    assert!(enabled.contains("several consecutive new-side lines"));
+    assert!(enabled.contains("one suggestion across its whole range"));
 }
 
 #[test]

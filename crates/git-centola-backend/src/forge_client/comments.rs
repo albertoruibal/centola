@@ -162,15 +162,12 @@ fn github_review_comment_body(comment: &ReviewComment, refs: &DiffRefs, new_line
         "line": new_line,
         "side": "RIGHT",
     });
-    if has_suggestion(comment) {
-        let start = comment
-            .suggestion_start_line
-            .unwrap_or(new_line)
-            .min(new_line);
-        if start < new_line {
-            body["start_line"] = serde_json::json!(start);
-            body["start_side"] = serde_json::json!("RIGHT");
-        }
+    if has_suggestion(comment)
+        && let Some((start, end)) = comment.suggestion_range()
+        && start < end
+    {
+        body["start_line"] = serde_json::json!(start);
+        body["start_side"] = serde_json::json!("RIGHT");
     }
     body
 }
@@ -257,14 +254,14 @@ mod tests {
     #[test]
     fn builds_gitlab_suggestion_offsets() {
         let mut comment = comment(Some(10), None);
-        comment.suggestion = Some("fixed".to_owned());
+        comment.suggestion = Some("fixed\nlines".to_owned());
         comment.suggestion_start_line = Some(8);
         let body = gitlab_discussion_body(&comment, &refs()).expect("body");
         assert!(
             body["body"]
                 .as_str()
                 .expect("body")
-                .contains("```suggestion:-2+0")
+                .contains("```suggestion:-2+0\nfixed\nlines\n```")
         );
         assert_eq!(body["position"]["new_line"], 10);
         assert_eq!(body["position"]["new_path"], "src/a.rs");
@@ -292,7 +289,7 @@ mod tests {
     #[test]
     fn builds_github_suggestion_range() {
         let mut comment = comment(Some(10), None);
-        comment.suggestion = Some("fixed".to_owned());
+        comment.suggestion = Some("fixed\nlines".to_owned());
         comment.suggestion_start_line = Some(8);
         let body = github_review_comment_body(&comment, &refs(), 10);
         assert_eq!(body["line"], 10);
@@ -303,15 +300,26 @@ mod tests {
             body["body"]
                 .as_str()
                 .expect("body")
-                .contains("```suggestion")
+                .contains("```suggestion\nfixed\nlines\n```")
         );
     }
 
     #[test]
     fn github_single_line_suggestion_has_no_start_line() {
         let mut comment = comment(Some(10), None);
-        comment.suggestion = Some("fixed".to_owned());
+        comment.suggestion = Some("fixed\nlines".to_owned());
         let body = github_review_comment_body(&comment, &refs(), 10);
         assert!(body.get("start_line").is_none());
+        assert_eq!(body["line"], 10);
+    }
+
+    #[test]
+    fn github_plain_comments_stay_single_line_anchored() {
+        let comment = comment(Some(10), None);
+        let body = github_review_comment_body(&comment, &refs(), 10);
+        assert!(body.get("start_line").is_none());
+        assert!(body.get("start_side").is_none());
+        assert_eq!(body["line"], 10);
+        assert_eq!(body["body"], "explain");
     }
 }

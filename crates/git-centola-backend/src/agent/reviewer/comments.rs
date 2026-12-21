@@ -228,10 +228,12 @@ fn nearest_line(lines: &HashSet<u32>, wanted: u32) -> Option<u32> {
 }
 
 fn positive_line(value: Option<&Value>) -> Option<u32> {
-    value
-        .and_then(Value::as_u64)
-        .filter(|line| *line > 0)
-        .map(|line| line.min(u64::from(u32::MAX)) as u32)
+    let line = match value? {
+        Value::Number(number) => number.as_u64()?,
+        Value::String(text) => text.trim().parse::<u64>().ok()?,
+        _ => return None,
+    };
+    (line > 0).then(|| line.min(u64::from(u32::MAX)) as u32)
 }
 
 /// Prefix a comment body, leaving it untouched when the prefix is blank or
@@ -371,14 +373,34 @@ pub fn comment_from_tool(
                     suggestion = None;
                     suggestion_start_line = None;
                 } else if let Some(anchors) = file_anchors {
-                    if anchors.new_lines.contains(&start) {
-                        suggestion_start_line = Some(start);
-                    } else {
+                    if !anchors.new_lines.contains(&start) {
                         hints.push(format!(
                             "suggestionStartLine {start} is not in the diff; suggestion dropped"
                         ));
                         suggestion = None;
                         suggestion_start_line = None;
+                    } else {
+                        let anchor_count =
+                            u32::try_from(anchors.new_lines.len()).unwrap_or(u32::MAX);
+                        let too_long = end.saturating_sub(start) >= anchor_count;
+                        let scan_end = start.saturating_add(anchor_count).min(end);
+                        let missing =
+                            (start..=scan_end).find(|line| !anchors.new_lines.contains(line));
+                        if too_long || missing.is_some() {
+                            let detail = match missing {
+                                Some(line) => {
+                                    format!("includes line {line} that is not in the diff")
+                                }
+                                None => "extends past the diff lines".to_owned(),
+                            };
+                            hints.push(format!(
+                                "suggestion range {start}..{end} {detail}; set suggestionStartLine to the first replaced line and newLine to the last; suggestion dropped"
+                            ));
+                            suggestion = None;
+                            suggestion_start_line = None;
+                        } else {
+                            suggestion_start_line = Some(start);
+                        }
                     }
                 } else {
                     hints.push(
@@ -537,6 +559,47 @@ mod tests {
         );
         assert_eq!(comment.suggestion_start_line, Some(2));
         assert!(result.hint.is_none());
+
+        let quoted = serde_json::json!({
+            "filePath": "src/a.rs",
+            "body": "quoted lines",
+            "severity": "warning",
+            "newLine": "3",
+            "suggestionStartLine": "2",
+            "suggestion": "let x = 1;\nlet y = 2;"
+        });
+        let comment = comment_from_tool(&quoted, &suggestion_rule(), &files, "c4")
+            .comment
+            .expect("comment");
+        assert_eq!(comment.new_line, Some(3));
+        assert_eq!(comment.suggestion_start_line, Some(2));
+        assert_eq!(
+            comment.suggestion.as_deref(),
+            Some("let x = 1;\nlet y = 2;")
+        );
+    }
+
+    #[test]
+    fn drops_suggestion_ranges_that_include_lines_outside_the_diff() {
+        let files = vec![file(
+            "@@ -1 +1 @@\n-old\n+new\n@@ -10 +10 @@\n-old2\n+new2\n",
+        )];
+        let raw = serde_json::json!({
+            "filePath": "src/a.rs",
+            "body": "fix both",
+            "severity": "warning",
+            "newLine": 10,
+            "suggestionStartLine": 1,
+            "suggestion": "replacement"
+        });
+        let result = comment_from_tool(&raw, &suggestion_rule(), &files, "c1");
+        let comment = result.comment.expect("comment");
+        assert!(comment.suggestion.is_none());
+        assert!(comment.suggestion_start_line.is_none());
+        let hint = result.hint.expect("hint");
+        assert!(hint.contains("suggestion range 1..10"));
+        assert!(hint.contains("includes line 2"));
+        assert!(hint.contains("newLine to the last"));
     }
 
     #[test]

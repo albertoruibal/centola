@@ -396,7 +396,7 @@ pub(super) fn build_system_prompt(
     if rule.suggest_changes {
         lines.push(String::new());
         lines.push(
-            "When a concrete replacement fixes the issue, set the suggestion argument to the exact replacement code and keep the body as the explanation. Set suggestionStartLine to the first replaced line and newLine to the last; for a single line set both to the same line. Only suggest changes for new-side lines, do not wrap the suggestion in a code fence, and do not combine unrelated edits."
+            "When a concrete replacement fixes the issue, set the suggestion argument to the exact replacement code and keep the body as the explanation. A suggestion may replace several consecutive new-side lines: set suggestionStartLine to the first replaced line and newLine to the last replaced line, and put the complete replacement (including any unchanged lines inside that range) in suggestion. For a single replaced line set both to the same line. Keep one fix in one suggestion across its whole range instead of splitting adjacent lines into several single-line suggestions. Only suggest changes for new-side lines present in the diff, do not wrap the suggestion in a code fence, and do not combine unrelated edits."
                 .to_owned(),
         );
     }

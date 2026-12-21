@@ -12,17 +12,17 @@ pub(super) fn tool_definitions(suggest_changes: bool) -> Vec<ToolDefinition> {
         "filePath": { "type": "string", "description": "Repository-relative path of a changed file." },
         "body": { "type": "string", "description": "The comment text." },
         "severity": { "type": "string", "enum": ["info", "warning", "error"], "description": "How serious the issue is (default info)." },
-        "newLine": { "type": "integer", "description": "1-based new-side line present in the diff." },
+        "newLine": { "type": "integer", "description": "1-based new-side line present in the diff; for a suggestion, the last replaced line." },
         "oldLine": { "type": "integer", "description": "1-based old-side line present in the diff." }
     });
     if suggest_changes {
         comment_properties["suggestion"] = json!({
             "type": "string",
-            "description": "Exact replacement code for the new-side line range; do not wrap it in a code fence."
+            "description": "Exact replacement code for the full new-side range suggestionStartLine..newLine; may span multiple lines; do not wrap it in a code fence."
         });
         comment_properties["suggestionStartLine"] = json!({
             "type": "integer",
-            "description": "First new-side line replaced by the suggestion; defaults to newLine. When set, newLine is the last replaced line."
+            "description": "First new-side line replaced by the suggestion; set for a multi-line range. Defaults to newLine for a single-line replacement. When set, newLine is the last replaced line."
         });
     }
     let mut tools = common_tool_definitions();
@@ -84,5 +84,23 @@ mod tests {
         let properties = on.parameters["properties"].as_object().expect("properties");
         assert!(properties.contains_key("suggestion"));
         assert!(properties.contains_key("suggestionStartLine"));
+        assert!(
+            properties["suggestion"]["description"]
+                .as_str()
+                .expect("suggestion description")
+                .contains("multiple lines")
+        );
+        assert!(
+            properties["suggestionStartLine"]["description"]
+                .as_str()
+                .expect("start description")
+                .contains("multi-line")
+        );
+        assert!(
+            properties["newLine"]["description"]
+                .as_str()
+                .expect("newLine description")
+                .contains("last replaced line")
+        );
     }
 }

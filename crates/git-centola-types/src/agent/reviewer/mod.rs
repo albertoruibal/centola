@@ -129,6 +129,14 @@ pub struct ReviewComment {
 }
 
 impl ReviewComment {
+    /// Inclusive new-side line range replaced by the suggestion, anchored at
+    /// `new_line`. `None` when the comment has no new-side line anchor.
+    pub fn suggestion_range(&self) -> Option<(u32, u32)> {
+        let end = self.new_line?;
+        let start = self.suggestion_start_line.unwrap_or(end).clamp(1, end);
+        Some((start, end))
+    }
+
     /// The comment body with the forge-specific suggested-change fence.
     pub fn body_for(&self, forge: ForgeKind) -> String {
         let Some(suggestion) = self
@@ -138,10 +146,9 @@ impl ReviewComment {
         else {
             return self.body.clone();
         };
-        let Some(end) = self.new_line else {
+        let Some((start, end)) = self.suggestion_range() else {
             return self.body.clone();
         };
-        let start = self.suggestion_start_line.unwrap_or(end).min(end);
         let info = match forge {
             ForgeKind::GitLab => format!("suggestion:-{}+0", end - start),
             ForgeKind::GitHub => "suggestion".to_owned(),
@@ -299,6 +306,22 @@ mod tests {
             discussion_id: None,
             error: None,
         }
+    }
+
+    #[test]
+    fn normalizes_suggestion_ranges() {
+        assert_eq!(comment("fixed", None, 7).suggestion_range(), Some((7, 7)));
+        assert_eq!(
+            comment("fixed", Some(5), 7).suggestion_range(),
+            Some((5, 7))
+        );
+        assert_eq!(
+            comment("fixed", Some(9), 7).suggestion_range(),
+            Some((7, 7))
+        );
+        let mut no_anchor = comment("fixed", Some(5), 7);
+        no_anchor.new_line = None;
+        assert_eq!(no_anchor.suggestion_range(), None);
     }
 
     #[test]

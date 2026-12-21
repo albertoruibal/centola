@@ -1,6 +1,6 @@
 use super::super::*;
 use crate::widgets::code_editor::{show_editable_numbered, show_readonly_numbered};
-use crate::widgets::diff::{LineKind, line_background_for};
+use crate::widgets::diff::{LineKind, line_background_for, show_suggestion_targets};
 
 #[derive(Default)]
 pub(crate) struct CommentsOutcome {
@@ -95,24 +95,43 @@ pub(crate) fn show_comments(
                         .map(|file| file.new_path.clone())
                         .unwrap_or_else(|| comment.file_path.clone());
                     let editor_salt = format!("review-suggestion-{comment_id}");
-                    let toggle = ui.add_enabled(
-                        new_line.is_some() || has_suggestion,
-                        egui::Checkbox::new(&mut has_suggestion, "Suggest change"),
-                    );
-                    if toggle.changed() {
-                        if has_suggestion {
-                            comment.suggestion = Some(String::new());
-                            start_line = new_line;
-                        } else {
-                            comment.suggestion = None;
-                            start_line = None;
+                    ui.horizontal(|ui| {
+                        let toggle = ui.add_enabled(
+                            new_line.is_some() || has_suggestion,
+                            egui::Checkbox::new(&mut has_suggestion, "Suggest change"),
+                        );
+                        if toggle.changed() {
+                            if has_suggestion {
+                                comment.suggestion = Some(String::new());
+                                start_line = new_line;
+                            } else {
+                                comment.suggestion = None;
+                                start_line = None;
+                            }
+                            outcome.dirty = true;
                         }
-                        outcome.dirty = true;
-                    }
+                        if has_suggestion && let Some(end) = new_line {
+                            let mut start = start_line.unwrap_or(end).clamp(1, end);
+                            ui.label("From line");
+                            if ui
+                                .add(egui::DragValue::new(&mut start).range(1..=end))
+                                .changed()
+                            {
+                                start_line = Some(start);
+                                outcome.dirty = true;
+                            }
+                            ui.weak(format!("to {end}"));
+                        }
+                    });
                     if let Some(suggestion) = comment.suggestion.as_mut() {
                         let start = new_line
                             .map(|end| start_line.unwrap_or(end).clamp(1, end))
                             .unwrap_or(1);
+                        if let Some(end) = new_line
+                            && let Some(file) = comment_file(files, &comment.file_path)
+                        {
+                            show_suggestion_targets(ui, &file.diff, &suggestion_path, start, end);
+                        }
                         let background = line_background_for(ui, LineKind::Add);
                         let response = show_editable_numbered(
                             ui,
@@ -126,20 +145,6 @@ pub(crate) fn show_comments(
                         if response.changed() {
                             outcome.dirty = true;
                         }
-                        if let Some(end) = new_line {
-                            let mut start = start_line.unwrap_or(end).clamp(1, end);
-                            ui.horizontal(|ui| {
-                                ui.label("From line");
-                                if ui
-                                    .add(egui::DragValue::new(&mut start).range(1..=end))
-                                    .changed()
-                                {
-                                    start_line = Some(start);
-                                    outcome.dirty = true;
-                                }
-                                ui.weak(format!("to {end}"));
-                            });
-                        }
                     }
                     if comment.suggestion.is_some() {
                         comment.suggestion_start_line = start_line;
@@ -152,6 +157,9 @@ pub(crate) fn show_comments(
                         let path = comment_file(files, &comment.file_path)
                             .map(|file| file.new_path.as_str())
                             .unwrap_or(comment.file_path.as_str());
+                        if let Some(file) = comment_file(files, &comment.file_path) {
+                            show_suggestion_targets(ui, &file.diff, path, start, end);
+                        }
                         let background = line_background_for(ui, LineKind::Add);
                         show_readonly_numbered(
                             ui,

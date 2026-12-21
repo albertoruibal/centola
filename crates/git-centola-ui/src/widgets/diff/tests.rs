@@ -21,6 +21,26 @@ fn parses_sections_hunks_and_line_numbers() {
 }
 
 #[test]
+fn suggestion_targets_cover_the_inclusive_new_side_range() {
+    let lines = suggestion_target_lines(PATCH, 1, 3);
+    let texts: Vec<_> = lines.iter().map(|line| line.text.as_str()).collect();
+    assert_eq!(
+        texts,
+        ["fn main() {", "    let x = 2;", "    println!(\"{x}\");"]
+    );
+    assert!(lines.iter().all(|line| line.kind == LineKind::Del));
+    assert_eq!(
+        lines.iter().map(|line| line.new_no).collect::<Vec<_>>(),
+        [Some(1), Some(2), Some(3)]
+    );
+    let lines = suggestion_target_lines(PATCH, 3, 2);
+    assert_eq!(
+        lines.iter().map(|line| line.new_no).collect::<Vec<_>>(),
+        [Some(2), Some(3)]
+    );
+}
+
+#[test]
 fn excerpts_lines_around_a_new_side_anchor() {
     let lines = excerpt_lines(PATCH, None, Some(2), 1);
     let texts: Vec<_> = lines.iter().map(|line| line.text.as_str()).collect();
