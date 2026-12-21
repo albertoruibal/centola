@@ -698,17 +698,16 @@ impl AgentWindowState {
             );
             child.spacing_mut().item_spacing = egui::vec2(AGENT_ACTION_GAP, 0.0);
             let action = session_icon_buttons(&mut child, kind);
-            egui::Frame::new()
-                .inner_margin(egui::Margin {
-                    left: 8,
-                    right: 8,
-                    top: 8,
-                    bottom: 0,
-                })
-                .show(ui, |ui| {
-                    ui.weak(kind.empty_message());
-                    ui.set_min_height(ui.available_height());
-                });
+            let body = ui.available_rect_before_wrap();
+            let mut child = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(body)
+                    .layout(egui::Layout::centered_and_justified(
+                        egui::Direction::TopDown,
+                    ))
+                    .id_salt(("agent-session-empty-message", kind.id_prefix())),
+            );
+            child.weak(kind.empty_message());
             action
         } else {
             self.show_session_dock(ui, diff, &mut response, ai)
