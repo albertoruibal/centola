@@ -346,6 +346,7 @@ impl Backend {
             }
             Command::ResumeReview { repo, job_id } => {
                 let info = self.registry.get(repo)?.clone();
+                self.ensure_review_job(&info.path, &job_id)?;
                 let saved = self.reviews.provider_id(&job_id).flatten();
                 let saved_model = self.reviews.model(&job_id).flatten();
                 let (provider, api_key) =
@@ -376,6 +377,7 @@ impl Backend {
                 index,
             } => {
                 let info = self.registry.get(repo)?.clone();
+                self.ensure_review_job(&info.path, &job_id)?;
                 let saved = self.reviews.provider_id(&job_id).flatten();
                 let saved_model = self.reviews.model(&job_id).flatten();
                 let (provider, api_key) =

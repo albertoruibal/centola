@@ -345,6 +345,13 @@ pub async fn run_dispatcher(
                         );
                         if is_cancel {
                             command_cancel.cancel();
+                        } else if let Command::Cancel {
+                            request_id: target,
+                        } = &next.command
+                        {
+                            if target.0 != 0 {
+                                queued.retain(|item| item.request_id != *target);
+                            }
                         } else {
                             queued.push_back(next);
                         }

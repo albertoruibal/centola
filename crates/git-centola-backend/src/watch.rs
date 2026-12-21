@@ -132,7 +132,15 @@ impl WatchTask {
         while !stop.load(Ordering::Relaxed) {
             match raw_rx.recv_timeout(POLL_INTERVAL) {
                 Ok(Ok(_)) => {
-                    while matches!(raw_rx.recv_timeout(debounce), Ok(Ok(_))) {}
+                    while !stop.load(Ordering::Relaxed) {
+                        match raw_rx.recv_timeout(debounce) {
+                            Ok(Ok(_)) => continue,
+                            _ => break,
+                        }
+                    }
+                    if stop.load(Ordering::Relaxed) {
+                        return;
+                    }
                     if events.blocking_send(Event::RepoChanged { repo }).is_err() {
                         return;
                     }
@@ -168,9 +176,7 @@ fn watch_targets(git_dir: &Path, worktree: &Path) -> Vec<PathBuf> {
 impl Drop for RepoWatcher {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
-        if let Some(handle) = self.handle.take()
-            && handle.is_finished()
-        {
+        if let Some(handle) = self.handle.take() {
             let _ = handle.join();
         }
     }

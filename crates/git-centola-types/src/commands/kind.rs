@@ -474,6 +474,7 @@ impl CommandKind {
                 | Self::StartCommitReview
                 | Self::StartCompareReview
                 | Self::StartAgentJob
+                | Self::SendAgentPrompt
                 | Self::PauseReview
                 | Self::ResumeReview
                 | Self::ResumeReviewAtStep
