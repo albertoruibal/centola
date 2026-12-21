@@ -224,12 +224,7 @@ pub fn dock_style(ui: &eframe::egui::Ui, reserve_tab_arrows: bool) -> egui_dock:
         ui,
         DockStyleSpec {
             main_surface_rounding: 8,
-            dock_area_padding: Some(Margin {
-                left: DOCK_AREA_PADDING,
-                right: DOCK_AREA_PADDING,
-                top: 0,
-                bottom: 0,
-            }),
+            dock_area_padding: None,
             tab_bar_bg: palette.panel,
             tab_bar_height: 36.0,
             inner_margin: Margin {

@@ -147,9 +147,10 @@ impl TabViewer for RepoDockViewer<'_> {
             style.tab_body.bg_fill = self.palette.elevated;
         }
         if matches!(*tab, PanelKind::History) {
-            style.tab_body.inner_margin.top = 0;
-            style.tab_body.inner_margin.bottom = 0;
+            style.tab_body.inner_margin = egui::Margin::ZERO;
         } else {
+            style.tab_body.inner_margin.left += crate::workspace::DOCK_AREA_PADDING;
+            style.tab_body.inner_margin.right += crate::workspace::DOCK_AREA_PADDING;
             style.tab_body.inner_margin.top += crate::workspace::DOCK_AREA_PADDING;
             style.tab_body.inner_margin.bottom += crate::workspace::DOCK_AREA_PADDING;
         }
