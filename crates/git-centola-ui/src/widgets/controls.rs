@@ -750,11 +750,11 @@ pub fn window_control(ui: &mut egui::Ui, icon: Icon, tooltip: &str, danger: bool
 pub fn status_bar_frame(palette: &Palette) -> egui::Frame {
     egui::Frame::new()
         .fill(palette.canvas)
-        .inner_margin(egui::Margin::symmetric(12, 3))
+        .inner_margin(egui::Margin::symmetric(12, 2))
 }
 
 /// Shared content height for the git and agent status bars.
-pub const STATUS_BAR_CONTENT_HEIGHT: f32 = 28.0;
+pub const STATUS_BAR_CONTENT_HEIGHT: f32 = 24.0;
 
 /// Lay out status bar contents in a fixed-height, vertically centered row so
 /// both the git and agent status bars have identical geometry.
