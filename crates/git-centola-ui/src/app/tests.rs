@@ -1074,6 +1074,59 @@ fn sidebar_toggle_collapses_and_expands_the_navigation() {
 }
 
 #[test]
+fn sidebar_icons_stay_in_place_when_collapsed() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let (app, _commands) = app_with_workspace(Workspace::default());
+    let mut harness = Harness::builder()
+        .with_size([SIDEBAR_WIDTH + 16.0, 640.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, app: &mut CentolaApp| {
+                let palette = *theme::active_palette(ui);
+                egui::Panel::left("app-sidebar")
+                    .resizable(false)
+                    .exact_size(app.sidebar_width())
+                    .frame(
+                        egui::Frame::new()
+                            .fill(palette.panel)
+                            .inner_margin(app.sidebar_margin())
+                            .stroke(egui::Stroke::new(SIDEBAR_BORDER_WIDTH, palette.border)),
+                    )
+                    .show(ui, |ui| app.sidebar(ui));
+            },
+            app,
+        );
+    harness.run();
+
+    let labels = ["Git", "Coder", "Reviewer", "Auditor", "Settings", "About"];
+    let expanded: Vec<egui::Rect> = labels
+        .iter()
+        .map(|label| harness.get_by_label(label).rect())
+        .collect();
+    let collapse = harness.get_by_label("Collapse sidebar").rect();
+
+    harness.get_by_label("Collapse sidebar").click();
+    harness.run();
+
+    for (label, before) in labels.iter().zip(expanded) {
+        let after = harness.get_by_label(label).rect();
+        assert!(
+            (after.left() - before.left()).abs() < 0.5,
+            "{label} moved horizontally when collapsed: {before:?} -> {after:?}"
+        );
+        assert!(
+            (after.top() - before.top()).abs() < 0.5,
+            "{label} moved vertically when collapsed: {before:?} -> {after:?}"
+        );
+    }
+    let expand = harness.get_by_label("Expand sidebar").rect();
+    assert!((expand.left() - collapse.left()).abs() < 0.5);
+    assert!((expand.top() - collapse.top()).abs() < 0.5);
+}
+
+#[test]
 fn compact_sidebar_centers_icons_and_keeps_labels_accessible() {
     use egui_kittest::{Harness, kittest::Queryable};
 
@@ -1081,14 +1134,17 @@ fn compact_sidebar_centers_icons_and_keeps_labels_accessible() {
     workspace.set_sidebar_collapsed(true);
     let (app, _commands) = app_with_workspace(workspace);
     let mut harness = Harness::builder()
-        .with_size([SIDEBAR_COLLAPSED_WIDTH, 640.0])
+        .with_size([SIDEBAR_COLLAPSED_WIDTH + 16.0, 640.0])
         .allow_missing_glyphs()
         .with_accessibility_check(false)
         .build_ui_state(
             |ui, app: &mut CentolaApp| {
+                let palette = *theme::active_palette(ui);
                 let margin = app.sidebar_margin();
                 egui::Frame::new()
+                    .fill(palette.panel)
                     .inner_margin(margin)
+                    .stroke(egui::Stroke::new(SIDEBAR_BORDER_WIDTH, palette.border))
                     .show(ui, |ui| app.sidebar(ui));
             },
             app,
@@ -1099,11 +1155,66 @@ fn compact_sidebar_centers_icons_and_keeps_labels_accessible() {
     let settings = harness.get_by_label("Settings").rect();
     let toggle = harness.get_by_label("Expand sidebar").rect();
     let margin = harness.state().sidebar_margin();
-    let content_width = harness.state().sidebar_width() - f32::from(margin.left + margin.right);
+    let content_width = harness.state().sidebar_width()
+        - f32::from(margin.left + margin.right)
+        - 2.0 * SIDEBAR_BORDER_WIDTH;
     assert_eq!(content_width, NAV_ROW_HEIGHT);
+    assert!((history.width() - NAV_ROW_HEIGHT).abs() < 1.0);
+    assert!((history.height() - NAV_ROW_HEIGHT).abs() < 0.5);
+    assert!((settings.width() - NAV_ROW_HEIGHT).abs() < 1.0);
     assert!((history.center().x - toggle.center().x).abs() < 1.0);
     assert!((settings.center().x - toggle.center().x).abs() < 1.0);
     assert!(harness.query_by_label("Agents").is_none());
+}
+
+#[test]
+fn collapsed_git_sidebar_status_chips_stay_within_panel() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut workspace = Workspace::default();
+    workspace.set_sidebar_collapsed(true);
+    let (app, _commands) = app_with_workspace(workspace);
+    let mut harness = Harness::builder()
+        .with_size([SIDEBAR_COLLAPSED_WIDTH + 16.0, 640.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, app: &mut CentolaApp| {
+                let palette = *theme::active_palette(ui);
+                egui::Panel::left("app-sidebar")
+                    .resizable(false)
+                    .exact_size(app.sidebar_width())
+                    .frame(
+                        egui::Frame::new()
+                            .fill(palette.panel)
+                            .inner_margin(app.sidebar_margin())
+                            .stroke(egui::Stroke::new(SIDEBAR_BORDER_WIDTH, palette.border)),
+                    )
+                    .show(ui, |ui| app.sidebar(ui));
+            },
+            app,
+        );
+    harness.run();
+
+    for (behind, ahead) in [(2, 3), (1234, 9876)] {
+        let mut status = pending_status();
+        status.behind = behind;
+        status.ahead = ahead;
+        harness.state_mut().state.status = Some(status);
+        harness.run();
+
+        let history = harness.get_by_label("Git").rect();
+        assert!((history.width() - NAV_ROW_HEIGHT).abs() <= 1.0);
+        let content_left = history.left();
+        let content_right = content_left + NAV_ROW_HEIGHT;
+        for label in [format!("↓{behind}"), format!("↑{ahead}"), "1".to_owned()] {
+            let rect = harness.get_by_label(&label).rect();
+            assert!(
+                rect.left() >= content_left - 0.5 && rect.right() <= content_right + 0.5,
+                "status chip {label} overflows the collapsed sidebar: {rect:?} not in {content_left}..{content_right}"
+            );
+        }
+    }
 }
 
 #[test]

@@ -13,8 +13,9 @@ pub(in crate::app) enum AppPage {
 
 pub(super) const SIDEBAR_WIDTH: f32 = 176.0;
 pub(super) const SIDEBAR_COLLAPSED_WIDTH: f32 = 44.0;
-pub(super) const SIDEBAR_PADDING: i8 = 8;
-pub(super) const SIDEBAR_COLLAPSED_PADDING: i8 = 5;
+pub(super) const SIDEBAR_PADDING: i8 = 4;
+pub(super) const SIDEBAR_COLLAPSED_PADDING: i8 = 4;
+pub(super) const SIDEBAR_BORDER_WIDTH: f32 = 1.0;
 pub(super) const NAV_ROW_HEIGHT: f32 = 34.0;
 const SIDEBAR_TOGGLE_HEIGHT: f32 = 30.0;
 
@@ -93,8 +94,14 @@ impl CentolaApp {
         }
 
         if self.ai_available {
-            ui.add_space(if collapsed { 8.0 } else { 14.0 });
-            if !collapsed {
+            ui.add_space(14.0);
+            if collapsed {
+                ui.add_space(2.0);
+                ui.horizontal(|ui| {
+                    ui.allocate_space(egui::vec2(0.0, section_label_height(ui, "Agents")));
+                });
+                ui.add_space(2.0);
+            } else {
                 section_label(ui, &palette, "Agents");
                 ui.add_space(2.0);
             }
@@ -217,6 +224,7 @@ fn sidebar_status(ui: &mut egui::Ui, status: &git_centola_types::RepoStatus, col
                     &format!("↓{}", status.behind),
                     theme::active_palette(ui).warning,
                     format!("{} commits behind upstream", status.behind),
+                    true,
                 );
             }
             if status.ahead > 0 {
@@ -225,6 +233,7 @@ fn sidebar_status(ui: &mut egui::Ui, status: &git_centola_types::RepoStatus, col
                     &format!("↑{}", status.ahead),
                     theme::active_palette(ui).success,
                     format!("{} commits ahead of upstream", status.ahead),
+                    true,
                 );
             }
             if let Some(count) = changed {
@@ -233,6 +242,7 @@ fn sidebar_status(ui: &mut egui::Ui, status: &git_centola_types::RepoStatus, col
                     &count.to_string(),
                     theme::active_palette(ui).warning,
                     changed_tooltip(count),
+                    true,
                 );
             }
         });
@@ -249,6 +259,7 @@ fn sidebar_status(ui: &mut egui::Ui, status: &git_centola_types::RepoStatus, col
                     &format!("↓{}", status.behind),
                     palette.warning,
                     format!("{} commits behind upstream", status.behind),
+                    false,
                 );
             }
             if status.ahead > 0 {
@@ -257,6 +268,7 @@ fn sidebar_status(ui: &mut egui::Ui, status: &git_centola_types::RepoStatus, col
                     &format!("↑{}", status.ahead),
                     palette.success,
                     format!("{} commits ahead of upstream", status.ahead),
+                    false,
                 );
             }
         });
@@ -269,6 +281,7 @@ fn sidebar_status(ui: &mut egui::Ui, status: &git_centola_types::RepoStatus, col
                 &format!("{count} changed"),
                 palette.warning,
                 changed_tooltip(count),
+                false,
             );
         });
     }
@@ -279,8 +292,13 @@ fn sidebar_status_chip(
     text: &str,
     color: egui::Color32,
     tooltip: String,
+    fitted: bool,
 ) -> egui::Response {
-    let response = controls::chip_sized(ui, text, color, theme::STATUS_FONT_SIZE);
+    let response = if fitted {
+        controls::chip_sized_fitted(ui, text, color, theme::STATUS_FONT_SIZE)
+    } else {
+        controls::chip_sized(ui, text, color, theme::STATUS_FONT_SIZE)
+    };
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, text.to_owned()));
     response.on_hover_text(tooltip)
 }
@@ -305,6 +323,12 @@ fn section_label(ui: &mut egui::Ui, palette: &theme::Palette, label: &str) {
     });
 }
 
+fn section_label_height(ui: &egui::Ui, label: &str) -> f32 {
+    let text: egui::WidgetText = egui::RichText::new(label).size(10.5).strong().into();
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    text.into_galley(ui, None, f32::INFINITY, font).size().y
+}
+
 fn sidebar_toggle(ui: &mut egui::Ui, palette: &theme::Palette, collapsed: bool) -> bool {
     let label = if collapsed {
         "Expand sidebar"
@@ -327,11 +351,7 @@ fn sidebar_toggle(ui: &mut egui::Ui, palette: &theme::Palette, collapsed: bool) 
     } else {
         palette.text_muted
     };
-    let icon_x = if collapsed {
-        rect.center().x
-    } else {
-        rect.left() + 19.0
-    };
+    let icon_x = rect.left() + 17.0;
     let icon_rect =
         egui::Rect::from_center_size(egui::pos2(icon_x, rect.center().y), egui::vec2(20.0, 20.0));
     let icon = if collapsed {
@@ -373,11 +393,7 @@ fn nav_item(
     } else {
         palette.text_muted
     };
-    let icon_x = if collapsed {
-        rect.center().x
-    } else {
-        rect.left() + 19.0
-    };
+    let icon_x = rect.left() + 17.0;
     let icon_rect =
         egui::Rect::from_center_size(egui::pos2(icon_x, rect.center().y), egui::vec2(20.0, 20.0));
     match icon {
@@ -386,7 +402,7 @@ fn nav_item(
     }
     if !collapsed {
         painter.text(
-            egui::pos2(rect.left() + 38.0, rect.center().y),
+            egui::pos2(rect.left() + 36.0, rect.center().y),
             egui::Align2::LEFT_CENTER,
             label,
             egui::FontId::proportional(13.5),

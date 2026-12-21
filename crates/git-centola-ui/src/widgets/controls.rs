@@ -216,7 +216,17 @@ pub fn chip(ui: &mut egui::Ui, text: &str, color: Color32) -> Response {
 }
 
 pub fn chip_sized(ui: &mut egui::Ui, text: &str, color: Color32, font_size: f32) -> Response {
-    chip_impl(ui, text, color, font_size, Sense::hover())
+    chip_impl(ui, text, color, font_size, Sense::hover(), None)
+}
+
+pub fn chip_sized_fitted(
+    ui: &mut egui::Ui,
+    text: &str,
+    color: Color32,
+    font_size: f32,
+) -> Response {
+    let max_width = ui.available_width().max(1.0);
+    chip_impl(ui, text, color, font_size, Sense::hover(), Some(max_width))
 }
 
 /// A chip that responds to clicks, with hover highlighting.
@@ -226,7 +236,7 @@ pub fn chip_button_sized(
     color: Color32,
     font_size: f32,
 ) -> Response {
-    chip_impl(ui, text, color, font_size, Sense::click())
+    chip_impl(ui, text, color, font_size, Sense::click(), None)
 }
 
 fn chip_impl(
@@ -235,11 +245,27 @@ fn chip_impl(
     color: Color32,
     font_size: f32,
     sense: Sense,
+    max_width: Option<f32>,
 ) -> Response {
+    let padding = if max_width.is_some() { 4.0 } else { 7.0 };
     let font = FontId::new(font_size, medium_family());
     let galley = ui.painter().layout_no_wrap(text.to_owned(), font, color);
+    let galley = if let Some(max_width) = max_width {
+        let max_text_width = (max_width - 2.0 * padding).max(1.0);
+        if galley.size().x > max_text_width {
+            let scale = max_text_width / galley.size().x;
+            let font = FontId::new((font_size * scale).max(1.0), medium_family());
+            ui.painter().layout_no_wrap(text.to_owned(), font, color)
+        } else {
+            galley
+        }
+    } else {
+        galley
+    };
     let height = (font_size + 9.0).max(20.0);
-    let size = vec2(galley.size().x + 14.0, height);
+    let width = galley.size().x + 2.0 * padding;
+    let width = max_width.map_or(width, |max_width| width.min(max_width));
+    let size = vec2(width, height);
     let (rect, response) = ui.allocate_exact_size(size, sense);
     let fill = if sense.senses_click() && (response.hovered() || response.has_focus()) {
         color.gamma_multiply(0.24)
