@@ -960,24 +960,6 @@ fn toolbar_buttons_show_ahead_behind_and_changed_counts() {
         commit.width() > commit_base.width() + 8.0,
         "commit button should include the pending badge: {commit:?} vs {commit_base:?}"
     );
-
-    let (app, _commands) = app_with_workspace(Workspace::default());
-    let mut harness = Harness::builder()
-        .with_size([240.0, 640.0])
-        .allow_missing_glyphs()
-        .with_accessibility_check(false)
-        .build_ui_state(
-            |ui, app: &mut CentolaApp| {
-                egui::Frame::new()
-                    .inner_margin(egui::Margin::same(8))
-                    .show(ui, |ui| app.sidebar(ui));
-            },
-            app,
-        );
-    harness.run();
-    for label in ["↓2", "↑3", "1 changed"] {
-        assert!(harness.query_by_label(label).is_none());
-    }
 }
 
 #[test]

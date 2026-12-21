@@ -169,9 +169,9 @@ impl CentolaApp {
         let Some(status) = &self.state.status else {
             return (None, None, None);
         };
-        let behind = (status.behind > 0).then(|| format!("↓{}", status.behind));
-        let ahead = (status.ahead > 0).then(|| format!("↑{}", status.ahead));
-        let changed = (!status.clean).then(|| format!("{} changed", status.files.len()));
+        let behind = (status.behind > 0).then(|| status.behind.to_string());
+        let ahead = (status.ahead > 0).then(|| status.ahead.to_string());
+        let changed = (!status.clean).then(|| status.files.len().to_string());
         (behind, ahead, changed)
     }
 
