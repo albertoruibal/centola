@@ -537,6 +537,10 @@ impl BatchHarness<StoredAuditSession> for AuditBatchHarness {
         true
     }
 
+    fn resume_step(&self, step: usize) -> usize {
+        step.saturating_sub(1)
+    }
+
     fn has_output(&self, _state: &(), handle: &JobHandle) -> bool {
         handle.with_record(|record| !record.job.findings.is_empty())
     }

@@ -5,7 +5,9 @@ use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
 use crate::LockExt;
-use crate::agent::engine::budget::{MAX_CONTEXT_RETRIES, MAX_NUDGES, MAX_STREAM_RETRIES};
+use crate::agent::engine::budget::{
+    MAX_CONTEXT_RETRIES, MAX_NUDGES, MAX_STREAM_RETRIES, REQUEST_OVERHEAD_TOKENS,
+};
 use crate::agent::engine::completion::{chat_request, complete_once, wait_transient_retry};
 use crate::agent::engine::guards::{
     MAX_CAPPED_ROUNDS, MAX_EMPTY_SEARCHES, MAX_WRAPUP_NUDGES, batch_limits_hit,
@@ -209,6 +211,7 @@ where
                         started,
                         &call.result,
                         &messages,
+                        tools_tokens,
                         call.segments,
                     );
                     handle.persist();
@@ -512,6 +515,7 @@ pub(crate) fn record_usage(
     started: u64,
     result: &CompletionResult,
     messages: &[ChatMessage],
+    tools_tokens: usize,
     segments: Vec<ReviewOutputSegment>,
 ) {
     let duration = now_duration_ms(started);
@@ -552,7 +556,10 @@ pub(crate) fn record_usage(
     let total = record.llm_duration_ms().saturating_add(duration);
     record.set_llm_duration_ms(total);
     if let Some(usage) = result.usage {
-        let estimate = messages_tokens(messages).max(1) as f64;
+        let estimate = messages_tokens(messages)
+            .saturating_add(tools_tokens)
+            .saturating_add(REQUEST_OVERHEAD_TOKENS)
+            .max(1) as f64;
         let drift = f64::from(usage.prompt_tokens) / estimate;
         if drift.is_finite() {
             record.record_token_drift(drift);

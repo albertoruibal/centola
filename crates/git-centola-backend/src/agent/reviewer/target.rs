@@ -570,11 +570,17 @@ async fn resolve_content_ref(
     if reference.is_empty() {
         return Ok(None);
     }
+    if reference.starts_with('-') || reference.contains('\0') {
+        return Err(BackendError::InvalidInput(format!(
+            "{reference:?} is not a valid revision"
+        )));
+    }
     let output = run_git(
         path,
         &[
             "rev-parse".to_owned(),
             "--verify".to_owned(),
+            "--end-of-options".to_owned(),
             format!("{reference}^{{commit}}"),
         ],
         cancel,

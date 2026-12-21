@@ -562,6 +562,15 @@ pub(super) async fn run_agent_loop(
                                 questions_asked = questions_asked.saturating_add(1);
                                 let question = make_question(call, request, questions_asked);
                                 handle.append_question_turn(&question, step as u32);
+                                // Give every remaining tool call a result so the
+                                // wire history stays valid while parked.
+                                for remaining in &calls[index + 1..] {
+                                    messages.push(ChatMessage::tool(
+                                        remaining.id.clone(),
+                                        "(not executed: the run is waiting for the user's answer.)"
+                                            .to_owned(),
+                                    ));
+                                }
                                 handle.set_checkpoint(Some(make_checkpoint(
                                     step,
                                     turn_start_step,
@@ -574,15 +583,6 @@ pub(super) async fn run_agent_loop(
                                     &todos,
                                     last_commit.clone(),
                                 )));
-                                // Give every remaining tool call a result so the
-                                // wire history stays valid while parked.
-                                for remaining in &calls[index + 1..] {
-                                    messages.push(ChatMessage::tool(
-                                        remaining.id.clone(),
-                                        "(not executed: the run is waiting for the user's answer.)"
-                                            .to_owned(),
-                                    ));
-                                }
                                 match ask_question(handle, &question, config.question_timeout_ms)
                                     .await
                                 {

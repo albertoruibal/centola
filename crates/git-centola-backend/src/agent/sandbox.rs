@@ -736,6 +736,9 @@ impl Sandbox {
         }
 
         if let Err(error) = sandbox.preflight().await {
+            if reused && active > 0 {
+                return Err(error);
+            }
             remove_container(runtime, &sandbox.container).await;
             remove_container_marker(&sandbox.container);
             if !reused {

@@ -150,6 +150,25 @@ pub fn prune(dir: &Path, repo_path: &Path) {
             {
                 worktree.discard_blocking();
             }
+            if is_agent_session(&session)
+                && let Some(config) = session.content.get("config").and_then(|value| {
+                    serde_json::from_value::<crate::agent::coder::AgentRunConfig>(value.clone())
+                        .ok()
+                })
+            {
+                let workspace = crate::agent::workspace::AgentWorkspace {
+                    root: crate::agent::workspace::worktree_root_for_restore(
+                        &config.repo,
+                        &config.job_id,
+                        config.worktree_root.as_deref(),
+                    ),
+                    repo: config.repo,
+                    base_ref: config.base_ref,
+                    branch: crate::agent::workspace::branch_name(&config.job_id),
+                    run_id: config.job_id,
+                };
+                workspace.discard_blocking();
+            }
             delete(dir, &session.id);
         }
     }

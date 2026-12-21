@@ -131,16 +131,17 @@ pub(crate) fn sync_prompt_journal(
         if prompts.len() < journaled.len() {
             ops.push(PromptOp::Truncate { len: prompts.len() });
         }
-        *journaled = prompts.to_vec();
     }
     let prompt_count = prompts.len() as u64;
     let line_count = *journal_lines + ops.len() as u64;
     let rewrite = line_count > (prompt_count.max(1) * 8).max(512);
     if rewrite {
-        let _ = rewrite_prompt_journal(sessions_dir, id, prompts);
-        *journal_lines = prompt_count;
-    } else if !ops.is_empty() {
-        let _ = append_prompt_ops(sessions_dir, id, &ops);
+        if rewrite_prompt_journal(sessions_dir, id, prompts).is_ok() {
+            *journal_lines = prompt_count;
+            *journaled = prompts.to_vec();
+        }
+    } else if !ops.is_empty() && append_prompt_ops(sessions_dir, id, &ops).is_ok() {
         *journal_lines = line_count;
+        *journaled = prompts.to_vec();
     }
 }

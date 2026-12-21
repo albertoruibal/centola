@@ -214,6 +214,8 @@ impl AgentManager {
             AgentJobState::Done { .. }
                 | AgentJobState::Failed { .. }
                 | AgentJobState::Cancelled { .. }
+                | AgentJobState::Running
+                | AgentJobState::AwaitingInput { .. }
         ) {
             return Err(BackendError::InvalidInput(
                 "this agent job is not resumable; start a new run".to_owned(),
@@ -342,12 +344,21 @@ impl AgentManager {
     }
 
     pub fn cancel(&self, id: &str) -> bool {
-        self.handle(id)
-            .map(|handle| {
-                handle.cancel();
-                true
-            })
-            .unwrap_or(false)
+        let Some(handle) = self.handle(id) else {
+            return false;
+        };
+        let status = handle.status();
+        handle.cancel();
+        if matches!(
+            status.state,
+            AgentJobState::Paused { .. } | AgentJobState::Done { .. }
+        ) {
+            handle.set_checkpoint(None);
+            handle.set_state(AgentJobState::Cancelled {
+                commits: status.commits,
+            });
+        }
+        true
     }
 
     pub fn answer(&self, id: &str, answer: AgentAnswer) -> bool {

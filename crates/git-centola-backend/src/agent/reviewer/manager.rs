@@ -316,11 +316,11 @@ impl ReviewManager {
             record
                 .job
                 .prompts
-                .retain(|item| !(item.batch_index as usize == batch && item.step as usize > step));
+                .retain(|item| !(item.batch_index as usize == batch && item.step as usize >= step));
             record
                 .job
                 .trace
-                .retain(|item| !(item.batch_index as usize == batch && item.step as usize > step));
+                .retain(|item| !(item.batch_index as usize == batch && item.step as usize >= step));
             record.checkpoint = Some(BatchCheckpoint::new(
                 batch.saturating_sub(1),
                 messages,

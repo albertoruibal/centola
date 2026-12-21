@@ -75,14 +75,21 @@ impl AuditManager {
         .await?;
         let budget = configured_budget(provider, &plugins);
         let batch_budget = ((budget as f64) * BATCH_BUDGET_FRACTION).floor() as usize;
-        let batches = build_batches(
+        let batches = match build_batches(
             &worktree,
             target.changes.as_ref(),
             cancel,
             batch_budget,
             rule.batch_by_file,
         )
-        .await?;
+        .await
+        {
+            Ok(batches) => batches,
+            Err(error) => {
+                let _ = worktree.discard().await;
+                return Err(error);
+            }
+        };
         let session = StoredAuditSession {
             id: id.clone(),
             repo_path,
