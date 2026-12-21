@@ -139,13 +139,6 @@ pub(crate) fn show_comments(
                                 }
                                 ui.weak(format!("to {end}"));
                             });
-                            let info = match forge {
-                                Some(ForgeKind::GitLab) => {
-                                    format!("suggestion:-{}+0", end - start)
-                                }
-                                _ => "suggestion".to_owned(),
-                            };
-                            ui.weak(format!("Posts as ```{info}"));
                         }
                     }
                     if comment.suggestion.is_some() {
