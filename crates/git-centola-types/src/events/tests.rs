@@ -565,6 +565,11 @@ fn sample_commands() -> Vec<Command> {
             repo: RepoId(1),
             job_id: "aud".to_owned(),
         },
+        Command::ResumeAuditAtStep {
+            repo: RepoId(1),
+            job_id: "aud".to_owned(),
+            index: 0,
+        },
         Command::CancelAudit {
             repo: RepoId(1),
             job_id: "aud".to_owned(),
@@ -743,7 +748,7 @@ fn expected_result_kind(command: &Command) -> ResultKind {
         Command::ExportAuditLog { .. } => ResultKind::AuditLogExported,
         Command::ExportAuditReport { .. } => ResultKind::AuditReportExported,
         Command::PauseAudit { .. } => ResultKind::AuditPaused,
-        Command::ResumeAudit { .. } => ResultKind::AuditResumed,
+        Command::ResumeAudit { .. } | Command::ResumeAuditAtStep { .. } => ResultKind::AuditResumed,
         Command::CancelAudit { .. } => ResultKind::AuditCancelled,
         Command::ListAuditSessions { .. } => ResultKind::AuditSessions,
         Command::LoadAuditSession { .. } => ResultKind::AuditSessionLoaded,

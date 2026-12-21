@@ -747,6 +747,43 @@ impl Backend {
                     .await?;
                 Ok(CommandResult::AuditResumed { job })
             }
+            Command::ResumeAuditAtStep {
+                repo,
+                job_id,
+                index,
+            } => {
+                let info = self.registry.get(repo)?.clone();
+                self.ensure_audit_job(&info.path, &job_id)?;
+                let saved = self.audits.provider_id(&job_id).flatten();
+                let saved_model = self.audits.model(&job_id).flatten();
+                let (provider, api_key) =
+                    self.resolve_ai_provider(saved.as_deref(), saved_model.as_deref())?;
+                let sandbox = harness_sandbox_config(
+                    &self.settings.auditor,
+                    &self.settings.dockerfile,
+                    self.settings.sandbox_backend,
+                    self.settings.docker_network,
+                    self.settings.exec_timeout_ms,
+                    self.settings.worktree_root.as_deref(),
+                    self.review_sandbox_enabled,
+                )
+                .await;
+                let plugins =
+                    FunctionPlugins::resolve_lenient(&self.settings, self.settings.docker_network);
+                let job = self
+                    .audits
+                    .resume_at_step(
+                        &info.path,
+                        &job_id,
+                        index as usize,
+                        &provider,
+                        &api_key,
+                        sandbox,
+                        plugins,
+                    )
+                    .await?;
+                Ok(CommandResult::AuditResumed { job })
+            }
             Command::CancelAudit { repo, job_id } => {
                 let info = self.registry.get(repo)?.clone();
                 self.ensure_audit_job(&info.path, &job_id)?;

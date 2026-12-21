@@ -532,7 +532,7 @@ fn show_prompt(
     let input_tokens = token(prompt.prompt_tokens);
     let output_tokens = token(prompt.completion_tokens);
     let time = format_duration_ms(prompt.duration_ms);
-    let can_resume = source == LogSource::Review
+    let can_resume = matches!(source, LogSource::Review | LogSource::Audit)
         && matches!(
             job.state,
             ReviewJobState::Paused | ReviewJobState::Error | ReviewJobState::Cancelled
@@ -622,10 +622,17 @@ fn show_prompt(
             crate::agent::table_actions(row, columns.resume, row_height, |ui| {
                 ui.spacing_mut().button_padding = egui::vec2(6.0, 4.0);
                 if can_resume && ui.small_button("Resume from here").clicked() {
-                    actions.push(DialogAction::ResumeReviewAtStep {
-                        job_id: job.id.clone(),
-                        index,
-                    });
+                    match source {
+                        LogSource::Review => actions.push(DialogAction::ResumeReviewAtStep {
+                            job_id: job.id.clone(),
+                            index,
+                        }),
+                        LogSource::Audit => actions.push(DialogAction::ResumeAuditAtStep {
+                            job_id: job.id.clone(),
+                            index,
+                        }),
+                        LogSource::Coder => {}
+                    }
                 }
             });
         },

@@ -163,6 +163,10 @@ pub enum DialogAction {
         job_id: String,
         index: usize,
     },
+    ResumeAuditAtStep {
+        job_id: String,
+        index: usize,
+    },
     CheckoutReview {
         iid: u64,
         kind: Option<git_centola_types::ForgeKind>,

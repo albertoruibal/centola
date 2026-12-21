@@ -541,6 +541,11 @@ pub enum Command {
         repo: RepoId,
         job_id: String,
     },
+    ResumeAuditAtStep {
+        repo: RepoId,
+        job_id: String,
+        index: u32,
+    },
     CancelAudit {
         repo: RepoId,
         job_id: String,
@@ -724,6 +729,7 @@ impl Command {
             Self::ExportAuditReport { .. } => CommandKind::ExportAuditReport,
             Self::PauseAudit { .. } => CommandKind::PauseAudit,
             Self::ResumeAudit { .. } => CommandKind::ResumeAudit,
+            Self::ResumeAuditAtStep { .. } => CommandKind::ResumeAuditAtStep,
             Self::CancelAudit { .. } => CommandKind::CancelAudit,
             Self::ListAuditSessions { .. } => CommandKind::ListAuditSessions,
             Self::LoadAuditSession { .. } => CommandKind::LoadAuditSession,

@@ -361,8 +361,19 @@ impl CentolaApp {
                     }
                 }
                 DialogAction::ResumeReviewAtStep { job_id, index } => {
+                    let repo = self.dialogs.review_log.repo().or(repo);
                     if let Some(repo) = repo {
                         self.send(Command::ResumeReviewAtStep {
+                            repo,
+                            job_id,
+                            index: index as u32,
+                        });
+                    }
+                }
+                DialogAction::ResumeAuditAtStep { job_id, index } => {
+                    let repo = self.dialogs.review_log.repo().or(repo);
+                    if let Some(repo) = repo {
+                        self.send(Command::ResumeAuditAtStep {
                             repo,
                             job_id,
                             index: index as u32,

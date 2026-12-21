@@ -195,6 +195,7 @@ impl Backend {
             | Command::ExportAuditReport { .. }
             | Command::PauseAudit { .. }
             | Command::ResumeAudit { .. }
+            | Command::ResumeAuditAtStep { .. }
             | Command::CancelAudit { .. }
             | Command::ListAuditSessions { .. }
             | Command::LoadAuditSession { .. }

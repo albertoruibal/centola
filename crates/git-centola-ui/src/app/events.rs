@@ -504,7 +504,18 @@ impl CentolaApp {
                     | Some(PendingTarget::AuditorJob { key }) => Some(*key),
                     _ => None,
                 };
-                if let Some(index) = key.and_then(|key| self.auditor.index_of_key(key)) {
+                let index = key
+                    .and_then(|key| self.auditor.index_of_key(key))
+                    .or_else(|| {
+                        self.auditor.sessions.iter().position(|session| {
+                            session
+                                .auditor
+                                .as_ref()
+                                .and_then(|auditor| auditor.job.as_ref())
+                                .is_some_and(|current| current.id == job.id)
+                        })
+                    });
+                if let Some(index) = index {
                     if let Some(auditor) = self.auditor.sessions[index].auditor.as_mut() {
                         auditor.apply_job(job.clone());
                     }

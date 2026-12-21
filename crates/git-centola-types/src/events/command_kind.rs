@@ -121,6 +121,7 @@ impl CommandKind {
             Self::ExportAuditReport => ResultKind::AuditReportExported,
             Self::PauseAudit => ResultKind::AuditPaused,
             Self::ResumeAudit => ResultKind::AuditResumed,
+            Self::ResumeAuditAtStep => ResultKind::AuditResumed,
             Self::CancelAudit => ResultKind::AuditCancelled,
             Self::ListAuditSessions => ResultKind::AuditSessions,
             Self::LoadAuditSession => ResultKind::AuditSessionLoaded,

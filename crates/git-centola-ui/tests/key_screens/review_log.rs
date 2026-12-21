@@ -260,3 +260,84 @@ fn audit_model_log_opens_in_its_own_window_with_download() {
         DialogAction::AuditLog { job_id, index } if job_id == "audit-1" && *index == 0
     )));
 }
+
+#[test]
+fn audit_model_log_resumes_from_a_logged_step() {
+    let job = git_centola_types::AuditJob {
+        id: "audit-1".to_owned(),
+        instructions: String::new(),
+        scope: git_centola_types::AuditScope::Repository {
+            rev: "HEAD".to_owned(),
+        },
+        state: git_centola_types::AuditJobState::Error,
+        batch_index: 1,
+        batch_total: 1,
+        batch_step: 1,
+        trace: Vec::new(),
+        prompts: vec![review_prompt("output".to_owned())],
+        findings: Vec::new(),
+        llm_duration_ms: 0,
+        error: Some("failed".to_owned()),
+        stalled_batch: None,
+    };
+    let mut dialog = ReviewLogDialog::default();
+    dialog.start_audit_for_repo(git_centola_types::RepoId(1), &job);
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 800.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (ReviewLogDialog, Vec<DialogAction>)| {
+                state.1.extend(state.0.show(ui.ctx()));
+            },
+            (dialog, Vec::new()),
+        );
+    harness.run();
+
+    harness.get_by_label("Resume from here").click();
+    harness.run_steps(2);
+    assert!(harness.state().1.iter().any(|action| matches!(
+        action,
+        DialogAction::ResumeAuditAtStep { job_id, index } if job_id == "audit-1" && *index == 0
+    )));
+}
+
+#[test]
+fn agent_model_log_hides_resume_from_here() {
+    let job = AgentJob {
+        id: "agent-1".to_owned(),
+        title: String::new(),
+        mode: AgentTaskMode::Build,
+        state: AgentJobState::Failed {
+            error: "failed".to_owned(),
+        },
+        todos: Vec::new(),
+        commits: Vec::new(),
+        resumable: false,
+        prompt_count: 1,
+        history_count: 0,
+        llm_duration_ms: 0,
+        trace: Vec::new(),
+        diff_bytes: 0,
+        diff_preview: String::new(),
+        error: Some("failed".to_owned()),
+    };
+    let mut dialog = ReviewLogDialog::default();
+    dialog.start_coder_for_repo(
+        git_centola_types::RepoId(1),
+        &job,
+        vec![review_prompt("output".to_owned())],
+    );
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 800.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, dialog: &mut ReviewLogDialog| {
+                dialog.show(ui.ctx());
+            },
+            dialog,
+        );
+    harness.run();
+    assert!(harness.query_by_label("Resume from here").is_none());
+}

@@ -207,23 +207,8 @@ impl AuditManager {
             ));
         }
         let config = session.sandbox.clone().unwrap_or(sandbox_config);
-        let (worktree, provisioned) = if let Some(worktree) = &session.worktree
-            && worktree.root.is_dir()
-        {
-            (worktree.clone(), false)
-        } else {
-            (
-                AgentWorkspace::provision_kind(
-                    repo_path,
-                    &session.head_sha,
-                    id,
-                    config.worktree_root(),
-                    WorkspaceKind::Auditor,
-                )
-                .await?,
-                true,
-            )
-        };
+        let (worktree, provisioned) =
+            ensure_audit_worktree(&session, repo_path, id, &config).await?;
         let sandbox = match start_sandbox(&session, &worktree, &config).await {
             Ok(sandbox) => sandbox,
             Err(error) => {
@@ -237,6 +222,89 @@ impl AuditManager {
         {
             let mut record = handle.record.lock_or_recover();
             record.job.stalled_batch = None;
+            record.worktree = Some(worktree);
+            record.sandbox = Some(config);
+        }
+        handle.persist();
+        spawn_run(
+            handle.clone(),
+            provider.clone(),
+            api_key.to_owned(),
+            sandbox,
+            plugins,
+        );
+        Ok(lean_job(&handle.snapshot().job))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn resume_at_step(
+        &self,
+        repo_path: &Path,
+        id: &str,
+        index: usize,
+        provider: &StoredProvider,
+        api_key: &str,
+        sandbox_config: crate::agent::engine::RunSandboxConfig,
+        plugins: FunctionPlugins,
+    ) -> Result<AuditJob, BackendError> {
+        let handle = self
+            .handle_for(id)
+            .ok_or_else(|| BackendError::InvalidInput("Unknown audit job".to_owned()))?;
+        let session = handle.snapshot();
+        if session.repo_path != repo_path {
+            return Err(BackendError::InvalidInput("Unknown audit job".to_owned()));
+        }
+        if session.job.state == AuditJobState::Running {
+            return Err(BackendError::Conflict(
+                "Cannot resume from that step — the audit is running, or the step log is unavailable"
+                    .to_owned(),
+            ));
+        }
+        let prompt = session.job.prompts.get(index).cloned().ok_or_else(|| {
+            BackendError::Conflict(
+                "Cannot resume from that step — the audit is running, or the step log is unavailable"
+                    .to_owned(),
+            )
+        })?;
+        let messages = messages_from_prompt(&prompt.text).ok_or_else(|| {
+            BackendError::Conflict(
+                "Cannot resume from that step — the audit is running, or the step log is unavailable"
+                    .to_owned(),
+            )
+        })?;
+        let config = session.sandbox.clone().unwrap_or(sandbox_config);
+        let (worktree, provisioned) =
+            ensure_audit_worktree(&session, repo_path, id, &config).await?;
+        let sandbox = match start_sandbox(&session, &worktree, &config).await {
+            Ok(sandbox) => sandbox,
+            Err(error) => {
+                if provisioned {
+                    let _ = worktree.discard().await;
+                }
+                return Err(error);
+            }
+        };
+        let batch = prompt.batch_index as usize;
+        let step = prompt.step as usize;
+        registry::prepare_resume(&handle, provider);
+        {
+            let mut record = handle.record.lock_or_recover();
+            record
+                .job
+                .prompts
+                .retain(|item| !(item.batch_index as usize == batch && item.step as usize >= step));
+            record
+                .job
+                .trace
+                .retain(|item| !(item.batch_index as usize == batch && item.step as usize >= step));
+            record.checkpoint = Some(AuditCheckpoint::new(
+                batch.saturating_sub(1),
+                messages,
+                step,
+            ));
+            record.job.stalled_batch = None;
+            record.job.batch_index = batch as u32;
+            record.job.batch_step = step as u32;
             record.worktree = Some(worktree);
             record.sandbox = Some(config);
         }
@@ -364,6 +432,30 @@ pub(super) async fn build_batches(
         batches.push(Vec::new());
     }
     Ok(batches)
+}
+
+async fn ensure_audit_worktree(
+    session: &StoredAuditSession,
+    repo_path: &Path,
+    id: &str,
+    config: &crate::agent::engine::RunSandboxConfig,
+) -> Result<(AgentWorkspace, bool), BackendError> {
+    if let Some(worktree) = &session.worktree
+        && worktree.root.is_dir()
+    {
+        return Ok((worktree.clone(), false));
+    }
+    Ok((
+        AgentWorkspace::provision_kind(
+            repo_path,
+            &session.head_sha,
+            id,
+            config.worktree_root(),
+            WorkspaceKind::Auditor,
+        )
+        .await?,
+        true,
+    ))
 }
 
 async fn start_sandbox(

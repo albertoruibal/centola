@@ -4164,6 +4164,73 @@ fn confirming_a_force_worktree_remove_sends_force_remove() {
 }
 
 #[test]
+fn model_log_resume_targets_the_logged_review_repository() {
+    let (mut app, mut commands) = app_with_workspace(Workspace::default());
+    app.state.repo = Some(repo("/tmp/other", 8));
+    let mut job = sample_job("rev-1");
+    job.state = git_centola_types::ReviewJobState::Error;
+    app.dialogs.review_log.start_for_repo(RepoId(7), Some(job));
+
+    app.handle_dialog_actions(
+        &egui::Context::default(),
+        vec![DialogAction::ResumeReviewAtStep {
+            job_id: "rev-1".to_owned(),
+            index: 2,
+        }],
+    );
+
+    assert_eq!(
+        commands.try_recv().expect("resume review command").command,
+        Command::ResumeReviewAtStep {
+            repo: RepoId(7),
+            job_id: "rev-1".to_owned(),
+            index: 2,
+        }
+    );
+}
+
+#[test]
+fn model_log_audit_resume_targets_the_logged_audit_repository() {
+    let (mut app, mut commands) = app_with_workspace(Workspace::default());
+    app.state.repo = Some(repo("/tmp/other", 8));
+    let job = git_centola_types::AuditJob {
+        id: "audit-1".to_owned(),
+        instructions: String::new(),
+        scope: git_centola_types::AuditScope::Repository {
+            rev: "HEAD".to_owned(),
+        },
+        state: git_centola_types::AuditJobState::Error,
+        batch_index: 1,
+        batch_total: 1,
+        batch_step: 2,
+        trace: Vec::new(),
+        prompts: Vec::new(),
+        findings: Vec::new(),
+        llm_duration_ms: 0,
+        error: None,
+        stalled_batch: None,
+    };
+    app.dialogs.review_log.start_audit_for_repo(RepoId(7), &job);
+
+    app.handle_dialog_actions(
+        &egui::Context::default(),
+        vec![DialogAction::ResumeAuditAtStep {
+            job_id: "audit-1".to_owned(),
+            index: 1,
+        }],
+    );
+
+    assert_eq!(
+        commands.try_recv().expect("resume audit command").command,
+        Command::ResumeAuditAtStep {
+            repo: RepoId(7),
+            job_id: "audit-1".to_owned(),
+            index: 1,
+        }
+    );
+}
+
+#[test]
 fn confirming_an_unmerged_branch_delete_sends_force_delete() {
     let mut workspace = Workspace::default();
     workspace.open_path(PathBuf::from("/tmp/repo"));

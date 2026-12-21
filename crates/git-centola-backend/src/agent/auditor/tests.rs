@@ -527,3 +527,132 @@ async fn audit_retries_after_context_overflow() {
         exported.token_drift
     );
 }
+
+#[tokio::test]
+async fn resumes_an_audit_from_a_logged_step() {
+    let repo = tempfile::tempdir().expect("repo");
+    git(repo.path(), &["init", "-q"]).await;
+    git(repo.path(), &["config", "user.email", "test@example.com"]).await;
+    git(repo.path(), &["config", "user.name", "Test"]).await;
+    std::fs::write(
+        repo.path().join("app.py"),
+        "def login(user):\n    query = 'SELECT * FROM users WHERE name=' + user\n",
+    )
+    .expect("fixture");
+    git(repo.path(), &["add", "-A"]).await;
+    git(repo.path(), &["commit", "-qm", "init"]).await;
+    let head = crate::exec::run_git_checked(
+        repo.path(),
+        &[
+            "rev-parse".to_owned(),
+            "--verify".to_owned(),
+            "HEAD^{commit}".to_owned(),
+        ],
+        &CancellationToken::new(),
+    )
+    .await
+    .expect("rev-parse")
+    .stdout
+    .trim()
+    .to_owned();
+
+    let base_url = scripted_server(vec![
+        tool_call_response(vec![
+            (
+                "report_finding",
+                json!({
+                    "title": "SQL injection in login",
+                    "severity": "high",
+                    "category": "injection",
+                    "filePath": "app.py",
+                    "lineStart": 2,
+                    "evidence": "query = 'SELECT * FROM users WHERE name=' + user",
+                    "impact": "An attacker can read or modify database rows.",
+                    "remediation": "Use parameterized queries.",
+                    "confidence": "high"
+                }),
+            ),
+            ("finish_batch", json!({})),
+        ]),
+        tool_call_response(vec![("finish_batch", json!({}))]),
+    ])
+    .await;
+    let provider = StoredProvider {
+        id: "p1".to_owned(),
+        base_url: format!("{base_url}/v1"),
+        model: "test-model".to_owned(),
+        context_window: 8192,
+        max_tokens: 512,
+        tool_result_chars: 2048,
+        ..StoredProvider::default()
+    };
+    let sessions = tempfile::tempdir().expect("sessions");
+    let worktrees = tempfile::tempdir().expect("worktrees");
+    let manager = AuditManager::new(sessions.path().to_path_buf());
+    let mut sandbox =
+        crate::agent::engine::RunSandboxConfig::disabled(Some(worktrees.path().to_path_buf()));
+    sandbox.enabled = false;
+    let resume_sandbox = sandbox.clone();
+    let job = manager
+        .start(
+            repo.path().to_path_buf(),
+            AuditScope::Repository {
+                rev: "HEAD".to_owned(),
+            },
+            AuditTarget {
+                head_sha: head,
+                changes: None,
+            },
+            &provider,
+            "",
+            None,
+            sandbox,
+            FunctionPlugins::default(),
+            &CancellationToken::new(),
+        )
+        .await
+        .expect("start audit");
+    let id = job.id.clone();
+    let done = timeout(Duration::from_secs(10), async {
+        loop {
+            let status = manager.status(&id).expect("status");
+            if matches!(status.state, AuditJobState::Done | AuditJobState::Error) {
+                return status;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("audit timed out");
+    assert_eq!(done.state, AuditJobState::Done, "{:?}", done.error);
+    assert_eq!(done.findings.len(), 1);
+    assert!(!done.prompts.is_empty());
+
+    let resumed = manager
+        .resume_at_step(
+            repo.path(),
+            &id,
+            0,
+            &provider,
+            "",
+            resume_sandbox,
+            FunctionPlugins::default(),
+        )
+        .await
+        .expect("resume audit from step");
+    assert_eq!(resumed.state, AuditJobState::Running);
+    let done = timeout(Duration::from_secs(10), async {
+        loop {
+            let status = manager.status(&id).expect("status");
+            if matches!(status.state, AuditJobState::Done | AuditJobState::Error) {
+                return status;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("resumed audit timed out");
+    assert_eq!(done.state, AuditJobState::Done, "{:?}", done.error);
+    assert_eq!(done.findings.len(), 1, "findings survive a step resume");
+    assert!(done.prompts.iter().any(|prompt| prompt.step == 1));
+}

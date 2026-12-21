@@ -121,6 +121,7 @@ pub enum CommandKind {
     ExportAuditReport,
     PauseAudit,
     ResumeAudit,
+    ResumeAuditAtStep,
     CancelAudit,
     ListAuditSessions,
     LoadAuditSession,
@@ -259,6 +260,7 @@ impl CommandKind {
         Self::ExportAuditReport,
         Self::PauseAudit,
         Self::ResumeAudit,
+        Self::ResumeAuditAtStep,
         Self::CancelAudit,
         Self::ListAuditSessions,
         Self::LoadAuditSession,
@@ -397,6 +399,7 @@ impl CommandKind {
             Self::ExportAuditReport => "export audit report",
             Self::PauseAudit => "pause audit",
             Self::ResumeAudit => "resume audit",
+            Self::ResumeAuditAtStep => "resume audit at step",
             Self::CancelAudit => "cancel audit",
             Self::ListAuditSessions => "list audit sessions",
             Self::LoadAuditSession => "load audit session",
@@ -494,6 +497,7 @@ impl CommandKind {
                 | Self::ExportAuditReport
                 | Self::PauseAudit
                 | Self::ResumeAudit
+                | Self::ResumeAuditAtStep
                 | Self::CancelAudit
                 | Self::LoadAuditSession
                 | Self::DeleteAuditSession

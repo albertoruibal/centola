@@ -21,6 +21,7 @@ use crate::agent::sessions::write;
 use crate::agent::tools::{ChatMessage, MAX_TOKEN_DRIFT};
 use crate::agent::workspace::{AgentWorkspace, WorkspaceKind};
 use crate::config::StoredProvider;
+use crate::engine::loop_utils::messages_from_prompt;
 use crate::error::BackendError;
 
 use crate::agent::engine::budget::prompt_budget;
