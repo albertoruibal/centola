@@ -270,19 +270,18 @@ impl CoderState {
             actions.push(CoderAction::Poll(job.id.clone()));
         }
 
-        super::controls::session_header(ui, |ui| {
-            self.show_job_status(ui, &job);
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                ui.selectable_value(&mut self.panel, CoderPanel::Conversation, "Conversation");
-                ui.selectable_value(&mut self.panel, CoderPanel::Diff, "Diff");
-            });
+        self.show_job_status(ui, &job);
+        ui.add_space(4.0);
+
+        ui.horizontal(|ui| {
+            ui.selectable_value(&mut self.panel, CoderPanel::Conversation, "Conversation");
+            ui.selectable_value(&mut self.panel, CoderPanel::Diff, "Diff");
         });
         ui.add_space(8.0);
 
-        match self.panel {
+        super::controls::session_content(ui, |ui| match self.panel {
             CoderPanel::Conversation => {
-                let background = crate::theme::active_palette(ui).canvas;
+                let background = crate::theme::active_palette(ui).panel;
                 let composer_actions =
                     egui::Panel::bottom(ui.scope_id().with("agent-follow-up-composer"))
                         .resizable(false)
@@ -338,7 +337,7 @@ impl CoderState {
             CoderPanel::Diff => {
                 self.show_diff(ui, &job, &mut actions);
             }
-        }
+        });
 
         // The log itself is shown in its own window; the session only keeps the
         // prompts loaded so opening it from the conversation is instant.

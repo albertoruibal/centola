@@ -756,158 +756,155 @@ impl AgentSession {
         let forge = is_merge_request.then_some(self.changes.forge);
         let comment_count = self.job.as_ref().map(|job| job.comments.len()).unwrap_or(0);
 
-        super::controls::session_header(ui, |ui| {
-            egui::Sides::new().shrink_left().truncate().show(
-                ui,
-                |ui| {
-                    if let Some(target) = &pending_review {
-                        ui.add(
-                            egui::Label::new(egui::RichText::new(target.label()).strong())
-                                .truncate(),
-                        );
-                        return;
-                    }
-                    let (description, strong) = if let Some(compare) = &self.changes.compare {
-                        (
-                            format!(
-                                "{} → {} · {:?} · {} ahead / {} behind",
-                                compare.base_ref,
-                                compare.head_ref,
-                                compare.mode,
-                                compare.ahead,
-                                compare.behind
-                            ),
-                            false,
-                        )
-                    } else if let Some(commit) = &self.changes.commit {
-                        (
-                            format!("Commit: {} {}", commit.short_hash, commit.subject),
-                            true,
-                        )
-                    } else {
-                        let kind = match self.changes.forge {
-                            ForgeKind::GitLab => "Merge request",
-                            ForgeKind::GitHub => "Pull request",
-                        };
-                        (
-                            format!(
-                                "{}: {} → {} · {:?}",
-                                kind,
-                                self.changes.mr.source_branch,
-                                self.changes.mr.target_branch,
-                                self.changes.forge
-                            ),
-                            false,
-                        )
-                    };
-                    author_icon(ui, self.tab_author());
-                    let description_text = description;
-                    let description = egui::RichText::new(&description_text);
-                    let description = if strong {
-                        description.strong()
-                    } else {
-                        description.weak()
-                    };
-                    let elided = egui::WidgetText::from(description.clone())
-                        .into_galley(
-                            ui,
-                            Some(egui::TextWrapMode::Truncate),
-                            ui.available_width(),
-                            egui::FontSelection::Default,
-                        )
-                        .elided;
-                    let response = ui.add(
-                        egui::Label::new(description)
-                            .truncate()
-                            .show_tooltip_when_elided(false),
+        egui::Sides::new().shrink_left().truncate().show(
+            ui,
+            |ui| {
+                if let Some(target) = &pending_review {
+                    ui.add(
+                        egui::Label::new(egui::RichText::new(target.label()).strong()).truncate(),
                     );
-                    if elided {
-                        response.on_hover_text_at_pointer(description_text);
-                    }
-                },
-                |ui| {
-                    if pending_review.is_some() {
-                        return;
-                    }
-                    if let Some(job) = &self.job
-                        && let Some(batch) = job.stalled_batch
-                    {
-                        ui.colored_label(
-                            theme::WARNING,
-                            format!("batch {} appears stalled", batch.max(1)),
-                        );
-                    }
-                },
-            );
-            ui.add_space(4.0);
-            show_panel_tabs(ui, &mut self.panel, comment_count);
-        });
-        ui.add_space(8.0);
-        let panel_height = ui.available_height().max(160.0);
-        ui.set_min_height(ui.available_height());
+                    return;
+                }
+                let (description, strong) = if let Some(compare) = &self.changes.compare {
+                    (
+                        format!(
+                            "{} → {} · {:?} · {} ahead / {} behind",
+                            compare.base_ref,
+                            compare.head_ref,
+                            compare.mode,
+                            compare.ahead,
+                            compare.behind
+                        ),
+                        false,
+                    )
+                } else if let Some(commit) = &self.changes.commit {
+                    (
+                        format!("Commit: {} {}", commit.short_hash, commit.subject),
+                        true,
+                    )
+                } else {
+                    let kind = match self.changes.forge {
+                        ForgeKind::GitLab => "Merge request",
+                        ForgeKind::GitHub => "Pull request",
+                    };
+                    (
+                        format!(
+                            "{}: {} → {} · {:?}",
+                            kind,
+                            self.changes.mr.source_branch,
+                            self.changes.mr.target_branch,
+                            self.changes.forge
+                        ),
+                        false,
+                    )
+                };
+                author_icon(ui, self.tab_author());
+                let description_text = description;
+                let description = egui::RichText::new(&description_text);
+                let description = if strong {
+                    description.strong()
+                } else {
+                    description.weak()
+                };
+                let elided = egui::WidgetText::from(description.clone())
+                    .into_galley(
+                        ui,
+                        Some(egui::TextWrapMode::Truncate),
+                        ui.available_width(),
+                        egui::FontSelection::Default,
+                    )
+                    .elided;
+                let response = ui.add(
+                    egui::Label::new(description)
+                        .truncate()
+                        .show_tooltip_when_elided(false),
+                );
+                if elided {
+                    response.on_hover_text_at_pointer(description_text);
+                }
+            },
+            |ui| {
+                if pending_review.is_some() {
+                    return;
+                }
+                if let Some(job) = &self.job
+                    && let Some(batch) = job.stalled_batch
+                {
+                    ui.colored_label(
+                        theme::WARNING,
+                        format!("batch {} appears stalled", batch.max(1)),
+                    );
+                }
+            },
+        );
+
+        show_panel_tabs(ui, &mut self.panel, comment_count);
         let comments_salt = format!(
             "agent-comments-{}",
             self.job_id().unwrap_or("pending").to_owned()
         );
-        match self.panel {
-            ReviewerPanelTab::Conversation => {
-                actions.extend(self.show_conversation(ui, pending_review.is_some(), ai));
-            }
-            ReviewerPanelTab::Diff => {
-                if pending_review.is_some() {
-                    ui.weak("Start the review to load the diff.");
-                } else {
-                    let diff_height = (panel_height - ui.spacing().item_spacing.y).max(160.0);
-                    show_changes(
-                        ui,
-                        &self.changes,
-                        &mut self.selected_file,
-                        diff,
-                        diff_height,
-                        "agent-files",
-                    );
+        super::controls::session_content(ui, |ui| {
+            let panel_height = ui.available_height().max(160.0);
+            match self.panel {
+                ReviewerPanelTab::Conversation => {
+                    actions.extend(self.show_conversation(ui, pending_review.is_some(), ai));
                 }
-            }
-            ReviewerPanelTab::Comments => {
-                let mut outgoing = Vec::new();
-                let mut fixes = Vec::new();
-                if let Some(job) = self.job.as_mut() {
-                    if job.comments.is_empty() {
-                        ui.weak("No review comments yet.");
+                ReviewerPanelTab::Diff => {
+                    if pending_review.is_some() {
+                        ui.weak("Start the review to load the diff.");
                     } else {
-                        let outcome = show_comments(
+                        let diff_height = (panel_height - ui.spacing().item_spacing.y).max(160.0);
+                        show_changes(
                             ui,
-                            &mut job.comments,
-                            &self.changes.files,
-                            true,
-                            iid > 0 && is_merge_request,
-                            forge,
-                            &mut self.show_hidden_comments,
-                            (panel_height - 30.0).max(120.0),
-                            &comments_salt,
+                            &self.changes,
+                            &mut self.selected_file,
+                            diff,
+                            diff_height,
+                            "agent-files",
                         );
-                        if outcome.dirty {
-                            self.pending_save = true;
-                        }
-                        outgoing = outcome.send;
-                        fixes = outcome.fix;
                     }
-                } else {
-                    ui.weak("Start a review to collect comments.");
                 }
-                for comment in fixes {
-                    actions.push(ReviewerAction::FixWithAi { comment });
-                }
-                for comment in outgoing {
-                    actions.push(ReviewerAction::PostComments {
-                        iid,
-                        comments: vec![comment],
-                        diff_refs: diff_refs.clone(),
-                        forge,
-                    });
+                ReviewerPanelTab::Comments => {
+                    let mut outgoing = Vec::new();
+                    let mut fixes = Vec::new();
+                    if let Some(job) = self.job.as_mut() {
+                        if job.comments.is_empty() {
+                            ui.weak("No review comments yet.");
+                        } else {
+                            let outcome = show_comments(
+                                ui,
+                                &mut job.comments,
+                                &self.changes.files,
+                                true,
+                                iid > 0 && is_merge_request,
+                                forge,
+                                &mut self.show_hidden_comments,
+                                (panel_height - 30.0).max(120.0),
+                                &comments_salt,
+                            );
+                            if outcome.dirty {
+                                self.pending_save = true;
+                            }
+                            outgoing = outcome.send;
+                            fixes = outcome.fix;
+                        }
+                    } else {
+                        ui.weak("Start a review to collect comments.");
+                    }
+                    for comment in fixes {
+                        actions.push(ReviewerAction::FixWithAi { comment });
+                    }
+                    for comment in outgoing {
+                        actions.push(ReviewerAction::PostComments {
+                            iid,
+                            comments: vec![comment],
+                            diff_refs: diff_refs.clone(),
+                            forge,
+                        });
+                    }
                 }
             }
-        }
+        });
 
         if self.pending_save
             && let Some(job) = &self.job

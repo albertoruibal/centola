@@ -13,27 +13,22 @@ expression: tree
                 {
                   "children": [
                     {
-                      "children": [
-                        {
-                          "role": "TextRun",
-                          "value": "Agent session"
-                        }
-                      ],
-                      "role": "Label",
+                      "role": "TextRun",
                       "value": "Agent session"
+                    }
+                  ],
+                  "role": "Label",
+                  "value": "Agent session"
+                },
+                {
+                  "children": [
+                    {
+                      "label": "Conversation",
+                      "role": "Button"
                     },
                     {
-                      "children": [
-                        {
-                          "label": "Conversation",
-                          "role": "Button"
-                        },
-                        {
-                          "label": "Diff",
-                          "role": "Button"
-                        }
-                      ],
-                      "role": "GenericContainer"
+                      "label": "Diff",
+                      "role": "Button"
                     }
                   ],
                   "role": "GenericContainer"
@@ -45,20 +40,25 @@ expression: tree
                         {
                           "children": [
                             {
-                              "role": "TextRun",
+                              "children": [
+                                {
+                                  "role": "TextRun",
+                                  "value": ""
+                                }
+                              ],
+                              "role": "MultilineTextInput",
                               "value": ""
-                            }
-                          ],
-                          "role": "MultilineTextInput",
-                          "value": ""
-                        },
-                        {
-                          "children": [
+                            },
                             {
                               "children": [
                                 {
-                                  "label": "Queue prompt",
-                                  "role": "Button"
+                                  "children": [
+                                    {
+                                      "label": "Queue prompt",
+                                      "role": "Button"
+                                    }
+                                  ],
+                                  "role": "GenericContainer"
                                 }
                               ],
                               "role": "GenericContainer"
@@ -67,13 +67,8 @@ expression: tree
                           "role": "GenericContainer"
                         }
                       ],
-                      "role": "GenericContainer"
-                    }
-                  ],
-                  "role": "Pane"
-                },
-                {
-                  "children": [
+                      "role": "Pane"
+                    },
                     {
                       "children": [
                         {
@@ -81,92 +76,97 @@ expression: tree
                             {
                               "children": [
                                 {
-                                  "role": "TextRun",
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "which option?"
+                                    }
+                                  ],
+                                  "role": "Label",
                                   "value": "which option?"
-                                }
-                              ],
-                              "role": "Label",
-                              "value": "which option?"
-                            },
-                            {
-                              "label": "safe",
-                              "role": "Button"
-                            },
-                            {
-                              "children": [
+                                },
                                 {
-                                  "role": "TextRun",
-                                  "value": "recommended"
-                                }
-                              ],
-                              "role": "Label",
-                              "value": "recommended"
-                            },
-                            {
-                              "label": "fast",
-                              "role": "Button"
-                            },
-                            {
-                              "children": [
+                                  "label": "safe",
+                                  "role": "Button"
+                                },
                                 {
                                   "children": [
                                     {
                                       "role": "TextRun",
-                                      "value": ""
+                                      "value": "recommended"
                                     }
                                   ],
-                                  "role": "TextInput",
-                                  "value": ""
+                                  "role": "Label",
+                                  "value": "recommended"
                                 },
                                 {
-                                  "label": "Submit",
+                                  "label": "fast",
                                   "role": "Button"
+                                },
+                                {
+                                  "children": [
+                                    {
+                                      "children": [
+                                        {
+                                          "role": "TextRun",
+                                          "value": ""
+                                        }
+                                      ],
+                                      "role": "TextInput",
+                                      "value": ""
+                                    },
+                                    {
+                                      "label": "Submit",
+                                      "role": "Button"
+                                    }
+                                  ],
+                                  "role": "GenericContainer"
                                 }
                               ],
                               "role": "GenericContainer"
-                            }
-                          ],
-                          "role": "GenericContainer"
-                        },
-                        {
-                          "children": [
+                            },
                             {
-                              "role": "TextRun",
+                              "children": [
+                                {
+                                  "role": "TextRun",
+                                  "value": "No prompts yet."
+                                }
+                              ],
+                              "role": "Label",
                               "value": "No prompts yet."
-                            }
-                          ],
-                          "role": "Label",
-                          "value": "No prompts yet."
-                        },
-                        {
-                          "children": [
+                            },
                             {
-                              "role": "TextRun",
+                              "children": [
+                                {
+                                  "role": "TextRun",
+                                  "value": "Todo"
+                                }
+                              ],
+                              "role": "Label",
                               "value": "Todo"
-                            }
-                          ],
-                          "role": "Label",
-                          "value": "Todo"
-                        },
-                        {
-                          "children": [
+                            },
                             {
-                              "role": "TextRun",
+                              "children": [
+                                {
+                                  "role": "TextRun",
+                                  "value": "✓ write code"
+                                }
+                              ],
+                              "role": "Label",
                               "value": "✓ write code"
-                            }
-                          ],
-                          "role": "Label",
-                          "value": "✓ write code"
-                        },
-                        {
-                          "children": [
+                            },
                             {
-                              "role": "TextRun",
+                              "children": [
+                                {
+                                  "role": "TextRun",
+                                  "value": "◐ run tests"
+                                }
+                              ],
+                              "role": "Label",
                               "value": "◐ run tests"
                             }
                           ],
-                          "role": "Label",
-                          "value": "◐ run tests"
+                          "role": "GenericContainer"
                         }
                       ],
                       "role": "GenericContainer"

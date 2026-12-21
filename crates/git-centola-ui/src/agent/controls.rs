@@ -45,9 +45,9 @@ impl PollState {
     }
 }
 
-/// Framed header for agent sessions, keeping their metadata and panel tabs
-/// visually separate from the content below.
-pub(super) fn session_header(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui)) {
+/// Framed content surface for agent sessions, keeping the session body
+/// visually separate from the metadata and tabs above it.
+pub(super) fn session_content(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui)) {
     let palette = crate::theme::active_palette(ui);
     egui::Frame::new()
         .fill(palette.panel)
@@ -55,7 +55,8 @@ pub(super) fn session_header(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut e
         .corner_radius(egui::CornerRadius::same(8))
         .inner_margin(egui::Margin::symmetric(10, 8))
         .show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
+            let size = ui.available_size();
+            ui.set_min_size(size);
             add_contents(ui);
         });
 }

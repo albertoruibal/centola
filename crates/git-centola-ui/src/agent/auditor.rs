@@ -260,29 +260,28 @@ impl AuditorState {
                 job.findings.len()
             )
         });
+        ui.add(egui::Label::new(egui::RichText::new(scope_label).strong()).truncate());
+        if let Some(summary) = &summary {
+            ui.add(egui::Label::new(egui::RichText::new(summary).weak()).truncate());
+        }
+        ui.add_space(4.0);
         let issue_count = self.job.as_ref().map(|job| job.findings.len()).unwrap_or(0);
-        super::controls::session_header(ui, |ui| {
-            ui.add(egui::Label::new(egui::RichText::new(scope_label).strong()).truncate());
-            if let Some(summary) = &summary {
-                ui.add(egui::Label::new(egui::RichText::new(summary).weak()).truncate());
-            }
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                ui.selectable_value(&mut self.panel, AuditorPanel::Audit, "Audit");
-                let issues_label = if issue_count > 0 {
-                    format!("Issues ({issue_count})")
-                } else {
-                    "Issues".to_owned()
-                };
-                ui.selectable_value(&mut self.panel, AuditorPanel::Issues, issues_label);
-            });
+        ui.horizontal(|ui| {
+            ui.selectable_value(&mut self.panel, AuditorPanel::Audit, "Audit");
+            let issues_label = if issue_count > 0 {
+                format!("Issues ({issue_count})")
+            } else {
+                "Issues".to_owned()
+            };
+            ui.selectable_value(&mut self.panel, AuditorPanel::Issues, issues_label);
         });
         ui.add_space(8.0);
 
-        egui::ScrollArea::vertical()
-            .id_salt(ui.scope_id().with("auditor-body"))
-            .auto_shrink([false, false])
-            .show(ui, |ui| match self.panel {
+        super::controls::session_content(ui, |ui| {
+            egui::ScrollArea::vertical()
+                .id_salt(ui.scope_id().with("auditor-body"))
+                .auto_shrink([false, false])
+                .show(ui, |ui| match self.panel {
                 AuditorPanel::Audit => {
                     let instructions_caption = ui.label("Instructions");
                     if self.job.is_some() || self.starting {
@@ -481,6 +480,7 @@ impl AuditorState {
                     }
                 }
             });
+        });
 
         if let Some(job) = self.job.as_ref()
             && self.poll.due(ui, job.state == AuditJobState::Running)
