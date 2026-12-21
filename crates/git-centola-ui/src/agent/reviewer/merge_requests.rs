@@ -310,13 +310,13 @@ impl MergeRequestsState {
                                     request.author.as_str(),
                                 )
                                 .on_hover_text(&request.author);
-                                table_cell(
+                                table_cell_with_tooltip(
                                     row,
                                     columns.title,
                                     row_height,
                                     egui::RichText::new(request.title.as_str()),
-                                )
-                                .on_hover_text(&request.title);
+                                    request.title.as_str(),
+                                );
                                 table_cell(
                                     row,
                                     columns.state,
@@ -331,26 +331,34 @@ impl MergeRequestsState {
                                             }
                                             None => ("—", palette.text_faint, None),
                                         };
-                                    let review_response = table_cell(
-                                        row,
-                                        review_width,
-                                        row_height,
-                                        egui::RichText::new(review_text).color(review_color),
-                                    );
+                                    let review_text =
+                                        egui::RichText::new(review_text).color(review_color);
                                     if let Some(review_hover) = review_hover {
-                                        review_response.on_hover_text(review_hover);
+                                        table_cell_with_tooltip(
+                                            row,
+                                            review_width,
+                                            row_height,
+                                            review_text,
+                                            review_hover,
+                                        );
+                                    } else {
+                                        table_cell(row, review_width, row_height, review_text);
                                     }
                                 }
                                 let (approval_text, approval_color, approval_hover) =
                                     approval_cell(request, palette);
-                                let approval_response = table_cell(
-                                    row,
-                                    columns.approvals,
-                                    row_height,
-                                    egui::RichText::new(approval_text).color(approval_color),
-                                );
+                                let approval_text =
+                                    egui::RichText::new(approval_text).color(approval_color);
                                 if let Some(approval_hover) = approval_hover {
-                                    approval_response.on_hover_text(approval_hover);
+                                    table_cell_with_tooltip(
+                                        row,
+                                        columns.approvals,
+                                        row_height,
+                                        approval_text,
+                                        approval_hover,
+                                    );
+                                } else {
+                                    table_cell(row, columns.approvals, row_height, approval_text);
                                 }
                             },
                         );

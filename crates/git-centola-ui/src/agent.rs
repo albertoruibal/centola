@@ -136,6 +136,8 @@ pub use reviewer::{
 
 pub(crate) use agent_window::{TABLE_SPACING, format_duration_ms};
 pub(crate) use reviewer::{comment_file, format_timestamp, show_comments, show_panel_tabs};
-pub(crate) use saved_sessions::{table_actions, table_cell, table_cell_right, table_row};
+pub(crate) use saved_sessions::{
+    table_actions, table_cell, table_cell_right, table_cell_with_tooltip, table_row,
+};
 
 use saved_sessions::*;

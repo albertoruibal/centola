@@ -86,6 +86,31 @@ pub(crate) fn table_cell_right(
     table_cell_aligned(row, width, height, text, egui::Align::RIGHT)
 }
 
+pub(crate) fn table_cell_with_tooltip(
+    row: &mut egui::Ui,
+    width: f32,
+    height: f32,
+    text: egui::RichText,
+    tooltip: impl Into<egui::WidgetText>,
+) -> egui::Response {
+    row.allocate_ui_with_layout(
+        egui::vec2(width, height),
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            ui.set_min_size(egui::vec2(width, height));
+            ui.add(
+                egui::Label::new(text)
+                    .truncate()
+                    .halign(egui::Align::LEFT)
+                    .selectable(false)
+                    .show_tooltip_when_elided(false),
+            )
+            .on_hover_text(tooltip)
+        },
+    )
+    .inner
+}
+
 pub(super) fn table_cell_aligned(
     row: &mut egui::Ui,
     width: f32,
@@ -270,20 +295,20 @@ pub(super) fn show_saved_sessions_dialog(
                             egui::Sense::hover(),
                             |row| {
                                 type_cell(row, columns.kind, row_height, session.kind);
-                                table_cell(
+                                table_cell_with_tooltip(
                                     row,
                                     columns.session,
                                     row_height,
                                     egui::RichText::new(session.id.as_str()).monospace(),
-                                )
-                                .on_hover_text(&session.id);
-                                table_cell(
+                                    session.id.as_str(),
+                                );
+                                table_cell_with_tooltip(
                                     row,
                                     columns.title,
                                     row_height,
                                     egui::RichText::new(&session.title),
-                                )
-                                .on_hover_text(&session.title);
+                                    session.title.as_str(),
+                                );
                                 table_cell(
                                     row,
                                     columns.state,

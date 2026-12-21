@@ -18,7 +18,7 @@ use tokio_util::sync::CancellationToken;
 use crate::agent::{
     AgentKey, AgentSession, AgentWindowKind, AgentWindowResponse, AgentWindowState,
     MergeRequestAction, PersistedAgentSession, ReviewStartTarget, ReviewerAction, ReviewerPanelTab,
-    TABLE_SPACING, table_cell, table_row,
+    TABLE_SPACING, table_cell, table_cell_with_tooltip, table_row,
 };
 use crate::agent::{AuditorAction, CoderAction};
 use crate::dates;

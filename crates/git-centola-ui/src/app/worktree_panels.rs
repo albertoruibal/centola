@@ -41,13 +41,13 @@ impl CentolaApp {
                             false,
                             egui::Sense::click(),
                             |row| {
-                                table_cell(
+                                table_cell_with_tooltip(
                                     row,
                                     columns.path,
                                     row_height,
                                     egui::RichText::new(submodule.path.as_str()).monospace(),
-                                )
-                                .on_hover_text(&submodule.path);
+                                    submodule.path.as_str(),
+                                );
                                 let commit = submodule.id.chars().take(8).collect::<String>();
                                 table_cell(
                                     row,
@@ -126,13 +126,13 @@ impl CentolaApp {
                             egui::Sense::click(),
                             |row| {
                                 let path = worktree.path.display().to_string();
-                                table_cell(
+                                table_cell_with_tooltip(
                                     row,
                                     columns.path,
                                     row_height,
                                     egui::RichText::new(path.clone()).monospace(),
-                                )
-                                .on_hover_text(path);
+                                    path,
+                                );
                                 let branch = match &worktree.branch {
                                     Some(branch) => {
                                         egui::RichText::new(branch.as_str()).color(palette.accent)
