@@ -79,10 +79,7 @@ pub(crate) fn tab_button(
     painter.rect_filled(rect, egui::CornerRadius::same(TAB_CORNER_RADIUS), bg_fill);
     let content_left = rect.center().x - content_width / 2.0;
     let icon_rect = egui::Rect::from_center_size(
-        egui::pos2(
-            content_left + TAB_ICON_SIZE / 2.0,
-            rect.center().y,
-        ),
+        egui::pos2(content_left + TAB_ICON_SIZE / 2.0, rect.center().y),
         egui::Vec2::splat(TAB_ICON_SIZE),
     );
     icon.paint(painter, icon_rect, text_color);
@@ -91,9 +88,7 @@ pub(crate) fn tab_button(
         rect.center().y - galley.size().y / 2.0,
     );
     painter.galley(pos, galley, text_color);
-    response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::Role::Button, true, selected, label)
-    });
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, label));
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 

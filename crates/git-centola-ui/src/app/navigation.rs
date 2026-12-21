@@ -283,53 +283,42 @@ impl CentolaApp {
         } else {
             egui::Margin::symmetric(18, 14)
         };
-        egui::Frame::new()
-            .inner_margin(margin)
-            .show(ui, |ui| {
-                ui.set_min_size(ui.available_size());
-                match page {
-                    AppPage::History => {}
-                    AppPage::Coder => {
-                        let repo = self.repo_id();
-                        let response = self.coder.show_page(
-                            ui,
-                            &mut self.diff_viewer,
-                            repo,
-                            &self.ai_settings,
-                        );
-                        self.handle_coder_response(ui.ctx(), response);
-                    }
-                    AppPage::Reviewer => {
-                        let repo = self.repo_id();
-                        let response = self.reviewer.show_page(
-                            ui,
-                            &mut self.diff_viewer,
-                            repo,
-                            &self.ai_settings,
-                        );
-                        self.handle_reviewer_response(ui.ctx(), response);
-                    }
-                    AppPage::Auditor => {
-                        let repo = self.repo_id();
-                        let response = self.auditor.show_page(
-                            ui,
-                            &mut self.diff_viewer,
-                            repo,
-                            &self.ai_settings,
-                        );
-                        self.handle_auditor_response(response);
-                    }
-                    AppPage::Settings => {
-                        let actions = self.dialogs.settings.show_page(ui);
-                        self.handle_dialog_actions(ui.ctx(), actions);
-                        if !self.dialogs.settings.open {
-                            self.navigate_to(AppPage::History);
-                        }
-                    }
-                    AppPage::About => {
-                        self.dialogs.about.show_page(ui);
+        egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+            ui.set_min_size(ui.available_size());
+            match page {
+                AppPage::History => {}
+                AppPage::Coder => {
+                    let repo = self.repo_id();
+                    let response =
+                        self.coder
+                            .show_page(ui, &mut self.diff_viewer, repo, &self.ai_settings);
+                    self.handle_coder_response(ui.ctx(), response);
+                }
+                AppPage::Reviewer => {
+                    let repo = self.repo_id();
+                    let response =
+                        self.reviewer
+                            .show_page(ui, &mut self.diff_viewer, repo, &self.ai_settings);
+                    self.handle_reviewer_response(ui.ctx(), response);
+                }
+                AppPage::Auditor => {
+                    let repo = self.repo_id();
+                    let response =
+                        self.auditor
+                            .show_page(ui, &mut self.diff_viewer, repo, &self.ai_settings);
+                    self.handle_auditor_response(response);
+                }
+                AppPage::Settings => {
+                    let actions = self.dialogs.settings.show_page(ui);
+                    self.handle_dialog_actions(ui.ctx(), actions);
+                    if !self.dialogs.settings.open {
+                        self.navigate_to(AppPage::History);
                     }
                 }
-            });
+                AppPage::About => {
+                    self.dialogs.about.show_page(ui);
+                }
+            }
+        });
     }
 }

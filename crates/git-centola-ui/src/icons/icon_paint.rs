@@ -171,11 +171,7 @@ pub fn paint(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
         }
         Icon::Info => {
             painter.circle_stroke(center, area.width() * 0.42, stroke);
-            painter.circle_filled(
-                pos2(mid_x, center.y - area.height() * 0.2),
-                1.4,
-                color,
-            );
+            painter.circle_filled(pos2(mid_x, center.y - area.height() * 0.2), 1.4, color);
             painter.add(Shape::line(
                 vec![
                     pos2(mid_x, center.y - area.height() * 0.04),
@@ -334,8 +330,8 @@ pub fn paint(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
                 let inner = radius * 0.3;
                 let mut points = Vec::with_capacity(8);
                 for step in 0..8 {
-                    let angle = std::f32::consts::TAU * step as f32 / 8.0
-                        - std::f32::consts::FRAC_PI_2;
+                    let angle =
+                        std::f32::consts::TAU * step as f32 / 8.0 - std::f32::consts::FRAC_PI_2;
                     let r = if step % 2 == 0 { radius } else { inner };
                     points.push(pos2(cx + r * angle.cos(), cy + r * angle.sin()));
                 }

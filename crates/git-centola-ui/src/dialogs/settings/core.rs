@@ -235,12 +235,32 @@ impl SettingsDialog {
 
     fn show_tabs(&mut self, ui: &mut egui::Ui) {
         let tabs: Vec<_> = [
-            (SettingsTab::General, TabIcon::Icon(Icon::Settings), "General"),
+            (
+                SettingsTab::General,
+                TabIcon::Icon(Icon::Settings),
+                "General",
+            ),
             (SettingsTab::Theme, TabIcon::Icon(Icon::Theme), "Theme"),
-            (SettingsTab::Forge, TabIcon::Icon(Icon::Globe), "Git hosting"),
-            (SettingsTab::Ai, TabIcon::Icon(Icon::Sparkles), "AI providers"),
-            (SettingsTab::Sandbox, TabIcon::Icon(Icon::Terminal), "AI sandbox"),
-            (SettingsTab::Commit, TabIcon::Icon(Icon::Commit), "AI commit"),
+            (
+                SettingsTab::Forge,
+                TabIcon::Icon(Icon::Globe),
+                "Git hosting",
+            ),
+            (
+                SettingsTab::Ai,
+                TabIcon::Icon(Icon::Sparkles),
+                "AI providers",
+            ),
+            (
+                SettingsTab::Sandbox,
+                TabIcon::Icon(Icon::Terminal),
+                "AI sandbox",
+            ),
+            (
+                SettingsTab::Commit,
+                TabIcon::Icon(Icon::Commit),
+                "AI commit",
+            ),
             (
                 SettingsTab::Coder,
                 TabIcon::Paint(crate::icons::paint_coder_logo),
