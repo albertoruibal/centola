@@ -29,7 +29,9 @@ impl AiConflictDialog {
     }
 
     pub fn load(&mut self, fix: AiConflictFix) {
-        self.path = fix.path.clone();
+        if !self.open || fix.path != self.path {
+            return;
+        }
         self.fix = Some(fix);
         self.status.clear();
     }

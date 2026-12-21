@@ -20,7 +20,9 @@ impl SubmoduleLogDialog {
     }
 
     pub fn load(&mut self, path: String, commits: Vec<Commit>) {
-        self.path = path;
+        if !self.open || path != self.path {
+            return;
+        }
         self.commits = commits;
         self.status.clear();
     }

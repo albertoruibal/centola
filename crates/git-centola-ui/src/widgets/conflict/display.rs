@@ -26,6 +26,7 @@ pub struct DisplayRow {
 pub struct BlockSelection {
     pub ours: Vec<bool>,
     pub theirs: Vec<bool>,
+    pub chosen: Option<ConflictSide>,
 }
 
 pub(super) fn trimmed_text(lines: &[String]) -> String {
@@ -176,18 +177,18 @@ pub(super) fn pair_block_lines(
         .collect()
 }
 
-pub(super) fn common_row(line: &str, number: u32) -> DisplayRow {
+pub(super) fn common_row(line: &str, ours_no: u32, theirs_no: u32) -> DisplayRow {
     let text = line.trim_end_matches('\r').to_owned();
     let ours = DiffLine {
         kind: LineKind::Context,
-        old_no: Some(number),
+        old_no: Some(ours_no),
         new_no: None,
         text: text.clone(),
     };
     let theirs = DiffLine {
         kind: LineKind::Context,
         old_no: None,
-        new_no: Some(number),
+        new_no: Some(theirs_no),
         text,
     };
     DisplayRow {
@@ -215,12 +216,16 @@ pub(super) fn build_display(
     let lines: Vec<&str> = original.split('\n').collect();
     let mut display = Vec::new();
     let mut cursor = 0usize;
+    let mut ours_line = 0u32;
+    let mut theirs_line = 0u32;
     for (index, block) in blocks.iter().enumerate() {
         if block.start_line < cursor || block.end_line > lines.len() {
             continue;
         }
-        for (offset, line) in lines[cursor..block.start_line].iter().enumerate() {
-            display.push(common_row(line, (cursor + offset + 1) as u32));
+        for line in &lines[cursor..block.start_line] {
+            ours_line = ours_line.saturating_add(1);
+            theirs_line = theirs_line.saturating_add(1);
+            display.push(common_row(line, ours_line, theirs_line));
         }
         if let Some(rows) = block_rows.get(index) {
             display.extend(rows.iter().cloned().map(|row| DisplayRow {
@@ -228,10 +233,14 @@ pub(super) fn build_display(
                 row,
             }));
         }
+        ours_line = ours_line.saturating_add(block.ours.len() as u32);
+        theirs_line = theirs_line.saturating_add(block.theirs.len() as u32);
         cursor = block.end_line;
     }
-    for (offset, line) in lines[cursor..].iter().enumerate() {
-        display.push(common_row(line, (cursor + offset + 1) as u32));
+    for line in &lines[cursor..] {
+        ours_line = ours_line.saturating_add(1);
+        theirs_line = theirs_line.saturating_add(1);
+        display.push(common_row(line, ours_line, theirs_line));
     }
     display
 }
@@ -291,9 +300,10 @@ pub(super) fn is_selected(
 }
 
 pub(super) fn is_activated(selection: &BlockSelection) -> bool {
-    selection
-        .ours
-        .iter()
-        .chain(selection.theirs.iter())
-        .any(|picked| *picked)
+    selection.chosen.is_some()
+        || selection
+            .ours
+            .iter()
+            .chain(selection.theirs.iter())
+            .any(|picked| *picked)
 }

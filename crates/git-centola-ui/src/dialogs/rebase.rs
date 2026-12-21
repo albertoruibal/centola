@@ -58,7 +58,9 @@ impl RebaseDialog {
     }
 
     pub fn load_plan(&mut self, plan: RebasePlan) {
-        self.open = true;
+        if !self.open {
+            return;
+        }
         self.onto = plan.onto.clone();
         let previous: HashMap<String, RebaseEdit> = self
             .edits

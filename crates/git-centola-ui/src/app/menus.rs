@@ -98,10 +98,10 @@ impl CentolaApp {
                 self.dialogs.prompt.start(
                     format!("Rename {name}"),
                     "New name",
-                    branch,
+                    branch.clone(),
                     PromptIntent::RenameRemoteBranch {
                         remote: remote_name,
-                        name: name.to_owned(),
+                        name: branch,
                     },
                 );
                 ui.close();

@@ -8,6 +8,7 @@ fn selections_for(blocks: &[ConflictBlock]) -> Vec<BlockSelection> {
         .map(|block| BlockSelection {
             ours: vec![false; block.ours.len()],
             theirs: vec![false; block.theirs.len()],
+            chosen: None,
         })
         .collect()
 }

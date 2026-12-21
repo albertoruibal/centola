@@ -141,6 +141,17 @@ pub(super) fn job_error_message(job: &AgentJob) -> StatusMessage {
 }
 
 impl CoderState {
+    pub(crate) fn fail_pending(&mut self, message: &str) {
+        self.status.set_error(message);
+        self.starting = false;
+        self.log_loading = false;
+        self.diff_loading = false;
+        self.history_loading = false;
+        self.pending_log_job = None;
+        self.pending_diff_job = None;
+        self.pending_history_job = None;
+    }
+
     /// Whether a job is currently running or waiting for an answer.
     pub fn is_busy(&self) -> bool {
         self.starting || self.running_job_id().is_some()

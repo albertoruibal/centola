@@ -381,8 +381,7 @@ impl CentolaApp {
                 if let Some(index) = self.coder.index_of_key(key)
                     && let Some(agent) = self.coder.sessions[index].coder.as_mut()
                 {
-                    agent.status.set_error(message);
-                    agent.starting = false;
+                    agent.fail_pending(message);
                     let status = agent.status.clone();
                     self.coder.sessions[index].status = status;
                 }
@@ -747,10 +746,11 @@ impl CentolaApp {
                         .is_none_or(|selected| selected == *repo)
                 {
                     let window = self.window_mut(*kind);
-                    let pending = window.pending_delete.take();
+                    if window.pending_delete.as_deref() == Some(id.as_str()) {
+                        window.pending_delete = None;
+                    }
                     if *deleted {
-                        let id = pending.as_deref().unwrap_or(id.as_str());
-                        window.saved_sessions.retain(|session| session.id != id);
+                        window.saved_sessions.retain(|session| session.id != *id);
                         window.saved_status.set_info("deleted saved session");
                     } else {
                         window

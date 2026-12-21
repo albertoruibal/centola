@@ -55,7 +55,8 @@ impl PromptDialog {
             super::focus_on_open(&response, &mut self.focus_on_open);
             let enter =
                 response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
-            let enabled = !self.value.trim().is_empty();
+            let optional = matches!(self.intent, Some(PromptIntent::LockWorktree { .. }));
+            let enabled = optional || !self.value.trim().is_empty();
             let footer_outcome = super::footer_status(ui, &self.status, "Cancel", "OK", enabled);
             let submitted = (enter && enabled) || footer_outcome == Some(true);
             if submitted {

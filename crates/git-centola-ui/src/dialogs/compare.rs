@@ -34,7 +34,13 @@ impl CompareDialog {
     }
 
     pub fn load_changes(&mut self, changes: git_centola_types::ReviewChanges) {
-        if !self.open || changes.compare.is_none() {
+        if !self.open {
+            return;
+        }
+        let Some(compare) = changes.compare.as_ref() else {
+            return;
+        };
+        if compare.base_ref != self.base || compare.head_ref != self.head {
             return;
         }
         self.changes = Some(changes);

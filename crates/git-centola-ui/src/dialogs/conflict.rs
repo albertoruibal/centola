@@ -27,7 +27,7 @@ impl ConflictDialog {
     }
 
     pub fn load(&mut self, sides: ConflictSides) {
-        if !self.open {
+        if !self.open || sides.path != self.resolver.path {
             return;
         }
         self.resolver.load(

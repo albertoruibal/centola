@@ -567,7 +567,7 @@ fn with_extension(base: &str, extension: &str) -> String {
     let lower = base.to_ascii_lowercase();
     for known in [".json", ".md", ".markdown", ".sarif"] {
         if lower.ends_with(known) {
-            return format!("{}{extension}", &base[..base.len() - known.len()]);
+            return format!("{}.{extension}", &base[..base.len() - known.len()]);
         }
     }
     format!("{base}.{extension}")

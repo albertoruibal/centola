@@ -23,7 +23,7 @@ impl CodeDialog {
     }
 
     pub fn load(&mut self, contents: FileContents) {
-        if !self.open {
+        if !self.open || contents.path != self.viewer.path {
             return;
         }
         let text = contents.modified.or(contents.original).unwrap_or_default();
@@ -32,7 +32,7 @@ impl CodeDialog {
     }
 
     pub fn load_working(&mut self, path: String, content: String) {
-        if !self.open {
+        if !self.open || path != self.viewer.path {
             return;
         }
         self.viewer.load(path, content, false);

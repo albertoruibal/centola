@@ -14,11 +14,15 @@ const MAX_DISPLAY_LINE_CHARS: usize = 4096;
 const MAX_DISPLAY_LINE_BYTES: usize = MAX_DISPLAY_LINE_CHARS * 4;
 
 fn display_line(line: &str) -> Cow<'_, str> {
-    if line.len() <= MAX_DISPLAY_LINE_BYTES {
+    if line.len() <= MAX_DISPLAY_LINE_CHARS {
+        return Cow::Borrowed(line);
+    }
+    let chars = line.chars().count();
+    if line.len() <= MAX_DISPLAY_LINE_BYTES && chars <= MAX_DISPLAY_LINE_CHARS {
         return Cow::Borrowed(line);
     }
     let clipped: String = line.chars().take(MAX_DISPLAY_LINE_CHARS).collect();
-    let remaining = line.chars().count().saturating_sub(MAX_DISPLAY_LINE_CHARS);
+    let remaining = chars.saturating_sub(MAX_DISPLAY_LINE_CHARS);
     Cow::Owned(format!(
         "{clipped} … [line clipped, {remaining} more chars]"
     ))

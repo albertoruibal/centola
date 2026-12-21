@@ -420,6 +420,10 @@ pub(super) fn show_change_block(
             show_line_parts(ui, parts, egui::TextWrapMode::Extend);
         }
     }
+    for line in block.iter().filter(|line| line.kind == LineKind::NoNewline) {
+        let parts = line_parts(line, Gutter::Unified, language, palette, base, font);
+        show_line_parts(ui, parts, egui::TextWrapMode::Extend);
+    }
 }
 
 #[allow(clippy::too_many_arguments)]

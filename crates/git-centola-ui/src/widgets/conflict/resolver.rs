@@ -110,6 +110,7 @@ impl ConflictResolver {
             .map(|block| BlockSelection {
                 ours: vec![false; block.ours.len()],
                 theirs: vec![false; block.theirs.len()],
+                chosen: None,
             })
             .collect();
     }
@@ -161,6 +162,9 @@ impl ConflictResolver {
             return;
         };
         *picked = !*picked;
+        if let Some(selection) = self.selections.get_mut(block) {
+            selection.chosen = None;
+        }
         self.active = block;
         self.recompute();
     }
@@ -173,10 +177,12 @@ impl ConflictResolver {
             ConflictSide::Ours => {
                 selection.ours.fill(true);
                 selection.theirs.fill(false);
+                selection.chosen = Some(ConflictSide::Ours);
             }
             ConflictSide::Theirs => {
                 selection.theirs.fill(true);
                 selection.ours.fill(false);
+                selection.chosen = Some(ConflictSide::Theirs);
             }
             ConflictSide::Base => return,
         }
@@ -190,10 +196,12 @@ impl ConflictResolver {
                 ConflictSide::Ours => {
                     selection.ours.fill(true);
                     selection.theirs.fill(false);
+                    selection.chosen = Some(ConflictSide::Ours);
                 }
                 ConflictSide::Theirs => {
                     selection.theirs.fill(true);
                     selection.ours.fill(false);
+                    selection.chosen = Some(ConflictSide::Theirs);
                 }
                 ConflictSide::Base => return,
             }

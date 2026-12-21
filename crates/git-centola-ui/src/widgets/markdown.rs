@@ -150,14 +150,19 @@ fn is_horizontal_rule(line: &str) -> bool {
 
 fn fence_start(line: &str) -> Option<(&str, Language)> {
     let trimmed = line.trim_start();
-    let marker = if trimmed.starts_with("```") {
-        "```"
-    } else if trimmed.starts_with("~~~") {
-        "~~~"
-    } else {
+    let fence_char = trimmed
+        .chars()
+        .next()
+        .filter(|ch| matches!(ch, '`' | '~'))?;
+    let marker_len = trimmed
+        .chars()
+        .take_while(|character| *character == fence_char)
+        .count();
+    if marker_len < 3 {
         return None;
-    };
-    let tag = trimmed[marker.len()..].trim();
+    }
+    let marker = &trimmed[..marker_len];
+    let tag = trimmed[marker_len..].trim();
     Some((marker, language_for_tag(tag)))
 }
 
