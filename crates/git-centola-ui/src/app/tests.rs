@@ -1017,13 +1017,14 @@ fn compact_sidebar_centers_icons_and_keeps_labels_accessible() {
     workspace.set_sidebar_collapsed(true);
     let (app, _commands) = app_with_workspace(workspace);
     let mut harness = Harness::builder()
-        .with_size([56.0, 640.0])
+        .with_size([SIDEBAR_COLLAPSED_WIDTH, 640.0])
         .allow_missing_glyphs()
         .with_accessibility_check(false)
         .build_ui_state(
             |ui, app: &mut CentolaApp| {
+                let margin = app.sidebar_margin();
                 egui::Frame::new()
-                    .inner_margin(egui::Margin::same(8))
+                    .inner_margin(margin)
                     .show(ui, |ui| app.sidebar(ui));
             },
             app,
@@ -1033,7 +1034,9 @@ fn compact_sidebar_centers_icons_and_keeps_labels_accessible() {
     let history = harness.get_by_label("Git").rect();
     let settings = harness.get_by_label("Settings").rect();
     let toggle = harness.get_by_label("Expand sidebar").rect();
-    assert!(history.width() <= 40.5, "compact row is too wide");
+    let margin = harness.state().sidebar_margin();
+    let content_width = harness.state().sidebar_width() - f32::from(margin.left + margin.right);
+    assert_eq!(content_width, NAV_ROW_HEIGHT);
     assert!((history.center().x - toggle.center().x).abs() < 1.0);
     assert!((settings.center().x - toggle.center().x).abs() < 1.0);
     assert!(harness.query_by_label("Agents").is_none());

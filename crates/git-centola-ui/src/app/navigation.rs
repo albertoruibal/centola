@@ -13,7 +13,9 @@ pub(in crate::app) enum AppPage {
 
 pub(super) const SIDEBAR_WIDTH: f32 = 176.0;
 pub(super) const SIDEBAR_COLLAPSED_WIDTH: f32 = 44.0;
-const NAV_ROW_HEIGHT: f32 = 34.0;
+pub(super) const SIDEBAR_PADDING: i8 = 8;
+pub(super) const SIDEBAR_COLLAPSED_PADDING: i8 = 5;
+pub(super) const NAV_ROW_HEIGHT: f32 = 34.0;
 const SIDEBAR_TOGGLE_HEIGHT: f32 = 30.0;
 
 enum NavIcon {
@@ -62,6 +64,15 @@ impl CentolaApp {
         } else {
             SIDEBAR_WIDTH
         }
+    }
+
+    pub(in crate::app) fn sidebar_margin(&self) -> egui::Margin {
+        let horizontal = if self.workspace.sidebar_collapsed() {
+            SIDEBAR_COLLAPSED_PADDING
+        } else {
+            SIDEBAR_PADDING
+        };
+        egui::Margin::symmetric(horizontal, SIDEBAR_PADDING)
     }
 
     pub(in crate::app) fn sidebar(&mut self, ui: &mut egui::Ui) {

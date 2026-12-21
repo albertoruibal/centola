@@ -153,7 +153,7 @@ impl eframe::App for CentolaApp {
             .frame(
                 egui::Frame::new()
                     .fill(palette.panel)
-                    .inner_margin(egui::Margin::symmetric(8, 8))
+                    .inner_margin(self.sidebar_margin())
                     .stroke(egui::Stroke::new(1.0, palette.border)),
             )
             .show(ui, |ui| self.sidebar(ui));
