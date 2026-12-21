@@ -970,6 +970,70 @@ fn sidebar_shows_ahead_behind_and_changed_count() {
 }
 
 #[test]
+fn sidebar_bottom_controls_stay_put_across_pages() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    for collapsed in [false, true] {
+        let mut workspace = Workspace::default();
+        workspace.set_sidebar_collapsed(collapsed);
+        let (mut app, _commands) = app_with_workspace(workspace);
+        let mut status = pending_status();
+        status.ahead = 3;
+        status.behind = 2;
+        app.state.status = Some(status);
+
+        let size = if collapsed {
+            [SIDEBAR_COLLAPSED_WIDTH, 640.0]
+        } else {
+            [240.0, 640.0]
+        };
+        let mut harness = Harness::builder()
+            .with_size(size)
+            .allow_missing_glyphs()
+            .with_accessibility_check(false)
+            .build_ui_state(
+                |ui, app: &mut CentolaApp| {
+                    let margin = app.sidebar_margin();
+                    egui::Frame::new()
+                        .inner_margin(margin)
+                        .show(ui, |ui| app.sidebar(ui));
+                },
+                app,
+            );
+        harness.run();
+
+        let settings = harness.get_by_label("Settings").rect();
+        let about = harness.get_by_label("About").rect();
+        let toggle_label = if collapsed {
+            "Expand sidebar"
+        } else {
+            "Collapse sidebar"
+        };
+        let toggle = harness.get_by_label(toggle_label).rect();
+
+        harness.get_by_label("Coder").click();
+        harness.run();
+        assert_eq!(harness.state().page, AppPage::Coder);
+
+        assert_eq!(
+            harness.get_by_label("Settings").rect().top(),
+            settings.top(),
+            "settings moved after switching pages (collapsed={collapsed})"
+        );
+        assert_eq!(
+            harness.get_by_label("About").rect().top(),
+            about.top(),
+            "about moved after switching pages (collapsed={collapsed})"
+        );
+        assert_eq!(
+            harness.get_by_label(toggle_label).rect().top(),
+            toggle.top(),
+            "toggle moved after switching pages (collapsed={collapsed})"
+        );
+    }
+}
+
+#[test]
 fn sidebar_toggle_collapses_and_expands_the_navigation() {
     use egui_kittest::{Harness, kittest::Queryable};
 

@@ -203,7 +203,7 @@ fn sidebar_status_height(rows: usize) -> f32 {
     if rows == 0 {
         0.0
     } else {
-        rows as f32 * SIDEBAR_STATUS_CHIP_HEIGHT + (rows - 1) as f32 * SIDEBAR_STATUS_ROW_GAP + 6.0
+        rows as f32 * (SIDEBAR_STATUS_CHIP_HEIGHT + SIDEBAR_STATUS_ROW_GAP) + 6.0
     }
 }
 
