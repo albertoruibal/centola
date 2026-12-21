@@ -310,6 +310,7 @@ fn remote_branch_local_name(name: &str) -> Result<&str, BackendError> {
             "not a remote branch: {name}"
         )));
     }
+    validate_ref_name(remote)?;
     validate_ref_name(branch)?;
     Ok(branch)
 }
@@ -593,12 +594,14 @@ pub async fn delete_branch(
                 "not a remote branch: {name}"
             )));
         }
+        validate_ref_name(remote_name)?;
+        validate_ref_name(branch)?;
         run_git_checked(
             path,
             &[
                 "push".to_owned(),
-                remote_name.to_owned(),
                 "--delete".to_owned(),
+                remote_name.to_owned(),
                 branch.to_owned(),
             ],
             cancel,

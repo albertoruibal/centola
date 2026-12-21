@@ -136,7 +136,18 @@ pub async fn revert_paths(
         run_git_checked(path, &args, cancel).await?;
         let root = fs::canonicalize(path)?;
         for file in untracked {
-            let full = root.join(&file);
+            let relative = Path::new(&file);
+            let parent = relative.parent().unwrap_or(Path::new(""));
+            let parent = fs::canonicalize(root.join(parent))?;
+            if !parent.starts_with(&root) {
+                return Err(BackendError::InvalidInput(format!(
+                    "{file} is outside the repository"
+                )));
+            }
+            let Some(name) = relative.file_name() else {
+                continue;
+            };
+            let full = parent.join(name);
             match fs::symlink_metadata(&full) {
                 Ok(metadata) if metadata.is_dir() => fs::remove_dir_all(&full)?,
                 Ok(_) => fs::remove_file(&full)?,

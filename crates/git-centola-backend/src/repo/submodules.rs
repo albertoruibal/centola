@@ -60,6 +60,11 @@ pub async fn add_submodule(
     if url.is_empty() {
         return Err(BackendError::InvalidInput("missing URL".to_owned()));
     }
+    if url.starts_with('-') {
+        return Err(BackendError::InvalidInput(format!(
+            "{url:?} is not a valid submodule URL"
+        )));
+    }
     let local_source = url.starts_with("file://")
         || Path::new(url).is_absolute()
         || url.starts_with("./")
@@ -74,6 +79,7 @@ pub async fn add_submodule(
         args.push("-b".to_owned());
         args.push(branch.to_owned());
     }
+    args.push("--".to_owned());
     args.push(url.to_owned());
     if let Some(submodule_path) = submodule_path
         .map(str::trim)
@@ -125,6 +131,22 @@ pub async fn submodule_log(
     )
     .await?;
     if !inside.status.success() || inside.stdout.trim() != "true" {
+        return Err(BackendError::InvalidInput(format!(
+            "{submodule_path} is not an initialized submodule"
+        )));
+    }
+    let top = run_git(
+        &submodule_root,
+        &["rev-parse".to_owned(), "--show-toplevel".to_owned()],
+        cancel,
+    )
+    .await?;
+    let top = if top.status.success() {
+        fs::canonicalize(top.stdout.trim()).ok()
+    } else {
+        None
+    };
+    if top.as_deref() != Some(submodule_root.as_path()) {
         return Err(BackendError::InvalidInput(format!(
             "{submodule_path} is not an initialized submodule"
         )));

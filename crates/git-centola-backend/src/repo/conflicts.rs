@@ -27,10 +27,16 @@ pub async fn conflict_sides(
     let base = read_stage(path, 1, file_path, cancel).await?;
     let ours = read_stage(path, 2, file_path, cancel).await?;
     let theirs = read_stage(path, 3, file_path, cancel).await?;
-    let result = match fs::read(path.join(file_path)) {
-        Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(error) => return Err(error.into()),
+    let result = match resolve_repo_path(path, file_path, false) {
+        Ok(resolved) => match fs::read(resolved) {
+            Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(error) => return Err(error.into()),
+        },
+        Err(BackendError::InvalidInput(message)) => {
+            return Err(BackendError::InvalidInput(message));
+        }
+        Err(error) => return Err(error),
     };
     let binary = [&base, &ours, &theirs]
         .iter()

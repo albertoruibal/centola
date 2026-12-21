@@ -64,6 +64,7 @@ pub(super) fn validate_relative_paths(paths: &[String]) -> Result<(), BackendErr
 pub(crate) fn validate_ref_name(name: &str) -> Result<(), BackendError> {
     let invalid = name.is_empty()
         || name.starts_with('-')
+        || name.starts_with('+')
         || name.starts_with('/')
         || name.ends_with('/')
         || name.ends_with('.')
@@ -206,7 +207,7 @@ pub(super) fn parse_branch_header(header: &str, status: &mut RepoStatus) {
         status.branch = Some(branch.to_owned());
     } else if let Some((local, upstream)) = head.split_once("...") {
         status.branch = Some(local.to_owned());
-        if upstream != "gone" && !upstream.is_empty() {
+        if upstream != "gone" && !upstream.is_empty() && !header.contains("[gone]") {
             status.upstream = Some(upstream.to_owned());
         }
     } else if !head.is_empty() {
@@ -232,7 +233,7 @@ pub fn parse_refs(output: &str) -> Vec<RefInfo> {
     output
         .lines()
         .filter_map(|line| {
-            let fields: Vec<&str> = line.split('\t').collect();
+            let fields: Vec<&str> = line.splitn(4, '\t').collect();
             if fields.len() < 3 {
                 return None;
             }
@@ -262,7 +263,7 @@ pub fn parse_stashes(output: &str) -> Vec<StashEntry> {
     output
         .lines()
         .filter_map(|line| {
-            let fields: Vec<&str> = line.split('\t').collect();
+            let fields: Vec<&str> = line.splitn(4, '\t').collect();
             if fields.len() < 3 {
                 return None;
             }
@@ -287,14 +288,17 @@ pub fn parse_stashes(output: &str) -> Vec<StashEntry> {
 pub fn parse_remotes(output: &str) -> Vec<RemoteInfo> {
     let mut remotes: Vec<RemoteInfo> = Vec::new();
     for line in output.lines() {
-        let mut fields = line.split_whitespace();
-        let Some(name) = fields.next() else {
+        let Some((name, rest)) = line.split_once('\t') else {
             continue;
         };
-        let Some(url) = fields.next() else {
+        let rest = rest.trim_end();
+        let (url, direction) = if let Some(url) = rest.strip_suffix(" (fetch)") {
+            (url, "(fetch)")
+        } else if let Some(url) = rest.strip_suffix(" (push)") {
+            (url, "(push)")
+        } else {
             continue;
         };
-        let direction = fields.next().unwrap_or_default();
         let remote = if let Some(remote) = remotes.iter_mut().find(|remote| remote.name == name) {
             remote
         } else {

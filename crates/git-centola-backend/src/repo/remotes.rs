@@ -103,11 +103,13 @@ pub async fn test_remote(
             "unknown remote: {remote}"
         )));
     }
+    validate_ref_name(remote)?;
     run_git_checked(
         path,
         &[
             "ls-remote".to_owned(),
             "--exit-code".to_owned(),
+            "--".to_owned(),
             remote.to_owned(),
         ],
         cancel,

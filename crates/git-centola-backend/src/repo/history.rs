@@ -319,8 +319,9 @@ pub async fn file_contents(
         } else {
             None
         };
-        let modified = fs::read(path.join(file_path))
+        let modified = resolve_repo_path(path, file_path, false)
             .ok()
+            .and_then(|resolved| fs::read(resolved).ok())
             .map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
         (original, modified)
     };
@@ -363,12 +364,13 @@ pub async fn selected_worktree_diffs(
         if patch.trim().is_empty() || patch.contains("Binary files") {
             continue;
         }
-        let remaining = max_chars.saturating_sub(total);
+        let separator = if parts.is_empty() { 0 } else { 2 };
+        let remaining = max_chars.saturating_sub(total.saturating_add(separator));
         if remaining == 0 {
             break;
         }
         let slice = truncate_patch(&patch, remaining);
-        total += slice.len();
+        total = total.saturating_add(separator).saturating_add(slice.len());
         parts.push(slice);
     }
     Ok(parts.join("\n\n"))

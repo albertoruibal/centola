@@ -45,8 +45,10 @@ fn strip_fence(text: &str) -> String {
 
 fn parse_fix(raw: &str, file: &ConflictSides, model: &str) -> Result<AiConflictFix, BackendError> {
     let text = raw.replace("\r\n", "\n");
-    if let Some(prefix) = text.split("<<<DELETE>>>").next()
-        && text.contains("<<<DELETE>>>")
+    let trimmed = text.trim();
+    if !trimmed.contains("<<<MERGED>>>")
+        && let Some(prefix) = trimmed.strip_suffix("<<<DELETE>>>")
+        && (prefix.is_empty() || prefix.ends_with('\n'))
     {
         return Ok(AiConflictFix {
             path: file.path.clone(),
@@ -148,7 +150,9 @@ pub async fn propose(
     ]
     .join("\n");
 
-    let budget_chars = (provider.context_window as f64 * INPUT_BUDGET_RATIO) as usize * 4;
+    let context_window =
+        crate::agent::engine::budget::resolve_context_window(provider.context_window as usize);
+    let budget_chars = (context_window as f64 * INPUT_BUDGET_RATIO) as usize * 4;
     if user.chars().count() > budget_chars {
         return Err(BackendError::InvalidInput(format!(
             "conflict too large for the model's context ({} chars > {budget_chars}). Resolve it manually.",
@@ -204,7 +208,7 @@ pub async fn apply(
     }
     match kind {
         ConflictFixKind::Delete => {
-            let absolute = crate::repo::resolve_repo_path(path, file_path, true)?;
+            let absolute = crate::repo::resolve_repo_path(path, file_path, false)?;
             if absolute.exists() {
                 fs::remove_file(&absolute)?;
             }
@@ -274,5 +278,17 @@ mod tests {
             parse_fix("Both deleted it.\n<<<DELETE>>>", &sides(), "model").expect("delete fix");
         assert_eq!(fix.kind, ConflictFixKind::Delete);
         assert!(fix.content.is_none());
+    }
+
+    #[test]
+    fn merged_content_containing_delete_marker_is_not_a_deletion() {
+        let fix = parse_fix(
+            "Merged.\n<<<MERGED>>>\nkeep <<<DELETE>>> text\n",
+            &sides(),
+            "model",
+        )
+        .expect("content fix");
+        assert_eq!(fix.kind, ConflictFixKind::Content);
+        assert!(fix.content.as_deref().unwrap().contains("<<<DELETE>>>"));
     }
 }

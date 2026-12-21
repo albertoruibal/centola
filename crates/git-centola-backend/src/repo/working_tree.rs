@@ -22,9 +22,12 @@ pub(crate) fn resolve_repo_path(
 ) -> Result<PathBuf, BackendError> {
     let relative = Path::new(file_path);
     if relative.is_absolute()
-        || relative
-            .components()
-            .any(|component| matches!(component, Component::ParentDir | Component::RootDir))
+        || relative.components().any(|component| {
+            matches!(
+                component,
+                Component::ParentDir | Component::RootDir | Component::Prefix(_)
+            )
+        })
     {
         return Err(BackendError::InvalidInput(format!(
             "{file_path} is outside the repository"
@@ -32,9 +35,22 @@ pub(crate) fn resolve_repo_path(
     }
 
     let root = fs::canonicalize(root)?;
-    let joined = root.join(relative);
+    let components: Vec<&std::ffi::OsStr> = relative
+        .components()
+        .filter_map(|component| match component {
+            Component::Normal(name) => Some(name),
+            Component::CurDir => None,
+            _ => None,
+        })
+        .collect();
+    if components.is_empty() {
+        return Err(BackendError::InvalidInput(
+            "file path cannot be empty".to_owned(),
+        ));
+    }
+
     if must_exist {
-        let canonical = fs::canonicalize(&joined)?;
+        let canonical = fs::canonicalize(root.join(relative))?;
         if !canonical.starts_with(&root) {
             return Err(BackendError::InvalidInput(format!(
                 "{file_path} is outside the repository"
@@ -43,30 +59,41 @@ pub(crate) fn resolve_repo_path(
         return Ok(canonical);
     }
 
-    if joined.exists() {
-        let canonical = fs::canonicalize(&joined)?;
-        if !canonical.starts_with(&root) {
-            return Err(BackendError::InvalidInput(format!(
-                "{file_path} is outside the repository"
-            )));
+    let mut resolved = root.clone();
+    for (index, name) in components.iter().enumerate() {
+        let candidate = resolved.join(name);
+        let last = index + 1 == components.len();
+        match fs::symlink_metadata(&candidate) {
+            Ok(_) => {
+                let canonical = fs::canonicalize(&candidate)?;
+                if !canonical.starts_with(&root) {
+                    return Err(BackendError::InvalidInput(format!(
+                        "{file_path} is outside the repository"
+                    )));
+                }
+                if last {
+                    return Ok(canonical);
+                }
+                resolved = canonical;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                if last {
+                    return Ok(candidate);
+                }
+                let mut target = candidate;
+                for missing in &components[index + 1..components.len().saturating_sub(1)] {
+                    target.push(missing);
+                }
+                fs::create_dir_all(&target)?;
+                target.push(components.last().expect("non-empty components"));
+                return Ok(target);
+            }
+            Err(error) => return Err(error.into()),
         }
-        return Ok(canonical);
     }
-
-    let parent = joined
-        .parent()
-        .ok_or_else(|| BackendError::InvalidInput("file path has no parent".to_owned()))?;
-    fs::create_dir_all(parent)?;
-    let parent = fs::canonicalize(parent)?;
-    if !parent.starts_with(&root) {
-        return Err(BackendError::InvalidInput(format!(
-            "{file_path} is outside the repository"
-        )));
-    }
-    let name = joined
-        .file_name()
-        .ok_or_else(|| BackendError::InvalidInput("file path has no file name".to_owned()))?;
-    Ok(parent.join(name))
+    Err(BackendError::InvalidInput(
+        "file path has no file name".to_owned(),
+    ))
 }
 
 pub async fn origin_url(

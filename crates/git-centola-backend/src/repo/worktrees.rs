@@ -1,5 +1,19 @@
 use super::*;
 
+fn validate_worktree_path_arg(worktree_path: &str) -> Result<(), BackendError> {
+    if worktree_path.is_empty() {
+        return Err(BackendError::InvalidInput(
+            "worktree path cannot be empty".to_owned(),
+        ));
+    }
+    if worktree_path.starts_with('-') {
+        return Err(BackendError::InvalidInput(format!(
+            "{worktree_path:?} is not a valid worktree path"
+        )));
+    }
+    Ok(())
+}
+
 pub async fn worktrees(
     path: impl AsRef<Path>,
     cancel: &CancellationToken,
@@ -27,11 +41,7 @@ pub async fn add_worktree(
 ) -> Result<(), BackendError> {
     validate_ref_name(branch)?;
     let worktree_path = worktree_path.to_string_lossy().into_owned();
-    if worktree_path.is_empty() {
-        return Err(BackendError::InvalidInput(
-            "worktree path cannot be empty".to_owned(),
-        ));
-    }
+    validate_worktree_path_arg(&worktree_path)?;
     if let Some(start_point) = start_point
         && create_branch
     {
@@ -61,11 +71,7 @@ pub async fn remove_worktree(
     cancel: &CancellationToken,
 ) -> Result<(), BackendError> {
     let worktree_path = worktree_path.to_string_lossy().into_owned();
-    if worktree_path.is_empty() {
-        return Err(BackendError::InvalidInput(
-            "worktree path cannot be empty".to_owned(),
-        ));
-    }
+    validate_worktree_path_arg(&worktree_path)?;
 
     let current = fs::canonicalize(path.as_ref())?;
     if let Ok(target) = fs::canonicalize(worktree_path.as_str())
@@ -109,11 +115,7 @@ pub async fn lock_worktree(
     cancel: &CancellationToken,
 ) -> Result<(), BackendError> {
     let worktree_path = worktree_path.to_string_lossy().into_owned();
-    if worktree_path.is_empty() {
-        return Err(BackendError::InvalidInput(
-            "worktree path cannot be empty".to_owned(),
-        ));
-    }
+    validate_worktree_path_arg(&worktree_path)?;
     let mut args = vec!["worktree".to_owned(), "lock".to_owned()];
     if let Some(reason) = reason.map(str::trim).filter(|value| !value.is_empty()) {
         args.push("--reason".to_owned());
@@ -130,11 +132,7 @@ pub async fn unlock_worktree(
     cancel: &CancellationToken,
 ) -> Result<(), BackendError> {
     let worktree_path = worktree_path.to_string_lossy().into_owned();
-    if worktree_path.is_empty() {
-        return Err(BackendError::InvalidInput(
-            "worktree path cannot be empty".to_owned(),
-        ));
-    }
+    validate_worktree_path_arg(&worktree_path)?;
     run_git_checked(
         path,
         &["worktree".to_owned(), "unlock".to_owned(), worktree_path],
@@ -152,11 +150,8 @@ pub async fn move_worktree(
 ) -> Result<(), BackendError> {
     let worktree_path = worktree_path.to_string_lossy().into_owned();
     let to = to.to_string_lossy().into_owned();
-    if worktree_path.is_empty() || to.is_empty() {
-        return Err(BackendError::InvalidInput(
-            "worktree paths cannot be empty".to_owned(),
-        ));
-    }
+    validate_worktree_path_arg(&worktree_path)?;
+    validate_worktree_path_arg(&to)?;
     run_git_checked(
         path,
         &["worktree".to_owned(), "move".to_owned(), worktree_path, to],

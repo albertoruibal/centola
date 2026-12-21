@@ -76,26 +76,37 @@ pub async fn status_with_stats(
 }
 
 fn count_untracked_file(path: &Path, relative: &str) -> (u32, u32, bool) {
-    let Ok(file) = fs::File::open(path.join(relative)) else {
+    let full = path.join(relative);
+    let Ok(metadata) = fs::symlink_metadata(&full) else {
         return (0, 0, false);
     };
+    if metadata.file_type().is_symlink() {
+        let count = fs::read_link(&full)
+            .ok()
+            .map(|target| target.to_string_lossy().lines().count().max(1) as u32)
+            .unwrap_or(1);
+        return (count, 0, false);
+    }
+    if !metadata.is_file() {
+        return (0, 0, false);
+    }
+    let Ok(mut file) = fs::File::open(&full) else {
+        return (0, 0, false);
+    };
+    let mut head = [0u8; 8000];
+    let read = std::io::Read::read(&mut file, &mut head).unwrap_or(0);
+    if head[..read].contains(&0) {
+        return (0, 0, true);
+    }
+    let _ = std::io::Seek::seek(&mut file, std::io::SeekFrom::Start(0));
     let mut reader = BufReader::new(file);
     let mut buffer = Vec::new();
     let mut additions: u32 = 0;
-    let mut first_chunk = true;
     loop {
         buffer.clear();
         match reader.read_until(b'\n', &mut buffer) {
             Ok(0) => break,
-            Ok(_) => {
-                if first_chunk {
-                    first_chunk = false;
-                    if buffer.iter().take(8000).any(|byte| *byte == 0) {
-                        return (0, 0, true);
-                    }
-                }
-                additions = additions.saturating_add(1);
-            }
+            Ok(_) => additions = additions.saturating_add(1),
             Err(_) => return (0, 0, false),
         }
     }

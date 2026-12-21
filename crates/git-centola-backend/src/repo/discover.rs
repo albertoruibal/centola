@@ -38,7 +38,7 @@ pub async fn discover(
     let git_dir = if git_dir.is_absolute() {
         git_dir
     } else {
-        root.join(git_dir)
+        path.join(git_dir)
     };
     let git_dir = fs::canonicalize(git_dir)?;
     cleanup_rebase_temp(&git_dir);
