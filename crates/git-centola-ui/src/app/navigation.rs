@@ -122,7 +122,11 @@ impl CentolaApp {
             }
         }
 
-        let status_rows = sidebar_status_rows(&self.state.status, collapsed);
+        let status_rows = if self.page == AppPage::History {
+            sidebar_status_rows(&self.state.status, collapsed)
+        } else {
+            0
+        };
         let status_height = sidebar_status_height(status_rows);
         let bottom_height = 2.0 * NAV_ROW_HEIGHT + SIDEBAR_TOGGLE_HEIGHT + 24.0 + status_height;
         ui.add_space((ui.available_height() - bottom_height).max(12.0));

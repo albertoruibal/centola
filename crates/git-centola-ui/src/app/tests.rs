@@ -945,6 +945,12 @@ fn sidebar_shows_ahead_behind_and_changed_count() {
     let settings = harness.get_by_label("Settings").rect();
     assert!(changed.bottom() <= settings.top());
 
+    harness.get_by_label("Coder").click();
+    harness.run();
+    assert!(harness.query_by_label("↓2").is_none());
+    assert!(harness.query_by_label("↑3").is_none());
+    assert!(harness.query_by_label("1 changed").is_none());
+
     let (mut app, _commands) = app_with_workspace(Workspace::default());
     let mut status = pending_status();
     status.ahead = 3;
