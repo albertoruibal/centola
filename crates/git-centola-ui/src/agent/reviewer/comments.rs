@@ -134,6 +134,16 @@ pub(crate) fn show_comments(
                                 _ => "suggestion".to_owned(),
                             };
                             ui.weak(format!("Posts as ```{info}"));
+                            if let Some(file) = comment_file(files, &comment.file_path) {
+                                show_suggestion_preview(
+                                    ui,
+                                    &file.diff,
+                                    &file.new_path,
+                                    start,
+                                    end,
+                                    suggestion,
+                                );
+                            }
                         }
                     }
                     if comment.suggestion.is_some() {
@@ -142,7 +152,23 @@ pub(crate) fn show_comments(
                         comment.suggestion_start_line = None;
                     }
                 } else if let Some(suggestion) = &comment.suggestion {
-                    ui.monospace(suggestion);
+                    let mut shown = false;
+                    if let Some(end) = comment.new_line
+                        && let Some(file) = comment_file(files, &comment.file_path)
+                    {
+                        let start = comment.suggestion_start_line.unwrap_or(end).clamp(1, end);
+                        shown = show_suggestion_preview(
+                            ui,
+                            &file.diff,
+                            &file.new_path,
+                            start,
+                            end,
+                            suggestion,
+                        );
+                    }
+                    if !shown {
+                        ui.monospace(suggestion);
+                    }
                 }
                 if let Some(error) = &comment.error {
                     ui.colored_label(theme::DANGER, error);

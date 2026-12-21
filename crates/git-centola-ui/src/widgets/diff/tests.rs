@@ -724,3 +724,47 @@ fn selecting_lines_copies_only_code() {
         "selection should copy only the code, without line numbers or markers"
     );
 }
+
+#[test]
+fn suggestion_preview_colors_removed_targets_and_numbered_replacements() {
+    let lines =
+        super::excerpt::suggestion_preview_lines(PATCH, 2, 2, "    let x = 3;\n    let y = 4;");
+    assert_eq!(lines.len(), 3);
+    assert_eq!(lines[0].kind, LineKind::Del);
+    assert_eq!(lines[0].new_no, Some(2));
+    assert_eq!(lines[0].text, "    let x = 2;");
+    assert_eq!(lines[1].kind, LineKind::Add);
+    assert_eq!(lines[1].new_no, Some(2));
+    assert_eq!(lines[1].text, "    let x = 3;");
+    assert_eq!(lines[2].kind, LineKind::Add);
+    assert_eq!(lines[2].new_no, Some(3));
+    assert_eq!(lines[2].text, "    let y = 4;");
+
+    let palette = HighlightPalette::for_visuals(&egui::Visuals::dark());
+    let font = FontId::monospace(12.0);
+    let base = Color32::from_rgb(232, 236, 242);
+    let parts_for = |line| line_parts(line, Gutter::New, Language::Rust, &palette, base, &font);
+    let removed = parts_for(&lines[0]);
+    let added = parts_for(&lines[1]);
+    assert!(removed.gutter.text.contains("    2 "));
+    assert!(added.gutter.text.contains("    2 "));
+    let removed_bg = removed
+        .content
+        .sections
+        .iter()
+        .find(|section| section.format.background != Color32::TRANSPARENT)
+        .expect("removed line background")
+        .format
+        .background;
+    let added_bg = added
+        .content
+        .sections
+        .iter()
+        .find(|section| section.format.background != Color32::TRANSPARENT)
+        .expect("added line background")
+        .format
+        .background;
+    assert_eq!(removed_bg, line_background(true, LineKind::Del));
+    assert_eq!(added_bg, line_background(true, LineKind::Add));
+    assert_ne!(removed_bg, added_bg);
+}

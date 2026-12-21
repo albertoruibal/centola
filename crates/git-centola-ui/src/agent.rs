@@ -15,7 +15,7 @@ use crate::status::StatusMessage;
 use crate::theme;
 use crate::widgets::diff::{
     ChangeCounts, DiffViewer, EXCERPT_CONTEXT, change_count_job_fitted, change_count_widths,
-    diff_line_counts, excerpt_lines, show_code_excerpt,
+    diff_line_counts, excerpt_lines, show_code_excerpt, show_suggestion_preview,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

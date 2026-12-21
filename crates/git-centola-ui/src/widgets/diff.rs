@@ -37,7 +37,7 @@ pub use counts::{
     change_count_widths, diff_is_binary, diff_line_counts, ellipsize_left, file_path_job_fitted,
     hunk_count, pair_hunk,
 };
-pub use excerpt::{EXCERPT_CONTEXT, excerpt_lines, show_code_excerpt};
+pub use excerpt::{EXCERPT_CONTEXT, excerpt_lines, show_code_excerpt, show_suggestion_preview};
 pub use parsing::{DiffHunk, DiffLine, DiffSection, LineKind, parse_patch};
 pub use viewer::DiffViewer;
 
