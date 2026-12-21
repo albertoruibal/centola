@@ -25,24 +25,6 @@ impl CentolaApp {
                 if branch_chip.clicked() {
                     ui.ctx().copy_text(branch.to_owned());
                 }
-                if status.behind > 0 {
-                    controls::chip_sized(
-                        ui,
-                        &format!("↓{}", status.behind),
-                        palette.warning,
-                        theme::STATUS_FONT_SIZE,
-                    )
-                    .on_hover_text(format!("{} commits behind upstream", status.behind));
-                }
-                if status.ahead > 0 {
-                    controls::chip_sized(
-                        ui,
-                        &format!("↑{}", status.ahead),
-                        palette.success,
-                        theme::STATUS_FONT_SIZE,
-                    )
-                    .on_hover_text(format!("{} commits ahead of upstream", status.ahead));
-                }
             }
             if let Some(action) = in_flight {
                 ui.add(egui::Spinner::new().size(theme::STATUS_FONT_SIZE));
@@ -74,21 +56,6 @@ impl CentolaApp {
                         });
                     }
                 }
-            }
-            if let Some(status) = &self.state.status
-                && !status.clean
-            {
-                let count = status.files.len();
-                controls::chip_sized(
-                    ui,
-                    &format!("{count} changed"),
-                    palette.warning,
-                    theme::STATUS_FONT_SIZE,
-                )
-                .on_hover_text(format!(
-                    "{count} uncommitted {}",
-                    if count == 1 { "change" } else { "changes" }
-                ));
             }
             if let Some(message) = self.state.status_message() {
                 controls::status_message(ui, &message);

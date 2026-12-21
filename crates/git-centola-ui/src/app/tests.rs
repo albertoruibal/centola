@@ -915,6 +915,53 @@ fn sidebar_switches_pages_and_has_about_and_settings() {
 }
 
 #[test]
+fn sidebar_shows_ahead_behind_and_changed_count() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let (mut app, _commands) = app_with_workspace(Workspace::default());
+    let mut status = pending_status();
+    status.ahead = 3;
+    status.behind = 2;
+    app.state.status = Some(status);
+
+    let mut harness = Harness::builder()
+        .with_size([240.0, 640.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, app: &mut CentolaApp| {
+                egui::Frame::new()
+                    .inner_margin(egui::Margin::same(8))
+                    .show(ui, |ui| app.sidebar(ui));
+            },
+            app,
+        );
+    harness.run();
+
+    assert!(harness.query_by_label("↓2").is_some());
+    assert!(harness.query_by_label("↑3").is_some());
+    assert!(harness.query_by_label("1 changed").is_some());
+    let changed = harness.get_by_label("1 changed").rect();
+    let settings = harness.get_by_label("Settings").rect();
+    assert!(changed.bottom() <= settings.top());
+
+    let (mut app, _commands) = app_with_workspace(Workspace::default());
+    let mut status = pending_status();
+    status.ahead = 3;
+    status.behind = 2;
+    app.state.status = Some(status);
+    let mut status_harness = Harness::builder()
+        .with_size([640.0, 80.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.status_bar(ui), app);
+    status_harness.run();
+    assert!(status_harness.query_by_label("↓2").is_none());
+    assert!(status_harness.query_by_label("↑3").is_none());
+    assert!(status_harness.query_by_label("1 changed").is_none());
+}
+
+#[test]
 fn sidebar_toggle_collapses_and_expands_the_navigation() {
     use egui_kittest::{Harness, kittest::Queryable};
 
