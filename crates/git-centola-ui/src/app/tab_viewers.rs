@@ -142,11 +142,17 @@ impl TabViewer for RepoDockViewer<'_> {
         tab: &Self::Tab,
         global_style: &egui_dock::TabStyle,
     ) -> Option<egui_dock::TabStyle> {
-        if !PanelKind::SIDEBAR_PANELS.contains(tab) {
-            return None;
-        }
         let mut style = global_style.clone();
-        style.tab_body.bg_fill = self.palette.elevated;
+        if PanelKind::SIDEBAR_PANELS.contains(tab) {
+            style.tab_body.bg_fill = self.palette.elevated;
+        }
+        if matches!(*tab, PanelKind::History) {
+            style.tab_body.inner_margin.top = 0;
+            style.tab_body.inner_margin.bottom = 0;
+        } else {
+            style.tab_body.inner_margin.top += crate::workspace::DOCK_AREA_PADDING;
+            style.tab_body.inner_margin.bottom += crate::workspace::DOCK_AREA_PADDING;
+        }
         Some(style)
     }
 

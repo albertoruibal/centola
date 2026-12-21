@@ -92,9 +92,12 @@ pub(crate) fn tab_button(
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
+pub(crate) const DOCK_AREA_PADDING: i8 = 6;
+pub(crate) const DOCK_TAB_BODY_MARGIN: i8 = 10;
+
 struct DockStyleSpec {
     main_surface_rounding: u8,
-    dock_area_padding: Option<i8>,
+    dock_area_padding: Option<Margin>,
     tab_bar_bg: Color32,
     tab_bar_height: f32,
     inner_margin: Margin,
@@ -112,7 +115,7 @@ fn build_dock_style(ui: &eframe::egui::Ui, spec: DockStyleSpec) -> egui_dock::St
     let mut style = egui_dock::Style::from_egui(ui.style().as_ref());
     style.main_surface_border_stroke = Stroke::NONE;
     style.main_surface_border_rounding = CornerRadius::same(spec.main_surface_rounding);
-    style.dock_area_padding = spec.dock_area_padding.map(Margin::same);
+    style.dock_area_padding = spec.dock_area_padding;
     style.separator.width = 0.0;
     style.separator.color_idle = Color32::TRANSPARENT;
     style.separator.color_hovered = palette.accent;
@@ -221,7 +224,12 @@ pub fn dock_style(ui: &eframe::egui::Ui, reserve_tab_arrows: bool) -> egui_dock:
         ui,
         DockStyleSpec {
             main_surface_rounding: 8,
-            dock_area_padding: Some(6),
+            dock_area_padding: Some(Margin {
+                left: DOCK_AREA_PADDING,
+                right: DOCK_AREA_PADDING,
+                top: 0,
+                bottom: 0,
+            }),
             tab_bar_bg: palette.panel,
             tab_bar_height: 36.0,
             inner_margin: Margin {
@@ -233,7 +241,7 @@ pub fn dock_style(ui: &eframe::egui::Ui, reserve_tab_arrows: bool) -> egui_dock:
             tab_bar_rounding: 8,
             inactive_bg: palette.panel,
             tab_spacing: SIDEBAR_TAB_SPACING,
-            tab_body_margin: 10,
+            tab_body_margin: DOCK_TAB_BODY_MARGIN,
             tab_body_rounding: 8,
             tab_body_bg: palette.panel,
             add_button_colors: false,
