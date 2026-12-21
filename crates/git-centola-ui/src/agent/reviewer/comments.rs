@@ -169,54 +169,59 @@ pub(crate) fn show_comments(
                     ui.colored_label(theme::DANGER, error);
                 }
                 if editable {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui
-                            .add(
-                                egui::Button::new((crate::icons::coder_icon(16.0), "Fix with AI"))
+                    ui.horizontal(|ui| {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui
+                                .add(
+                                    egui::Button::new((
+                                        crate::icons::coder_icon(16.0),
+                                        "Fix with AI",
+                                    ))
                                     .gap(6.0),
-                            )
-                            .on_hover_text("Start a coding agent session to fix this comment")
-                            .clicked()
-                        {
-                            outcome.fix.push(comment.clone());
-                        }
-                        let mut approved = matches!(
-                            comment.status,
-                            ReviewCommentStatus::Approved | ReviewCommentStatus::Posted
-                        );
-                        if can_post
-                            && !posted
-                            && comment.status == ReviewCommentStatus::Approved
-                            && ui.button(send_label).clicked()
-                        {
-                            outcome.send.push(comment.clone());
-                        }
-                        if !posted && ui.button("Reset").clicked() {
-                            comment.status = ReviewCommentStatus::Pending;
-                            outcome.dirty = true;
-                        }
-                        if !posted && ui.button("Reject").clicked() {
-                            comment.status = ReviewCommentStatus::Rejected;
-                            outcome.dirty = true;
-                        }
-                        if ui
-                            .button(if comment.hidden { "Unhide" } else { "Hide" })
-                            .clicked()
-                        {
-                            comment.hidden = !comment.hidden;
-                            outcome.dirty = true;
-                        }
-                        if ui
-                            .add_enabled(!posted, egui::Checkbox::new(&mut approved, "Approve"))
-                            .changed()
-                        {
-                            comment.status = if approved {
-                                ReviewCommentStatus::Approved
-                            } else {
-                                ReviewCommentStatus::Pending
-                            };
-                            outcome.dirty = true;
-                        }
+                                )
+                                .on_hover_text("Start a coding agent session to fix this comment")
+                                .clicked()
+                            {
+                                outcome.fix.push(comment.clone());
+                            }
+                            let mut approved = matches!(
+                                comment.status,
+                                ReviewCommentStatus::Approved | ReviewCommentStatus::Posted
+                            );
+                            if can_post
+                                && !posted
+                                && comment.status == ReviewCommentStatus::Approved
+                                && ui.button(send_label).clicked()
+                            {
+                                outcome.send.push(comment.clone());
+                            }
+                            if !posted && ui.button("Reset").clicked() {
+                                comment.status = ReviewCommentStatus::Pending;
+                                outcome.dirty = true;
+                            }
+                            if !posted && ui.button("Reject").clicked() {
+                                comment.status = ReviewCommentStatus::Rejected;
+                                outcome.dirty = true;
+                            }
+                            if ui
+                                .button(if comment.hidden { "Unhide" } else { "Hide" })
+                                .clicked()
+                            {
+                                comment.hidden = !comment.hidden;
+                                outcome.dirty = true;
+                            }
+                            if ui
+                                .add_enabled(!posted, egui::Checkbox::new(&mut approved, "Approve"))
+                                .changed()
+                            {
+                                comment.status = if approved {
+                                    ReviewCommentStatus::Approved
+                                } else {
+                                    ReviewCommentStatus::Pending
+                                };
+                                outcome.dirty = true;
+                            }
+                        });
                     });
                 }
                 ui.add_space(8.0);
