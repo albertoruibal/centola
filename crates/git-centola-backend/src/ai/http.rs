@@ -138,20 +138,26 @@ async fn request_json_with_headers(
         request = request.json(body);
     }
 
+    let deadline = tokio::time::Instant::now() + timeout;
+    let timeout_error =
+        || BackendError::Upstream(format!("AI request timed out after {}s", timeout.as_secs()));
     let response = tokio::select! {
-        result = request.send() => result?,
+        result = tokio::time::timeout_at(deadline, request.send()) => match result {
+            Ok(result) => result?,
+            Err(_) => return Err(timeout_error()),
+        },
         () = cancel.cancelled() => return Err(BackendError::Cancelled),
-        () = tokio::time::sleep(timeout) => {
-            return Err(BackendError::Upstream(format!(
-                "AI request timed out after {}s",
-                timeout.as_secs()
-            )));
-        }
     };
 
     let status = response.status();
     if !status.is_success() {
-        let text = response.text().await.unwrap_or_default();
+        let text = tokio::select! {
+            result = tokio::time::timeout_at(deadline, response.text()) => match result {
+                Ok(result) => result.unwrap_or_default(),
+                Err(_) => return Err(timeout_error()),
+            },
+            () = cancel.cancelled() => return Err(BackendError::Cancelled),
+        };
         return Err(BackendError::Upstream(format!(
             "AI endpoint {}: {}",
             status.as_u16(),
@@ -159,5 +165,11 @@ async fn request_json_with_headers(
         )));
     }
 
-    Ok(response.json::<Value>().await?)
+    tokio::select! {
+        result = tokio::time::timeout_at(deadline, response.json::<Value>()) => match result {
+            Ok(result) => Ok(result?),
+            Err(_) => Err(timeout_error()),
+        },
+        () = cancel.cancelled() => Err(BackendError::Cancelled),
+    }
 }

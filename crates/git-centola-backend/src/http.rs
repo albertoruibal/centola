@@ -27,7 +27,20 @@ fn ai_request_timeout() -> Duration {
 
 fn build(timeout: Duration, follow_redirects: bool) -> Result<reqwest::Client, BackendError> {
     let redirect = if follow_redirects {
-        reqwest::redirect::Policy::limited(10)
+        reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() >= 10 {
+                return attempt.error("too many redirects");
+            }
+            let origin = attempt.previous().first().unwrap_or_else(|| attempt.url());
+            let same_origin = origin.scheme() == attempt.url().scheme()
+                && origin.host_str() == attempt.url().host_str()
+                && origin.port_or_known_default() == attempt.url().port_or_known_default();
+            if same_origin {
+                attempt.follow()
+            } else {
+                attempt.stop()
+            }
+        })
     } else {
         reqwest::redirect::Policy::none()
     };

@@ -21,28 +21,33 @@ pub async fn list_requests(
     cancel: &CancellationToken,
 ) -> Result<Vec<ReviewRequest>, BackendError> {
     let project = account.require_project()?;
-    let path = match account.kind {
-        ForgeKind::GitLab => format!(
-            "/api/v4/projects/{}/merge_requests?state=opened&order_by=updated_at&per_page=50",
-            encode_component(project)
-        ),
-        ForgeKind::GitHub => format!(
-            "/repos/{}/pulls?state=open&sort=updated&direction=desc&per_page=50",
-            encode_repo(project)
-        ),
-    };
-    let raw = request(account, Method::GET, &path, None, cancel).await?;
-    let Some(entries) = raw.as_array() else {
-        return Ok(Vec::new());
-    };
-    let mut requests = entries
-        .iter()
-        .filter_map(Value::as_object)
-        .map(|raw| match account.kind {
-            ForgeKind::GitLab => map_gitlab_request(raw),
-            ForgeKind::GitHub => map_github_request(raw),
-        })
-        .collect::<Vec<_>>();
+    let mut requests = Vec::new();
+    for page in 1..=20 {
+        let path = match account.kind {
+            ForgeKind::GitLab => format!(
+                "/api/v4/projects/{}/merge_requests?state=opened&order_by=updated_at&per_page=50&page={page}",
+                encode_component(project)
+            ),
+            ForgeKind::GitHub => format!(
+                "/repos/{}/pulls?state=open&sort=updated&direction=desc&per_page=50&page={page}",
+                encode_repo(project)
+            ),
+        };
+        let raw = request(account, Method::GET, &path, None, cancel).await?;
+        let Some(entries) = raw.as_array() else {
+            break;
+        };
+        let count = entries.len();
+        requests.extend(entries.iter().filter_map(Value::as_object).map(
+            |raw| match account.kind {
+                ForgeKind::GitLab => map_gitlab_request(raw),
+                ForgeKind::GitHub => map_github_request(raw),
+            },
+        ));
+        if count < 50 {
+            break;
+        }
+    }
     fill_approvals(account, &mut requests, cancel).await;
     Ok(requests)
 }

@@ -97,11 +97,21 @@ pub(super) fn number_for_keys(text: &str, keys: &[&str]) -> Option<u32> {
         let mut from = 0;
         while let Some(index) = lower[from..].find(key) {
             let at = from + index + key.len();
-            let tail = &lower[at..];
+            let mut consumed = 0usize;
+            let mut tail = &lower[at..];
             let trimmed = tail.trim_start();
-            if trimmed.starts_with(':') || trimmed.starts_with('=') {
-                let skip = tail.len() - trimmed.len();
-                if let Some(value) = digits_after(&lower, at + skip + 1) {
+            consumed += tail.len() - trimmed.len();
+            tail = trimmed;
+            if let Some(after_quote) = tail.strip_prefix('"') {
+                consumed += 1;
+                tail = after_quote;
+                let trimmed = tail.trim_start();
+                consumed += tail.len() - trimmed.len();
+                tail = trimmed;
+            }
+            if tail.starts_with(':') || tail.starts_with('=') {
+                consumed += 1;
+                if let Some(value) = digits_after(&lower, at + consumed) {
                     return Some(value);
                 }
             }
@@ -318,6 +328,22 @@ pub(super) async fn read_stream(
             let Ok(parsed) = serde_json::from_str::<Value>(data) else {
                 continue;
             };
+            if parsed.get("error").is_some()
+                || parsed.get("type").and_then(Value::as_str) == Some("error")
+            {
+                let message = parsed
+                    .get("error")
+                    .and_then(|error| {
+                        error
+                            .get("message")
+                            .and_then(Value::as_str)
+                            .or_else(|| error.as_str())
+                    })
+                    .or_else(|| parsed.get("message").and_then(Value::as_str))
+                    .unwrap_or(data)
+                    .to_owned();
+                return Err(BackendError::Upstream(format!("AI stream error: {message}")).into());
+            }
             usage = parse_usage(&parsed).or(usage);
             if let Some(reason) = parsed["choices"][0]["finish_reason"].as_str() {
                 finish_reason = Some(reason.to_owned());

@@ -7,27 +7,43 @@ pub fn host_of(url: &str) -> Option<String> {
         return None;
     }
 
-    if let Some((_, rest)) = url.split_once('@')
-        && let Some((host, _)) = rest.split_once(':')
-        && !host.contains('/')
+    if !url.contains("://")
+        && let Some((_, rest)) = url.split_once('@')
     {
-        return Some(host.to_ascii_lowercase());
+        let host = if rest.starts_with('[') {
+            rest.find(']').map(|index| &rest[..=index])?
+        } else {
+            rest.split_once(':').map(|(host, _)| host)?
+        };
+        if !host.contains('/') {
+            return Some(host.to_ascii_lowercase());
+        }
     }
 
-    if let Some(rest) = url
-        .strip_prefix("https://")
-        .or_else(|| url.strip_prefix("http://"))
-        .or_else(|| url.strip_prefix("ssh://"))
-    {
-        let authority = rest.split('/').next().unwrap_or(rest);
-        let host = authority.rsplit('@').next().unwrap_or(authority);
-        let host = host.split(':').next().unwrap_or(host);
-        return (!host.is_empty()).then(|| host.to_ascii_lowercase());
-    }
-
-    None
+    let lower = url.to_ascii_lowercase();
+    let rest = if lower.starts_with("https://") {
+        &url["https://".len()..]
+    } else if lower.starts_with("http://") {
+        &url["http://".len()..]
+    } else if lower.starts_with("ssh://") {
+        &url["ssh://".len()..]
+    } else if lower.starts_with("git://") {
+        &url["git://".len()..]
+    } else {
+        return None;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or(rest);
+    let host_port = authority.rsplit('@').next().unwrap_or(authority);
+    let host = if host_port.starts_with('[') {
+        host_port
+            .find(']')
+            .map(|index| &host_port[..=index])
+            .unwrap_or(host_port)
+    } else {
+        host_port.split(':').next().unwrap_or(host_port)
+    };
+    (!host.is_empty()).then(|| host.to_ascii_lowercase())
 }
-
 /// Infer the forge from an origin URL: known hosts or the configured base URLs.
 pub fn detect_forge_from_remote(
     url: &str,

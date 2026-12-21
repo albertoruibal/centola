@@ -192,13 +192,18 @@ pub(super) fn pick_number(values: &[&Value]) -> Option<u32> {
 }
 
 pub(super) fn ollama_origin(base: &str) -> String {
-    let base = base.trim_end_matches('/');
+    let mut base = base.trim_end_matches('/');
     if let Some((prefix, suffix)) = base.rsplit_once('/')
         && suffix.len() >= 2
         && suffix.starts_with('v')
         && suffix[1..].chars().all(|ch| ch.is_ascii_digit())
     {
-        return prefix.to_owned();
+        base = prefix;
+    }
+    if let Some(prefix) = base.strip_suffix("/api")
+        && !prefix.is_empty()
+    {
+        base = prefix;
     }
     base.to_owned()
 }

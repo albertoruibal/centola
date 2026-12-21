@@ -20,16 +20,36 @@ pub(super) async fn list_models(
 ) -> Result<Vec<AiModelInfo>, BackendError> {
     let client = client()?;
     let base = anthropic_base(&provider.base_url);
-    let raw = request_json_anthropic(
-        &client,
-        &format!("{base}/models"),
-        api_key,
-        None,
-        PROBE_TIMEOUT,
-        cancel,
-    )
-    .await?;
-    Ok(parse_models(&raw))
+    let mut models = Vec::new();
+    let mut after_id: Option<String> = None;
+    for _ in 0..20 {
+        let url = match after_id.as_deref() {
+            Some(id) => format!("{base}/models?after_id={}", url_encode(id)),
+            None => format!("{base}/models"),
+        };
+        let raw =
+            request_json_anthropic(&client, &url, api_key, None, PROBE_TIMEOUT, cancel).await?;
+        models.extend(parse_models(&raw));
+        let has_more = raw["has_more"].as_bool().unwrap_or(false);
+        let last_id = raw["last_id"].as_str().unwrap_or_default().to_owned();
+        if !has_more || last_id.is_empty() {
+            break;
+        }
+        after_id = Some(last_id);
+    }
+    Ok(models)
+}
+
+fn url_encode(value: &str) -> String {
+    let mut encoded = String::new();
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            encoded.push(byte as char);
+        } else {
+            encoded.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    encoded
 }
 
 fn parse_models(raw: &Value) -> Vec<AiModelInfo> {

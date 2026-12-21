@@ -21,25 +21,35 @@ pub(super) async fn send_raw(
         request = request.json(body);
     }
 
+    let deadline = tokio::time::Instant::now() + FORGE_TIMEOUT;
+    let timeout_error = || {
+        BackendError::Upstream(format!(
+            "{} request timed out after {}s",
+            account.label(),
+            FORGE_TIMEOUT.as_secs()
+        ))
+    };
     let response = tokio::select! {
-        result = request.send() => result.map_err(|error| {
-            BackendError::Upstream(format!(
-                "Could not reach {} at {}: {error}",
-                account.label(),
-                account.base_url
-            ))
-        })?,
+        result = tokio::time::timeout_at(deadline, request.send()) => match result {
+            Ok(result) => result.map_err(|error| {
+                BackendError::Upstream(format!(
+                    "Could not reach {} at {}: {error}",
+                    account.label(),
+                    account.base_url
+                ))
+            })?,
+            Err(_) => return Err(timeout_error()),
+        },
         () = cancel.cancelled() => return Err(BackendError::Cancelled),
-        () = tokio::time::sleep(FORGE_TIMEOUT) => {
-            return Err(BackendError::Upstream(format!(
-                "{} request timed out after {}s",
-                account.label(),
-                FORGE_TIMEOUT.as_secs()
-            )));
-        }
     };
     let status = response.status().as_u16();
-    let text = response.text().await?;
+    let text = tokio::select! {
+        result = tokio::time::timeout_at(deadline, response.text()) => match result {
+            Ok(result) => result?,
+            Err(_) => return Err(timeout_error()),
+        },
+        () = cancel.cancelled() => return Err(BackendError::Cancelled),
+    };
     Ok((status, text))
 }
 

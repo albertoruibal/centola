@@ -171,11 +171,6 @@ fn github_review_comment_body(comment: &ReviewComment, refs: &DiffRefs, new_line
             body["start_line"] = serde_json::json!(start);
             body["start_side"] = serde_json::json!("RIGHT");
         }
-    } else if let Some(old_line) = comment.old_line
-        && old_line < new_line
-    {
-        body["start_line"] = serde_json::json!(old_line);
-        body["start_side"] = serde_json::json!("LEFT");
     }
     body
 }
