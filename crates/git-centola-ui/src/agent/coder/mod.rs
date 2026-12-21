@@ -270,14 +270,15 @@ impl CoderState {
             actions.push(CoderAction::Poll(job.id.clone()));
         }
 
-        self.show_job_status(ui, &job);
-        ui.add_space(4.0);
-
-        ui.horizontal(|ui| {
-            ui.selectable_value(&mut self.panel, CoderPanel::Conversation, "Conversation");
-            ui.selectable_value(&mut self.panel, CoderPanel::Diff, "Diff");
+        super::controls::session_header(ui, |ui| {
+            self.show_job_status(ui, &job);
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.selectable_value(&mut self.panel, CoderPanel::Conversation, "Conversation");
+                ui.selectable_value(&mut self.panel, CoderPanel::Diff, "Diff");
+            });
         });
-        ui.separator();
+        ui.add_space(8.0);
 
         match self.panel {
             CoderPanel::Conversation => {

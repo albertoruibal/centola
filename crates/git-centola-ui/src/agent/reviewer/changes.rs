@@ -3,7 +3,6 @@ use super::*;
 use git_centola_types::time::civil_from_days;
 
 pub(crate) fn show_panel_tabs(ui: &mut egui::Ui, panel: &mut ReviewerPanelTab, comments: usize) {
-    ui.add_space(8.0);
     ui.horizontal(|ui| {
         ui.selectable_value(panel, ReviewerPanelTab::Conversation, "Conversation");
         ui.selectable_value(panel, ReviewerPanelTab::Diff, "Diff");
@@ -14,7 +13,6 @@ pub(crate) fn show_panel_tabs(ui: &mut egui::Ui, panel: &mut ReviewerPanelTab, c
         };
         ui.selectable_value(panel, ReviewerPanelTab::Comments, label);
     });
-    ui.add_space(6.0);
 }
 
 /// Format a Unix timestamp in milliseconds as a UTC date and time.
