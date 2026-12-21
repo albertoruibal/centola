@@ -35,6 +35,11 @@ impl SettingsDialog {
         field_row(ui, "Max comments (0 = unlimited)", |ui| {
             ui.add(egui::DragValue::new(&mut self.reviewer_max_comments).range(0..=u32::MAX));
         });
+        toggle_row_plain(
+            ui,
+            "Batch changed files to fit small context windows",
+            &mut self.reviewer_batch_by_file,
+        );
         field_row(ui, "Comment prefix", |ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut self.reviewer_comment_prefix)
@@ -42,11 +47,6 @@ impl SettingsDialog {
                     .desired_width(FIELD_WIDTH),
             );
         });
-        toggle_row_plain(
-            ui,
-            "Batch changed files to fit small context windows",
-            &mut self.reviewer_batch_by_file,
-        );
         toggle_row_plain(
             ui,
             "Propose code suggestions (GitLab suggestions / GitHub suggested changes)",
