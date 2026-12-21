@@ -1084,6 +1084,7 @@ fn sidebar_icons_stay_in_place_when_collapsed() {
         .with_accessibility_check(false)
         .build_ui_state(
             |ui, app: &mut CentolaApp| {
+                theme::apply(ui.ctx(), app.theme);
                 let palette = *theme::active_palette(ui);
                 egui::Panel::left("app-sidebar")
                     .resizable(false)
@@ -1100,6 +1101,11 @@ fn sidebar_icons_stay_in_place_when_collapsed() {
         );
     harness.run();
 
+    let mut status = pending_status();
+    status.ahead = 3;
+    status.behind = 2;
+    harness.state_mut().state.status = Some(status);
+    harness.run();
     let labels = ["Git", "Coder", "Reviewer", "Auditor", "Settings", "About"];
     let expanded: Vec<egui::Rect> = labels
         .iter()

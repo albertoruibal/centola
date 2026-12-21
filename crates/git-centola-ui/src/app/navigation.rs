@@ -145,44 +145,43 @@ impl CentolaApp {
         } else {
             0
         };
-        let status_height = sidebar_status_height(status_rows);
-        let bottom_height = 2.0 * NAV_ROW_HEIGHT + SIDEBAR_TOGGLE_HEIGHT + 24.0 + status_height;
-        ui.add_space((ui.available_height() - bottom_height).max(12.0));
-        if let Some(status) = &self.state.status
-            && status_rows > 0
-        {
-            sidebar_status(ui, status, collapsed);
-            ui.add_space(6.0);
-        }
-        ui.separator();
-        ui.add_space(4.0);
-        if nav_item(
-            ui,
-            &palette,
-            "Settings",
-            NavIcon::Glyph(Icon::Settings),
-            self.page == AppPage::Settings,
-            false,
-            collapsed,
-        ) {
-            selected = Some(AppPage::Settings);
-        }
-        if nav_item(
-            ui,
-            &palette,
-            "About",
-            NavIcon::Glyph(Icon::Info),
-            self.page == AppPage::About,
-            false,
-            collapsed,
-        ) {
-            selected = Some(AppPage::About);
-        }
-        ui.add_space(4.0);
-        if sidebar_toggle(ui, &palette, collapsed) {
-            self.workspace.set_sidebar_collapsed(!collapsed);
-            self.persist_workspace();
-        }
+        ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
+            if sidebar_toggle(ui, &palette, collapsed) {
+                self.workspace.set_sidebar_collapsed(!collapsed);
+                self.persist_workspace();
+            }
+            ui.add_space(4.0);
+            if nav_item(
+                ui,
+                &palette,
+                "About",
+                NavIcon::Glyph(Icon::Info),
+                self.page == AppPage::About,
+                false,
+                collapsed,
+            ) {
+                selected = Some(AppPage::About);
+            }
+            if nav_item(
+                ui,
+                &palette,
+                "Settings",
+                NavIcon::Glyph(Icon::Settings),
+                self.page == AppPage::Settings,
+                false,
+                collapsed,
+            ) {
+                selected = Some(AppPage::Settings);
+            }
+            ui.add_space(4.0);
+            ui.separator();
+            if let Some(status) = &self.state.status
+                && status_rows > 0
+            {
+                ui.add_space(6.0);
+                sidebar_status(ui, status, collapsed);
+            }
+        });
 
         if let Some(page) = selected {
             self.navigate_to(page);
@@ -190,7 +189,6 @@ impl CentolaApp {
     }
 }
 
-const SIDEBAR_STATUS_CHIP_HEIGHT: f32 = 21.0;
 const SIDEBAR_STATUS_ROW_GAP: f32 = 4.0;
 
 fn sidebar_status_rows(status: &Option<git_centola_types::RepoStatus>, collapsed: bool) -> usize {
@@ -203,14 +201,6 @@ fn sidebar_status_rows(status: &Option<git_centola_types::RepoStatus>, collapsed
         usize::from(status.behind > 0) + usize::from(status.ahead > 0) + usize::from(changed)
     } else {
         usize::from(ahead_behind) + usize::from(changed)
-    }
-}
-
-fn sidebar_status_height(rows: usize) -> f32 {
-    if rows == 0 {
-        0.0
-    } else {
-        rows as f32 * (SIDEBAR_STATUS_CHIP_HEIGHT + SIDEBAR_STATUS_ROW_GAP) + 6.0
     }
 }
 
@@ -249,42 +239,44 @@ fn sidebar_status(ui: &mut egui::Ui, status: &git_centola_types::RepoStatus, col
         return;
     }
     let palette = *theme::active_palette(ui);
-    if status.behind > 0 || status.ahead > 0 {
-        ui.horizontal(|ui| {
-            ui.add_space(8.0);
-            ui.spacing_mut().item_spacing.x = SIDEBAR_STATUS_ROW_GAP;
-            if status.behind > 0 {
+    ui.vertical(|ui| {
+        if status.behind > 0 || status.ahead > 0 {
+            ui.horizontal(|ui| {
+                ui.add_space(8.0);
+                ui.spacing_mut().item_spacing.x = SIDEBAR_STATUS_ROW_GAP;
+                if status.behind > 0 {
+                    sidebar_status_chip(
+                        ui,
+                        &format!("↓{}", status.behind),
+                        palette.warning,
+                        format!("{} commits behind upstream", status.behind),
+                        false,
+                    );
+                }
+                if status.ahead > 0 {
+                    sidebar_status_chip(
+                        ui,
+                        &format!("↑{}", status.ahead),
+                        palette.success,
+                        format!("{} commits ahead of upstream", status.ahead),
+                        false,
+                    );
+                }
+            });
+        }
+        if let Some(count) = changed {
+            ui.horizontal(|ui| {
+                ui.add_space(8.0);
                 sidebar_status_chip(
                     ui,
-                    &format!("↓{}", status.behind),
+                    &format!("{count} changed"),
                     palette.warning,
-                    format!("{} commits behind upstream", status.behind),
+                    changed_tooltip(count),
                     false,
                 );
-            }
-            if status.ahead > 0 {
-                sidebar_status_chip(
-                    ui,
-                    &format!("↑{}", status.ahead),
-                    palette.success,
-                    format!("{} commits ahead of upstream", status.ahead),
-                    false,
-                );
-            }
-        });
-    }
-    if let Some(count) = changed {
-        ui.horizontal(|ui| {
-            ui.add_space(8.0);
-            sidebar_status_chip(
-                ui,
-                &format!("{count} changed"),
-                palette.warning,
-                changed_tooltip(count),
-                false,
-            );
-        });
-    }
+            });
+        }
+    });
 }
 
 fn sidebar_status_chip(
