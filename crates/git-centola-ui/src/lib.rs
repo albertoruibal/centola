@@ -5,6 +5,7 @@ pub mod dialogs;
 pub mod host;
 pub mod icons;
 pub mod search;
+mod sound;
 mod state;
 pub mod status;
 pub mod theme;

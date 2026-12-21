@@ -118,6 +118,7 @@ mod agent_session;
 mod agent_window;
 mod auditor;
 pub mod coder;
+mod completion;
 mod controls;
 mod reviewer;
 mod saved_sessions;
@@ -129,6 +130,7 @@ pub(super) use agent_session::SessionLogAction;
 pub use agent_window::{AgentWindowKind, AgentWindowResponse, AgentWindowState};
 pub use auditor::{AuditScopeKind, AuditorAction, AuditorState};
 pub use coder::{CoderAction, CoderPanel, CoderState};
+pub(crate) use completion::AgentCompletionWatcher;
 pub use reviewer::{
     MergeRequestAction, MergeRequestsState, ReviewStartTarget, ReviewerAction, ReviewerPanelTab,
     show_changes, show_file_changes,

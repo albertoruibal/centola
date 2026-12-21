@@ -9,6 +9,19 @@ impl SettingsDialog {
             "Show AI actions such as the review agent, AI-drafted commit messages, and conflict \
              fixes. Turning this off hides every AI button and menu option.",
         );
+        if self.ai_enabled && self.loaded {
+            ui.add_space(10.0);
+            toggle_row(
+                ui,
+                "Play a sound when an AI agent finishes",
+                &mut self.agent_finish_sound,
+            );
+            hint(
+                ui,
+                "Play the system notification sound when a Coder, Reviewer, or Auditor job \
+                 completes successfully.",
+            );
+        }
         ui.add_space(10.0);
         field_row(ui, "Diff layout", |ui| {
             ui.radio_value(

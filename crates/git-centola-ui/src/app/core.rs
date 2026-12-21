@@ -55,6 +55,8 @@ impl CentolaApp {
             theme: settings.ui.theme,
             ai_available,
             ai_settings,
+            agent_finish_sound: settings.ui.agent_finish_sound,
+            agent_completion: AgentCompletionWatcher::default(),
             review_rule: settings.review.clone(),
             audit_rule: settings.audit.clone(),
             pending_theme: None,

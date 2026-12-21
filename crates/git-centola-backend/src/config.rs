@@ -166,6 +166,7 @@ pub struct GitHubSettings {
 pub struct UiSettings {
     pub theme: Theme,
     pub diff_view: DiffView,
+    pub agent_finish_sound: bool,
     pub recent_repos: Vec<PathBuf>,
 }
 
@@ -356,6 +357,9 @@ impl Settings {
             if let Some(diff_view) = ui.diff_view {
                 self.ui.diff_view = diff_view;
             }
+            if let Some(agent_finish_sound) = ui.agent_finish_sound {
+                self.ui.agent_finish_sound = agent_finish_sound;
+            }
         }
         // `ui.theme` is the more specific form; the legacy top-level `theme`
         // only applies when the nested value is absent.
@@ -531,6 +535,7 @@ impl Settings {
             ui: PublicUiSettings {
                 theme: self.ui.theme,
                 diff_view: self.ui.diff_view,
+                agent_finish_sound: self.ui.agent_finish_sound,
             },
             sandbox_backend: self.sandbox_backend,
             docker_network: self.docker_network,
@@ -932,6 +937,28 @@ mod tests {
     }
 
     #[test]
+    fn patch_persists_the_agent_finish_sound() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let path = directory.path().join("config.json");
+        let mut settings = Settings::default();
+        assert!(!settings.public().ui.agent_finish_sound);
+
+        settings.apply_patch(SettingsPatch {
+            ui: Some(UiSettingsPatch {
+                agent_finish_sound: Some(true),
+                ..UiSettingsPatch::default()
+            }),
+            ..SettingsPatch::default()
+        });
+        assert!(settings.ui.agent_finish_sound);
+        assert!(settings.public().ui.agent_finish_sound);
+        settings.save_to(&path).expect("save");
+
+        let loaded = Settings::load_from(&path).expect("load");
+        assert!(loaded.ui.agent_finish_sound);
+    }
+
+    #[test]
     fn round_trips_settings() {
         let directory = tempfile::tempdir().expect("tempdir");
         let path = directory.path().join("config.json");
@@ -939,6 +966,7 @@ mod tests {
             ui: UiSettings {
                 theme: Theme::Dark,
                 diff_view: DiffView::Split,
+                agent_finish_sound: true,
                 recent_repos: vec![PathBuf::from("/tmp/repo")],
             },
             ..Settings::default()
@@ -1088,6 +1116,7 @@ mod tests {
             ui: Some(git_centola_types::UiSettingsPatch {
                 theme: Some(Theme::Nord),
                 diff_view: None,
+                agent_finish_sound: None,
             }),
             theme: Some(Theme::Dracula),
             ..SettingsPatch::default()

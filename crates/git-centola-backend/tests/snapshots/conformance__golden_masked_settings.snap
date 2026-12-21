@@ -1,5 +1,6 @@
 ---
 source: crates/git-centola-backend/tests/conformance.rs
+assertion_line: 271
 expression: settings
 ---
 {
@@ -7,7 +8,8 @@ expression: settings
   "settings": {
     "ui": {
       "theme": "system",
-      "diff_view": "unified"
+      "diff_view": "unified",
+      "agent_finish_sound": false
     },
     "sandbox_backend": "auto",
     "docker_network": false,

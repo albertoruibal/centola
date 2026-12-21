@@ -16,9 +16,9 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use crate::agent::{
-    AgentKey, AgentSession, AgentWindowKind, AgentWindowResponse, AgentWindowState,
-    MergeRequestAction, PersistedAgentSession, ReviewStartTarget, ReviewerAction, ReviewerPanelTab,
-    TABLE_SPACING, table_cell, table_cell_with_tooltip, table_row,
+    AgentCompletionWatcher, AgentKey, AgentSession, AgentWindowKind, AgentWindowResponse,
+    AgentWindowState, MergeRequestAction, PersistedAgentSession, ReviewStartTarget, ReviewerAction,
+    ReviewerPanelTab, TABLE_SPACING, table_cell, table_cell_with_tooltip, table_row,
 };
 use crate::agent::{AuditorAction, CoderAction};
 use crate::dates;
@@ -107,6 +107,8 @@ pub struct CentolaApp {
     theme: Theme,
     ai_available: bool,
     ai_settings: PublicAiSettings,
+    agent_finish_sound: bool,
+    agent_completion: AgentCompletionWatcher,
     review_rule: ReviewRule,
     audit_rule: AuditRule,
     pending_theme: Option<Theme>,

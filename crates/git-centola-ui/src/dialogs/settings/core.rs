@@ -20,6 +20,7 @@ impl SettingsDialog {
     pub fn load(&mut self, settings: PublicSettings) {
         self.theme = settings.ui.theme;
         self.diff_view = settings.ui.diff_view;
+        self.agent_finish_sound = settings.ui.agent_finish_sound;
         self.sandbox_backend = settings.sandbox_backend;
         self.docker_network = settings.docker_network;
         self.dockerfile = settings.dockerfile;
@@ -164,6 +165,7 @@ impl SettingsDialog {
             ui: Some(UiSettingsPatch {
                 theme: Some(self.theme),
                 diff_view: Some(self.diff_view),
+                agent_finish_sound: Some(self.agent_finish_sound),
             }),
             sandbox_backend: Some(self.sandbox_backend),
             docker_network: Some(self.docker_network),

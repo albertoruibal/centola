@@ -29,6 +29,9 @@ serde_json.workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 winit.workspace = true
 
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Diagnostics_Debug", "Win32_UI_WindowsAndMessaging"] }
+
 [dev-dependencies]
 tempfile.workspace = true
 insta.workspace = true

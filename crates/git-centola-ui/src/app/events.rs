@@ -17,6 +17,11 @@ impl CentolaApp {
         }
     }
 
+    pub(in crate::app) fn observe_agent_completions(&mut self) -> bool {
+        self.agent_completion
+            .observe_windows(&self.coder, &self.reviewer, &self.auditor)
+    }
+
     pub(in crate::app) fn poll_activity(&mut self, ui: &egui::Ui) {
         let now = ui.input(|input| input.time);
         if now - self.last_activity_poll >= ACTIVITY_POLL_SECONDS {
@@ -27,6 +32,7 @@ impl CentolaApp {
 
     pub(in crate::app) fn drain_events(&mut self, context: &egui::Context) {
         let mut opened = None;
+        let mut agent_finished = false;
         while let Ok(event) = self.event_rx.try_recv() {
             if matches!(
                 &event,
@@ -147,6 +153,7 @@ impl CentolaApp {
             {
                 self.ai_settings = settings.ai.clone();
                 self.set_ai_available(settings.ai.is_configured());
+                self.agent_finish_sound = settings.ui.agent_finish_sound;
                 self.review_rule = settings.review.clone();
                 self.audit_rule = settings.audit.clone();
                 self.auditor.audit_instructions = settings.audit.instructions.clone();
@@ -252,6 +259,10 @@ impl CentolaApp {
                     );
                 }
             }
+            agent_finished |= self.observe_agent_completions();
+        }
+        if agent_finished && self.agent_finish_sound {
+            crate::sound::play_agent_finished();
         }
 
         if let Some(repo) = opened {

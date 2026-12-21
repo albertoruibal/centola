@@ -263,3 +263,53 @@ fn suggestion_setting_round_trips_through_the_patch() {
         Some(true)
     );
 }
+
+#[test]
+fn loads_and_patches_the_agent_finish_sound_setting() {
+    let mut settings = git_centola_backend::Settings::default();
+    settings.ui.agent_finish_sound = true;
+    let mut dialog = SettingsDialog::default();
+    dialog.load(settings.public());
+    assert!(dialog.agent_finish_sound);
+    assert_eq!(
+        dialog.patch().ui.and_then(|ui| ui.agent_finish_sound),
+        Some(true)
+    );
+
+    dialog.agent_finish_sound = false;
+    assert_eq!(
+        dialog.patch().ui.and_then(|ui| ui.agent_finish_sound),
+        Some(false)
+    );
+}
+
+#[test]
+fn agent_finish_sound_is_only_shown_when_ai_is_enabled() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut dialog = SettingsDialog::default();
+    dialog.loaded = true;
+    dialog.ai_enabled = false;
+    let mut harness = Harness::builder()
+        .with_size([600.0, 400.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, dialog: &mut SettingsDialog| dialog.show_general(ui),
+            dialog,
+        );
+    harness.run_steps(1);
+    assert!(
+        harness
+            .query_by_label("Play a sound when an AI agent finishes")
+            .is_none()
+    );
+
+    harness.state_mut().ai_enabled = true;
+    harness.run_steps(1);
+    assert!(
+        harness
+            .query_by_label("Play a sound when an AI agent finishes")
+            .is_some()
+    );
+}

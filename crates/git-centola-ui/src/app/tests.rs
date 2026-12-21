@@ -73,6 +73,8 @@ fn app_with_workspace(workspace: Workspace) -> (CentolaApp, mpsc::Receiver<Comma
         theme: Theme::default(),
         ai_available: true,
         ai_settings: PublicAiSettings::default(),
+        agent_finish_sound: false,
+        agent_completion: AgentCompletionWatcher::default(),
         review_rule: ReviewRule::default(),
         audit_rule: git_centola_types::AuditRule::default(),
         pending_theme: None,
@@ -1114,6 +1116,41 @@ fn settings_updates_refresh_the_review_rule_used_for_prompts() {
     app.drain_events(&egui::Context::default());
 
     assert_eq!(app.review_rule.instructions, "new review instructions");
+}
+
+#[test]
+fn completion_watcher_notifies_when_a_review_job_finishes() {
+    let (mut app, _commands) = app_with_workspace(Workspace::default());
+    let session = AgentSession::with_job(RepoId(1), sample_changes(7), sample_job("rev-1"));
+    app.reviewer.add_session(session);
+
+    assert!(!app.observe_agent_completions());
+    app.reviewer.sessions[0]
+        .job
+        .as_mut()
+        .expect("review job")
+        .state = git_centola_types::ReviewJobState::Done;
+    assert!(app.observe_agent_completions());
+    assert!(!app.observe_agent_completions());
+}
+
+#[test]
+fn settings_updates_refresh_the_agent_finish_sound_setting() {
+    let (mut app, _commands) = app_with_workspace(Workspace::default());
+    let mut settings = Settings::default();
+    settings.ui.agent_finish_sound = true;
+
+    app.event_tx
+        .try_send(Event::CommandCompleted {
+            request_id: RequestId(7),
+            result: git_centola_types::CommandResult::SettingsUpdated {
+                settings: settings.public(),
+            },
+        })
+        .expect("queue settings event");
+    app.drain_events(&egui::Context::default());
+
+    assert!(app.agent_finish_sound);
 }
 
 #[test]

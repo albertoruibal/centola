@@ -407,6 +407,7 @@ pub struct PublicGitHub {
 pub struct PublicUiSettings {
     pub theme: Theme,
     pub diff_view: DiffView,
+    pub agent_finish_sound: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -536,6 +537,8 @@ pub struct UiSettingsPatch {
     pub theme: Option<Theme>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub diff_view: Option<DiffView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent_finish_sound: Option<bool>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

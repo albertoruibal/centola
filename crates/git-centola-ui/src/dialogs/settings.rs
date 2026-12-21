@@ -62,6 +62,7 @@ pub struct SettingsDialog {
     pub forge: ForgePreference,
     pub theme: Theme,
     pub diff_view: DiffView,
+    pub agent_finish_sound: bool,
     pub sandbox_backend: SandboxBackend,
     pub docker_network: bool,
     pub dockerfile: String,
