@@ -22,6 +22,7 @@ fn parses_sections_hunks_and_line_numbers() {
 
 #[test]
 fn suggestion_targets_cover_the_inclusive_new_side_range() {
+    assert_eq!(new_side_line_bounds(PATCH), Some((1, 3)));
     let lines = suggestion_target_lines(PATCH, 1, 3);
     let texts: Vec<_> = lines.iter().map(|line| line.text.as_str()).collect();
     assert_eq!(

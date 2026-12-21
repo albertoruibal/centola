@@ -34,6 +34,24 @@ pub fn excerpt_lines(
     Vec::new()
 }
 
+/// Lowest and highest new-side line numbers present in the diff.
+pub fn new_side_line_bounds(patch: &str) -> Option<(u32, u32)> {
+    let mut bounds: Option<(u32, u32)> = None;
+    for section in parse_patch(patch) {
+        for hunk in section.hunks {
+            for line in hunk.lines {
+                if let Some(no) = line.new_no {
+                    bounds = Some(match bounds {
+                        Some((min, max)) => (min.min(no), max.max(no)),
+                        None => (no, no),
+                    });
+                }
+            }
+        }
+    }
+    bounds
+}
+
 /// New-side lines in the inclusive replacement range, styled as removed.
 pub fn suggestion_target_lines(patch: &str, start_line: u32, end_line: u32) -> Vec<DiffLine> {
     let (start, end) = if start_line <= end_line {

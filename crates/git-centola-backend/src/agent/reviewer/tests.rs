@@ -1102,10 +1102,21 @@ async fn runs_a_review_and_persists_the_session() {
     let mut comments = view.job.comments.clone();
     comments[0].status = ReviewCommentStatus::Approved;
     comments[0].body = "Edited".to_owned();
+    comments[0].new_line = Some(2);
+    comments[0].old_line = None;
+    comments[0].suggestion = Some("replacement".to_owned());
+    comments[0].suggestion_start_line = Some(1);
     assert!(manager.save_comments(&root, &id, &comments));
     let view = manager.load_session(&root, &id).expect("view");
     assert_eq!(view.job.comments[0].status, ReviewCommentStatus::Approved);
     assert_eq!(view.job.comments[0].body, "Edited");
+    assert_eq!(view.job.comments[0].new_line, Some(2));
+    assert_eq!(view.job.comments[0].old_line, None);
+    assert_eq!(view.job.comments[0].suggestion_start_line, Some(1));
+    assert_eq!(
+        view.job.comments[0].suggestion.as_deref(),
+        Some("replacement")
+    );
 
     comments[0].status = ReviewCommentStatus::Pending;
     comments[0].hidden = true;

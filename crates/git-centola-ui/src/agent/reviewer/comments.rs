@@ -1,6 +1,8 @@
 use super::super::*;
 use crate::widgets::code_editor::{show_editable_numbered, show_readonly_numbered};
-use crate::widgets::diff::{LineKind, line_background_for, show_suggestion_targets};
+use crate::widgets::diff::{
+    LineKind, line_background_for, new_side_line_bounds, show_suggestion_targets,
+};
 
 #[derive(Default)]
 pub(crate) struct CommentsOutcome {
@@ -88,12 +90,17 @@ pub(crate) fn show_comments(
                 }
                 if editable {
                     let comment_id = comment.id.clone();
-                    let new_line = comment.new_line;
+                    let mut new_line = comment.new_line;
                     let mut start_line = comment.suggestion_start_line;
                     let mut has_suggestion = comment.suggestion.is_some();
                     let suggestion_path = comment_file(files, &comment.file_path)
                         .map(|file| file.new_path.clone())
                         .unwrap_or_else(|| comment.file_path.clone());
+                    let max_new_line = comment_file(files, &comment.file_path)
+                        .and_then(|file| new_side_line_bounds(&file.diff))
+                        .map(|(_, max)| max);
+                    let draft_id =
+                        egui::Id::unique(("review-suggestion-draft", id_salt, comment.id.as_str()));
                     let editor_salt = format!("review-suggestion-{comment_id}");
                     ui.horizontal(|ui| {
                         let toggle = ui.add_enabled(
@@ -102,16 +109,29 @@ pub(crate) fn show_comments(
                         );
                         if toggle.changed() {
                             if has_suggestion {
-                                comment.suggestion = Some(String::new());
-                                start_line = new_line;
+                                let draft = ui.ctx().data_mut(|data| {
+                                    data.remove_temp::<(String, Option<u32>)>(draft_id)
+                                });
+                                if let Some((text, start)) = draft {
+                                    comment.suggestion = Some(text);
+                                    start_line = start.or(new_line);
+                                } else {
+                                    comment.suggestion = Some(String::new());
+                                    start_line = new_line;
+                                }
                             } else {
-                                comment.suggestion = None;
+                                if let Some(text) = comment.suggestion.take() {
+                                    ui.ctx().data_mut(|data| {
+                                        data.insert_temp(draft_id, (text, start_line));
+                                    });
+                                }
                                 start_line = None;
                             }
                             outcome.dirty = true;
                         }
                         if has_suggestion && let Some(end) = new_line {
                             let mut start = start_line.unwrap_or(end).clamp(1, end);
+                            let max_end = max_new_line.unwrap_or(end).max(end).max(1);
                             ui.label("From line");
                             if ui
                                 .add(egui::DragValue::new(&mut start).range(1..=end))
@@ -120,7 +140,21 @@ pub(crate) fn show_comments(
                                 start_line = Some(start);
                                 outcome.dirty = true;
                             }
-                            ui.weak(format!("to {end}"));
+                            ui.label("To line");
+                            let mut edited_end = end;
+                            if ui
+                                .add(egui::DragValue::new(&mut edited_end).range(1..=max_end))
+                                .changed()
+                            {
+                                if edited_end < start {
+                                    start = edited_end;
+                                }
+                                start_line = Some(start);
+                                new_line = Some(edited_end);
+                                comment.new_line = Some(edited_end);
+                                comment.old_line = None;
+                                outcome.dirty = true;
+                            }
                         }
                     });
                     if let Some(suggestion) = comment.suggestion.as_mut() {

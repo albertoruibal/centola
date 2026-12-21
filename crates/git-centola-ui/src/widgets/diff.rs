@@ -45,8 +45,8 @@ pub use counts::{
     hunk_count, pair_hunk,
 };
 pub use excerpt::{
-    EXCERPT_CONTEXT, excerpt_lines, show_code_excerpt, show_suggestion_targets,
-    suggestion_target_lines,
+    EXCERPT_CONTEXT, excerpt_lines, new_side_line_bounds, show_code_excerpt,
+    show_suggestion_targets, suggestion_target_lines,
 };
 pub use parsing::{DiffHunk, DiffLine, DiffSection, LineKind, parse_patch};
 pub use viewer::DiffViewer;

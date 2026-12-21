@@ -1718,13 +1718,13 @@ fn agent_comments_edit_suggestion_range_beside_the_checkbox() {
 
     let checkbox = harness.get_by_label("Suggest change").rect();
     let from = harness.get_by_label("From line").rect();
-    let to = harness.get_by_label("to 3");
+    let to = harness.get_by_label("To line").rect();
     assert!(
         (from.top()..from.bottom()).contains(&(checkbox.top() + checkbox.height() / 2.0)),
         "line range should sit beside the Suggest change checkbox"
     );
     assert!(
-        (from.top()..from.bottom()).contains(&(to.rect().top() + to.rect().height() / 2.0)),
+        (from.top()..from.bottom()).contains(&(to.top() + to.height() / 2.0)),
         "range end should share the row with the range start"
     );
     assert!(
@@ -1738,6 +1738,70 @@ fn agent_comments_edit_suggestion_range_beside_the_checkbox() {
             >= 2,
         "replaced target lines should be shown alongside the excerpt"
     );
+}
+
+#[test]
+fn agent_comments_keep_suggestion_draft_when_toggling_off_and_on() {
+    let mut changes = changes();
+    changes.files[0].diff = "diff --git a/src/lib.rs b/src/lib.rs\n--- a/src/lib.rs\n+++ b/src/lib.rs\n@@ -1,3 +1,4 @@\n fn main() {\n+    let answer = 42;\n     println!(\"{answer}\");\n }\n"
+        .to_owned();
+    let mut job = job(ReviewJobState::Done);
+    let suggestion = "    let answer = 7;\n    let answer2 = 8;";
+    job.comments = vec![ReviewComment {
+        id: "c1".to_owned(),
+        file_path: "src/lib.rs".to_owned(),
+        old_line: None,
+        new_line: Some(3),
+        severity: ReviewSeverity::Warning,
+        body: "Check this".to_owned(),
+        suggestion: Some(suggestion.to_owned()),
+        suggestion_start_line: Some(2),
+        status: ReviewCommentStatus::Pending,
+        stage: ReviewCommentStage::Parsed,
+        hidden: false,
+        discussion_id: None,
+        error: None,
+    }];
+    let mut session = AgentSession::with_job(RepoId(1), changes, job);
+    session.panel = ReviewerPanelTab::Comments;
+    let mut window = AgentWindowState::default();
+    window.add_session(session);
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (AgentWindowState, DiffViewer)| {
+                let _ = state.0.show(
+                    ui.ctx(),
+                    &mut state.1,
+                    Some(RepoId(1)),
+                    &git_centola_types::PublicAiSettings::default(),
+                );
+            },
+            (window, DiffViewer::default()),
+        );
+    harness.run_steps(3);
+
+    harness.get_by_label("Suggest change").click();
+    harness.run_steps(2);
+    let comment = &harness.state().0.sessions[0]
+        .job
+        .as_ref()
+        .expect("job")
+        .comments[0];
+    assert!(comment.suggestion.is_none());
+
+    harness.get_by_label("Suggest change").click();
+    harness.run_steps(2);
+    let comment = &harness.state().0.sessions[0]
+        .job
+        .as_ref()
+        .expect("job")
+        .comments[0];
+    assert_eq!(comment.suggestion.as_deref(), Some(suggestion));
+    assert_eq!(comment.suggestion_start_line, Some(2));
+    assert_eq!(comment.new_line, Some(3));
 }
 
 #[test]

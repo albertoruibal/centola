@@ -76,6 +76,8 @@ pub(super) fn next_comment_seq(comments: &[ReviewComment]) -> u64 {
 
 pub(super) fn merge_comment(target: &mut ReviewComment, next: &ReviewComment) {
     target.body = next.body.clone();
+    target.old_line = next.old_line;
+    target.new_line = next.new_line;
     target.suggestion = next.suggestion.clone();
     target.suggestion_start_line = next.suggestion_start_line;
     target.status = next.status;
