@@ -26,8 +26,15 @@ impl AppPaths {
         F: FnMut(&str) -> Option<OsString>,
     {
         let home = get("HOME")
-            .or_else(|| get("USERPROFILE"))
+            .filter(|value| !value.is_empty())
             .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+            .or_else(|| {
+                get("USERPROFILE")
+                    .filter(|value| !value.is_empty())
+                    .map(PathBuf::from)
+                    .filter(|path| path.is_absolute())
+            })
             .ok_or(PathError::NoHome)?;
 
         let config_home =

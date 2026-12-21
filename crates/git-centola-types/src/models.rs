@@ -299,25 +299,18 @@ impl GitError {
 /// Remove embedded credentials from `scheme://user:token@host` URLs so they do
 /// not flow into error events, logs, or the UI.
 fn scrub_credentials(text: &str) -> String {
+    const SCHEMES: [&str; 4] = ["http://", "https://", "ssh://", "git://"];
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     loop {
-        let next_http = rest.find("http://");
-        let next_https = rest.find("https://");
-        let (index, scheme_len) = match (next_http, next_https) {
-            (Some(http), Some(https)) => {
-                if http < https {
-                    (http, "http://".len())
-                } else {
-                    (https, "https://".len())
-                }
-            }
-            (Some(http), None) => (http, "http://".len()),
-            (None, Some(https)) => (https, "https://".len()),
-            (None, None) => {
-                out.push_str(rest);
-                break;
-            }
+        let lower = rest.to_ascii_lowercase();
+        let next = SCHEMES
+            .iter()
+            .filter_map(|scheme| lower.find(scheme).map(|index| (index, scheme.len())))
+            .min_by_key(|(index, _)| *index);
+        let Some((index, scheme_len)) = next else {
+            out.push_str(rest);
+            break;
         };
         out.push_str(&rest[..index]);
         let after = &rest[index + scheme_len..];

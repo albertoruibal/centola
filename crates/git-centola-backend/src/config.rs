@@ -374,12 +374,21 @@ impl Settings {
                     .drain(..)
                     .map(|p| (p.id.clone(), p))
                     .collect();
+                let mut reserved: Vec<String> = existing.keys().cloned().collect();
+                reserved.extend(
+                    providers
+                        .iter()
+                        .filter_map(|provider| provider.id.clone())
+                        .filter(|id| !id.is_empty()),
+                );
                 let mut next: Vec<StoredProvider> = Vec::new();
                 for incoming in providers {
                     let id = incoming.id.filter(|id| !id.is_empty()).unwrap_or_else(|| {
-                        git_centola_types::settings::next_provider_id(
-                            next.iter().map(|provider| provider.id.as_str()),
-                        )
+                        let id = git_centola_types::settings::next_provider_id(
+                            reserved.iter().map(String::as_str),
+                        );
+                        reserved.push(id.clone());
+                        id
                     });
                     let previous = existing.get(&id).cloned().unwrap_or_default();
                     next.push(StoredProvider {

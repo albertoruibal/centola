@@ -27,7 +27,7 @@ pub struct ReviewRule {
 /// Allocate the next free `pN` provider id.
 pub fn next_provider_id<'a>(existing: impl IntoIterator<Item = &'a str>) -> String {
     let ids: Vec<&str> = existing.into_iter().collect();
-    let mut index = ids.len() + 1;
+    let mut index = 1usize;
     loop {
         let candidate = format!("p{index}");
         if !ids.contains(&candidate.as_str()) {

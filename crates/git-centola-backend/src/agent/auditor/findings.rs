@@ -13,16 +13,12 @@ pub fn redact_secrets(input: &str) -> String {
         }
         let mut first = true;
         let mut redact_next = false;
+        let mut pending_separator = false;
         for token in line.split_whitespace() {
             if !first {
                 out.push(' ');
             }
             first = false;
-            if redact_next {
-                out.push_str("<redacted>");
-                redact_next = false;
-                continue;
-            }
             let trimmed = token.trim_matches(|ch: char| {
                 matches!(
                     ch,
@@ -30,6 +26,25 @@ pub fn redact_secrets(input: &str) -> String {
                 )
             });
             let lower = trimmed.to_ascii_lowercase();
+            if redact_next {
+                out.push_str("<redacted>");
+                redact_next = matches!(
+                    lower.as_str(),
+                    "bearer" | "basic" | "token" | "digest" | "negotiate"
+                );
+                pending_separator = false;
+                continue;
+            }
+            if pending_separator {
+                if token == ":" || token == "=" {
+                    out.push_str(token);
+                    redact_next = true;
+                } else {
+                    out.push_str("<redacted>");
+                }
+                pending_separator = false;
+                continue;
+            }
             let sensitive_key = lower.starts_with("password")
                 || lower.starts_with("passwd")
                 || lower.starts_with("secret")
@@ -48,17 +63,24 @@ pub fn redact_secrets(input: &str) -> String {
                         ch.is_ascii_alphanumeric() || matches!(ch, '+' | '/' | '=' | '-' | '_')
                     }));
             if sensitive_key || sensitive_value {
-                if let Some((key, _)) = token.split_once('=') {
+                if let Some((key, value)) = token.split_once('=') {
                     out.push_str(key);
                     out.push_str("=<redacted>");
-                } else if let Some((key, _)) = token.split_once(':') {
-                    if token.ends_with(':') {
-                        out.push_str(token);
+                    if value.is_empty() {
+                        redact_next = true;
+                    }
+                } else if let Some((key, value)) = token.split_once(':') {
+                    if value.is_empty() {
+                        out.push_str(key);
+                        out.push(':');
                         redact_next = true;
                     } else {
                         out.push_str(key);
                         out.push_str(": <redacted>");
                     }
+                } else if sensitive_key {
+                    out.push_str(token);
+                    pending_separator = true;
                 } else {
                     out.push_str("<redacted>");
                 }
@@ -135,14 +157,18 @@ pub fn finding_from_tool(
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(ToOwned::to_owned);
-    let line_start = args
-        .get("lineStart")
-        .and_then(Value::as_u64)
-        .map(|value| value as u32);
-    let line_end = args
-        .get("lineEnd")
-        .and_then(Value::as_u64)
-        .map(|value| value as u32);
+    let line_start = match args.get("lineStart").and_then(Value::as_u64) {
+        Some(value) => {
+            Some(u32::try_from(value).map_err(|_| "lineStart is out of range".to_owned())?)
+        }
+        None => None,
+    };
+    let line_end = match args.get("lineEnd").and_then(Value::as_u64) {
+        Some(value) => {
+            Some(u32::try_from(value).map_err(|_| "lineEnd is out of range".to_owned())?)
+        }
+        None => None,
+    };
 
     let safe = safe_repo_path(&file_path).map_err(|error| error.to_string())?;
     let full = worktree.root.join(&safe);
@@ -341,5 +367,13 @@ mod tests {
         assert!(!redacted.contains("ghp_"));
         assert!(!redacted.contains("hunter2"));
         assert!(redacted.contains("<redacted>"));
+    }
+
+    #[test]
+    fn redacts_multi_token_authorization_values() {
+        let text = "Authorization: Bearer super-secret-value\ntoken = another-secret";
+        let redacted = redact_secrets(text);
+        assert!(!redacted.contains("super-secret-value"), "{redacted}");
+        assert!(!redacted.contains("another-secret"), "{redacted}");
     }
 }
