@@ -35,6 +35,7 @@ pub(super) fn ref_row(
         paint_ref_kind_icon(row, kind);
         row.add(
             egui::Label::new(egui::RichText::new(name).monospace().color(text_color))
+                .truncate()
                 .selectable(false),
         );
     })
