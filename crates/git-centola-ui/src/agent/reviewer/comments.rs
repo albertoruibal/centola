@@ -1,4 +1,6 @@
 use super::super::*;
+use crate::widgets::code_editor::{show_editable_numbered, show_readonly_numbered};
+use crate::widgets::diff::{LineKind, line_background_for};
 
 #[derive(Default)]
 pub(crate) struct CommentsOutcome {
@@ -89,6 +91,10 @@ pub(crate) fn show_comments(
                     let new_line = comment.new_line;
                     let mut start_line = comment.suggestion_start_line;
                     let mut has_suggestion = comment.suggestion.is_some();
+                    let suggestion_path = comment_file(files, &comment.file_path)
+                        .map(|file| file.new_path.clone())
+                        .unwrap_or_else(|| comment.file_path.clone());
+                    let editor_salt = format!("review-suggestion-{comment_id}");
                     let toggle = ui.add_enabled(
                         new_line.is_some() || has_suggestion,
                         egui::Checkbox::new(&mut has_suggestion, "Suggest change"),
@@ -104,12 +110,18 @@ pub(crate) fn show_comments(
                         outcome.dirty = true;
                     }
                     if let Some(suggestion) = comment.suggestion.as_mut() {
-                        let response = ui.add(
-                            egui::TextEdit::multiline(suggestion)
-                                .id_salt(("review-suggestion", id_salt, comment_id.as_str()))
-                                .desired_rows(2)
-                                .desired_width(f32::INFINITY)
-                                .hint_text("Replacement code for the selected line(s)"),
+                        let start = new_line
+                            .map(|end| start_line.unwrap_or(end).clamp(1, end))
+                            .unwrap_or(1);
+                        let background = line_background_for(ui, LineKind::Add);
+                        let response = show_editable_numbered(
+                            ui,
+                            &editor_salt,
+                            &suggestion_path,
+                            suggestion,
+                            2,
+                            start,
+                            Some(background),
                         );
                         if response.changed() {
                             outcome.dirty = true;
@@ -134,16 +146,6 @@ pub(crate) fn show_comments(
                                 _ => "suggestion".to_owned(),
                             };
                             ui.weak(format!("Posts as ```{info}"));
-                            if let Some(file) = comment_file(files, &comment.file_path) {
-                                show_suggestion_preview(
-                                    ui,
-                                    &file.diff,
-                                    &file.new_path,
-                                    start,
-                                    end,
-                                    suggestion,
-                                );
-                            }
                         }
                     }
                     if comment.suggestion.is_some() {
@@ -152,21 +154,21 @@ pub(crate) fn show_comments(
                         comment.suggestion_start_line = None;
                     }
                 } else if let Some(suggestion) = &comment.suggestion {
-                    let mut shown = false;
-                    if let Some(end) = comment.new_line
-                        && let Some(file) = comment_file(files, &comment.file_path)
-                    {
+                    if let Some(end) = comment.new_line {
                         let start = comment.suggestion_start_line.unwrap_or(end).clamp(1, end);
-                        shown = show_suggestion_preview(
+                        let path = comment_file(files, &comment.file_path)
+                            .map(|file| file.new_path.as_str())
+                            .unwrap_or(comment.file_path.as_str());
+                        let background = line_background_for(ui, LineKind::Add);
+                        show_readonly_numbered(
                             ui,
-                            &file.diff,
-                            &file.new_path,
-                            start,
-                            end,
+                            &format!("review-suggestion-{}", comment.id),
+                            path,
                             suggestion,
+                            start,
+                            Some(background),
                         );
-                    }
-                    if !shown {
+                    } else {
                         ui.monospace(suggestion);
                     }
                 }

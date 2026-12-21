@@ -24,6 +24,13 @@ pub fn store_layout(ctx: &egui::Context, layout: DiffView) {
     ctx.data_mut(|data| data.insert_temp(egui::Id::unique(DIFF_VIEW_KEY), layout));
 }
 
+/// Background fill used for added lines in the active theme.
+pub fn line_background_for(ui: &egui::Ui, kind: LineKind) -> Color32 {
+    let base = ui.visuals().text_color();
+    let dark = u32::from(base.r()) + u32::from(base.g()) + u32::from(base.b()) > 380;
+    line_background(dark, kind)
+}
+
 mod counts;
 mod excerpt;
 mod parsing;
@@ -37,7 +44,7 @@ pub use counts::{
     change_count_widths, diff_is_binary, diff_line_counts, ellipsize_left, file_path_job_fitted,
     hunk_count, pair_hunk,
 };
-pub use excerpt::{EXCERPT_CONTEXT, excerpt_lines, show_code_excerpt, show_suggestion_preview};
+pub use excerpt::{EXCERPT_CONTEXT, excerpt_lines, show_code_excerpt};
 pub use parsing::{DiffHunk, DiffLine, DiffSection, LineKind, parse_patch};
 pub use viewer::DiffViewer;
 

@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use eframe::egui::{self, FontId, TextStyle};
+use eframe::egui::{self, Color32, FontId, TextStyle};
 
 use crate::widgets::highlight::{
     HighlightPalette, Language, append_highlighted, language_for_path,
@@ -150,7 +150,7 @@ pub fn show_editable(
     let line_height =
         ui.fonts_mut(|fonts| fonts.row_height(&font_id)) + ui.spacing().extra_text_line_spacing;
     let mut layouter = |ui: &egui::Ui, buffer: &dyn egui::TextBuffer, wrap_width: f32| {
-        let job = highlighted_code_job(ui, buffer.as_str(), language, wrap_width);
+        let job = highlighted_code_job(ui, buffer.as_str(), language, wrap_width, None);
         ui.fonts_mut(|fonts| fonts.layout_job(job))
     };
     let mut area = egui::ScrollArea::both()
@@ -160,7 +160,7 @@ pub fn show_editable(
         area = area.vertical_scroll_offset(scroll_y);
     }
     let output = area.show(ui, |ui| {
-        let numbers = line_number_job(ui, content.as_str(), &font_id, line_height);
+        let numbers = line_number_job(ui, content.as_str(), &font_id, line_height, 1);
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             ui.add(
@@ -189,20 +189,119 @@ pub fn show_editable(
     )
 }
 
+/// Editable code area with line numbers starting at `first_line` and optional
+/// line background styling. Used inline by the reviewer suggestion editor.
+pub fn show_editable_numbered(
+    ui: &mut egui::Ui,
+    id_salt: &str,
+    path: &str,
+    content: &mut String,
+    rows: usize,
+    first_line: u32,
+    line_background: Option<Color32>,
+) -> egui::Response {
+    let language = language_for_path(path);
+    let font_id = egui::TextStyle::Monospace.resolve(ui.style());
+    let line_height =
+        ui.fonts_mut(|fonts| fonts.row_height(&font_id)) + ui.spacing().extra_text_line_spacing;
+    let mut layouter = |ui: &egui::Ui, buffer: &dyn egui::TextBuffer, wrap_width: f32| {
+        let job = highlighted_code_job(ui, buffer.as_str(), language, wrap_width, line_background);
+        ui.fonts_mut(|fonts| fonts.layout_job(job))
+    };
+    let visible_rows = content.split('\n').count().max(rows).min(12);
+    let max_height = line_height * visible_rows as f32 + 12.0;
+    egui::ScrollArea::both()
+        .id_salt(("code-editor", id_salt))
+        .auto_shrink([false, true])
+        .max_height(max_height)
+        .show(ui, |ui| {
+            let numbers = line_number_job(ui, content.as_str(), &font_id, line_height, first_line);
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                ui.add(
+                    egui::Label::new(numbers)
+                        .selectable(false)
+                        .wrap_mode(egui::TextWrapMode::Extend),
+                );
+                ui.add(
+                    egui::TextEdit::multiline(content)
+                        .id_salt(id_salt)
+                        .code_editor()
+                        .desired_width(f32::INFINITY)
+                        .desired_rows(rows)
+                        .margin(egui::Margin {
+                            left: 6,
+                            right: 4,
+                            top: 0,
+                            bottom: 0,
+                        })
+                        .layouter(&mut layouter),
+                )
+            })
+            .inner
+        })
+        .inner
+}
+
+/// Read-only syntax-highlighted content with line numbers starting at
+/// `first_line` and optional line background styling.
+pub fn show_readonly_numbered(
+    ui: &mut egui::Ui,
+    id_salt: &str,
+    path: &str,
+    content: &str,
+    first_line: u32,
+    line_background: Option<Color32>,
+) {
+    let language = language_for_path(path);
+    let palette = HighlightPalette::for_visuals(ui.visuals());
+    let base = ui.visuals().text_color();
+    let font = FontId::monospace(12.0);
+    let lines: Vec<&str> = content.split('\n').collect();
+    let last_line = first_line.saturating_add(lines.len().saturating_sub(1) as u32);
+    let gutter_width = last_line.to_string().len().max(3);
+    egui::ScrollArea::horizontal()
+        .id_salt(("code-viewer", id_salt))
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            for (index, line) in lines.iter().enumerate() {
+                let display = display_line(line);
+                let mut parts = code_line_parts(
+                    first_line as usize + index,
+                    gutter_width,
+                    &display,
+                    language,
+                    &palette,
+                    base,
+                    &font,
+                );
+                if let Some(background) = line_background {
+                    for section in &mut parts.content.sections {
+                        section.format.background = background;
+                    }
+                }
+                show_line_parts(ui, parts, egui::TextWrapMode::Extend);
+            }
+        });
+}
+
 /// Build the line-number gutter with the same line height as the editor text.
 fn line_number_job(
     ui: &egui::Ui,
     content: &str,
     font_id: &egui::FontId,
     line_height: f32,
+    first_line: u32,
 ) -> egui::text::LayoutJob {
     let count = content.split('\n').count().max(1);
-    let width = count.to_string().len();
+    let last_line = first_line.saturating_add(count.saturating_sub(1) as u32);
+    let width = last_line.to_string().len();
     let mut text = String::new();
-    for number in 1..=count {
-        if number > 1 {
+    for offset in 0..count {
+        if offset > 0 {
             text.push('\n');
         }
+        let number = first_line.saturating_add(offset as u32);
         text.push_str(&format!("{number:>width$} "));
     }
     let mut job = egui::text::LayoutJob::default();
@@ -228,6 +327,7 @@ fn highlighted_code_job(
     text: &str,
     language: Language,
     wrap_width: f32,
+    line_background: Option<Color32>,
 ) -> egui::text::LayoutJob {
     let font_id = egui::TextStyle::Monospace.resolve(ui.style());
     let palette = HighlightPalette::for_visuals(ui.visuals());
@@ -242,7 +342,13 @@ fn highlighted_code_job(
             Some(line) => (line, true),
             None => (segment, false),
         };
+        let start = job.sections.len();
         append_highlighted(&mut job, line, language, &font_id, palette, base);
+        if let Some(background) = line_background {
+            for section in &mut job.sections[start..] {
+                section.format.background = background;
+            }
+        }
         if newline {
             job.append(
                 "\n",
@@ -250,6 +356,7 @@ fn highlighted_code_job(
                 egui::TextFormat {
                     font_id: font_id.clone(),
                     color: base,
+                    background: line_background.unwrap_or(Color32::TRANSPARENT),
                     ..Default::default()
                 },
             );
@@ -262,6 +369,7 @@ fn highlighted_code_job(
             egui::TextFormat {
                 font_id: font_id.clone(),
                 color: base,
+                background: line_background.unwrap_or(Color32::TRANSPARENT),
                 ..Default::default()
             },
         );
@@ -290,7 +398,7 @@ mod tests {
     fn editable_editor_keeps_the_text_and_highlights_it() {
         egui::__run_test_ui(|ui| {
             let text = "fn main() {\n    let x = 42;\n}\n";
-            let job = highlighted_code_job(ui, text, Language::Rust, f32::INFINITY);
+            let job = highlighted_code_job(ui, text, Language::Rust, f32::INFINITY, None);
             assert_eq!(job.text, text);
             let palette = HighlightPalette::for_visuals(ui.visuals());
             let colors: Vec<_> = job
@@ -314,17 +422,43 @@ mod tests {
         egui::__run_test_ui(|ui| {
             let font_id = TextStyle::Monospace.resolve(ui.style());
             let line_height = ui.fonts_mut(|fonts| fonts.row_height(&font_id));
-            let job = line_number_job(ui, "a\nb\nc", &font_id, line_height);
+            let job = line_number_job(ui, "a\nb\nc", &font_id, line_height, 1);
             assert_eq!(job.text, "1 \n2 \n3 ");
-            let job = line_number_job(ui, "a\n", &font_id, line_height);
+            let job = line_number_job(ui, "a\n", &font_id, line_height, 1);
             assert_eq!(job.text, "1 \n2 ");
+            let job = line_number_job(ui, "a\nb", &font_id, line_height, 42);
+            assert_eq!(job.text, "42 \n43 ");
+            let job = line_number_job(ui, "a\nb\nc", &font_id, line_height, 98);
+            assert_eq!(job.text, " 98 \n 99 \n100 ");
+        });
+    }
+
+    #[test]
+    fn highlighted_editor_applies_line_background_without_changing_text() {
+        egui::__run_test_ui(|ui| {
+            let text = "fn main() {\n    let x = 42;\n}\n";
+            let background = Color32::from_rgb(1, 2, 3);
+            let job =
+                highlighted_code_job(ui, text, Language::Rust, f32::INFINITY, Some(background));
+            assert_eq!(job.text, text);
+            assert!(
+                job.sections
+                    .iter()
+                    .all(|section| section.format.background == background)
+            );
+            let palette = HighlightPalette::for_visuals(ui.visuals());
+            assert!(
+                job.sections
+                    .iter()
+                    .any(|section| section.format.color == palette.keyword)
+            );
         });
     }
 
     #[test]
     fn empty_editor_text_still_lays_out_one_line() {
         egui::__run_test_ui(|ui| {
-            let job = highlighted_code_job(ui, "", Language::Plain, 120.0);
+            let job = highlighted_code_job(ui, "", Language::Plain, 120.0, None);
             assert_eq!(job.text, "");
             assert!(!job.sections.is_empty());
         });
