@@ -201,9 +201,19 @@ fn show_prompt_body(ui: &mut egui::Ui, content: ReviewStepContent, prompt: &Revi
             }
         }
         ReviewStepContent::Output => {
+            if let Some(error) = &prompt.error {
+                ui.label(
+                    egui::RichText::new(format!("Request failed: {error}"))
+                        .strong()
+                        .color(egui::Color32::from_rgb(220, 80, 80)),
+                );
+                ui.add_space(6.0);
+            }
             let text = output_text(&prompt.segments);
             if text.is_empty() {
-                ui.weak("No model output captured.");
+                if prompt.error.is_none() {
+                    ui.weak("No model output captured.");
+                }
             } else {
                 show_readonly_wrapped(ui, "model-output.txt", &text, false);
             }
@@ -253,6 +263,9 @@ fn output_text(segments: &[ReviewOutputSegment]) -> String {
 
 fn model_subtitle(content: ReviewStepContent, prompt: &ReviewPromptStep) -> String {
     let mut subtitle = format!("Batch {} · step {}", prompt.batch_index.max(1), prompt.step);
+    if prompt.error.is_some() {
+        subtitle.push_str(" · failed");
+    }
     match content {
         ReviewStepContent::Input => {
             subtitle.push_str(&format!(" · {} chars", prompt.chars));
@@ -323,6 +336,7 @@ mod tests {
             usage_estimated: false,
             nudges: 0,
             segments: Vec::new(),
+            error: None,
         }
     }
 
@@ -351,6 +365,20 @@ mod tests {
             text: String::new(),
         }];
         assert!(output_text(&segments).is_empty());
+    }
+
+    #[test]
+    fn failed_model_steps_are_marked_in_their_subtitle() {
+        let mut failed = prompt(1, 2);
+        failed.error =
+            Some("AI request timed out after 3600s (idle while reading stream)".to_owned());
+        failed.segments.push(ReviewOutputSegment {
+            kind: ReviewOutputKind::Reasoning,
+            text: "partial".to_owned(),
+        });
+        assert!(model_subtitle(ReviewStepContent::Input, &failed).contains("failed"));
+        assert!(model_subtitle(ReviewStepContent::Output, &failed).contains("failed"));
+        assert_eq!(output_text(&failed.segments), "--- Reasoning ---\npartial");
     }
 
     #[test]

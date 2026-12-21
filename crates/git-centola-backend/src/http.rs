@@ -7,7 +7,7 @@ pub(crate) const USER_AGENT: &str = concat!("centola/", env!("CARGO_PKG_VERSION"
 
 const FORGE_REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
 #[cfg(not(test))]
-const AI_REQUEST_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+const AI_REQUEST_TIMEOUT: Duration = Duration::from_secs(60 * 60);
 #[cfg(test)]
 const AI_REQUEST_TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -25,8 +25,8 @@ fn ai_request_timeout() -> Duration {
     AI_REQUEST_TIMEOUT
 }
 
-fn build(timeout: Duration, follow_redirects: bool) -> Result<reqwest::Client, BackendError> {
-    let redirect = if follow_redirects {
+fn redirect_policy(follow_redirects: bool) -> reqwest::redirect::Policy {
+    if follow_redirects {
         reqwest::redirect::Policy::custom(|attempt| {
             if attempt.previous().len() >= 10 {
                 return attempt.error("too many redirects");
@@ -43,11 +43,27 @@ fn build(timeout: Duration, follow_redirects: bool) -> Result<reqwest::Client, B
         })
     } else {
         reqwest::redirect::Policy::none()
-    };
+    }
+}
+
+fn build(timeout: Duration, follow_redirects: bool) -> Result<reqwest::Client, BackendError> {
     Ok(reqwest::Client::builder()
         .user_agent(USER_AGENT)
-        .redirect(redirect)
+        .redirect(redirect_policy(follow_redirects))
         .timeout(timeout)
+        .build()?)
+}
+
+/// Streaming completions may legitimately run for longer than one request
+/// timeout while still making progress. Bound connection setup and each read
+/// instead of the total request duration; callers keep their own total
+/// deadline for non-streaming requests and per-chunk idle deadline for streams.
+fn build_ai_client(timeout: Duration) -> Result<reqwest::Client, BackendError> {
+    Ok(reqwest::Client::builder()
+        .user_agent(USER_AGENT)
+        .redirect(redirect_policy(true))
+        .connect_timeout(timeout)
+        .read_timeout(timeout)
         .build()?)
 }
 
@@ -62,14 +78,14 @@ pub(crate) fn forge_client() -> Result<reqwest::Client, BackendError> {
     Ok(CLIENT.get_or_init(|| client).clone())
 }
 
-/// Shared AI client with a longer timeout for completions. Body reads are
-/// bounded by the client timeout, unlike the ad-hoc select timeouts.
+/// Shared AI client with a longer timeout for completions. Streaming bodies
+/// are bounded by idle reads rather than a total request timeout.
 pub(crate) fn ai_client() -> Result<reqwest::Client, BackendError> {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     if let Some(client) = CLIENT.get() {
         return Ok(client.clone());
     }
-    let client = build(ai_request_timeout(), true)?;
+    let client = build_ai_client(ai_request_timeout())?;
     Ok(CLIENT.get_or_init(|| client).clone())
 }
 

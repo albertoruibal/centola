@@ -216,6 +216,8 @@ pub struct ReviewPromptStep {
     pub usage_estimated: bool,
     pub nudges: u32,
     pub segments: Vec<ReviewOutputSegment>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 pub type ReviewJobState = crate::agent::RunJobState;

@@ -511,6 +511,7 @@ fn auditor_status_button_opens_the_model_log_from_the_header() {
         usage_estimated: false,
         nudges: 0,
         segments: Vec::new(),
+        error: None,
     });
     window.add_auditor_session(RepoId(1), Some(job));
 
@@ -1864,6 +1865,7 @@ fn implementation_session_model_log_opens_with_loaded_prompts() {
         usage_estimated: false,
         nudges: 0,
         segments: Vec::new(),
+        error: None,
     }];
 
     let mut harness = Harness::builder()

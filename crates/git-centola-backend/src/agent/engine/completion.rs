@@ -18,6 +18,11 @@ pub(crate) struct CompletionCall {
     pub(crate) segments: Vec<ReviewOutputSegment>,
 }
 
+pub(crate) struct CompletionFailure {
+    pub(crate) error: ChatError,
+    pub(crate) segments: Vec<ReviewOutputSegment>,
+}
+
 /// Build one OpenAI-compatible chat request, including streaming options when
 /// requested and the provider's output limit when configured.
 pub(crate) fn chat_request(
@@ -50,7 +55,7 @@ pub(crate) async fn complete_once(
     api_key: &str,
     request: &Value,
     cancel: &CancellationToken,
-) -> Result<CompletionCall, ChatError> {
+) -> Result<CompletionCall, CompletionFailure> {
     let segments = Mutex::new(Vec::new());
     let response = {
         let mut content = |chunk: &str| {
@@ -77,8 +82,11 @@ pub(crate) async fn complete_once(
         )
         .await
     };
-    let result = response?;
     let mut segments = std::mem::take(&mut *segments.lock_or_recover());
+    let result = match response {
+        Ok(result) => result,
+        Err(error) => return Err(CompletionFailure { error, segments }),
+    };
     if segments.is_empty() {
         push_segment(
             &mut segments,

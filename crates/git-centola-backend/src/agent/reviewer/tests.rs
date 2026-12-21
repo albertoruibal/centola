@@ -334,6 +334,77 @@ async fn retries_when_the_stream_is_cut_off() {
 }
 
 #[tokio::test]
+async fn failed_model_request_is_logged_and_resume_replaces_it() {
+    let (_directory, root, changes) = fixture();
+    let failed_stream = concat!(
+        "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"partial thought\"}}]}\n\n",
+        "data: {\"error\":{\"message\":\"upstream exploded\"}}\n\n",
+        ""
+    );
+    let (base, _) = spawn_scripted_http_server(vec![
+        (200, "text/event-stream", failed_stream.to_owned()),
+        (200, "text/event-stream", sse_comments_and_finish()),
+    ])
+    .await;
+    let manager = ReviewManager::new(root.join("sessions"));
+    let provider = provider(&base);
+    let job = manager
+        .start(
+            root.clone(),
+            changes,
+            &provider,
+            "",
+            None,
+            test_sandbox(&root),
+            FunctionPlugins::default(),
+            &CancellationToken::new(),
+        )
+        .await
+        .expect("start");
+    let id = job.id.clone();
+    let failed = wait_done(&manager, &id).await;
+
+    assert_eq!(failed.state, ReviewJobState::Error);
+    assert_eq!(failed.prompts.len(), 1);
+    let prompt = &failed.prompts[0];
+    let error = prompt.error.as_deref().expect("failed prompt error");
+    assert!(error.contains("upstream exploded"), "{error}");
+    assert_eq!(prompt.segments.len(), 1);
+    assert!(prompt.segments[0].text.contains("partial thought"));
+    assert_eq!(failed.llm_duration_ms, prompt.duration_ms);
+    let full = manager.log(&id, 0).expect("failed prompt journal");
+    assert!(full.text.contains("\"tools\""));
+    assert!(
+        full.error
+            .as_deref()
+            .is_some_and(|value| value.contains("upstream exploded"))
+    );
+
+    let resumed = manager
+        .resume(
+            &root,
+            &id,
+            &provider,
+            "",
+            test_sandbox(&root),
+            FunctionPlugins::default(),
+        )
+        .await
+        .expect("resume");
+    assert_eq!(resumed.state, ReviewJobState::Running);
+    let done = wait_done(&manager, &id).await;
+    assert_eq!(done.state, ReviewJobState::Done, "{:?}", done.error);
+    assert_eq!(done.comments.len(), 1);
+    assert_eq!(
+        done.prompts.len(),
+        1,
+        "the resume must replace the failed attempt instead of duplicating the step"
+    );
+    assert_eq!(done.prompts[0].error, None);
+    assert!(done.prompts[0].duration_ms > 0 || done.prompts[0].completion_tokens.is_some());
+}
+
+#[tokio::test]
 async fn nudges_about_truncation_when_finish_reason_is_length() {
     let (_directory, root, changes) = fixture();
     let sse_no_tools = concat!(

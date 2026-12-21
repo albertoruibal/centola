@@ -661,6 +661,51 @@ async fn times_out_a_stream_that_stalls_after_headers() {
 }
 
 #[tokio::test]
+async fn streaming_progress_longer_than_the_timeout_is_not_aborted() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let address = listener.local_addr().expect("addr");
+    tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.expect("accept");
+        let mut buffer = vec![0u8; 8192];
+        let _ = socket.read(&mut buffer).await;
+        socket
+            .write_all(
+                b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n",
+            )
+            .await
+            .expect("headers");
+        socket.flush().await.expect("flush");
+        for _ in 0..4 {
+            tokio::time::sleep(Duration::from_millis(600)).await;
+            socket
+                .write_all(b"data: {\"choices\":[{\"delta\":{\"content\":\"a\"}}]}\n\n")
+                .await
+                .expect("stream chunk");
+            socket.flush().await.expect("flush");
+        }
+        socket.write_all(b"data: [DONE]\n\n").await.expect("done");
+        let _ = socket.shutdown().await;
+    });
+
+    let started = std::time::Instant::now();
+    let result = chat_completion(
+        &provider(format!("http://{address}/v1")),
+        "",
+        &serde_json::json!({ "model": "test-model", "messages": [] }),
+        &CancellationToken::new(),
+        &mut |_| {},
+        &mut |_| {},
+    )
+    .await
+    .expect("long stream");
+    assert_eq!(result.content, "aaaa");
+    assert!(
+        started.elapsed() > Duration::from_secs(2),
+        "the test should outlast the configured test timeout"
+    );
+}
+
+#[tokio::test]
 async fn accepts_non_sse_json_for_streaming_requests() {
     let base = spawn_server(vec![Route {
         path: "/v1/chat/completions",

@@ -374,6 +374,7 @@ pub(crate) fn lean_prompt_steps(prompts: &[ReviewPromptStep]) -> Vec<ReviewPromp
             completion_tokens: prompt.completion_tokens,
             usage_estimated: prompt.usage_estimated,
             nudges: prompt.nudges,
+            error: prompt.error.clone(),
             segments: if index == last {
                 prompt.segments.clone()
             } else {
@@ -410,6 +411,7 @@ pub(crate) fn prompt_step(
         usage_estimated: false,
         nudges,
         segments: Vec::new(),
+        error: None,
     }
 }
 

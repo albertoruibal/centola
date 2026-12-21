@@ -16,6 +16,7 @@ pub(crate) fn review_prompt(text: String) -> ReviewPromptStep {
             kind: ReviewOutputKind::Content,
             text,
         }],
+        error: None,
     }
 }
 

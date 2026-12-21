@@ -138,6 +138,10 @@ top of `common_tool_definitions()`.
   saved batch instead of restarting. The stored session also records the
   worktree and frozen sandbox settings so a backend restart can resume the
   same scratch worktree.
+- Failed model requests stay in the model log with their error, duration, and
+  partial streamed output; resuming replaces the failed step entry. Streaming
+  responses use an idle read timeout so continuous progress may outlast one
+  request-timeout interval.
 
 ## Coder harness
 

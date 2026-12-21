@@ -168,6 +168,21 @@ The engine-side stack in the worst case now bounds a runaway batch at roughly
 signature guard or the wrap-up path ends it — versus 224 rounds in the first
 incident.
 
+## Timeouts and failed requests
+
+Completion requests have a 1-hour timeout (`COMPLETION_TIMEOUT` in `ai.rs`).
+Streaming responses use the timeout as an idle read deadline, not a total
+duration cap: the shared AI client bounds connection setup and each read, and
+a response that keeps emitting chunks may run longer while still making
+progress. Non-streaming responses and waiting for headers keep a total
+deadline.
+
+When a request fails, the prompt step stays in the model log with its elapsed
+duration, error message, and any output streamed before the failure instead of
+being deleted. Failed time counts toward `llmDurationMs` and the batch LLM
+budget. Resuming the review replaces the failed step entry with the retry, so
+the log keeps one row per step while still showing what went wrong.
+
 ## Changing any of this
 
 The rules that produced the current design:

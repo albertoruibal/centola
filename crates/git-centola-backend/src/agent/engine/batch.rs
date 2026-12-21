@@ -218,8 +218,8 @@ where
                     result = call.result;
                     break;
                 }
-                Err(error) => {
-                    remove_prompt(handle, prompt_index);
+                Err(failure) => {
+                    let error = failure.error;
                     if let Some(details) = error.context_overflow().copied() {
                         if context_attempts >= MAX_CONTEXT_RETRIES
                             || !harness.adapt_context_budget(
@@ -232,19 +232,39 @@ where
                                 plugins,
                             )
                         {
-                            return Err(chat_error(error));
+                            let backend = chat_error(error);
+                            record_failure(
+                                handle,
+                                prompt_index,
+                                started,
+                                &backend.to_string(),
+                                failure.segments,
+                            );
+                            handle.persist();
+                            return Err(backend);
                         }
+                        remove_prompt(handle, prompt_index);
                         context_attempts += 1;
                         handle.persist();
                         continue;
                     }
                     if error.is_transient_transport() && stream_retries < MAX_STREAM_RETRIES {
+                        remove_prompt(handle, prompt_index);
                         streaming = false;
                         wait_transient_retry(cancel, stream_retries).await?;
                         stream_retries += 1;
                         continue;
                     }
-                    return Err(chat_error(error));
+                    let backend = chat_error(error);
+                    record_failure(
+                        handle,
+                        prompt_index,
+                        started,
+                        &backend.to_string(),
+                        failure.segments,
+                    );
+                    handle.persist();
+                    return Err(backend);
                 }
             }
         }
@@ -484,10 +504,36 @@ pub(crate) fn record_prompt(
 ) -> usize {
     let mut record = handle.record.lock_or_recover();
     let batch_index = record.batch_index();
-    record
-        .prompts_mut()
-        .push(prompt_step(batch_index, step as u32, request, nudges));
-    record.prompts().len() - 1
+    let prompt = prompt_step(batch_index, step as u32, request, nudges);
+    if let Some(index) = record
+        .prompts()
+        .iter()
+        .rposition(|entry| entry.batch_index == batch_index && entry.step == step as u32)
+    {
+        record.prompts_mut()[index] = prompt;
+        index
+    } else {
+        record.prompts_mut().push(prompt);
+        record.prompts().len() - 1
+    }
+}
+
+pub(crate) fn record_failure(
+    handle: &RunHandle<impl RunSession>,
+    index: usize,
+    started: u64,
+    error: &str,
+    segments: Vec<ReviewOutputSegment>,
+) {
+    let duration = now_duration_ms(started);
+    let mut record = handle.record.lock_or_recover();
+    if let Some(entry) = record.prompts_mut().get_mut(index) {
+        entry.duration_ms = duration;
+        entry.error = Some(error.to_owned());
+        entry.segments = segments;
+    }
+    let total = record.llm_duration_ms().saturating_add(duration);
+    record.set_llm_duration_ms(total);
 }
 
 pub(crate) fn remove_prompt(handle: &RunHandle<impl RunSession>, index: usize) {

@@ -2,13 +2,30 @@ use super::*;
 use crate::agent::engine::budget::{
     MAX_CONTEXT_RETRIES, MAX_STREAM_RETRIES, adjust_budget_for_overflow,
 };
-use crate::agent::engine::completion::{complete_once, wait_transient_retry};
+use crate::agent::engine::completion::{CompletionFailure, complete_once, wait_transient_retry};
 use crate::agent::engine::run::prompt_step;
 use crate::agent::plugins::FunctionPlugins;
 use crate::agent::tools::messages_tokens;
 
 pub(super) fn job_repo(config: &AgentRunConfig) -> PathBuf {
     config.repo.clone()
+}
+
+fn record_failed_prompt(
+    handle: &AgentHandle,
+    step: u32,
+    request: &serde_json::Value,
+    nudges: u32,
+    duration_ms: u64,
+    failure: CompletionFailure,
+) -> String {
+    let error = chat_error(failure.error).to_string();
+    let mut prompt = prompt_step(0, step, request, nudges);
+    prompt.duration_ms = duration_ms;
+    prompt.error = Some(error.clone());
+    prompt.segments = failure.segments;
+    handle.push_prompt(prompt);
+    error
 }
 
 /// Public entry point: run one agent loop and stop its sandbox when done.
@@ -249,47 +266,62 @@ pub(super) async fn run_agent_loop(
                 Ok(call) => {
                     break (request, call.result, call.segments, duration_ms);
                 }
-                Err(ChatError::Backend(BackendError::Cancelled)) => {
-                    return stopped_state(handle, workspace, &config.base_ref).await;
-                }
-                Err(error) if error.context_overflow().is_some() => {
-                    let details = *error
-                        .context_overflow()
-                        .expect("context overflow details are present");
-                    if overflow_retries >= MAX_CONTEXT_RETRIES {
-                        return failed_state(handle, &chat_error(error).to_string());
-                    }
-                    let estimate = messages_tokens(&messages);
-                    let (budget, drift) = adjust_budget_for_overflow(
-                        context_budget,
-                        token_drift,
-                        provider,
-                        details,
-                        estimate,
-                        overflow_retries,
-                        tools.tokens(),
-                        0.7,
-                    );
-                    context_budget = budget;
-                    token_drift = drift;
-                    overflow_retries += 1;
-                    step = step.saturating_sub(1);
-                    continue 'run;
-                }
-                Err(error)
-                    if error.is_transient_transport()
-                        && (stream_retries as usize) < MAX_STREAM_RETRIES =>
-                {
-                    streaming = false;
-                    if wait_transient_retry(&cancel, stream_retries as usize)
-                        .await
-                        .is_err()
-                    {
+                Err(failure) => {
+                    if matches!(&failure.error, ChatError::Backend(BackendError::Cancelled)) {
                         return stopped_state(handle, workspace, &config.base_ref).await;
                     }
-                    stream_retries += 1;
+                    if let Some(details) = failure.error.context_overflow().copied() {
+                        if overflow_retries >= MAX_CONTEXT_RETRIES {
+                            let error = record_failed_prompt(
+                                handle,
+                                step as u32,
+                                &request,
+                                nudges,
+                                duration_ms,
+                                failure,
+                            );
+                            return failed_state(handle, &error);
+                        }
+                        let estimate = messages_tokens(&messages);
+                        let (budget, drift) = adjust_budget_for_overflow(
+                            context_budget,
+                            token_drift,
+                            provider,
+                            details,
+                            estimate,
+                            overflow_retries,
+                            tools.tokens(),
+                            0.7,
+                        );
+                        context_budget = budget;
+                        token_drift = drift;
+                        overflow_retries += 1;
+                        step = step.saturating_sub(1);
+                        continue 'run;
+                    }
+                    if failure.error.is_transient_transport()
+                        && (stream_retries as usize) < MAX_STREAM_RETRIES
+                    {
+                        streaming = false;
+                        if wait_transient_retry(&cancel, stream_retries as usize)
+                            .await
+                            .is_err()
+                        {
+                            return stopped_state(handle, workspace, &config.base_ref).await;
+                        }
+                        stream_retries += 1;
+                        continue;
+                    }
+                    let error = record_failed_prompt(
+                        handle,
+                        step as u32,
+                        &request,
+                        nudges,
+                        duration_ms,
+                        failure,
+                    );
+                    return failed_state(handle, &error);
                 }
-                Err(error) => return failed_state(handle, &chat_error(error).to_string()),
             }
         };
         let mut prompt = prompt_step(0, step as u32, &request, nudges);

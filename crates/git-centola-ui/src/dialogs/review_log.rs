@@ -550,12 +550,22 @@ fn show_prompt(
                 row_height,
                 egui::RichText::new(prompt.step.to_string()),
             );
-            crate::agent::table_cell(
-                row,
-                columns.kind,
-                row_height,
-                egui::RichText::new("Model").strong(),
-            );
+            let kind_text = if prompt.error.is_some() {
+                egui::RichText::new("Failed").strong()
+            } else {
+                egui::RichText::new("Model").strong()
+            };
+            if let Some(error) = &prompt.error {
+                crate::agent::table_cell_with_tooltip(
+                    row,
+                    columns.kind,
+                    row_height,
+                    kind_text,
+                    error.clone(),
+                );
+            } else {
+                crate::agent::table_cell(row, columns.kind, row_height, kind_text);
+            }
             crate::agent::table_cell_right(
                 row,
                 columns.input,
@@ -592,7 +602,7 @@ fn show_prompt(
                         source,
                     );
                 }
-                if !prompt.segments.is_empty()
+                if (!prompt.segments.is_empty() || prompt.error.is_some())
                     && ui
                         .small_button("Output")
                         .on_hover_text("Show model output")
@@ -936,6 +946,7 @@ mod tests {
                 usage_estimated: false,
                 nudges: 0,
                 segments: Vec::new(),
+                error: None,
             }],
             findings: Vec::new(),
             llm_duration_ms: 100,
@@ -973,6 +984,7 @@ mod tests {
             usage_estimated: false,
             nudges: 0,
             segments: Vec::new(),
+            error: None,
         });
         dialog.sync_audit_job(&job);
         let logged = dialog.job.as_ref().expect("open log");
@@ -1016,6 +1028,7 @@ mod tests {
             usage_estimated: false,
             nudges: 0,
             segments: Vec::new(),
+            error: None,
         };
         let review = agent_log_job(&job, vec![prompt(1, 100), prompt(2, 250)]);
         assert_eq!(review.id, "agent-1");
@@ -1074,6 +1087,7 @@ mod tests {
             usage_estimated: false,
             nudges: 0,
             segments: Vec::new(),
+            error: None,
         };
         dialog.sync_agent_prompt("agent-1", &prompt);
         dialog.sync_agent_prompt("agent-1", &prompt);
@@ -1195,6 +1209,7 @@ mod tests {
             usage_estimated: false,
             nudges: 0,
             segments: Vec::new(),
+            error: None,
         });
         job.prompts.push(ReviewPromptStep {
             batch_index: 1,
@@ -1208,6 +1223,7 @@ mod tests {
             usage_estimated: false,
             nudges: 0,
             segments: Vec::new(),
+            error: None,
         });
         job.trace.push(ReviewTraceStep {
             batch_index: 1,

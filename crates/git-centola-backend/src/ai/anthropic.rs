@@ -149,13 +149,19 @@ pub(super) async fn chat_completion(
         result = request.send() => result?,
         () = cancel.cancelled() => return Err(BackendError::Cancelled.into()),
         () = tokio::time::sleep(COMPLETION_TIMEOUT) => {
-            return Err(BackendError::Upstream("AI request timed out".to_owned()).into());
+            return Err(completion_timeout_error("waiting for response headers"));
         }
     };
 
     let status = response.status();
     if !status.is_success() {
-        let text = response.text().await.unwrap_or_default();
+        let text = tokio::select! {
+            result = response.text() => result.unwrap_or_default(),
+            () = cancel.cancelled() => return Err(BackendError::Cancelled.into()),
+            () = tokio::time::sleep(COMPLETION_TIMEOUT) => {
+                return Err(completion_timeout_error("waiting for error response body"));
+            }
+        };
         let message = format!("AI endpoint {}: {text}", status.as_u16());
         if let Some(details) = super::completion::parse_context_overflow(&text, status.as_u16()) {
             return Err(ChatError::ContextOverflow { message, details });
@@ -176,7 +182,7 @@ pub(super) async fn chat_completion(
         result = response.json() => result?,
         () = cancel.cancelled() => return Err(BackendError::Cancelled.into()),
         () = tokio::time::sleep(COMPLETION_TIMEOUT) => {
-            return Err(BackendError::Upstream("AI request timed out".to_owned()).into());
+            return Err(completion_timeout_error("waiting for response body"));
         }
     };
     Ok(parse_response(&raw))
@@ -498,7 +504,7 @@ async fn read_stream(
             result = response.chunk() => result?,
             () = cancel.cancelled() => return Err(BackendError::Cancelled.into()),
             () = tokio::time::sleep(COMPLETION_TIMEOUT) => {
-                return Err(BackendError::Upstream("AI request timed out".to_owned()).into());
+                return Err(completion_timeout_error("idle while reading stream"));
             }
         };
         let Some(chunk) = chunk else {

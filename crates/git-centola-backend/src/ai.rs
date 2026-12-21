@@ -11,7 +11,18 @@ use crate::config::StoredProvider;
 use crate::error::BackendError;
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
-const COMPLETION_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+#[cfg(not(test))]
+const COMPLETION_TIMEOUT: Duration = Duration::from_secs(60 * 60);
+#[cfg(test)]
+const COMPLETION_TIMEOUT: Duration = Duration::from_secs(2);
+
+fn completion_timeout_error(reason: &str) -> ChatError {
+    BackendError::Upstream(format!(
+        "AI request timed out after {}s ({reason})",
+        COMPLETION_TIMEOUT.as_secs()
+    ))
+    .into()
+}
 
 mod anthropic;
 mod commit;
