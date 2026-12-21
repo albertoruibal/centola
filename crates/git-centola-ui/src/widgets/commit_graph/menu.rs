@@ -82,7 +82,7 @@ pub(super) fn menu_commit(
                 ui.add(egui::Button::new(label).truncate())
             })
             .inner
-            .on_hover_text(reference.as_str())
+            .on_hover_text_at_pointer(reference.as_str())
             .clicked();
         if clicked {
             *action = Some(GraphAction::Checkout(

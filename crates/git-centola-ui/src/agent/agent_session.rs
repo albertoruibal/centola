@@ -794,13 +794,29 @@ impl AgentSession {
                     )
                 };
                 author_icon(ui, self.tab_author());
-                let description = egui::RichText::new(description);
+                let description_text = description;
+                let description = egui::RichText::new(&description_text);
                 let description = if strong {
                     description.strong()
                 } else {
                     description.weak()
                 };
-                ui.add(egui::Label::new(description).truncate());
+                let elided = egui::WidgetText::from(description.clone())
+                    .into_galley(
+                        ui,
+                        Some(egui::TextWrapMode::Truncate),
+                        ui.available_width(),
+                        egui::FontSelection::Default,
+                    )
+                    .elided;
+                let response = ui.add(
+                    egui::Label::new(description)
+                        .truncate()
+                        .show_tooltip_when_elided(false),
+                );
+                if elided {
+                    response.on_hover_text_at_pointer(description_text);
+                }
             },
             |ui| {
                 if pending_review.is_some() {

@@ -1147,3 +1147,49 @@ fn zoom_and_pan_are_clamped() {
     interaction.reset();
     assert_eq!(interaction, GraphInteraction::default());
 }
+
+#[test]
+fn commit_hover_tooltip_follows_the_pointer() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let commits = vec![commit("head", &[])];
+    let layout = GraphLayout::from_commits(&commits);
+    let mut harness = Harness::builder()
+        .with_size([800.0, 300.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            move |ui, state: &mut (GraphInteraction, Option<egui::Pos2>)| {
+                ui.style_mut().interaction.tooltip_delay = 0.0;
+                state.1 = Some(ui.cursor().min);
+                let _ = CommitGraph::show_rows(
+                    ui,
+                    &layout,
+                    &commits,
+                    None,
+                    None,
+                    0..layout.rows.len(),
+                    &mut state.0,
+                );
+            },
+            (GraphInteraction::default(), None),
+        );
+    harness.run();
+
+    let start = harness.state().1.expect("row start");
+    let pointer = start + vec2(600.0, ROW_HEIGHT / 2.0);
+    harness.hover_at(pointer);
+    harness.run();
+
+    let tooltip = harness.get_by_label("Test <test@example.com>\nhead").rect();
+    let dx = (tooltip.left() - pointer.x)
+        .max(pointer.x - tooltip.right())
+        .max(0.0);
+    let dy = (tooltip.top() - pointer.y)
+        .max(pointer.y - tooltip.bottom())
+        .max(0.0);
+    assert!(
+        dx < 60.0 && dy < 60.0,
+        "tooltip should appear near the pointer {pointer:?}, got {tooltip:?}"
+    );
+}

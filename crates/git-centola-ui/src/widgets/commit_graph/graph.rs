@@ -212,11 +212,45 @@ impl CommitGraph {
                             } else if !chip.hidden.is_empty() {
                                 let menu_id = ui.scope_id().with(("ref-overflow-menu", index));
                                 let target_id = menu_id.with("target");
-                                let mut interaction = HiddenRefsInteraction::default();
-                                let chip_response = chip_response.on_hover_ui(|ui| {
-                                    interaction =
-                                        hidden_refs_hover(ui, &chip.hidden, lane_color(row.lane));
+                                let hover_id = ui.scope_id().with(("ref-overflow-hover", index));
+                                let anchor_id = hover_id.with("anchor");
+                                let pointer = ui.ctx().pointer_hover_pos();
+                                let popup_rect =
+                                    ui.ctx().memory(|memory| memory.area_rect(hover_id));
+                                let pointer_over_popup = pointer.is_some_and(|pointer| {
+                                    popup_rect.is_some_and(|rect| rect.contains(pointer))
                                 });
+                                let hover_open = chip_response.hovered() || pointer_over_popup;
+                                if chip_response.hovered()
+                                    && let Some(pointer) = pointer
+                                {
+                                    ui.ctx()
+                                        .data_mut(|data| data.insert_temp(anchor_id, pointer));
+                                }
+                                let anchor = ui
+                                    .ctx()
+                                    .data(|data| data.get_temp::<Pos2>(anchor_id))
+                                    .or(pointer);
+                                let mut interaction = HiddenRefsInteraction::default();
+                                if hover_open && let Some(anchor) = anchor {
+                                    let response = egui::Popup::from_response(&chip_response)
+                                        .id(hover_id)
+                                        .kind(egui::PopupKind::Tooltip)
+                                        .open(true)
+                                        .at_position(anchor)
+                                        .gap(12.0)
+                                        .width(ui.spacing().tooltip_width)
+                                        .show(|ui| {
+                                            interaction = hidden_refs_hover(
+                                                ui,
+                                                &chip.hidden,
+                                                lane_color(row.lane),
+                                            );
+                                        });
+                                    if response.is_none() {
+                                        ui.ctx().data_mut(|data| data.remove::<Pos2>(anchor_id));
+                                    }
+                                }
                                 if interaction.clicked.is_some() {
                                     result.ref_clicked = interaction.clicked;
                                 }
@@ -286,7 +320,7 @@ impl CommitGraph {
                                 chips.iter().any(|chip| chip.rect.contains(pointer))
                             });
                         if !pointer_over_chip {
-                            response.on_hover_text(format!(
+                            response.on_hover_text_at_pointer(format!(
                                 "{} <{}>\n{}",
                                 commit.author_name, commit.author_email, commit.summary
                             ));
@@ -302,7 +336,7 @@ impl CommitGraph {
                     if response.clicked() {
                         result.action = Some(GraphAction::OpenConflicts);
                     }
-                    response.on_hover_text("Resolve merge conflicts");
+                    response.on_hover_text_at_pointer("Resolve merge conflicts");
                 }
                 GraphNodeKind::PendingChanges => {
                     paint_pending_changes_row(ui, rect, row, ref_width, graph_width, is_selected);
@@ -313,7 +347,7 @@ impl CommitGraph {
                     if response.clicked() {
                         result.action = Some(GraphAction::OpenPendingChanges);
                     }
-                    response.on_hover_text("Review pending changes");
+                    response.on_hover_text_at_pointer("Review pending changes");
                 }
                 GraphNodeKind::Operation => {
                     paint_pseudo_row(ui, rect, row, ref_width, graph_width, palette.warning);

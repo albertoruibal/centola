@@ -105,7 +105,7 @@ pub(crate) fn table_cell_with_tooltip(
                     .selectable(false)
                     .show_tooltip_when_elided(false),
             )
-            .on_hover_text(tooltip)
+            .on_hover_text_at_pointer(tooltip)
         },
     )
     .inner

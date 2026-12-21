@@ -309,7 +309,7 @@ impl MergeRequestsState {
                                     row_height,
                                     request.author.as_str(),
                                 )
-                                .on_hover_text(&request.author);
+                                .on_hover_text_at_pointer(&request.author);
                                 table_cell_with_tooltip(
                                     row,
                                     columns.title,

@@ -601,3 +601,102 @@ fn formats_session_timestamps_as_utc_dates() {
     assert_eq!(format_timestamp(1_735_689_600_000), "2025-01-01 00:00 UTC");
     assert_eq!(format_timestamp(1_735_689_661_000), "2025-01-01 00:01 UTC");
 }
+
+#[test]
+fn merge_request_description_tooltip_follows_the_pointer() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut request_changes = changes(7);
+    request_changes.mr.source_branch =
+        "feature/a-very-long-branch-name-that-does-not-fit".to_owned();
+    request_changes.mr.target_branch = "release/a-long-target-branch-name".to_owned();
+    let description = format!(
+        "Merge request: {} → {} · {:?}",
+        request_changes.mr.source_branch, request_changes.mr.target_branch, request_changes.forge
+    );
+    let session = AgentSession::with_job(RepoId(1), request_changes, job("session-1"));
+    let mut harness = Harness::builder()
+        .with_size([320.0, 420.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (AgentSession, DiffViewer)| {
+                ui.style_mut().interaction.tooltip_delay = 0.0;
+                let _ = state.0.show(ui, &mut state.1, &PublicAiSettings::default());
+            },
+            (session, DiffViewer::default()),
+        );
+    harness.run();
+
+    let label = harness.get_by_label(&description).rect();
+    let pointer = egui::pos2(label.right() - 4.0, label.center().y);
+    harness.hover_at(pointer);
+    harness.run();
+
+    let tooltips: Vec<_> = harness
+        .query_all_by_label(&description)
+        .map(|node| node.rect())
+        .filter(|rect| *rect != label)
+        .collect();
+    assert_eq!(tooltips.len(), 1, "expected the elided description tooltip");
+    let tooltip = tooltips[0];
+    let dx = (tooltip.left() - pointer.x)
+        .max(pointer.x - tooltip.right())
+        .max(0.0);
+    let dy = (tooltip.top() - pointer.y)
+        .max(pointer.y - tooltip.bottom())
+        .max(0.0);
+    assert!(
+        dx < 60.0 && dy < 60.0,
+        "tooltip should appear near the pointer {pointer:?}, got {tooltip:?}"
+    );
+}
+
+#[test]
+fn merge_request_title_tooltip_follows_the_pointer() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut state = MergeRequestsState::default();
+    state.loaded = true;
+    state.requests = vec![ReviewRequest {
+        iid: 7,
+        title: "A merge request title that is much too long for the table cell".to_owned(),
+        ..request(7)
+    }];
+    let title = state.requests[0].title.clone();
+    let mut harness = Harness::builder()
+        .with_size([420.0, 400.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut MergeRequestsState| {
+                ui.style_mut().interaction.tooltip_delay = 0.0;
+                let _ = state.show(ui, false);
+            },
+            state,
+        );
+    harness.run();
+
+    let cell = harness.get_by_label(&title).rect();
+    let pointer = egui::pos2(cell.right() - 4.0, cell.center().y);
+    harness.hover_at(pointer);
+    harness.run();
+
+    let tooltips: Vec<_> = harness
+        .query_all_by_label(&title)
+        .map(|node| node.rect())
+        .filter(|rect| *rect != cell)
+        .collect();
+    assert_eq!(tooltips.len(), 1, "expected the title tooltip");
+    let tooltip = tooltips[0];
+    let dx = (tooltip.left() - pointer.x)
+        .max(pointer.x - tooltip.right())
+        .max(0.0);
+    let dy = (tooltip.top() - pointer.y)
+        .max(pointer.y - tooltip.bottom())
+        .max(0.0);
+    assert!(
+        dx < 60.0 && dy < 60.0,
+        "tooltip should appear near the pointer {pointer:?}, got {tooltip:?}"
+    );
+}
