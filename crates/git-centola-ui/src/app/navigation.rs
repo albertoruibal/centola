@@ -207,76 +207,79 @@ fn sidebar_status_rows(status: &Option<git_centola_types::RepoStatus>, collapsed
 fn sidebar_status(ui: &mut egui::Ui, status: &git_centola_types::RepoStatus, collapsed: bool) {
     let changed = (!status.clean).then(|| status.files.len());
     if collapsed {
-        ui.vertical_centered(|ui| {
+        if let Some(count) = changed {
+            collapsed_status_row(
+                ui,
+                &count.to_string(),
+                theme::active_palette(ui).warning,
+                changed_tooltip(count),
+            );
+        }
+        if status.ahead > 0 {
+            collapsed_status_row(
+                ui,
+                &format!("↑{}", status.ahead),
+                theme::active_palette(ui).success,
+                format!("{} commits ahead of upstream", status.ahead),
+            );
+        }
+        if status.behind > 0 {
+            collapsed_status_row(
+                ui,
+                &format!("↓{}", status.behind),
+                theme::active_palette(ui).warning,
+                format!("{} commits behind upstream", status.behind),
+            );
+        }
+        return;
+    }
+    let palette = *theme::active_palette(ui);
+    if let Some(count) = changed {
+        ui.horizontal(|ui| {
+            ui.add_space(8.0);
+            sidebar_status_chip(
+                ui,
+                &format!("{count} changed"),
+                palette.warning,
+                changed_tooltip(count),
+                false,
+            );
+        });
+    }
+    if status.behind > 0 || status.ahead > 0 {
+        ui.horizontal(|ui| {
+            ui.add_space(8.0);
+            ui.spacing_mut().item_spacing.x = SIDEBAR_STATUS_ROW_GAP;
             if status.behind > 0 {
                 sidebar_status_chip(
                     ui,
                     &format!("↓{}", status.behind),
-                    theme::active_palette(ui).warning,
+                    palette.warning,
                     format!("{} commits behind upstream", status.behind),
-                    true,
+                    false,
                 );
             }
             if status.ahead > 0 {
                 sidebar_status_chip(
                     ui,
                     &format!("↑{}", status.ahead),
-                    theme::active_palette(ui).success,
+                    palette.success,
                     format!("{} commits ahead of upstream", status.ahead),
-                    true,
-                );
-            }
-            if let Some(count) = changed {
-                sidebar_status_chip(
-                    ui,
-                    &count.to_string(),
-                    theme::active_palette(ui).warning,
-                    changed_tooltip(count),
-                    true,
+                    false,
                 );
             }
         });
-        return;
     }
-    let palette = *theme::active_palette(ui);
-    ui.vertical(|ui| {
-        if status.behind > 0 || status.ahead > 0 {
-            ui.horizontal(|ui| {
-                ui.add_space(8.0);
-                ui.spacing_mut().item_spacing.x = SIDEBAR_STATUS_ROW_GAP;
-                if status.behind > 0 {
-                    sidebar_status_chip(
-                        ui,
-                        &format!("↓{}", status.behind),
-                        palette.warning,
-                        format!("{} commits behind upstream", status.behind),
-                        false,
-                    );
-                }
-                if status.ahead > 0 {
-                    sidebar_status_chip(
-                        ui,
-                        &format!("↑{}", status.ahead),
-                        palette.success,
-                        format!("{} commits ahead of upstream", status.ahead),
-                        false,
-                    );
-                }
-            });
-        }
-        if let Some(count) = changed {
-            ui.horizontal(|ui| {
-                ui.add_space(8.0);
-                sidebar_status_chip(
-                    ui,
-                    &format!("{count} changed"),
-                    palette.warning,
-                    changed_tooltip(count),
-                    false,
-                );
-            });
-        }
-    });
+}
+
+fn collapsed_status_row(ui: &mut egui::Ui, text: &str, color: egui::Color32, tooltip: String) {
+    ui.allocate_ui_with_layout(
+        egui::vec2(ui.available_width(), 21.0),
+        egui::Layout::top_down(egui::Align::Center),
+        |ui| {
+            sidebar_status_chip(ui, text, color, tooltip, true);
+        },
+    );
 }
 
 fn sidebar_status_chip(

@@ -946,6 +946,10 @@ fn sidebar_shows_ahead_behind_and_changed_count() {
     let changed = harness.get_by_label("1 changed").rect();
     let settings = harness.get_by_label("Settings").rect();
     assert!(changed.bottom() <= settings.top());
+    assert!(
+        settings.top() - changed.bottom() < 80.0,
+        "status chips should sit near the bottom: changed={changed:?} settings={settings:?}"
+    );
 
     harness.get_by_label("Coder").click();
     harness.run();
