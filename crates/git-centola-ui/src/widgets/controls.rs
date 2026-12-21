@@ -31,6 +31,68 @@ fn filled_button(
     )
 }
 
+const BUTTON_BADGE_FONT_SIZE: f32 = 11.0;
+const BUTTON_BADGE_PADDING: f32 = 5.0;
+const BUTTON_BADGE_HEIGHT: f32 = 18.0;
+const BUTTON_BADGE_GAP: f32 = 6.0;
+
+#[derive(Clone, Copy)]
+pub struct ButtonBadge<'a> {
+    pub text: &'a str,
+    pub color: Color32,
+}
+
+fn badge_galley(ui: &egui::Ui, text: &str) -> std::sync::Arc<egui::Galley> {
+    ui.painter().layout_no_wrap(
+        text.to_owned(),
+        FontId::new(BUTTON_BADGE_FONT_SIZE, medium_family()),
+        Color32::PLACEHOLDER,
+    )
+}
+
+fn badge_width(ui: &egui::Ui, text: &str) -> f32 {
+    badge_galley(ui, text).size().x + 2.0 * BUTTON_BADGE_PADDING
+}
+
+fn paint_button_badge(
+    ui: &egui::Ui,
+    button_rect: Rect,
+    right_padding: f32,
+    badge: ButtonBadge<'_>,
+    primary: bool,
+    enabled: bool,
+) {
+    let galley = badge_galley(ui, badge.text);
+    let width = galley.size().x + 2.0 * BUTTON_BADGE_PADDING;
+    let rect = Rect::from_min_size(
+        pos2(
+            button_rect.right() - right_padding - width,
+            button_rect.center().y - BUTTON_BADGE_HEIGHT / 2.0,
+        ),
+        vec2(width, BUTTON_BADGE_HEIGHT),
+    );
+    let (fill, text_color) = if !enabled {
+        (
+            ui.visuals().weak_text_color().gamma_multiply(0.10),
+            ui.visuals().weak_text_color(),
+        )
+    } else if primary {
+        (
+            active_palette(ui).on_accent().gamma_multiply(0.20),
+            active_palette(ui).on_accent(),
+        )
+    } else {
+        (badge.color.gamma_multiply(0.16), badge.color)
+    };
+    ui.painter().rect_filled(
+        rect,
+        CornerRadius::same((BUTTON_BADGE_HEIGHT / 2.0) as u8),
+        fill,
+    );
+    ui.painter()
+        .galley(rect.center() - galley.size() / 2.0, galley, text_color);
+}
+
 /// A primary action button with a leading icon.
 pub fn primary_icon_button(
     ui: &mut egui::Ui,
@@ -39,7 +101,15 @@ pub fn primary_icon_button(
     tooltip: &str,
     enabled: bool,
 ) -> Response {
-    icon_button(ui, icon, label, tooltip, enabled, true, false)
+    icon_button(
+        ui,
+        icon,
+        label,
+        tooltip,
+        enabled,
+        IconButtonKind::Primary,
+        None,
+    )
 }
 
 /// A primary action button showing only its icon.
@@ -50,7 +120,55 @@ pub fn compact_primary_icon_button(
     tooltip: &str,
     enabled: bool,
 ) -> Response {
-    icon_button(ui, icon, label, tooltip, enabled, true, true)
+    icon_button(
+        ui,
+        icon,
+        label,
+        tooltip,
+        enabled,
+        IconButtonKind::PrimaryCompact,
+        None,
+    )
+}
+
+/// A primary action button with an optional count badge inside the button.
+pub fn primary_icon_button_with_badge(
+    ui: &mut egui::Ui,
+    icon: Icon,
+    label: &str,
+    tooltip: &str,
+    enabled: bool,
+    badge: Option<ButtonBadge<'_>>,
+) -> Response {
+    icon_button(
+        ui,
+        icon,
+        label,
+        tooltip,
+        enabled,
+        IconButtonKind::Primary,
+        badge,
+    )
+}
+
+/// A compact primary action button with an optional count badge inside the button.
+pub fn compact_primary_icon_button_with_badge(
+    ui: &mut egui::Ui,
+    icon: Icon,
+    label: &str,
+    tooltip: &str,
+    enabled: bool,
+    badge: Option<ButtonBadge<'_>>,
+) -> Response {
+    icon_button(
+        ui,
+        icon,
+        label,
+        tooltip,
+        enabled,
+        IconButtonKind::PrimaryCompact,
+        badge,
+    )
 }
 
 /// A secondary dialog button with a leading icon.
@@ -61,7 +179,15 @@ pub fn secondary_icon_button(
     tooltip: &str,
     enabled: bool,
 ) -> Response {
-    icon_button(ui, icon, label, tooltip, enabled, false, false)
+    icon_button(
+        ui,
+        icon,
+        label,
+        tooltip,
+        enabled,
+        IconButtonKind::Secondary,
+        None,
+    )
 }
 
 /// An icon-and-label action rendered without button chrome, for status bars.
@@ -110,7 +236,15 @@ pub fn compact_secondary_icon_button(
     tooltip: &str,
     enabled: bool,
 ) -> Response {
-    icon_button(ui, icon, label, tooltip, enabled, false, true)
+    icon_button(
+        ui,
+        icon,
+        label,
+        tooltip,
+        enabled,
+        IconButtonKind::SecondaryCompact,
+        None,
+    )
 }
 
 pub fn secondary_icon_button_width(ui: &egui::Ui, label: &str, compact: bool) -> f32 {
@@ -127,11 +261,39 @@ pub fn button_text_width(ui: &egui::Ui, label: &str) -> f32 {
 }
 
 pub fn primary_icon_button_width(ui: &egui::Ui, label: &str, compact: bool) -> f32 {
+    primary_icon_button_width_with_badge(ui, label, compact, None)
+}
+
+pub fn primary_icon_button_width_with_badge(
+    ui: &egui::Ui,
+    label: &str,
+    compact: bool,
+    badge: Option<&str>,
+) -> f32 {
     let base = 10.0 * 2.0 + 14.0;
-    if compact {
+    let width = if compact {
         base
     } else {
         base + 6.0 + control_galley(ui, label).size().x
+    };
+    width + badge.map_or(0.0, |text| BUTTON_BADGE_GAP + badge_width(ui, text))
+}
+
+#[derive(Clone, Copy)]
+enum IconButtonKind {
+    Primary,
+    PrimaryCompact,
+    Secondary,
+    SecondaryCompact,
+}
+
+impl IconButtonKind {
+    fn primary(self) -> bool {
+        matches!(self, Self::Primary | Self::PrimaryCompact)
+    }
+
+    fn compact(self) -> bool {
+        matches!(self, Self::PrimaryCompact | Self::SecondaryCompact)
     }
 }
 
@@ -141,9 +303,11 @@ fn icon_button(
     label: &str,
     tooltip: &str,
     enabled: bool,
-    primary: bool,
-    compact: bool,
+    kind: IconButtonKind,
+    badge: Option<ButtonBadge<'_>>,
 ) -> Response {
+    let primary = kind.primary();
+    let compact = kind.compact();
     let palette = active_palette(ui);
     let font = control_font();
     let text_color = if primary {
@@ -177,7 +341,10 @@ fn icon_button(
     let icon_size = 14.0;
     let padding = 10.0;
     let gap = 6.0;
-    let width = padding * 2.0 + icon_size + if compact { 0.0 } else { gap + galley.size().x };
+    let width = padding * 2.0
+        + icon_size
+        + if compact { 0.0 } else { gap + galley.size().x }
+        + badge.map_or(0.0, |badge| BUTTON_BADGE_GAP + badge_width(ui, badge.text));
     let size = vec2(width, 28.0);
     let sense = if enabled {
         Sense::click()
@@ -203,6 +370,9 @@ fn icon_button(
             text_color,
         );
     }
+    if let Some(badge) = badge {
+        paint_button_badge(ui, rect, padding, badge, primary, enabled);
+    }
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
     response.on_hover_text(tooltip)
 }
@@ -216,17 +386,7 @@ pub fn chip(ui: &mut egui::Ui, text: &str, color: Color32) -> Response {
 }
 
 pub fn chip_sized(ui: &mut egui::Ui, text: &str, color: Color32, font_size: f32) -> Response {
-    chip_impl(ui, text, color, font_size, Sense::hover(), None)
-}
-
-pub fn chip_sized_fitted(
-    ui: &mut egui::Ui,
-    text: &str,
-    color: Color32,
-    font_size: f32,
-) -> Response {
-    let max_width = ui.available_width().max(1.0);
-    chip_impl(ui, text, color, font_size, Sense::hover(), Some(max_width))
+    chip_impl(ui, text, color, font_size, Sense::hover())
 }
 
 /// A chip that responds to clicks, with hover highlighting.
@@ -236,7 +396,7 @@ pub fn chip_button_sized(
     color: Color32,
     font_size: f32,
 ) -> Response {
-    chip_impl(ui, text, color, font_size, Sense::click(), None)
+    chip_impl(ui, text, color, font_size, Sense::click())
 }
 
 fn chip_impl(
@@ -245,27 +405,11 @@ fn chip_impl(
     color: Color32,
     font_size: f32,
     sense: Sense,
-    max_width: Option<f32>,
 ) -> Response {
-    let padding = if max_width.is_some() { 4.0 } else { 7.0 };
     let font = FontId::new(font_size, medium_family());
     let galley = ui.painter().layout_no_wrap(text.to_owned(), font, color);
-    let galley = if let Some(max_width) = max_width {
-        let max_text_width = (max_width - 2.0 * padding).max(1.0);
-        if galley.size().x > max_text_width {
-            let scale = max_text_width / galley.size().x;
-            let font = FontId::new((font_size * scale).max(1.0), medium_family());
-            ui.painter().layout_no_wrap(text.to_owned(), font, color)
-        } else {
-            galley
-        }
-    } else {
-        galley
-    };
     let height = (font_size + 9.0).max(20.0);
-    let width = galley.size().x + 2.0 * padding;
-    let width = max_width.map_or(width, |max_width| width.min(max_width));
-    let size = vec2(width, height);
+    let size = vec2(galley.size().x + 14.0, height);
     let (rect, response) = ui.allocate_exact_size(size, sense);
     let fill = if sense.senses_click() && (response.hovered() || response.has_focus()) {
         color.gamma_multiply(0.24)
@@ -658,7 +802,7 @@ pub fn toolbar_button(
     tooltip: &str,
     enabled: bool,
 ) -> Response {
-    toolbar_button_impl(ui, icon, label, tooltip, enabled, false)
+    toolbar_button_impl(ui, icon, label, tooltip, enabled, false, None)
 }
 
 pub fn compact_toolbar_button(
@@ -668,16 +812,48 @@ pub fn compact_toolbar_button(
     tooltip: &str,
     enabled: bool,
 ) -> Response {
-    toolbar_button_impl(ui, icon, label, tooltip, enabled, true)
+    toolbar_button_impl(ui, icon, label, tooltip, enabled, true, None)
+}
+
+pub fn toolbar_button_with_badge(
+    ui: &mut egui::Ui,
+    icon: Icon,
+    label: &str,
+    tooltip: &str,
+    enabled: bool,
+    badge: Option<ButtonBadge<'_>>,
+) -> Response {
+    toolbar_button_impl(ui, icon, label, tooltip, enabled, false, badge)
+}
+
+pub fn compact_toolbar_button_with_badge(
+    ui: &mut egui::Ui,
+    icon: Icon,
+    label: &str,
+    tooltip: &str,
+    enabled: bool,
+    badge: Option<ButtonBadge<'_>>,
+) -> Response {
+    toolbar_button_impl(ui, icon, label, tooltip, enabled, true, badge)
 }
 
 pub fn toolbar_button_width(ui: &egui::Ui, label: &str, compact: bool) -> f32 {
+    toolbar_button_width_with_badge(ui, label, compact, None)
+}
+
+pub fn toolbar_button_width_with_badge(
+    ui: &egui::Ui,
+    label: &str,
+    compact: bool,
+    badge: Option<&str>,
+) -> f32 {
     let base = 8.0 * 2.0 + 24.0;
-    if compact {
+    let width = if compact {
         base
     } else {
         base + 6.0 + control_galley(ui, label).size().x
-    }
+    };
+    width + badge.map_or(0.0, |text| BUTTON_BADGE_GAP + badge_width(ui, text))
 }
 
 fn control_galley(ui: &egui::Ui, label: &str) -> std::sync::Arc<egui::Galley> {
@@ -694,6 +870,7 @@ fn toolbar_button_impl(
     tooltip: &str,
     enabled: bool,
     compact: bool,
+    badge: Option<ButtonBadge<'_>>,
 ) -> Response {
     let palette = active_palette(ui);
     let sense = if enabled {
@@ -708,7 +885,10 @@ fn toolbar_button_impl(
     let icon_size = 24.0;
     let padding = 8.0;
     let gap = 6.0;
-    let width = padding * 2.0 + icon_size + if compact { 0.0 } else { gap + galley.size().x };
+    let width = padding * 2.0
+        + icon_size
+        + if compact { 0.0 } else { gap + galley.size().x }
+        + badge.map_or(0.0, |badge| BUTTON_BADGE_GAP + badge_width(ui, badge.text));
     let size = vec2(width, 30.0);
     let (rect, response) = ui.allocate_exact_size(size, sense);
 
@@ -738,6 +918,9 @@ fn toolbar_button_impl(
             galley,
             color,
         );
+    }
+    if let Some(badge) = badge {
+        paint_button_badge(ui, rect, padding, badge, false, enabled);
     }
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
     response.on_hover_text(tooltip)

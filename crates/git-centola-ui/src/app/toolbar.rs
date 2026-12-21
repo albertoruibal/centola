@@ -148,15 +148,31 @@ impl CentolaApp {
             } else {
                 16.0 + 8.0
             };
+        let (behind_badge, ahead_badge, changed_badge) = self.history_status_badges();
         let items = [
-            controls::primary_icon_button_width(ui, "Commit", compact),
+            controls::primary_icon_button_width_with_badge(
+                ui,
+                "Commit",
+                compact,
+                changed_badge.as_deref(),
+            ),
             controls::toolbar_button_width(ui, "Terminal", compact),
             controls::toolbar_button_width(ui, "Stash", compact),
-            controls::toolbar_button_width(ui, "Push", compact),
-            controls::toolbar_button_width(ui, "Pull", compact),
+            controls::toolbar_button_width_with_badge(ui, "Push", compact, ahead_badge.as_deref()),
+            controls::toolbar_button_width_with_badge(ui, "Pull", compact, behind_badge.as_deref()),
             search_width,
         ];
         items.iter().sum::<f32>() + (items.len() as f32 - 1.0) * spacing + 8.0 + 2.0 * spacing
+    }
+
+    fn history_status_badges(&self) -> (Option<String>, Option<String>, Option<String>) {
+        let Some(status) = &self.state.status else {
+            return (None, None, None);
+        };
+        let behind = (status.behind > 0).then(|| format!("↓{}", status.behind));
+        let ahead = (status.ahead > 0).then(|| format!("↑{}", status.ahead));
+        let changed = (!status.clean).then(|| format!("{} changed", status.files.len()));
+        (behind, ahead, changed)
     }
 
     fn history_top_bar(&mut self, bar: &mut TopBar<'_>) {
@@ -164,6 +180,34 @@ impl CentolaApp {
         let compact_right = bar.compact();
         let bar_rect = bar.bar_rect();
         let has_repo = self.repo_id().is_some();
+        let (behind_badge, ahead_badge, changed_badge) = self.history_status_badges();
+        let commit_tooltip = self
+            .state
+            .status
+            .as_ref()
+            .filter(|status| !status.clean)
+            .map_or_else(
+                || "Commit".to_owned(),
+                |status| format!("Commit\n{}", changed_tooltip(status.files.len())),
+            );
+        let push_tooltip = self
+            .state
+            .status
+            .as_ref()
+            .filter(|status| status.ahead > 0)
+            .map_or_else(
+                || "Push".to_owned(),
+                |status| format!("Push\n{} commits ahead of upstream", status.ahead),
+            );
+        let pull_tooltip = self
+            .state
+            .status
+            .as_ref()
+            .filter(|status| status.behind > 0)
+            .map_or_else(
+                || "Pull".to_owned(),
+                |status| format!("Pull\n{} commits behind upstream", status.behind),
+            );
         let terminal_open = self.terminal_open();
         let active_index = self.workspace.active_index();
         let mut dismiss_terminal = terminal_open
@@ -191,14 +235,32 @@ impl CentolaApp {
         let mut pull = false;
 
         let ui = bar.ui();
+        let commit_badge = changed_badge.as_deref().map(|text| controls::ButtonBadge {
+            text,
+            color: palette.warning,
+        });
         let commit_clicked = if compact_right {
             has_repo
-                && controls::compact_primary_icon_button(ui, Icon::Commit, "Commit", "Commit", true)
-                    .clicked()
+                && controls::compact_primary_icon_button_with_badge(
+                    ui,
+                    Icon::Commit,
+                    "Commit",
+                    &commit_tooltip,
+                    true,
+                    commit_badge,
+                )
+                .clicked()
         } else {
             has_repo
-                && controls::primary_icon_button(ui, Icon::Commit, "Commit", "Commit", true)
-                    .clicked()
+                && controls::primary_icon_button_with_badge(
+                    ui,
+                    Icon::Commit,
+                    "Commit",
+                    &commit_tooltip,
+                    true,
+                    commit_badge,
+                )
+                .clicked()
         };
         if commit_clicked || open_commit_key {
             self.open_commit();
@@ -221,18 +283,54 @@ impl CentolaApp {
         if stash.clicked() {
             self.open_stash();
         }
+        let ahead_badge = ahead_badge.as_deref().map(|text| controls::ButtonBadge {
+            text,
+            color: palette.success,
+        });
         let push_button = if compact_right {
-            controls::compact_toolbar_button(ui, Icon::Push, "Push", "Push", has_repo)
+            controls::compact_toolbar_button_with_badge(
+                ui,
+                Icon::Push,
+                "Push",
+                &push_tooltip,
+                has_repo,
+                ahead_badge,
+            )
         } else {
-            controls::toolbar_button(ui, Icon::Push, "Push", "Push", has_repo)
+            controls::toolbar_button_with_badge(
+                ui,
+                Icon::Push,
+                "Push",
+                &push_tooltip,
+                has_repo,
+                ahead_badge,
+            )
         };
         if push_button.clicked() {
             push = true;
         }
+        let behind_badge = behind_badge.as_deref().map(|text| controls::ButtonBadge {
+            text,
+            color: palette.warning,
+        });
         let pull_button = if compact_right {
-            controls::compact_toolbar_button(ui, Icon::Pull, "Pull", "Pull", has_repo)
+            controls::compact_toolbar_button_with_badge(
+                ui,
+                Icon::Pull,
+                "Pull",
+                &pull_tooltip,
+                has_repo,
+                behind_badge,
+            )
         } else {
-            controls::toolbar_button(ui, Icon::Pull, "Pull", "Pull", has_repo)
+            controls::toolbar_button_with_badge(
+                ui,
+                Icon::Pull,
+                "Pull",
+                &pull_tooltip,
+                has_repo,
+                behind_badge,
+            )
         };
         if pull_button.clicked() {
             pull = true;
@@ -301,4 +399,11 @@ impl CentolaApp {
             self.close_terminal_at(index);
         }
     }
+}
+
+fn changed_tooltip(count: usize) -> String {
+    format!(
+        "{count} uncommitted {}",
+        if count == 1 { "change" } else { "changes" }
+    )
 }

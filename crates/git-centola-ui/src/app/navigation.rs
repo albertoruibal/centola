@@ -140,11 +140,6 @@ impl CentolaApp {
             }
         }
 
-        let status_rows = if self.page == AppPage::History {
-            sidebar_status_rows(&self.state.status, collapsed)
-        } else {
-            0
-        };
         ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
             if sidebar_toggle(ui, &palette, collapsed) {
                 self.workspace.set_sidebar_collapsed(!collapsed);
@@ -175,134 +170,12 @@ impl CentolaApp {
             }
             ui.add_space(4.0);
             ui.separator();
-            if let Some(status) = &self.state.status
-                && status_rows > 0
-            {
-                ui.add_space(6.0);
-                sidebar_status(ui, status, collapsed);
-            }
         });
 
         if let Some(page) = selected {
             self.navigate_to(page);
         }
     }
-}
-
-const SIDEBAR_STATUS_ROW_GAP: f32 = 4.0;
-
-fn sidebar_status_rows(status: &Option<git_centola_types::RepoStatus>, collapsed: bool) -> usize {
-    let Some(status) = status else {
-        return 0;
-    };
-    let ahead_behind = status.behind > 0 || status.ahead > 0;
-    let changed = !status.clean;
-    if collapsed {
-        usize::from(status.behind > 0) + usize::from(status.ahead > 0) + usize::from(changed)
-    } else {
-        usize::from(ahead_behind) + usize::from(changed)
-    }
-}
-
-fn sidebar_status(ui: &mut egui::Ui, status: &git_centola_types::RepoStatus, collapsed: bool) {
-    let changed = (!status.clean).then(|| status.files.len());
-    if collapsed {
-        if let Some(count) = changed {
-            collapsed_status_row(
-                ui,
-                &count.to_string(),
-                theme::active_palette(ui).warning,
-                changed_tooltip(count),
-            );
-        }
-        if status.ahead > 0 {
-            collapsed_status_row(
-                ui,
-                &format!("↑{}", status.ahead),
-                theme::active_palette(ui).success,
-                format!("{} commits ahead of upstream", status.ahead),
-            );
-        }
-        if status.behind > 0 {
-            collapsed_status_row(
-                ui,
-                &format!("↓{}", status.behind),
-                theme::active_palette(ui).warning,
-                format!("{} commits behind upstream", status.behind),
-            );
-        }
-        return;
-    }
-    let palette = *theme::active_palette(ui);
-    if let Some(count) = changed {
-        ui.horizontal(|ui| {
-            ui.add_space(8.0);
-            sidebar_status_chip(
-                ui,
-                &format!("{count} changed"),
-                palette.warning,
-                changed_tooltip(count),
-                false,
-            );
-        });
-    }
-    if status.behind > 0 || status.ahead > 0 {
-        ui.horizontal(|ui| {
-            ui.add_space(8.0);
-            ui.spacing_mut().item_spacing.x = SIDEBAR_STATUS_ROW_GAP;
-            if status.behind > 0 {
-                sidebar_status_chip(
-                    ui,
-                    &format!("↓{}", status.behind),
-                    palette.warning,
-                    format!("{} commits behind upstream", status.behind),
-                    false,
-                );
-            }
-            if status.ahead > 0 {
-                sidebar_status_chip(
-                    ui,
-                    &format!("↑{}", status.ahead),
-                    palette.success,
-                    format!("{} commits ahead of upstream", status.ahead),
-                    false,
-                );
-            }
-        });
-    }
-}
-
-fn collapsed_status_row(ui: &mut egui::Ui, text: &str, color: egui::Color32, tooltip: String) {
-    ui.allocate_ui_with_layout(
-        egui::vec2(ui.available_width(), 21.0),
-        egui::Layout::top_down(egui::Align::Center),
-        |ui| {
-            sidebar_status_chip(ui, text, color, tooltip, true);
-        },
-    );
-}
-
-fn sidebar_status_chip(
-    ui: &mut egui::Ui,
-    text: &str,
-    color: egui::Color32,
-    tooltip: String,
-    fitted: bool,
-) -> egui::Response {
-    let response = if fitted {
-        controls::chip_sized_fitted(ui, text, color, theme::STATUS_FONT_SIZE)
-    } else {
-        controls::chip_sized(ui, text, color, theme::STATUS_FONT_SIZE)
-    };
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, text.to_owned()));
-    response.on_hover_text(tooltip)
-}
-
-fn changed_tooltip(count: usize) -> String {
-    format!(
-        "{count} uncommitted {}",
-        if count == 1 { "change" } else { "changes" }
-    )
 }
 
 fn section_label(ui: &mut egui::Ui, palette: &theme::Palette, label: &str) {

@@ -917,15 +917,51 @@ fn sidebar_switches_pages_and_has_about_and_settings() {
 }
 
 #[test]
-fn sidebar_shows_ahead_behind_and_changed_count() {
+fn toolbar_buttons_show_ahead_behind_and_changed_counts() {
     use egui_kittest::{Harness, kittest::Queryable};
 
-    let (mut app, _commands) = app_with_workspace(Workspace::default());
-    let mut status = pending_status();
-    status.ahead = 3;
-    status.behind = 2;
-    app.state.status = Some(status);
+    fn capture(
+        status: Option<git_centola_types::RepoStatus>,
+    ) -> (egui::Rect, egui::Rect, egui::Rect) {
+        let mut workspace = Workspace::default();
+        workspace.open_path(PathBuf::from("/tmp/repo"));
+        workspace.set_active(0);
+        let (mut app, _commands) = app_with_workspace(workspace);
+        app.state.repo = Some(repo("/tmp/repo", 7));
+        app.state.status = status;
+        let mut harness = Harness::builder()
+            .with_size([1400.0, 120.0])
+            .allow_missing_glyphs()
+            .with_accessibility_check(false)
+            .build_ui_state(|ui, app: &mut CentolaApp| app.toolbar(ui), app);
+        harness.run();
+        (
+            harness.get_by_label("Pull").rect(),
+            harness.get_by_label("Push").rect(),
+            harness.get_by_label("Commit").rect(),
+        )
+    }
 
+    let (pull_base, push_base, commit_base) = capture(None);
+    let mut status = pending_status();
+    status.behind = 2;
+    status.ahead = 3;
+    let (pull, push, commit) = capture(Some(status));
+
+    assert!(
+        pull.width() > pull_base.width() + 8.0,
+        "pull button should include the incoming badge: {pull:?} vs {pull_base:?}"
+    );
+    assert!(
+        push.width() > push_base.width() + 8.0,
+        "push button should include the outgoing badge: {push:?} vs {push_base:?}"
+    );
+    assert!(
+        commit.width() > commit_base.width() + 8.0,
+        "commit button should include the pending badge: {commit:?} vs {commit_base:?}"
+    );
+
+    let (app, _commands) = app_with_workspace(Workspace::default());
     let mut harness = Harness::builder()
         .with_size([240.0, 640.0])
         .allow_missing_glyphs()
@@ -939,38 +975,9 @@ fn sidebar_shows_ahead_behind_and_changed_count() {
             app,
         );
     harness.run();
-
-    assert!(harness.query_by_label("↓2").is_some());
-    assert!(harness.query_by_label("↑3").is_some());
-    assert!(harness.query_by_label("1 changed").is_some());
-    let changed = harness.get_by_label("1 changed").rect();
-    let settings = harness.get_by_label("Settings").rect();
-    assert!(changed.bottom() <= settings.top());
-    assert!(
-        settings.top() - changed.bottom() < 80.0,
-        "status chips should sit near the bottom: changed={changed:?} settings={settings:?}"
-    );
-
-    harness.get_by_label("Coder").click();
-    harness.run();
-    assert!(harness.query_by_label("↓2").is_none());
-    assert!(harness.query_by_label("↑3").is_none());
-    assert!(harness.query_by_label("1 changed").is_none());
-
-    let (mut app, _commands) = app_with_workspace(Workspace::default());
-    let mut status = pending_status();
-    status.ahead = 3;
-    status.behind = 2;
-    app.state.status = Some(status);
-    let mut status_harness = Harness::builder()
-        .with_size([640.0, 80.0])
-        .allow_missing_glyphs()
-        .with_accessibility_check(false)
-        .build_ui_state(|ui, app: &mut CentolaApp| app.status_bar(ui), app);
-    status_harness.run();
-    assert!(status_harness.query_by_label("↓2").is_none());
-    assert!(status_harness.query_by_label("↑3").is_none());
-    assert!(status_harness.query_by_label("1 changed").is_none());
+    for label in ["↓2", "↑3", "1 changed"] {
+        assert!(harness.query_by_label(label).is_none());
+    }
 }
 
 #[test]
@@ -1175,56 +1182,6 @@ fn compact_sidebar_centers_icons_and_keeps_labels_accessible() {
     assert!((history.center().x - toggle.center().x).abs() < 1.0);
     assert!((settings.center().x - toggle.center().x).abs() < 1.0);
     assert!(harness.query_by_label("Agents").is_none());
-}
-
-#[test]
-fn collapsed_git_sidebar_status_chips_stay_within_panel() {
-    use egui_kittest::{Harness, kittest::Queryable};
-
-    let mut workspace = Workspace::default();
-    workspace.set_sidebar_collapsed(true);
-    let (app, _commands) = app_with_workspace(workspace);
-    let mut harness = Harness::builder()
-        .with_size([SIDEBAR_COLLAPSED_WIDTH + 16.0, 640.0])
-        .allow_missing_glyphs()
-        .with_accessibility_check(false)
-        .build_ui_state(
-            |ui, app: &mut CentolaApp| {
-                let palette = *theme::active_palette(ui);
-                egui::Panel::left("app-sidebar")
-                    .resizable(false)
-                    .exact_size(app.sidebar_width())
-                    .frame(
-                        egui::Frame::new()
-                            .fill(palette.panel)
-                            .inner_margin(app.sidebar_margin())
-                            .stroke(egui::Stroke::new(SIDEBAR_BORDER_WIDTH, palette.border)),
-                    )
-                    .show(ui, |ui| app.sidebar(ui));
-            },
-            app,
-        );
-    harness.run();
-
-    for (behind, ahead) in [(2, 3), (1234, 9876)] {
-        let mut status = pending_status();
-        status.behind = behind;
-        status.ahead = ahead;
-        harness.state_mut().state.status = Some(status);
-        harness.run();
-
-        let history = harness.get_by_label("Git").rect();
-        assert!((history.width() - NAV_ROW_HEIGHT).abs() <= 1.0);
-        let content_left = history.left();
-        let content_right = content_left + NAV_ROW_HEIGHT;
-        for label in [format!("↓{behind}"), format!("↑{ahead}"), "1".to_owned()] {
-            let rect = harness.get_by_label(&label).rect();
-            assert!(
-                rect.left() >= content_left - 0.5 && rect.right() <= content_right + 0.5,
-                "status chip {label} overflows the collapsed sidebar: {rect:?} not in {content_left}..{content_right}"
-            );
-        }
-    }
 }
 
 #[test]
