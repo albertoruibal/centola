@@ -4175,7 +4175,6 @@ fn editor_page_renders_open_tabs_and_source_status() {
             app,
         );
     harness.run_steps(2);
-    let tab = harness.get_by_label("main.rs (worktree)").rect();
     assert!(harness.query_by_label("main.rs (worktree)").is_some());
     let source = harness.get_by_label("worktree").rect();
     assert!(
@@ -4183,8 +4182,8 @@ fn editor_page_renders_open_tabs_and_source_status() {
         "source status should align right: {source:?}"
     );
     assert!(
-        source.top() >= tab.bottom() && source.top() < 100.0,
-        "source status should sit in the top status bar below the tabs: tab={tab:?} source={source:?}"
+        source.top() > 500.0,
+        "source status should sit in the bottom status bar: {source:?}"
     );
 }
 
@@ -4224,15 +4223,14 @@ fn editor_page_shows_commit_source_status() {
             .query_by_label("README.md (commit abc12345)")
             .is_some()
     );
-    let tab = harness.get_by_label("README.md (commit abc12345)").rect();
     let source = harness.get_by_label("commit abc12345").rect();
     assert!(
         source.right() > 850.0,
         "commit status should align right: {source:?}"
     );
     assert!(
-        source.top() >= tab.bottom() && source.top() < 100.0,
-        "commit status should sit in the top status bar below the tabs: tab={tab:?} source={source:?}"
+        source.top() > 500.0,
+        "commit status should sit in the bottom status bar: {source:?}"
     );
 }
 

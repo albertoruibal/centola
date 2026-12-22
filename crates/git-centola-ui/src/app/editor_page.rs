@@ -419,9 +419,6 @@ impl CentolaApp {
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = crate::workspace::REPO_TAB_SPACING;
-                            if self.editor.tabs.is_empty() {
-                                ui.weak("No files open");
-                            }
                             for (index, tab) in self.editor.tabs.iter().enumerate() {
                                 let selected = self.editor.active == Some(index);
                                 let name = tab
@@ -467,11 +464,21 @@ impl CentolaApp {
         }
 
         if self.editor.active_tab().is_none() {
-            controls::panel_empty_state(
-                ui,
-                "No file open.",
-                "Open a modified file from the changes list or edit a file in a commit.",
-                None,
+            let body = ui.available_rect_before_wrap();
+            let mut child = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(body)
+                    .layout(egui::Layout::centered_and_justified(
+                        egui::Direction::TopDown,
+                    ))
+                    .id_salt("editor-empty-state"),
+            );
+            child.label(
+                egui::RichText::new(
+                    "Open a modified file from the changes list or edit a file in a commit.",
+                )
+                .font(egui::FontId::proportional(12.5))
+                .color(palette.text_muted),
             );
             return;
         }
@@ -491,10 +498,14 @@ impl CentolaApp {
                 tab.status.is_error(),
             )
         };
-        egui::Frame::new()
-            .fill(palette.panel)
-            .stroke(egui::Stroke::new(1.0, palette.border))
-            .inner_margin(egui::Margin::symmetric(12, 2))
+        egui::Panel::bottom(ui.scope_id().with("editor-status-bar"))
+            .resizable(false)
+            .frame(
+                egui::Frame::new()
+                    .fill(palette.panel)
+                    .stroke(egui::Stroke::new(1.0, palette.border))
+                    .inner_margin(egui::Margin::symmetric(12, 2)),
+            )
             .show(ui, |ui| {
                 controls::status_bar_row(ui, |ui| {
                     if !status_text.is_empty() {
