@@ -6,9 +6,10 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use notify::{Config, RecommendedWatcher, RecursiveMode, Watcher};
-use tokio::sync::mpsc::Sender;
 
 use git_centola_types::{Event, LogLevel, RepoId};
+
+use crate::event_channel::EventChannel;
 
 const POLL_INTERVAL: Duration = Duration::from_millis(200);
 const DEFAULT_DEBOUNCE: Duration = Duration::from_millis(250);
@@ -25,7 +26,7 @@ impl RepoWatcher {
         git_dir: PathBuf,
         worktree: PathBuf,
         repo: RepoId,
-        events: Sender<Event>,
+        events: impl Into<EventChannel>,
     ) -> notify::Result<Self> {
         Self::spawn_with_debounce(git_dir, worktree, repo, events, DEFAULT_DEBOUNCE)
     }
@@ -34,9 +35,10 @@ impl RepoWatcher {
         git_dir: PathBuf,
         worktree: PathBuf,
         repo: RepoId,
-        events: Sender<Event>,
+        events: impl Into<EventChannel>,
         debounce: Duration,
     ) -> notify::Result<Self> {
+        let events = events.into();
         let (raw_tx, raw_rx) = mpsc::channel();
         let watcher = RecommendedWatcher::new(
             move |result| {
@@ -88,7 +90,7 @@ struct WatchTask {
     git_dir: PathBuf,
     worktree: PathBuf,
     repo: RepoId,
-    events: Sender<Event>,
+    events: EventChannel,
     debounce: Duration,
     stop: Arc<AtomicBool>,
     ready: mpsc::Sender<()>,

@@ -47,6 +47,7 @@ pub enum GraphNodeKind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GraphRow {
     pub commit_id: String,
+    pub commit_index: Option<usize>,
     pub lane: usize,
     pub lanes_above: Vec<Option<String>>,
     pub lanes_below: Vec<Option<String>>,
@@ -58,10 +59,17 @@ pub struct GraphRow {
     pub refs: Vec<String>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct GraphLayout {
     pub rows: Vec<GraphRow>,
     pub lane_count: usize,
+    pub ref_width: Option<f32>,
+}
+
+impl GraphLayout {
+    pub fn measure_ref_width(&mut self, ctx: &egui::Context) {
+        self.ref_width = Some(ref_column_width(ctx, self));
+    }
 }
 
 mod graph;

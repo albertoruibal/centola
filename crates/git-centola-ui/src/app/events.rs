@@ -23,10 +23,22 @@ impl CentolaApp {
     }
 
     pub(in crate::app) fn poll_activity(&mut self, ui: &egui::Ui) {
+        let running = self
+            .state
+            .activity
+            .as_ref()
+            .is_some_and(|activity| activity.running.is_some());
+        if self.pending.is_empty() && !running {
+            return;
+        }
         let now = ui.input(|input| input.time);
-        if now - self.last_activity_poll >= ACTIVITY_POLL_SECONDS {
+        let elapsed = now - self.last_activity_poll;
+        if elapsed >= ACTIVITY_POLL_SECONDS {
             self.last_activity_poll = now;
             self.send(Command::Activity);
+        } else {
+            ui.ctx()
+                .request_repaint_after(Duration::from_secs_f64(ACTIVITY_POLL_SECONDS - elapsed));
         }
     }
 
@@ -300,12 +312,12 @@ impl CentolaApp {
             self.state.needs_refresh = false;
             self.refresh();
         }
-        if self.refresh_pending
-            && self
-                .last_refresh
-                .is_some_and(|last| last.elapsed() >= REFRESH_DEBOUNCE)
-        {
-            self.refresh();
+        if self.refresh_pending {
+            match self.last_refresh {
+                Some(last) if last.elapsed() >= REFRESH_DEBOUNCE => self.refresh(),
+                Some(last) => context.request_repaint_after(REFRESH_DEBOUNCE - last.elapsed()),
+                None => self.refresh(),
+            }
         }
     }
 
@@ -863,12 +875,22 @@ impl CentolaApp {
     }
 
     pub(in crate::app) fn poll_reviewer_jobs(&mut self, ui: &egui::Ui) {
-        let now = ui.input(|input| input.time);
-        if now - self.last_review_poll < 1.0 {
+        let has_running = self.reviewer.has_running_reviewer()
+            || self.coder.has_running_coder()
+            || self.auditor.has_running_auditor();
+        if !has_running {
             return;
         }
-        self.last_review_poll = now;
-        self.poll_running_jobs();
+        const POLL_SECONDS: f64 = 1.0;
+        let now = ui.input(|input| input.time);
+        let elapsed = now - self.last_review_poll;
+        if elapsed >= POLL_SECONDS {
+            self.last_review_poll = now;
+            self.poll_running_jobs();
+        } else {
+            ui.ctx()
+                .request_repaint_after(Duration::from_secs_f64(POLL_SECONDS - elapsed));
+        }
     }
 
     /// Refresh every live review and coding-agent job, not only the tabs that

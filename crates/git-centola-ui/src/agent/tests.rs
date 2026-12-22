@@ -656,13 +656,15 @@ fn merge_request_description_tooltip_follows_the_pointer() {
 fn merge_request_title_tooltip_follows_the_pointer() {
     use egui_kittest::{Harness, kittest::Queryable};
 
-    let mut state = MergeRequestsState::default();
-    state.loaded = true;
-    state.requests = vec![ReviewRequest {
-        iid: 7,
-        title: "A merge request title that is much too long for the table cell".to_owned(),
-        ..request(7)
-    }];
+    let state = MergeRequestsState {
+        loaded: true,
+        requests: vec![ReviewRequest {
+            iid: 7,
+            title: "A merge request title that is much too long for the table cell".to_owned(),
+            ..request(7)
+        }],
+        ..MergeRequestsState::default()
+    };
     let title = state.requests[0].title.clone();
     let mut harness = Harness::builder()
         .with_size([420.0, 400.0])

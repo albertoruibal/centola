@@ -2,6 +2,7 @@ use super::*;
 
 pub(super) struct NodeSpec {
     id: String,
+    commit_index: Option<usize>,
     parents: Vec<String>,
     kind: GraphNodeKind,
     is_merge: bool,
@@ -11,9 +12,10 @@ pub(super) struct NodeSpec {
 }
 
 impl NodeSpec {
-    fn commit(commit: &Commit) -> Self {
+    fn commit(commit: &Commit, commit_index: usize) -> Self {
         Self {
             id: commit.id.clone(),
+            commit_index: Some(commit_index),
             parents: commit.parents.clone(),
             kind: GraphNodeKind::Commit,
             is_merge: commit.parents.len() > 1,
@@ -26,6 +28,7 @@ impl NodeSpec {
     fn operation(operation: OperationKind) -> Self {
         Self {
             id: format!("operation:{operation:?}"),
+            commit_index: None,
             parents: Vec::new(),
             kind: GraphNodeKind::Operation,
             is_merge: false,
@@ -38,6 +41,7 @@ impl NodeSpec {
     fn conflict(count: usize, anchor: Option<&str>) -> Self {
         Self {
             id: "conflict".to_owned(),
+            commit_index: None,
             parents: anchor.map(|id| vec![id.to_owned()]).unwrap_or_default(),
             kind: GraphNodeKind::Conflict,
             is_merge: false,
@@ -53,6 +57,7 @@ impl NodeSpec {
     fn pending_changes(count: usize, anchor: Option<&str>) -> Self {
         Self {
             id: "pending-changes".to_owned(),
+            commit_index: None,
             parents: anchor.map(|id| vec![id.to_owned()]).unwrap_or_default(),
             kind: GraphNodeKind::PendingChanges,
             is_merge: false,
@@ -68,6 +73,7 @@ impl NodeSpec {
     fn stash(stash: &StashEntry) -> Self {
         Self {
             id: format!("stash:{}", stash.selector),
+            commit_index: None,
             parents: if stash.base.is_empty() {
                 Vec::new()
             } else {
@@ -117,11 +123,11 @@ impl GraphLayout {
         if conflict_count > 0 {
             nodes.push(NodeSpec::conflict(conflict_count, conflict_anchor));
         }
-        for commit in commits {
+        for (index, commit) in commits.iter().enumerate() {
             if let Some(stashes) = anchored.remove(commit.id.as_str()) {
                 nodes.extend(stashes.into_iter().map(NodeSpec::stash));
             }
-            nodes.push(NodeSpec::commit(commit));
+            nodes.push(NodeSpec::commit(commit, index));
         }
 
         let mut layout = Self::layout_nodes(&nodes);
@@ -199,6 +205,7 @@ impl GraphLayout {
 
             rows.push(GraphRow {
                 commit_id: node.id.clone(),
+                commit_index: node.commit_index,
                 lane,
                 lanes_above,
                 lanes_below: lanes.clone(),
@@ -211,6 +218,10 @@ impl GraphLayout {
             });
         }
 
-        Self { rows, lane_count }
+        Self {
+            rows,
+            lane_count,
+            ref_width: None,
+        }
     }
 }

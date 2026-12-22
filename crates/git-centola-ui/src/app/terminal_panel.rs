@@ -25,7 +25,10 @@ impl CentolaApp {
             && !terminals.contains_key(path)
             && !terminal_failed.contains(path)
         {
-            match TerminalSession::spawn_for_repo(path, common_dir, 24, 80) {
+            let repaint_context = ui.ctx().clone();
+            match TerminalSession::spawn_for_repo_with_wake(path, common_dir, 24, 80, move || {
+                repaint_context.request_repaint()
+            }) {
                 Ok(session) => {
                     terminal_failed.remove(path);
                     terminals.insert(path.clone(), session);

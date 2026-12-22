@@ -19,6 +19,7 @@ use crate::theme;
 
 const DEFAULT_BACKGROUND: Color32 = Color32::from_rgb(16, 18, 24);
 const DEFAULT_FOREGROUND: Color32 = Color32::from_rgb(220, 222, 228);
+const MAX_OUTPUT_CHUNKS_PER_FRAME: usize = 64;
 
 struct TerminalSize {
     rows: usize,
@@ -53,6 +54,15 @@ pub struct TerminalSession {
 
 impl TerminalSession {
     pub fn spawn(cwd: &Path, rows: usize, cols: usize) -> Result<Self, String> {
+        Self::spawn_with_wake(cwd, rows, cols, || {})
+    }
+
+    pub fn spawn_with_wake(
+        cwd: &Path,
+        rows: usize,
+        cols: usize,
+        wake: impl Fn() + Send + 'static,
+    ) -> Result<Self, String> {
         let rows = rows.max(1);
         let cols = cols.max(2);
         let pty_system = native_pty_system();
@@ -94,10 +104,12 @@ impl TerminalSession {
                         if tx.send(buffer[..count].to_vec()).is_err() {
                             break;
                         }
+                        wake();
                     }
                     Err(_) => break,
                 }
             }
+            wake();
         });
 
         let size = TerminalSize { rows, cols };
@@ -129,6 +141,16 @@ impl TerminalSession {
         rows: usize,
         cols: usize,
     ) -> Result<Self, String> {
+        Self::spawn_for_repo_with_wake(cwd, common_dir, rows, cols, || {})
+    }
+
+    pub fn spawn_for_repo_with_wake(
+        cwd: &Path,
+        common_dir: &Path,
+        rows: usize,
+        cols: usize,
+        wake: impl Fn() + Send + 'static,
+    ) -> Result<Self, String> {
         let target = common_dir_of(cwd)
             .ok_or_else(|| format!("{} is not inside a git worktree", cwd.display()))?;
         let expected = common_dir
@@ -140,11 +162,13 @@ impl TerminalSession {
                 cwd.display()
             ));
         }
-        Self::spawn(cwd, rows, cols)
+        Self::spawn_with_wake(cwd, rows, cols, wake)
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui) {
-        self.poll();
+        if self.poll() {
+            ui.ctx().request_repaint();
+        }
 
         let font_id = FontId::monospace(12.0);
         let (cell_width, cell_height) = ui.ctx().fonts_mut(|fonts| {
@@ -348,10 +372,14 @@ impl TerminalSession {
         }
     }
 
-    fn poll(&mut self) {
-        while let Ok(bytes) = self.output.try_recv() {
-            self.parser.advance(&mut self.term, &bytes);
+    pub fn poll(&mut self) -> bool {
+        for _ in 0..MAX_OUTPUT_CHUNKS_PER_FRAME {
+            match self.output.try_recv() {
+                Ok(bytes) => self.parser.advance(&mut self.term, &bytes),
+                Err(_) => return false,
+            }
         }
+        true
     }
 
     fn resize(&mut self, rows: usize, cols: usize) {
@@ -612,6 +640,24 @@ mod tests {
             }
         }
         panic!("pasted text not received: {text:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn output_wakes_the_ui() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let (wake_tx, wake_rx) = mpsc::channel();
+        let mut session = TerminalSession::spawn_with_wake(directory.path(), 10, 80, move || {
+            let _ = wake_tx.send(());
+        })
+        .expect("terminal");
+        while wake_rx.try_recv().is_ok() {}
+
+        session.write(b"echo CENTOLA_WAKE\r\n");
+        assert!(
+            wake_rx.recv_timeout(Duration::from_secs(2)).is_ok(),
+            "terminal output must wake the UI"
+        );
     }
 
     #[cfg(unix)]

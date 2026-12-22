@@ -6,6 +6,7 @@ pub mod conflict_fix;
 pub mod dispatcher;
 pub mod engine;
 pub mod error;
+mod event_channel;
 pub mod exec;
 pub mod forge;
 pub mod forge_client;
@@ -22,6 +23,7 @@ pub use config::{
 };
 pub use dispatcher::{Backend, run_dispatcher};
 pub use error::BackendError;
+pub use event_channel::{EventChannel, EventSendError};
 pub use exec::{GitOutput, run_git, run_git_checked, run_program};
 pub use git_centola_types::Theme;
 pub(crate) use lock::LockExt;

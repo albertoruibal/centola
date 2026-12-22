@@ -17,11 +17,9 @@ impl CommitGraph {
         let ai_available = interaction.ai_available;
         let graph_width =
             (layout.lane_count.max(1) as f32 * lane_width + GRAPH_PADDING).max(GRAPH_PADDING);
-        let ref_width = ref_column_width(ui.ctx(), layout);
-        let by_id: HashMap<&str, &Commit> = commits
-            .iter()
-            .map(|commit| (commit.id.as_str(), commit))
-            .collect();
+        let ref_width = layout
+            .ref_width
+            .unwrap_or_else(|| ref_column_width(ui.ctx(), layout));
         let mut result = GraphResponse::default();
         let palette = theme::active_palette(ui);
 
@@ -38,7 +36,9 @@ impl CommitGraph {
             let Some(row) = layout.rows.get(index) else {
                 continue;
             };
-            let commit = by_id.get(row.commit_id.as_str()).copied();
+            let commit = row
+                .commit_index
+                .and_then(|commit_index| commits.get(commit_index));
 
             let (rect, response) =
                 ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::click());

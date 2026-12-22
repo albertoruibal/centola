@@ -23,17 +23,6 @@ impl CentolaApp {
                 .as_ref()
                 .and_then(|status| status.operation)
         });
-        let head_anchor = self
-            .state
-            .commits
-            .iter()
-            .find(|commit| {
-                commit
-                    .refs
-                    .iter()
-                    .any(|reference| reference == "HEAD" || reference.starts_with("HEAD -> "))
-            })
-            .map(|commit| commit.id.clone());
         let repo_id = self.repo_id();
         let mut cached = self.history_layout.take();
         let cache_valid = self.history_layout_revision == self.state.history_revision
@@ -41,16 +30,28 @@ impl CentolaApp {
                 .as_ref()
                 .is_some_and(|cache| cache.search == self.state.search);
         if !cache_valid {
+            let head_anchor =
+                self.state
+                    .commits
+                    .iter()
+                    .find(|commit| {
+                        commit.refs.iter().any(|reference| {
+                            reference == "HEAD" || reference.starts_with("HEAD -> ")
+                        })
+                    })
+                    .map(|commit| commit.id.clone());
+            let mut layout = GraphLayout::from_view(
+                commits.as_ref(),
+                operation,
+                &self.state.stashes,
+                conflict_count,
+                head_anchor.as_deref(),
+                pending_changes,
+            );
+            layout.measure_ref_width(ui.ctx());
             cached = Some(CachedHistoryLayout {
                 search: self.state.search.clone(),
-                layout: GraphLayout::from_view(
-                    commits.as_ref(),
-                    operation,
-                    &self.state.stashes,
-                    conflict_count,
-                    head_anchor.as_deref(),
-                    pending_changes,
-                ),
+                layout,
             });
         }
         let layout = &cached.as_ref().expect("history layout").layout;

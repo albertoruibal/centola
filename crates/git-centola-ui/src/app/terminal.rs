@@ -1,7 +1,19 @@
 use super::*;
 
 impl CentolaApp {
-    pub(in crate::app) fn start_terminal(&mut self) {
+    pub(in crate::app) fn poll_terminals(&mut self, context: &egui::Context) {
+        let mut more = false;
+        for tab in self.workspace.tabs_mut() {
+            for session in tab.terminals.values_mut() {
+                more |= session.poll();
+            }
+        }
+        if more {
+            context.request_repaint();
+        }
+    }
+
+    pub(in crate::app) fn start_terminal(&mut self, context: &egui::Context) {
         let Some(index) = self.workspace.active_index() else {
             return;
         };
@@ -19,7 +31,14 @@ impl CentolaApp {
         {
             let tab = &mut self.workspace.tabs_mut()[index];
             if !tab.terminals.contains_key(&path) {
-                match TerminalSession::spawn_for_repo(&path, &common_dir, 24, 80) {
+                let repaint_context = context.clone();
+                match TerminalSession::spawn_for_repo_with_wake(
+                    &path,
+                    &common_dir,
+                    24,
+                    80,
+                    move || repaint_context.request_repaint(),
+                ) {
                     Ok(session) => {
                         tab.terminals.insert(path.clone(), session);
                     }

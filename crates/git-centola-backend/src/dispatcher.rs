@@ -17,6 +17,7 @@ use crate::activity::ActivityTracker;
 use crate::agent::coder::{AgentLimits, AgentRunConfig};
 use crate::config::Settings;
 use crate::error::BackendError;
+use crate::event_channel::EventChannel;
 use crate::paths::AppPaths;
 use crate::registry::RepositoryRegistry;
 use crate::repo;
@@ -303,9 +304,10 @@ fn resolve_review_rule(explicit: Option<ReviewRule>, settings: &ReviewRule) -> R
 pub async fn run_dispatcher(
     mut backend: Backend,
     mut commands: mpsc::Receiver<CommandEnvelope>,
-    events: mpsc::Sender<Event>,
+    events: impl Into<EventChannel>,
     cancel: CancellationToken,
 ) {
+    let events = events.into();
     let mut queued: std::collections::VecDeque<CommandEnvelope> = std::collections::VecDeque::new();
     let mut commands_closed = false;
 

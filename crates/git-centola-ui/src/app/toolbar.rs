@@ -273,7 +273,7 @@ impl CentolaApp {
             controls::toolbar_button(ui, Icon::Terminal, "Terminal", "Terminal", has_repo)
         };
         if terminal.clicked() && !terminal_open {
-            self.start_terminal();
+            self.start_terminal(ui.ctx());
         }
         let stash = if compact_right {
             controls::compact_toolbar_button(ui, Icon::Stash, "Stash", "Stash changes", has_repo)

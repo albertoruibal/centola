@@ -5,7 +5,9 @@ use std::time::Duration;
 
 use eframe::egui;
 use egui_dock::{AllowedSplits, DockArea, DockState, TabViewer};
-use git_centola_backend::{AppPaths, Backend, RepoWatcher, Settings, Theme, run_dispatcher};
+use git_centola_backend::{
+    AppPaths, Backend, EventChannel, RepoWatcher, Settings, Theme, run_dispatcher,
+};
 use git_centola_types::{
     AuditRule, AuditScope, Command, CommandEnvelope, CommandKind, ConflictResolution, Event,
     PublicAiSettings, RefKind, RepoId, RequestId, ResetMode, ReviewChanges, ReviewRule,
@@ -90,7 +92,7 @@ pub struct CentolaApp {
     state: AppState,
     workspace: Workspace,
     commands: mpsc::Sender<CommandEnvelope>,
-    event_tx: mpsc::Sender<Event>,
+    event_tx: EventChannel,
     event_rx: mpsc::Receiver<Event>,
     cancel: CancellationToken,
     runtime: Option<Runtime>,
@@ -142,6 +144,7 @@ impl eframe::App for CentolaApp {
             theme::apply(ui.ctx(), theme);
         }
         self.drain_events(ui.ctx());
+        self.poll_terminals(ui.ctx());
         self.poll_activity(ui);
         self.poll_reviewer_jobs(ui);
         self.graph.ai_available = self.ai_available;
@@ -232,7 +235,6 @@ impl eframe::App for CentolaApp {
         let actions = self.dialogs.show_all(ui.ctx(), self.ai_available);
         self.handle_dialog_actions(ui.ctx(), actions);
         self.sync_diff_view(ui.ctx());
-        ui.ctx().request_repaint_after(Duration::from_millis(100));
     }
 }
 

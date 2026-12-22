@@ -56,7 +56,7 @@ fn app_with_workspace(workspace: Workspace) -> (CentolaApp, mpsc::Receiver<Comma
         state: AppState::default(),
         workspace,
         commands,
-        event_tx,
+        event_tx: EventChannel::new(event_tx),
         event_rx,
         cancel: CancellationToken::new(),
         runtime: Some(Runtime::new().expect("runtime")),

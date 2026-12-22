@@ -25,6 +25,10 @@ impl CentolaApp {
         let backend = Backend::new(paths)?;
         let (commands, command_rx) = mpsc::channel(64);
         let (event_tx, event_rx) = mpsc::channel(256);
+        let repaint_context = creation_context.egui_ctx.clone();
+        let event_tx = EventChannel::with_wake(event_tx, move || {
+            repaint_context.request_repaint();
+        });
         let cancel = CancellationToken::new();
         let runtime = Runtime::new()?;
         runtime.spawn(run_dispatcher(

@@ -31,6 +31,9 @@ fn lays_out_linear_history_in_one_lane() {
     assert!(layout.rows.iter().all(|row| row.lane == 0));
     assert_eq!(layout.rows[0].parents, vec![0]);
     assert!(layout.rows[2].parents.is_empty());
+    assert_eq!(layout.rows[0].commit_index, Some(0));
+    assert_eq!(layout.rows[1].commit_index, Some(1));
+    assert_eq!(layout.rows[2].commit_index, Some(2));
 }
 
 #[test]
