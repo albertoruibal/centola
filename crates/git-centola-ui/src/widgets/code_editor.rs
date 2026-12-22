@@ -135,6 +135,20 @@ pub fn show_readonly_wrapped(ui: &mut egui::Ui, path: &str, content: &str, binar
         });
 }
 
+fn editor_text_frame(ui: &egui::Ui) -> egui::Frame {
+    let visuals = ui.visuals();
+    egui::Frame::new()
+        .fill(visuals.text_edit_bg_color())
+        .stroke(egui::Stroke::NONE)
+        .corner_radius(visuals.widgets.inactive.corner_radius)
+        .inner_margin(egui::Margin {
+            left: 6,
+            right: 4,
+            top: 0,
+            bottom: 0,
+        })
+}
+
 /// Editable code area used by the conflict Result pane.
 ///
 /// When `scroll_y` is set, the surrounding scroll area is forced to that
@@ -175,12 +189,7 @@ pub fn show_editable(
                     .code_editor()
                     .desired_width(f32::INFINITY)
                     .desired_rows(rows)
-                    .margin(egui::Margin {
-                        left: 6,
-                        right: 4,
-                        top: 0,
-                        bottom: 0,
-                    })
+                    .frame(editor_text_frame(ui))
                     .layouter(&mut layouter),
             );
         });
@@ -231,12 +240,7 @@ pub fn show_editable_numbered(
                         .code_editor()
                         .desired_width(f32::INFINITY)
                         .desired_rows(rows)
-                        .margin(egui::Margin {
-                            left: 6,
-                            right: 4,
-                            top: 0,
-                            bottom: 0,
-                        })
+                        .frame(editor_text_frame(ui))
                         .layouter(&mut layouter),
                 )
             })
@@ -353,12 +357,7 @@ pub fn show_editor(ui: &mut egui::Ui, view: EditorView<'_>) -> EditorOutput {
                     .code_editor()
                     .desired_width(f32::INFINITY)
                     .desired_rows(rows)
-                    .margin(egui::Margin {
-                        left: 6,
-                        right: 4,
-                        top: 0,
-                        bottom: 0,
-                    })
+                    .frame(editor_text_frame(ui))
                     .layouter(&mut layouter),
             )
         })

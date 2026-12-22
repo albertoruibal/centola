@@ -292,6 +292,8 @@ impl CentolaApp {
                 tab.search_open = !tab.search_open;
                 if tab.search_open {
                     tab.focus_search = true;
+                } else {
+                    tab.replace_open = false;
                 }
             }
             if replace {
