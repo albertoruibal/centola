@@ -867,7 +867,14 @@ pub fn toolbar_button(
     tooltip: &str,
     enabled: bool,
 ) -> Response {
-    toolbar_button_impl(ui, icon, label, tooltip, enabled, false, false, None)
+    toolbar_button_impl(
+        ui,
+        icon,
+        label,
+        tooltip,
+        enabled,
+        ToolbarButtonOptions::default(),
+    )
 }
 
 pub fn compact_toolbar_button(
@@ -877,7 +884,14 @@ pub fn compact_toolbar_button(
     tooltip: &str,
     enabled: bool,
 ) -> Response {
-    toolbar_button_impl(ui, icon, label, tooltip, enabled, true, false, None)
+    toolbar_button_impl(
+        ui,
+        icon,
+        label,
+        tooltip,
+        enabled,
+        ToolbarButtonOptions::compact(),
+    )
 }
 
 pub fn toolbar_toggle_button(
@@ -888,7 +902,14 @@ pub fn toolbar_toggle_button(
     enabled: bool,
     selected: bool,
 ) -> Response {
-    toolbar_button_impl(ui, icon, label, tooltip, enabled, false, selected, None)
+    toolbar_button_impl(
+        ui,
+        icon,
+        label,
+        tooltip,
+        enabled,
+        ToolbarButtonOptions::selected(selected),
+    )
 }
 
 pub fn compact_toolbar_toggle_button(
@@ -899,7 +920,14 @@ pub fn compact_toolbar_toggle_button(
     enabled: bool,
     selected: bool,
 ) -> Response {
-    toolbar_button_impl(ui, icon, label, tooltip, enabled, true, selected, None)
+    toolbar_button_impl(
+        ui,
+        icon,
+        label,
+        tooltip,
+        enabled,
+        ToolbarButtonOptions::compact_selected(selected),
+    )
 }
 
 pub fn toolbar_button_with_badge(
@@ -910,7 +938,14 @@ pub fn toolbar_button_with_badge(
     enabled: bool,
     badge: Option<ButtonBadge<'_>>,
 ) -> Response {
-    toolbar_button_impl(ui, icon, label, tooltip, enabled, false, false, badge)
+    toolbar_button_impl(
+        ui,
+        icon,
+        label,
+        tooltip,
+        enabled,
+        ToolbarButtonOptions::with_badge(badge),
+    )
 }
 
 pub fn compact_toolbar_button_with_badge(
@@ -921,7 +956,14 @@ pub fn compact_toolbar_button_with_badge(
     enabled: bool,
     badge: Option<ButtonBadge<'_>>,
 ) -> Response {
-    toolbar_button_impl(ui, icon, label, tooltip, enabled, true, false, badge)
+    toolbar_button_impl(
+        ui,
+        icon,
+        label,
+        tooltip,
+        enabled,
+        ToolbarButtonOptions::compact_with_badge(badge),
+    )
 }
 
 pub fn toolbar_button_width(ui: &egui::Ui, label: &str, compact: bool) -> f32 {
@@ -950,16 +992,68 @@ fn control_galley(ui: &egui::Ui, label: &str) -> std::sync::Arc<egui::Galley> {
         .layout_no_wrap(label.to_owned(), font, palette.text_muted)
 }
 
+#[derive(Default)]
+struct ToolbarButtonOptions<'a> {
+    compact: bool,
+    selected: bool,
+    badge: Option<ButtonBadge<'a>>,
+}
+
+impl<'a> ToolbarButtonOptions<'a> {
+    fn compact() -> Self {
+        Self {
+            compact: true,
+            selected: false,
+            badge: None,
+        }
+    }
+
+    fn selected(selected: bool) -> Self {
+        Self {
+            compact: false,
+            selected,
+            badge: None,
+        }
+    }
+
+    fn compact_selected(selected: bool) -> Self {
+        Self {
+            compact: true,
+            selected,
+            badge: None,
+        }
+    }
+
+    fn with_badge(badge: Option<ButtonBadge<'a>>) -> Self {
+        Self {
+            compact: false,
+            selected: false,
+            badge,
+        }
+    }
+
+    fn compact_with_badge(badge: Option<ButtonBadge<'a>>) -> Self {
+        Self {
+            compact: true,
+            selected: false,
+            badge,
+        }
+    }
+}
+
 fn toolbar_button_impl(
     ui: &mut egui::Ui,
     icon: Icon,
     label: &str,
     tooltip: &str,
     enabled: bool,
-    compact: bool,
-    selected: bool,
-    badge: Option<ButtonBadge<'_>>,
+    options: ToolbarButtonOptions<'_>,
 ) -> Response {
+    let ToolbarButtonOptions {
+        compact,
+        selected,
+        badge,
+    } = options;
     let palette = active_palette(ui);
     let sense = if enabled {
         Sense::click()

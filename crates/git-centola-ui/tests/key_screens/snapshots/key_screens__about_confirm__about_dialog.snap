@@ -1,5 +1,6 @@
 ---
 source: crates/git-centola-ui/tests/key_screens/about_confirm.rs
+assertion_line: 57
 expression: tree
 ---
 {
@@ -401,12 +402,7 @@ expression: tree
                         }
                       ],
                       "role": "GenericContainer"
-                    }
-                  ],
-                  "role": "GenericContainer"
-                },
-                {
-                  "children": [
+                    },
                     {
                       "children": [
                         {
