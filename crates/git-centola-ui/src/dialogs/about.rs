@@ -265,24 +265,9 @@ fn features(ui: &mut egui::Ui, palette: &Palette) {
             "Add, edit, and remove remotes from the sidebar.",
         ),
         (
-            Icon::Plus,
-            "Repository init",
-            "Initialize new repositories from the add tab menu.",
-        ),
-        (
             Icon::Review,
             "Review suggestions",
             "Preview suggested changes with line numbers and apply multi-line suggestions.",
-        ),
-        (
-            Icon::Detail,
-            "Sync status",
-            "See ahead, behind, and changed file counts at a glance.",
-        ),
-        (
-            Icon::Sparkles,
-            "Agent notifications",
-            "Play a sound when an AI agent finishes.",
         ),
     ];
 
