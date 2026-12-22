@@ -336,6 +336,14 @@ impl AppState {
                     self.diff_path = None;
                     self.needs_refresh = true;
                 }
+                git_centola_types::CommandResult::CommitFileEdited { id } => {
+                    self.set_notice(format!("file updated in commit: {id}"));
+                    self.selected_commit = None;
+                    self.commit_details = None;
+                    self.diff = None;
+                    self.diff_path = None;
+                    self.needs_refresh = true;
+                }
                 git_centola_types::CommandResult::PushCompleted => {
                     self.set_notice("push completed".to_owned());
                     self.needs_refresh = true;

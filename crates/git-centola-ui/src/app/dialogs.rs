@@ -145,6 +145,16 @@ impl CentolaApp {
                         self.send(Command::EditCommitMessage { repo, id, message });
                     }
                 }
+                DialogAction::EditCommitFile { id, path, content } => {
+                    if let Some(repo) = repo {
+                        self.send(Command::EditCommitFile {
+                            repo,
+                            id,
+                            path,
+                            content,
+                        });
+                    }
+                }
                 DialogAction::LoadRebasePlan { onto } => {
                     if let Some(repo) = repo {
                         self.send(Command::RebasePlan { repo, onto });
@@ -553,6 +563,9 @@ impl CentolaApp {
                                 path,
                                 reason: Some(value),
                             });
+                        }
+                        PromptIntent::EditCommitFile { id } => {
+                            self.open_edit_commit_file(id, value);
                         }
                     }
                 }

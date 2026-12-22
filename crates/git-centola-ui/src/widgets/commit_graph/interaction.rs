@@ -45,6 +45,7 @@ pub enum GraphAction {
     CherryPick(String),
     Revert(String),
     EditCommitMessage(String),
+    EditCommitFile(String),
     ResetHard(String),
     Reset(String),
     RebaseNonInteractive(String),

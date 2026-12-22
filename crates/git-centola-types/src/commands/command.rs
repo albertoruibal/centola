@@ -35,10 +35,21 @@ pub enum Command {
         repo: RepoId,
         id: String,
     },
+    ReadCommitFileEdit {
+        repo: RepoId,
+        id: String,
+        path: String,
+    },
     EditCommitMessage {
         repo: RepoId,
         id: String,
         message: String,
+    },
+    EditCommitFile {
+        repo: RepoId,
+        id: String,
+        path: String,
+        content: String,
     },
     Diff {
         repo: RepoId,
@@ -624,7 +635,9 @@ impl Command {
             Self::CommitDetails { .. } => CommandKind::CommitDetails,
             Self::ReadCommitMessage { .. } => CommandKind::ReadCommitMessage,
             Self::CheckCommitMessageEdit { .. } => CommandKind::CheckCommitMessageEdit,
+            Self::ReadCommitFileEdit { .. } => CommandKind::ReadCommitFileEdit,
             Self::EditCommitMessage { .. } => CommandKind::EditCommitMessage,
+            Self::EditCommitFile { .. } => CommandKind::EditCommitFile,
             Self::Diff { .. } => CommandKind::Diff,
             Self::WorktreeDiff { .. } => CommandKind::WorktreeDiff,
             Self::FileContents { .. } => CommandKind::FileContents,

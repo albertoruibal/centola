@@ -228,6 +228,10 @@ impl CentolaApp {
                         actions.push(UiAction::EditCommitMessage(details.commit.id.clone()));
                         ui.close();
                     }
+                    if ui.button("Edit file…").clicked() {
+                        actions.push(UiAction::PromptEditCommitFile(details.commit.id.clone()));
+                        ui.close();
+                    }
                 });
                 if !body.is_empty() {
                     let body = ui.add(egui::Label::new(egui::RichText::new(body)).wrap());
@@ -416,6 +420,13 @@ impl CentolaApp {
                         theme::menu_title(ui, format!("File {}", file.path));
                         if ui.button("Open diff").clicked() {
                             actions.push(UiAction::LoadDiff {
+                                id: details.commit.id.clone(),
+                                path: file.path.clone(),
+                            });
+                            ui.close();
+                        }
+                        if ui.button("Edit file in commit…").clicked() {
+                            actions.push(UiAction::EditCommitFile {
                                 id: details.commit.id.clone(),
                                 path: file.path.clone(),
                             });

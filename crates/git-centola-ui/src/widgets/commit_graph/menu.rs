@@ -40,6 +40,10 @@ pub(super) fn menu_commit(
         *action = Some(GraphAction::EditCommitMessage(commit.id.clone()));
         ui.close();
     }
+    if ui.button("Edit file in commit…").clicked() {
+        *action = Some(GraphAction::EditCommitFile(commit.id.clone()));
+        ui.close();
+    }
     if ui.button("Rebase onto this commit").clicked() {
         *action = Some(GraphAction::RebaseNonInteractive(commit.id.clone()));
         ui.close();

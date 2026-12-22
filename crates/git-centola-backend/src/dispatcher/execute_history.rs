@@ -167,6 +167,16 @@ impl Backend {
                 let id = repo::edit_commit_message(&info.path, &id, &message, cancel).await?;
                 Ok(CommandResult::CommitMessageEdited { id })
             }
+            Command::EditCommitFile {
+                repo,
+                id,
+                path,
+                content,
+            } => {
+                let info = self.registry.get(repo)?.clone();
+                let id = repo::edit_commit_file(&info.path, &id, &path, &content, cancel).await?;
+                Ok(CommandResult::CommitFileEdited { id })
+            }
             Command::ContinueOperation { repo } => {
                 let info = self.registry.get(repo)?.clone();
                 let operation = repo::continue_operation(&info.path, cancel).await?;

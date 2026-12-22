@@ -58,6 +58,18 @@ impl Backend {
                     warning,
                 })
             }
+            Command::ReadCommitFileEdit { repo, id, path } => {
+                let info = self.registry.get(repo)?.clone();
+                let (content, blocker, warning) =
+                    repo::read_commit_file_for_edit(&info.path, &id, &path, cancel).await?;
+                Ok(CommandResult::CommitFileEditLoaded {
+                    id,
+                    path,
+                    content,
+                    blocker,
+                    warning,
+                })
+            }
             Command::Diff { repo, id, path } => {
                 let info = self.registry.get(repo)?.clone();
                 let patch = repo::diff(&info.path, &id, &path, cancel).await?;

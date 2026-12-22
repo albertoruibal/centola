@@ -487,3 +487,353 @@ async fn warns_before_rewriting_a_published_commit() {
     assert!(warning.contains("origin/main"), "{warning}");
     assert!(warning.contains("force push"), "{warning}");
 }
+
+#[tokio::test]
+async fn edits_an_arbitrary_file_in_a_past_commit() {
+    let fixture = Fixture::new();
+    fixture.write("unchanged.txt", "original\n");
+    fixture.write("base.txt", "base\n");
+    git(&fixture.root, &["add", "."]);
+    git(&fixture.root, &["commit", "-m", "Base"]);
+    fixture.write("a.txt", "a\n");
+    git(&fixture.root, &["add", "a.txt"]);
+    git(&fixture.root, &["commit", "-m", "A"]);
+    fixture.write("b.txt", "b\n");
+    git(&fixture.root, &["add", "b.txt"]);
+    git(&fixture.root, &["commit", "-m", "B"]);
+
+    let home = tempfile::tempdir().expect("home");
+    let mut backend = backend(home.path());
+    let cancel = CancellationToken::new();
+    let repo = repo_id(
+        backend
+            .execute(
+                Command::OpenRepo {
+                    path: fixture.root.clone(),
+                },
+                &cancel,
+            )
+            .await
+            .expect("open"),
+    );
+    let CommandResult::Log { commits } = backend
+        .execute(Command::Log { repo, limit: 10 }, &cancel)
+        .await
+        .expect("log")
+    else {
+        panic!("expected log");
+    };
+    let target = commits
+        .iter()
+        .find(|commit| commit.summary == "A")
+        .expect("A commit")
+        .id
+        .clone();
+
+    let CommandResult::CommitFileEditLoaded {
+        id,
+        path,
+        content,
+        blocker,
+        warning,
+    } = backend
+        .execute(
+            Command::ReadCommitFileEdit {
+                repo,
+                id: target.clone(),
+                path: "unchanged.txt".to_owned(),
+            },
+            &cancel,
+        )
+        .await
+        .expect("read commit file")
+    else {
+        panic!("expected loaded file");
+    };
+    assert_eq!(id, target);
+    assert_eq!(path, "unchanged.txt");
+    assert_eq!(content.as_deref(), Some("original\n"));
+    assert!(blocker.is_none(), "unexpected blocker: {blocker:?}");
+    assert!(warning.is_none());
+
+    let CommandResult::CommitFileEdited { id: new_id } = backend
+        .execute(
+            Command::EditCommitFile {
+                repo,
+                id: target.clone(),
+                path: "unchanged.txt".to_owned(),
+                content: "edited\n".to_owned(),
+            },
+            &cancel,
+        )
+        .await
+        .expect("edit commit file")
+    else {
+        panic!("expected edited file");
+    };
+    assert_ne!(new_id, target);
+
+    let shown = git(&fixture.root, &["show", &format!("{new_id}:unchanged.txt")]);
+    assert_eq!(String::from_utf8_lossy(&shown.stdout), "edited\n");
+    let CommandResult::Log { commits } = backend
+        .execute(Command::Log { repo, limit: 10 }, &cancel)
+        .await
+        .expect("log")
+    else {
+        panic!("expected log");
+    };
+    assert_eq!(
+        commits
+            .iter()
+            .map(|commit| commit.summary.as_str())
+            .collect::<Vec<_>>(),
+        vec!["B", "A", "Base"]
+    );
+    assert_eq!(commits[1].id, new_id);
+    for file in ["base.txt", "unchanged.txt", "a.txt", "b.txt"] {
+        assert!(fixture.root.join(file).is_file(), "{file} should remain");
+    }
+}
+
+#[tokio::test]
+async fn edits_a_file_in_head_and_preserves_other_changes() {
+    let fixture = Fixture::new();
+    fixture.write("target.txt", "old\n");
+    fixture.write("staged.txt", "base\n");
+    fixture.write("unstaged.txt", "base\n");
+    git(&fixture.root, &["add", "."]);
+    git(&fixture.root, &["commit", "-m", "Base"]);
+    fixture.write("staged.txt", "staged\n");
+    git(&fixture.root, &["add", "staged.txt"]);
+    fixture.write("unstaged.txt", "unstaged\n");
+
+    let home = tempfile::tempdir().expect("home");
+    let mut backend = backend(home.path());
+    let cancel = CancellationToken::new();
+    let repo = repo_id(
+        backend
+            .execute(
+                Command::OpenRepo {
+                    path: fixture.root.clone(),
+                },
+                &cancel,
+            )
+            .await
+            .expect("open"),
+    );
+    let head = rev(&fixture.root, "HEAD");
+
+    let CommandResult::CommitFileEdited { id } = backend
+        .execute(
+            Command::EditCommitFile {
+                repo,
+                id: head,
+                path: "target.txt".to_owned(),
+                content: "new\n".to_owned(),
+            },
+            &cancel,
+        )
+        .await
+        .expect("edit head file")
+    else {
+        panic!("expected edited file");
+    };
+    assert_eq!(
+        String::from_utf8_lossy(&git(&fixture.root, &["show", &format!("{id}:target.txt")]).stdout),
+        "new\n"
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&git(&fixture.root, &["log", "-1", "--format=%s"]).stdout).trim(),
+        "Base"
+    );
+    let cached = git(&fixture.root, &["diff", "--cached", "--name-only"]);
+    assert!(
+        String::from_utf8_lossy(&cached.stdout)
+            .lines()
+            .any(|line| line == "staged.txt"),
+        "staged changes must remain staged"
+    );
+    assert_eq!(
+        std::fs::read_to_string(fixture.root.join("staged.txt")).expect("staged file"),
+        "staged\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(fixture.root.join("unstaged.txt")).expect("unstaged file"),
+        "unstaged\n"
+    );
+
+    fixture.write("target.txt", "dirty\n");
+    let err = backend
+        .execute(
+            Command::ReadCommitFileEdit {
+                repo,
+                id,
+                path: "target.txt".to_owned(),
+            },
+            &cancel,
+        )
+        .await
+        .expect("read dirty target");
+    let CommandResult::CommitFileEditLoaded { blocker, .. } = err else {
+        panic!("expected loaded file");
+    };
+    assert!(
+        blocker
+            .as_deref()
+            .is_some_and(|message| message.contains("uncommitted changes")),
+        "unexpected blocker: {blocker:?}"
+    );
+}
+
+#[tokio::test]
+async fn rejects_missing_binary_and_merge_commit_file_edits() {
+    let fixture = Fixture::new();
+    fixture.write("text.txt", "hello\n");
+    std::fs::write(fixture.root.join("binary.bin"), b"hello\0world").expect("binary");
+    git(&fixture.root, &["add", "."]);
+    git(&fixture.root, &["commit", "-m", "Base"]);
+    git(&fixture.root, &["checkout", "-b", "feature"]);
+    fixture.write("feature.txt", "feature\n");
+    git(&fixture.root, &["add", "feature.txt"]);
+    git(&fixture.root, &["commit", "-m", "Feature"]);
+    git(&fixture.root, &["checkout", "main"]);
+    fixture.write("main.txt", "main\n");
+    git(&fixture.root, &["add", "main.txt"]);
+    git(&fixture.root, &["commit", "-m", "Main"]);
+    git(
+        &fixture.root,
+        &["merge", "--no-ff", "feature", "-m", "Merge feature"],
+    );
+    let merge_id = rev(&fixture.root, "HEAD");
+    fixture.write("after.txt", "after\n");
+    git(&fixture.root, &["add", "after.txt"]);
+    git(&fixture.root, &["commit", "-m", "After"]);
+
+    let home = tempfile::tempdir().expect("home");
+    let mut backend = backend(home.path());
+    let cancel = CancellationToken::new();
+    let repo = repo_id(
+        backend
+            .execute(
+                Command::OpenRepo {
+                    path: fixture.root.clone(),
+                },
+                &cancel,
+            )
+            .await
+            .expect("open"),
+    );
+
+    let CommandResult::CommitFileEditLoaded { blocker, .. } = backend
+        .execute(
+            Command::ReadCommitFileEdit {
+                repo,
+                id: merge_id.clone(),
+                path: "text.txt".to_owned(),
+            },
+            &cancel,
+        )
+        .await
+        .expect("read merge file")
+    else {
+        panic!("expected loaded file");
+    };
+    assert!(
+        blocker
+            .as_deref()
+            .is_some_and(|message| message.contains("merge commit")),
+        "unexpected blocker: {blocker:?}"
+    );
+
+    for (path, needle) in [("missing.txt", "does not exist"), ("binary.bin", "binary")] {
+        let CommandResult::CommitFileEditLoaded { blocker, .. } = backend
+            .execute(
+                Command::ReadCommitFileEdit {
+                    repo,
+                    id: merge_id.clone(),
+                    path: path.to_owned(),
+                },
+                &cancel,
+            )
+            .await
+            .expect("read file")
+        else {
+            panic!("expected loaded file");
+        };
+        assert!(
+            blocker
+                .as_deref()
+                .is_some_and(|message| message.contains(needle)),
+            "expected {needle} in {blocker:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn edits_a_file_in_the_root_commit() {
+    let fixture = Fixture::new();
+    fixture.write("base.txt", "base\n");
+    git(&fixture.root, &["add", "base.txt"]);
+    git(&fixture.root, &["commit", "-m", "Base"]);
+    fixture.write("a.txt", "a\n");
+    git(&fixture.root, &["add", "a.txt"]);
+    git(&fixture.root, &["commit", "-m", "A"]);
+
+    let home = tempfile::tempdir().expect("home");
+    let mut backend = backend(home.path());
+    let cancel = CancellationToken::new();
+    let repo = repo_id(
+        backend
+            .execute(
+                Command::OpenRepo {
+                    path: fixture.root.clone(),
+                },
+                &cancel,
+            )
+            .await
+            .expect("open"),
+    );
+    let CommandResult::Log { commits } = backend
+        .execute(Command::Log { repo, limit: 10 }, &cancel)
+        .await
+        .expect("log")
+    else {
+        panic!("expected log");
+    };
+    let root_id = commits.last().expect("root commit").id.clone();
+
+    let CommandResult::CommitFileEdited { id } = backend
+        .execute(
+            Command::EditCommitFile {
+                repo,
+                id: root_id,
+                path: "base.txt".to_owned(),
+                content: "base edited\n".to_owned(),
+            },
+            &cancel,
+        )
+        .await
+        .expect("edit root file")
+    else {
+        panic!("expected edited file");
+    };
+    let CommandResult::Log { commits } = backend
+        .execute(Command::Log { repo, limit: 10 }, &cancel)
+        .await
+        .expect("log")
+    else {
+        panic!("expected log");
+    };
+    assert_eq!(
+        commits
+            .iter()
+            .map(|commit| commit.summary.as_str())
+            .collect::<Vec<_>>(),
+        vec!["A", "Base"]
+    );
+    assert_eq!(commits[1].id, id);
+    assert_eq!(
+        String::from_utf8_lossy(&git(&fixture.root, &["show", &format!("{id}:base.txt")]).stdout),
+        "base edited\n"
+    );
+}

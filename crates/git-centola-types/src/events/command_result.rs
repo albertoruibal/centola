@@ -36,7 +36,17 @@ pub enum CommandResult {
         blocker: Option<String>,
         warning: Option<String>,
     },
+    CommitFileEditLoaded {
+        id: String,
+        path: String,
+        content: Option<String>,
+        blocker: Option<String>,
+        warning: Option<String>,
+    },
     CommitMessageEdited {
+        id: String,
+    },
+    CommitFileEdited {
         id: String,
     },
     Diff {
@@ -426,7 +436,9 @@ impl CommandResult {
             Self::CommitDetails { .. } => ResultKind::CommitDetails,
             Self::CommitMessageRead { .. } => ResultKind::CommitMessageRead,
             Self::CommitMessageEditChecked { .. } => ResultKind::CommitMessageEditChecked,
+            Self::CommitFileEditLoaded { .. } => ResultKind::CommitFileEditLoaded,
             Self::CommitMessageEdited { .. } => ResultKind::CommitMessageEdited,
+            Self::CommitFileEdited { .. } => ResultKind::CommitFileEdited,
             Self::Diff { .. } => ResultKind::Diff,
             Self::WorktreeDiff { .. } => ResultKind::WorktreeDiff,
             Self::FileContents { .. } => ResultKind::FileContents,

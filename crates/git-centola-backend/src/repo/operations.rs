@@ -180,7 +180,7 @@ pub async fn execute_rebase(
         });
     }
 
-    run_rebase_todo(path, Some(&plan.onto), &resolved, cancel).await
+    run_rebase_todo(path, Some(&plan.onto), &resolved, None, cancel).await
 }
 
 /// Returns why editing a commit message is not allowed, plus a non-blocking
@@ -202,7 +202,7 @@ pub async fn check_edit_commit_message(
     }
     let hash = resolve_commit(path, id, cancel).await?;
     let head = resolve_commit(path, "HEAD", cancel).await?;
-    let blocker = match plan_commit_message_edit(path, &hash, &head, cancel).await? {
+    let blocker = match plan_commit_rewrite(path, &hash, &head, "message", cancel).await? {
         Ok(_) => None,
         Err(blocker) => Some(blocker.message().to_owned()),
     };
@@ -214,7 +214,7 @@ pub async fn check_edit_commit_message(
     Ok((blocker, warning))
 }
 
-enum CommitMessageEditPlan {
+enum CommitRewritePlan {
     Head,
     Rewrite {
         onto: Option<String>,
@@ -223,12 +223,12 @@ enum CommitMessageEditPlan {
     },
 }
 
-enum CommitMessageEditBlocker {
+enum CommitRewriteBlocker {
     Invalid(String),
     Conflict(String),
 }
 
-impl CommitMessageEditBlocker {
+impl CommitRewriteBlocker {
     fn message(&self) -> &str {
         match self {
             Self::Invalid(message) | Self::Conflict(message) => message,
@@ -243,20 +243,21 @@ impl CommitMessageEditBlocker {
     }
 }
 
-async fn plan_commit_message_edit(
+async fn plan_commit_rewrite(
     path: &Path,
     hash: &str,
     head: &str,
+    target_kind: &str,
     cancel: &CancellationToken,
-) -> Result<Result<CommitMessageEditPlan, CommitMessageEditBlocker>, BackendError> {
+) -> Result<Result<CommitRewritePlan, CommitRewriteBlocker>, BackendError> {
     if hash == head {
-        return Ok(Ok(CommitMessageEditPlan::Head));
+        return Ok(Ok(CommitRewritePlan::Head));
     }
 
     let count = status(path, cancel).await?.files.len();
     if count > 0 {
         let changes = if count == 1 { "change" } else { "changes" };
-        return Ok(Err(CommitMessageEditBlocker::Conflict(format!(
+        return Ok(Err(CommitRewriteBlocker::Conflict(format!(
             "{count} uncommitted {changes} — commit or stash before rebasing"
         ))));
     }
@@ -278,9 +279,9 @@ async fn plan_commit_message_edit(
         [] => None,
         [parent] => Some((*parent).to_owned()),
         _ => {
-            return Ok(Err(CommitMessageEditBlocker::Invalid(
-                "editing a merge commit's message is not supported".to_owned(),
-            )));
+            return Ok(Err(CommitRewriteBlocker::Invalid(format!(
+                "editing a merge commit's {target_kind} is not supported"
+            ))));
         }
     };
 
@@ -295,7 +296,7 @@ async fn plan_commit_message_edit(
     )
     .await?;
     if !merges.stdout.trim().is_empty() {
-        return Ok(Err(CommitMessageEditBlocker::Invalid(
+        return Ok(Err(CommitRewriteBlocker::Invalid(
             "editing a commit in a history that contains merges is not supported; use interactive rebase"
                 .to_owned(),
         )));
@@ -303,11 +304,11 @@ async fn plan_commit_message_edit(
 
     let items = read_rebase_items(path, &range, cancel).await?;
     let Some(target_index) = items.iter().position(|item| item.hash.as_str() == hash) else {
-        return Ok(Err(CommitMessageEditBlocker::Invalid(
+        return Ok(Err(CommitRewriteBlocker::Invalid(
             "commit is not on the current branch".to_owned(),
         )));
     };
-    Ok(Ok(CommitMessageEditPlan::Rewrite {
+    Ok(Ok(CommitRewritePlan::Rewrite {
         onto,
         items,
         target_index,
@@ -381,12 +382,12 @@ pub async fn edit_commit_message(
 
     let hash = resolve_commit(path, id, cancel).await?;
     let head = resolve_commit(path, "HEAD", cancel).await?;
-    let plan = match plan_commit_message_edit(path, &hash, &head, cancel).await? {
+    let plan = match plan_commit_rewrite(path, &hash, &head, "message", cancel).await? {
         Ok(plan) => plan,
         Err(blocker) => return Err(blocker.into_error()),
     };
     match plan {
-        CommitMessageEditPlan::Head => {
+        CommitRewritePlan::Head => {
             run_git_checked(
                 path,
                 &[
@@ -405,7 +406,7 @@ pub async fn edit_commit_message(
                 run_git_checked(path, &["rev-parse".to_owned(), "HEAD".to_owned()], cancel).await?;
             Ok(head.stdout.trim().to_owned())
         }
-        CommitMessageEditPlan::Rewrite {
+        CommitRewritePlan::Rewrite {
             onto,
             items,
             target_index,
@@ -427,7 +428,7 @@ pub async fn edit_commit_message(
                 })
                 .collect();
 
-            run_rebase_todo(path, onto.as_deref(), &todo, cancel).await?;
+            run_rebase_todo(path, onto.as_deref(), &todo, None, cancel).await?;
             let distance = todo.len() - 1 - target_index;
             let new_id = run_git_checked(
                 path,
@@ -440,10 +441,236 @@ pub async fn edit_commit_message(
     }
 }
 
+/// Reads a file blob from a commit and reports any rewrite blocker.
+pub async fn read_commit_file_for_edit(
+    path: impl AsRef<Path>,
+    id: &str,
+    file_path: &str,
+    cancel: &CancellationToken,
+) -> Result<(Option<String>, Option<String>, Option<String>), BackendError> {
+    validate_commit_id(id)?;
+    validate_relative_path(file_path)?;
+    let path = path.as_ref();
+    let hash = resolve_commit(path, id, cancel).await?;
+    let head = resolve_commit(path, "HEAD", cancel).await?;
+    let mut blocker = if operation_state(path, cancel).await?.is_some() {
+        Some("finish or abort the current operation before editing a commit file".to_owned())
+    } else {
+        match plan_commit_rewrite(path, &hash, &head, "file", cancel).await? {
+            Ok(_) => None,
+            Err(blocker) => Some(blocker.message().to_owned()),
+        }
+    };
+
+    let content = match read_commit_text_file(path, &hash, file_path, cancel).await? {
+        Ok(content) => Some(content),
+        Err(reason) => {
+            blocker = combine_blockers(blocker, reason);
+            None
+        }
+    };
+    if blocker.is_none()
+        && hash == head
+        && commit_file_is_dirty_at_head(path, file_path, cancel).await?
+    {
+        blocker = Some(format!(
+            "{file_path} has uncommitted changes — commit or stash before editing it in HEAD"
+        ));
+    }
+    let warning = if blocker.is_none() {
+        published_commit_warning(path, &hash, cancel).await?
+    } else {
+        None
+    };
+    Ok((content, blocker, warning))
+}
+
+/// Replaces a file's contents in a commit, rewriting descendants if needed.
+pub async fn edit_commit_file(
+    path: impl AsRef<Path>,
+    id: &str,
+    file_path: &str,
+    content: &str,
+    cancel: &CancellationToken,
+) -> Result<String, BackendError> {
+    validate_commit_id(id)?;
+    validate_relative_path(file_path)?;
+    let path = path.as_ref();
+    if operation_state(path, cancel).await?.is_some() {
+        return Err(BackendError::InvalidInput(
+            "finish or abort the current operation before editing a commit file".to_owned(),
+        ));
+    }
+    let hash = resolve_commit(path, id, cancel).await?;
+    let head = resolve_commit(path, "HEAD", cancel).await?;
+    let plan = match plan_commit_rewrite(path, &hash, &head, "file", cancel).await? {
+        Ok(plan) => plan,
+        Err(blocker) => return Err(blocker.into_error()),
+    };
+    if let Err(reason) = read_commit_text_file(path, &hash, file_path, cancel).await? {
+        return Err(BackendError::InvalidInput(reason));
+    }
+    if hash == head && commit_file_is_dirty_at_head(path, file_path, cancel).await? {
+        return Err(BackendError::Conflict(format!(
+            "{file_path} has uncommitted changes — commit or stash before editing it in HEAD"
+        )));
+    }
+
+    match plan {
+        CommitRewritePlan::Head => {
+            write_working_file(path, file_path, content)?;
+            run_git_checked(
+                path,
+                &[
+                    "-c".to_owned(),
+                    "commit.gpgSign=false".to_owned(),
+                    "add".to_owned(),
+                    "--".to_owned(),
+                    file_path.to_owned(),
+                ],
+                cancel,
+            )
+            .await?;
+            run_git_checked(
+                path,
+                &[
+                    "-c".to_owned(),
+                    "commit.gpgSign=false".to_owned(),
+                    "commit".to_owned(),
+                    "--amend".to_owned(),
+                    "--no-edit".to_owned(),
+                    "--only".to_owned(),
+                    "--".to_owned(),
+                    file_path.to_owned(),
+                ],
+                cancel,
+            )
+            .await?;
+            let head =
+                run_git_checked(path, &["rev-parse".to_owned(), "HEAD".to_owned()], cancel).await?;
+            Ok(head.stdout.trim().to_owned())
+        }
+        CommitRewritePlan::Rewrite {
+            onto,
+            items,
+            target_index,
+        } => {
+            let todo: Vec<RebaseTodoItem> = items
+                .iter()
+                .map(|item| RebaseTodoItem {
+                    hash: item.hash.clone(),
+                    subject: item.subject.clone(),
+                    author: item.author.clone(),
+                    timestamp: item.timestamp,
+                    action: RebaseAction::Pick,
+                    message: None,
+                })
+                .collect();
+            run_rebase_todo(
+                path,
+                onto.as_deref(),
+                &todo,
+                Some(RebaseFileEdit {
+                    target_index,
+                    file_path,
+                    content,
+                }),
+                cancel,
+            )
+            .await?;
+            let distance = todo.len() - 1 - target_index;
+            let new_id = run_git_checked(
+                path,
+                &["rev-parse".to_owned(), format!("HEAD~{distance}")],
+                cancel,
+            )
+            .await?;
+            Ok(new_id.stdout.trim().to_owned())
+        }
+    }
+}
+
+async fn read_commit_text_file(
+    path: &Path,
+    hash: &str,
+    file_path: &str,
+    cancel: &CancellationToken,
+) -> Result<Result<String, String>, BackendError> {
+    let listing = run_git_checked(
+        path,
+        &[
+            "ls-tree".to_owned(),
+            "-z".to_owned(),
+            hash.to_owned(),
+            "--".to_owned(),
+            file_path.to_owned(),
+        ],
+        cancel,
+    )
+    .await?;
+    let entry = listing
+        .stdout
+        .split('\0')
+        .find(|entry| !entry.is_empty())
+        .map(str::to_owned);
+    let Some(entry) = entry else {
+        return Ok(Err(format!("{file_path} does not exist in commit {hash}")));
+    };
+    let meta = entry.split('\t').next().unwrap_or_default();
+    let mut fields = meta.split_whitespace();
+    let mode = fields.next().unwrap_or_default();
+    let kind = fields.next().unwrap_or_default();
+    let oid = fields.next().unwrap_or_default();
+    if kind != "blob" || !matches!(mode, "100644" | "100755") {
+        return Ok(Err(format!(
+            "only regular text files can be edited ({file_path})"
+        )));
+    }
+    let output = run_git_checked(
+        path,
+        &["cat-file".to_owned(), "blob".to_owned(), oid.to_owned()],
+        cancel,
+    )
+    .await?;
+    let content = output.stdout;
+    if content.contains('\0') || content.contains('\u{FFFD}') {
+        return Ok(Err(format!(
+            "binary or non-UTF-8 files cannot be edited ({file_path})"
+        )));
+    }
+    Ok(Ok(content))
+}
+
+async fn commit_file_is_dirty_at_head(
+    path: &Path,
+    file_path: &str,
+    cancel: &CancellationToken,
+) -> Result<bool, BackendError> {
+    let status = status(path, cancel).await?;
+    Ok(status
+        .files
+        .iter()
+        .any(|file| file.path == file_path || file.old_path.as_deref() == Some(file_path)))
+}
+
+fn combine_blockers(existing: Option<String>, extra: String) -> Option<String> {
+    match existing {
+        Some(message) if !message.is_empty() => Some(format!("{message}\n{extra}")),
+        _ => Some(extra),
+    }
+}
+
+struct RebaseFileEdit<'a> {
+    target_index: usize,
+    file_path: &'a str,
+    content: &'a str,
+}
+
 async fn run_rebase_todo(
     path: &Path,
     onto: Option<&str>,
     items: &[RebaseTodoItem],
+    file_edit: Option<RebaseFileEdit<'_>>,
     cancel: &CancellationToken,
 ) -> Result<String, BackendError> {
     let discovered = discover(path, cancel).await?;
@@ -456,6 +683,30 @@ async fn run_rebase_todo(
             .unwrap_or(0)
     ));
     fs::create_dir_all(&rebase_dir)?;
+    let file_edit_script = if let Some(edit) = file_edit.as_ref() {
+        let content_path = rebase_dir.join("file-content");
+        fs::write(&content_path, edit.content)?;
+        let script_path = rebase_dir.join("file-edit.sh");
+        let quoted_path = shell_quote(Path::new(edit.file_path));
+        fs::write(
+            &script_path,
+            format!(
+                "#!/bin/sh\nset -e\ncp -- {} {} || exit 1\ngit -c commit.gpgSign=false add -- {} || exit 1\ngit -c commit.gpgSign=false commit --amend --no-edit --only -- {} || exit 1\n",
+                shell_quote(&content_path),
+                quoted_path,
+                quoted_path,
+                quoted_path
+            ),
+        )?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&script_path, fs::Permissions::from_mode(0o755))?;
+        }
+        Some((edit.target_index, script_path))
+    } else {
+        None
+    };
     let mut todo = Vec::new();
     let mut have_kept = false;
     for (index, item) in items.iter().enumerate() {
@@ -501,6 +752,11 @@ async fn run_rebase_todo(
                 "exec git -c commit.gpgSign=false commit --amend -F {}",
                 shell_quote(&message_path)
             ));
+        }
+        if let Some((target_index, script_path)) = &file_edit_script
+            && *target_index == index
+        {
+            todo.push(format!("exec sh {}", shell_quote(script_path)));
         }
     }
 

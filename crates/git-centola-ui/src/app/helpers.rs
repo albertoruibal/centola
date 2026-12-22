@@ -41,6 +41,7 @@ pub(super) fn pending_action_label(command: &Command) -> Option<String> {
         Command::ExecuteRebase { onto, .. } => format!("rebasing onto {onto}"),
         Command::CherryPick { id, .. } => format!("cherry-picking {id}"),
         Command::Revert { id, .. } => format!("reverting {id}"),
+        Command::EditCommitFile { path, .. } => format!("editing {path} in commit"),
         Command::Reset { target, .. } => format!("resetting to {target}"),
         Command::CreateBranch { name, .. } => format!("creating branch {name}"),
         Command::DeleteBranch { name, .. } => format!("deleting branch {name}"),
@@ -134,6 +135,11 @@ pub(super) enum UiAction {
     CherryPick(String),
     Revert(String),
     EditCommitMessage(String),
+    EditCommitFile {
+        id: String,
+        path: String,
+    },
+    PromptEditCommitFile(String),
     ReviewWithAi(String),
     CompareWithBranch(String),
 }

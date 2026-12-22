@@ -342,6 +342,9 @@ impl CentolaApp {
             GraphAction::EditCommitMessage(id) => {
                 self.open_edit_commit_message(id);
             }
+            GraphAction::EditCommitFile(id) => {
+                self.prompt_edit_commit_file(id);
+            }
             GraphAction::ResetHard(target) => {
                 self.send(Command::Reset {
                     repo,

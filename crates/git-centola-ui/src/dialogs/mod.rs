@@ -4,6 +4,7 @@ pub mod approve;
 pub mod cherry_pick;
 pub mod code;
 pub mod commit;
+pub mod commit_file;
 pub mod commit_message;
 pub mod compare;
 pub mod confirm;
@@ -34,6 +35,7 @@ pub use approve::ApproveDialog;
 pub use cherry_pick::CherryPickDialog;
 pub use code::CodeDialog;
 pub use commit::CommitDialog;
+pub use commit_file::CommitFileDialog;
 pub use commit_message::CommitMessageDialog;
 pub use compare::CompareDialog;
 pub use confirm::{ConfirmDialog, ConfirmIntent};
@@ -63,6 +65,11 @@ pub enum DialogAction {
     EditCommitMessage {
         id: String,
         message: String,
+    },
+    EditCommitFile {
+        id: String,
+        path: String,
+        content: String,
     },
     LoadRebasePlan {
         onto: String,
@@ -586,6 +593,7 @@ fn footer_status_variant(
 pub struct Dialogs {
     pub commit: CommitDialog,
     pub commit_message: CommitMessageDialog,
+    pub commit_file: CommitFileDialog,
     pub rebase: RebaseDialog,
     pub reset: ResetDialog,
     pub stash: StashDialog,
@@ -613,6 +621,7 @@ impl Dialogs {
     pub fn any_open(&self) -> bool {
         self.commit.open
             || self.commit_message.open
+            || self.commit_file.open
             || self.rebase.open
             || self.reset.open
             || self.stash.open
@@ -657,6 +666,8 @@ impl Dialogs {
                     | git_centola_types::CommandKind::CheckCommitMessageEdit
             ) {
                 self.commit_message.fail(error.message.clone());
+            } else if *command == git_centola_types::CommandKind::ReadCommitFileEdit {
+                self.commit_file.fail(error.message.clone());
             } else if *command == git_centola_types::CommandKind::RevertPaths {
                 self.commit.fail(error.message.clone());
             } else if *command == git_centola_types::CommandKind::RebuildSandboxImage {
@@ -688,6 +699,19 @@ impl Dialogs {
             } => self
                 .commit_message
                 .check(id.clone(), blocker.clone(), warning.clone()),
+            R::CommitFileEditLoaded {
+                id,
+                path,
+                content,
+                blocker,
+                warning,
+            } => self.commit_file.load(
+                id.clone(),
+                path.clone(),
+                content.clone(),
+                blocker.clone(),
+                warning.clone(),
+            ),
             R::FileContents { contents } => self.code.load(contents.clone()),
             R::FileContent { path, content } => {
                 self.code.load_working(path.clone(), content.clone())
@@ -745,6 +769,7 @@ impl Dialogs {
         self.commit.suppress_dismiss = self.confirm.open;
         actions.extend(self.commit.show(ctx, ai_available));
         actions.extend(self.commit_message.show(ctx));
+        actions.extend(self.commit_file.show(ctx));
         actions.extend(self.rebase.show(ctx));
         actions.extend(self.reset.show(ctx));
         actions.extend(self.stash.show(ctx));

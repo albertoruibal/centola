@@ -12,7 +12,9 @@ pub enum CommandKind {
     CommitDetails,
     ReadCommitMessage,
     CheckCommitMessageEdit,
+    ReadCommitFileEdit,
     EditCommitMessage,
+    EditCommitFile,
     Diff,
     WorktreeDiff,
     FileContents,
@@ -152,7 +154,9 @@ impl CommandKind {
         Self::CommitDetails,
         Self::ReadCommitMessage,
         Self::CheckCommitMessageEdit,
+        Self::ReadCommitFileEdit,
         Self::EditCommitMessage,
+        Self::EditCommitFile,
         Self::Diff,
         Self::WorktreeDiff,
         Self::FileContents,
@@ -292,7 +296,9 @@ impl CommandKind {
             Self::CommitDetails => "commit details",
             Self::ReadCommitMessage => "read commit message",
             Self::CheckCommitMessageEdit => "check commit message edit",
+            Self::ReadCommitFileEdit => "read commit file edit",
             Self::EditCommitMessage => "edit commit message",
+            Self::EditCommitFile => "edit commit file",
             Self::Diff => "diff",
             Self::WorktreeDiff => "worktree diff",
             Self::FileContents => "file contents",
@@ -468,6 +474,7 @@ impl CommandKind {
                 | Self::CherryPick
                 | Self::Revert
                 | Self::EditCommitMessage
+                | Self::EditCommitFile
                 | Self::AbortOperation
                 | Self::WriteFile
                 | Self::UpdateSettings

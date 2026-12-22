@@ -61,6 +61,32 @@ impl CentolaApp {
         self.send(Command::CheckCommitMessageEdit { repo, id });
     }
 
+    pub(in crate::app) fn prompt_edit_commit_file(&mut self, id: String) {
+        self.dialogs.prompt.start(
+            "Edit file in commit",
+            "File path",
+            "",
+            PromptIntent::EditCommitFile { id },
+        );
+    }
+
+    pub(in crate::app) fn open_edit_commit_file(&mut self, id: String, path: String) {
+        let Some(repo) = self.repo_id() else {
+            return;
+        };
+        let short_id = self
+            .state
+            .commits
+            .iter()
+            .find(|commit| commit.id == id)
+            .map(|commit| commit.short_id.clone())
+            .unwrap_or_else(|| crate::dialogs::short(&id, 8));
+        self.dialogs
+            .commit_file
+            .start(id.clone(), short_id, path.clone());
+        self.send(Command::ReadCommitFileEdit { repo, id, path });
+    }
+
     pub(in crate::app) fn rebase_onto(&mut self, upstream: String) {
         if let Some(repo) = self.repo_id() {
             self.send(Command::Rebase { repo, upstream });

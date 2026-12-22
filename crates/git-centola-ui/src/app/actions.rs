@@ -232,6 +232,12 @@ impl CentolaApp {
                 UiAction::EditCommitMessage(id) => {
                     self.open_edit_commit_message(id);
                 }
+                UiAction::EditCommitFile { id, path } => {
+                    self.open_edit_commit_file(id, path);
+                }
+                UiAction::PromptEditCommitFile(id) => {
+                    self.prompt_edit_commit_file(id);
+                }
                 UiAction::ReviewWithAi(id) => {
                     self.review_commit(repo, id);
                 }

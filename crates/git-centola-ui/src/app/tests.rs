@@ -3920,6 +3920,52 @@ fn edit_commit_message_action_checks_the_rewrite_before_allowing_save() {
 }
 
 #[test]
+fn edit_commit_file_action_loads_and_checks_the_file() {
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, mut commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+
+    app.handle_graph_action(
+        GraphAction::EditCommitFile("abc123".to_owned()),
+        &egui::Context::default(),
+    );
+    assert!(app.dialogs.prompt.open);
+    assert!(matches!(
+        app.dialogs.prompt.intent,
+        Some(PromptIntent::EditCommitFile { ref id }) if id == "abc123"
+    ));
+
+    app.open_edit_commit_file("abc123".to_owned(), "README.md".to_owned());
+    assert!(app.dialogs.commit_file.open);
+    assert_eq!(app.dialogs.commit_file.path, "README.md");
+    assert!(matches!(
+        commands.try_recv().expect("read commit file").command,
+        Command::ReadCommitFileEdit { id, path, .. } if id == "abc123" && path == "README.md"
+    ));
+
+    let request_id = *app.pending.keys().next().expect("read pending");
+    let context = egui::Context::default();
+    app.event_tx
+        .try_send(Event::CommandCompleted {
+            request_id,
+            result: git_centola_types::CommandResult::CommitFileEditLoaded {
+                id: "abc123".to_owned(),
+                path: "README.md".to_owned(),
+                content: Some("old\n".to_owned()),
+                blocker: Some("editing a merge commit's file is not supported".to_owned()),
+                warning: None,
+            },
+        })
+        .expect("queue file completion");
+    app.drain_events(&context);
+
+    assert_eq!(app.dialogs.commit_file.content, "old\n");
+    assert!(app.dialogs.commit_file.blocker.contains("merge commit"));
+}
+
+#[test]
 fn non_interactive_rebase_action_sends_the_rebase_command() {
     let mut workspace = Workspace::default();
     workspace.open_path(PathBuf::from("/tmp/repo"));

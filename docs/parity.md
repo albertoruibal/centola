@@ -20,7 +20,9 @@ command cannot land without an entry here.
 | `commit details` | CommitDetails |
 | `read commit message` | ReadCommitMessage |
 | `check commit message edit` | CheckCommitMessageEdit |
+| `read commit file edit` | ReadCommitFileEdit |
 | `edit commit message` | EditCommitMessage |
+| `edit commit file` | EditCommitFile |
 | `diff` | Diff |
 | `worktree diff` | WorktreeDiff |
 | `file contents` | FileContents |
@@ -157,6 +159,7 @@ The dialogs below have native widgets in
 | --- | --- |
 | Commit | `CommitDialog` |
 | Commit message | `CommitMessageDialog` |
+| Commit file | `CommitFileDialog` |
 | Rebase | `RebaseDialog` |
 | Reset | `ResetDialog` |
 | Stash | `StashDialog` |

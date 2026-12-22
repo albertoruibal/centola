@@ -10,6 +10,7 @@ pub enum PromptIntent {
     RenameRemoteBranch { remote: String, name: String },
     MoveWorktree { path: PathBuf },
     LockWorktree { path: PathBuf },
+    EditCommitFile { id: String },
 }
 
 #[derive(Debug, Default)]
