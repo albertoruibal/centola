@@ -371,6 +371,12 @@ fn show_changes(
                                     });
                                     ui.close();
                                 }
+                                if ui.button("Revert").clicked() {
+                                    actions.push(DialogAction::RevertPaths {
+                                        paths: file_revert_paths(file),
+                                    });
+                                    ui.close();
+                                }
                                 ui.separator();
                                 if ui.button("Copy path").clicked() {
                                     ui.ctx().copy_text(file.path.clone());
@@ -406,6 +412,19 @@ fn show_changes(
         *selected_file = index;
     }
     actions
+}
+
+fn file_revert_paths(file: &StatusFile) -> Vec<String> {
+    let mut paths = Vec::new();
+    if let Some(old_path) = &file.old_path
+        && old_path != &file.path
+    {
+        paths.push(old_path.clone());
+    }
+    if !paths.contains(&file.path) {
+        paths.push(file.path.clone());
+    }
+    paths
 }
 
 fn status_label(status: &StatusEntry) -> String {
