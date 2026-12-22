@@ -138,7 +138,7 @@ pub fn show_readonly_wrapped(ui: &mut egui::Ui, path: &str, content: &str, binar
 fn editor_text_frame(ui: &egui::Ui) -> egui::Frame {
     let visuals = ui.visuals();
     egui::Frame::new()
-        .fill(visuals.text_edit_bg_color())
+        .fill(visuals.extreme_bg_color)
         .stroke(egui::Stroke::NONE)
         .corner_radius(visuals.widgets.inactive.corner_radius)
         .inner_margin(egui::Margin {
