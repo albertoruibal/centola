@@ -3,11 +3,6 @@ use crate::editor::{EditorKey, EditorSource, short_id_for};
 use crate::widgets::code_editor::{EditorView, show_editor};
 use crate::workspace::same_path;
 
-enum EditorAction {
-    Save(EditorKey),
-    Reload(EditorKey),
-}
-
 impl CentolaApp {
     pub(in crate::app) fn open_worktree_file(&mut self, path: String) {
         let Some(repo) = self.repo_id() else {
@@ -224,6 +219,22 @@ impl CentolaApp {
         self.send_with_repo(Some(repo), command, Some(PendingTarget::EditorSave { key }));
     }
 
+    pub(in crate::app) fn open_commit_in_history(
+        &mut self,
+        repo: git_centola_types::RepoId,
+        id: String,
+    ) {
+        self.state.selected_commit = Some(id.clone());
+        self.state.commit_details = None;
+        self.state.diff = None;
+        self.state.diff_path = None;
+        self.state.search.clear();
+        self.detail_view = DetailView::Commit;
+        self.reveal_detail = true;
+        self.navigate_to(AppPage::History);
+        self.send_with_repo(Some(repo), Command::CommitDetails { repo, id }, None);
+    }
+
     pub(in crate::app) fn editor_toggle_blame(&mut self, key: EditorKey) {
         let Some(tab) = self.editor.tab_mut(key) else {
             return;
@@ -378,7 +389,6 @@ impl CentolaApp {
 
     pub(in crate::app) fn editor_page(&mut self, ui: &mut egui::Ui) {
         let palette = *theme::active_palette(ui);
-        let mut actions = Vec::new();
         let save_shortcut = ui
             .ctx()
             .input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::S));
@@ -395,14 +405,20 @@ impl CentolaApp {
         let mut select_tab = None;
         let mut close_key = None;
         egui::Frame::new()
-            .fill(palette.panel)
-            .inner_margin(egui::Margin::symmetric(8, 4))
+            .fill(palette.canvas)
+            .inner_margin(egui::Margin {
+                left: 8,
+                right: 8,
+                top: 2,
+                bottom: 2,
+            })
             .show(ui, |ui| {
                 egui::ScrollArea::horizontal()
                     .id_salt("editor-tabs")
                     .auto_shrink([false, true])
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = crate::workspace::REPO_TAB_SPACING;
                             if self.editor.tabs.is_empty() {
                                 ui.weak("No files open");
                             }
@@ -416,19 +432,27 @@ impl CentolaApp {
                                     .unwrap_or(tab.path.as_str());
                                 let dirty = if tab.dirty() { " •" } else { "" };
                                 let label = format!("{name}{dirty} ({})", tab.source.label());
-                                if ui
-                                    .add(egui::Button::selectable(selected, label))
-                                    .on_hover_text(format!("{}\n{}", tab.path, tab.source.label()))
-                                    .clicked()
-                                {
-                                    select_tab = Some(index);
-                                }
-                                if ui
-                                    .add(egui::Button::new("×").small())
-                                    .on_hover_text(format!("Close {}", tab.path))
-                                    .clicked()
-                                {
+                                let icon = match &tab.source {
+                                    EditorSource::Worktree => {
+                                        crate::workspace::TabIcon::Icon(Icon::Document)
+                                    }
+                                    EditorSource::Commit { .. } => {
+                                        crate::workspace::TabIcon::Icon(Icon::Commit)
+                                    }
+                                };
+                                let (response, close_clicked) =
+                                    crate::workspace::closable_tab_button(
+                                        ui, icon, &label, selected,
+                                    );
+                                let response = response.on_hover_text(format!(
+                                    "{}\n{}",
+                                    tab.path,
+                                    tab.source.label()
+                                ));
+                                if close_clicked {
                                     close_key = Some(tab.key);
+                                } else if response.clicked() {
+                                    select_tab = Some(index);
                                 }
                             }
                         });
@@ -468,76 +492,8 @@ impl CentolaApp {
                 tab.replace_open = true;
             }
         }
-        if save_shortcut && let Some(tab) = self.editor.active_tab() {
-            let key = tab.key;
-            actions.push(EditorAction::Save(key));
-        }
-
-        let mut toggle_blame = None;
-        if let Some(tab) = self.editor.active_tab_mut() {
-            ui.horizontal_wrapped(|ui| {
-                let can_save = tab.loaded
-                    && !tab.binary
-                    && tab.blocker.is_empty()
-                    && tab.dirty()
-                    && !tab.loading;
-                if ui
-                    .add_enabled(can_save, egui::Button::new("Save"))
-                    .on_hover_text("Save changes (Ctrl+S)")
-                    .clicked()
-                {
-                    actions.push(EditorAction::Save(tab.key));
-                }
-                let can_reload = tab.loaded && !tab.dirty() && !tab.loading;
-                if ui
-                    .add_enabled(can_reload, egui::Button::new("Reload"))
-                    .on_hover_text("Reload from disk or commit")
-                    .clicked()
-                {
-                    actions.push(EditorAction::Reload(tab.key));
-                }
-                if ui
-                    .selectable_label(tab.search_open, "Find")
-                    .on_hover_text("Find in file (Ctrl+F)")
-                    .clicked()
-                {
-                    tab.search_open = !tab.search_open;
-                    if tab.search_open {
-                        tab.focus_search = true;
-                    }
-                }
-                if ui
-                    .add_enabled(
-                        tab.loaded,
-                        egui::Button::selectable(tab.replace_open, "Replace"),
-                    )
-                    .on_hover_text("Find and replace (Ctrl+H)")
-                    .clicked()
-                {
-                    tab.replace_open = !tab.replace_open;
-                    if tab.replace_open {
-                        tab.search_open = true;
-                        tab.focus_search = true;
-                    }
-                }
-                if ui
-                    .add_enabled(
-                        tab.loaded,
-                        egui::Button::selectable(tab.show_blame, "Blame"),
-                    )
-                    .on_hover_text("Show git blame annotations")
-                    .clicked()
-                {
-                    toggle_blame = Some(tab.key);
-                }
-                if tab.loading {
-                    ui.spinner();
-                    ui.weak("Loading…");
-                }
-                if tab.dirty() {
-                    ui.colored_label(palette.warning, "Modified");
-                }
-            });
+        if save_shortcut && let Some(key) = self.editor.active_tab().map(|tab| tab.key) {
+            self.editor_save(key);
         }
 
         if let Some(tab) = self.editor.active_tab_mut() {
@@ -662,6 +618,7 @@ impl CentolaApp {
             }
         }
 
+        let mut open_blame_commit = None;
         if let Some(tab) = self.editor.active_tab_mut() {
             if tab.binary {
                 ui.add_space(12.0);
@@ -693,7 +650,7 @@ impl CentolaApp {
                     .inner_margin(6)
                     .show(ui, |ui| {
                         ui.set_min_height(400.0);
-                        show_editor(
+                        let output = show_editor(
                             ui,
                             EditorView {
                                 id_salt: &id_salt,
@@ -706,26 +663,54 @@ impl CentolaApp {
                                 scroll_to_line: scroll_line,
                             },
                         );
+                        if let Some(commit) = output.blame_commit_clicked {
+                            open_blame_commit = Some((tab.repo, commit));
+                        }
                     });
             }
             ui.add_space(4.0);
-            if !tab.status.is_empty() {
-                if tab.status.is_error() {
-                    ui.colored_label(palette.danger, tab.status.text());
-                } else {
-                    ui.weak(tab.status.text());
+            let status_color = if tab.status.is_error() {
+                palette.danger
+            } else {
+                palette.text_muted
+            };
+            let status_text = tab.status.text().to_owned();
+            let (source_label, source_tooltip) = match &tab.source {
+                EditorSource::Worktree => {
+                    ("worktree".to_owned(), "Editing the working tree".to_owned())
                 }
-            }
+                EditorSource::Commit { id, short_id } => (format!("commit {short_id}"), id.clone()),
+            };
+            let source_font = egui::FontId::new(theme::STATUS_FONT_SIZE, theme::monospace_family());
+            egui::Sides::new().show(
+                ui,
+                |ui| {
+                    if !status_text.is_empty() {
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(status_text.clone())
+                                    .font(source_font.clone())
+                                    .color(status_color),
+                            )
+                            .truncate(),
+                        );
+                    }
+                },
+                |ui| {
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(&source_label)
+                                .font(source_font.clone())
+                                .color(palette.text_muted),
+                        )
+                        .sense(egui::Sense::hover()),
+                    )
+                    .on_hover_text(source_tooltip);
+                },
+            );
         }
-
-        if let Some(key) = toggle_blame {
-            self.editor_toggle_blame(key);
-        }
-        for action in actions {
-            match action {
-                EditorAction::Save(key) => self.editor_save(key),
-                EditorAction::Reload(key) => self.reload_editor_tab(key),
-            }
+        if let Some((repo, commit)) = open_blame_commit {
+            self.open_commit_in_history(repo, commit);
         }
     }
 }

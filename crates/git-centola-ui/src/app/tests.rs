@@ -4144,7 +4144,7 @@ fn editor_commit_tab_saves_and_updates_commit_id() {
 }
 
 #[test]
-fn editor_page_renders_open_tabs_and_tools() {
+fn editor_page_renders_open_tabs_and_source_status() {
     use egui_kittest::{Harness, kittest::Queryable};
 
     let mut workspace = Workspace::default();
@@ -4175,10 +4175,113 @@ fn editor_page_renders_open_tabs_and_tools() {
             app,
         );
     harness.run_steps(2);
-    assert!(harness.query_by_label("Save").is_some());
-    assert!(harness.query_by_label("Find").is_some());
-    assert!(harness.query_by_label("Blame").is_some());
     assert!(harness.query_by_label("main.rs (worktree)").is_some());
+    let source = harness.get_by_label("worktree").rect();
+    assert!(
+        source.right() > 850.0,
+        "source status should align right: {source:?}"
+    );
+}
+
+#[test]
+fn editor_page_shows_commit_source_status() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, _commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+    app.page = AppPage::Editor;
+    app.open_commit_file("abc1234567890".to_owned(), "README.md".to_owned());
+    let key = app.editor.active_tab().expect("editor tab").key;
+    app.editor.load_commit(
+        key,
+        "abc1234567890",
+        "README.md",
+        Some("old\n".to_owned()),
+        None,
+        None,
+    );
+    let mut harness = Harness::builder()
+        .with_size([900.0, 600.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, app: &mut CentolaApp| {
+                egui::CentralPanel::default().show(ui, |ui| app.page_content(ui));
+            },
+            app,
+        );
+    harness.run_steps(2);
+    assert!(
+        harness
+            .query_by_label("README.md (commit abc12345)")
+            .is_some()
+    );
+    assert!(harness.query_by_label("commit abc12345").is_some());
+}
+
+#[test]
+fn editor_toolbar_shows_options_and_toggles_blame() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, mut commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+    app.page = AppPage::Editor;
+    app.open_worktree_file("src/main.rs".to_owned());
+    let key = app.editor.active_tab().expect("editor tab").key;
+    app.editor.load_worktree(
+        key,
+        &git_centola_types::FileContents {
+            path: "src/main.rs".to_owned(),
+            original: Some("fn main() {}\n".to_owned()),
+            modified: Some("fn main() {}\n".to_owned()),
+            binary: false,
+        },
+    );
+    while commands.try_recv().is_ok() {}
+    let mut harness = Harness::builder()
+        .with_size([900.0, 120.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.toolbar(ui), app);
+    harness.run_steps(2);
+    for label in ["Save", "Reload", "Find", "Replace", "Blame"] {
+        assert!(harness.query_by_label(label).is_some(), "missing {label}");
+    }
+    harness.get_by_label("Blame").click();
+    harness.run_steps(2);
+    assert!(matches!(
+        commands.try_recv().expect("blame command").command,
+        Command::BlameFile { repo, hash: None, ref path }
+            if repo == RepoId(7) && path == "src/main.rs"
+    ));
+    assert!(harness.state().editor.tab(key).expect("tab").show_blame);
+}
+
+#[test]
+fn blame_commit_click_navigates_to_history() {
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, mut commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+    app.page = AppPage::Editor;
+    let id = "b".repeat(40);
+    app.open_commit_in_history(RepoId(7), id.clone());
+    assert_eq!(app.page, AppPage::History);
+    assert_eq!(app.state.selected_commit.as_deref(), Some(id.as_str()));
+    assert!(matches!(app.detail_view, DetailView::Commit));
+    assert!(app.reveal_detail);
+    assert!(matches!(
+        commands.try_recv().expect("commit details command").command,
+        Command::CommitDetails { repo, id: commit_id }
+            if repo == RepoId(7) && commit_id == id
+    ));
 }
 
 #[test]

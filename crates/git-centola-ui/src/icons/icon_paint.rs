@@ -297,6 +297,72 @@ pub fn paint(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
             );
             painter.rect_stroke(front, 2.0, stroke, egui::StrokeKind::Inside);
         }
+        Icon::Save => {
+            painter.rect_stroke(area, 1.5, stroke, egui::StrokeKind::Inside);
+            let notch = Rect::from_min_max(
+                pos2(left + area.width() * 0.22, top),
+                pos2(right - area.width() * 0.22, top + area.height() * 0.34),
+            );
+            painter.rect_stroke(notch, 1.0, stroke, egui::StrokeKind::Inside);
+            let label = Rect::from_min_max(
+                pos2(left + area.width() * 0.2, top + area.height() * 0.56),
+                pos2(right - area.width() * 0.2, bottom),
+            );
+            painter.rect_stroke(label, 1.0, stroke, egui::StrokeKind::Inside);
+        }
+        Icon::Replace => {
+            let y1 = top + area.height() * 0.32;
+            let y2 = bottom - area.height() * 0.32;
+            painter.add(Shape::line(vec![pos2(left, y1), pos2(right, y1)], stroke));
+            painter.add(Shape::line(
+                vec![
+                    pos2(right - area.width() * 0.22, y1 - area.height() * 0.15),
+                    pos2(right, y1),
+                    pos2(right - area.width() * 0.22, y1 + area.height() * 0.15),
+                ],
+                stroke,
+            ));
+            painter.add(Shape::line(vec![pos2(left, y2), pos2(right, y2)], stroke));
+            painter.add(Shape::line(
+                vec![
+                    pos2(left + area.width() * 0.22, y2 - area.height() * 0.15),
+                    pos2(left, y2),
+                    pos2(left + area.width() * 0.22, y2 + area.height() * 0.15),
+                ],
+                stroke,
+            ));
+        }
+        Icon::Blame => {
+            painter.circle_stroke(
+                pos2(left + area.width() * 0.24, top + area.height() * 0.28),
+                area.width() * 0.14,
+                stroke,
+            );
+            painter.add(Shape::line(
+                vec![
+                    pos2(left + area.width() * 0.06, bottom - area.height() * 0.08),
+                    pos2(left + area.width() * 0.06, bottom - area.height() * 0.3),
+                    pos2(left + area.width() * 0.24, bottom - area.height() * 0.42),
+                    pos2(left + area.width() * 0.42, bottom - area.height() * 0.3),
+                    pos2(left + area.width() * 0.42, bottom - area.height() * 0.08),
+                ],
+                stroke,
+            ));
+            painter.add(Shape::line(
+                vec![
+                    pos2(left + area.width() * 0.54, mid_y - area.height() * 0.12),
+                    pos2(right, mid_y - area.height() * 0.12),
+                ],
+                stroke,
+            ));
+            painter.add(Shape::line(
+                vec![
+                    pos2(left + area.width() * 0.54, mid_y + area.height() * 0.14),
+                    pos2(right, mid_y + area.height() * 0.14),
+                ],
+                stroke,
+            ));
+        }
         Icon::Theme => {
             painter.circle_stroke(center, area.width() * 0.4, stroke);
             for (x, y) in [(-0.16, -0.12), (0.12, -0.17), (-0.08, 0.15), (0.18, 0.1)] {

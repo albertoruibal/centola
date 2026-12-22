@@ -802,7 +802,7 @@ pub fn toolbar_button(
     tooltip: &str,
     enabled: bool,
 ) -> Response {
-    toolbar_button_impl(ui, icon, label, tooltip, enabled, false, None)
+    toolbar_button_impl(ui, icon, label, tooltip, enabled, false, false, None)
 }
 
 pub fn compact_toolbar_button(
@@ -812,7 +812,29 @@ pub fn compact_toolbar_button(
     tooltip: &str,
     enabled: bool,
 ) -> Response {
-    toolbar_button_impl(ui, icon, label, tooltip, enabled, true, None)
+    toolbar_button_impl(ui, icon, label, tooltip, enabled, true, false, None)
+}
+
+pub fn toolbar_toggle_button(
+    ui: &mut egui::Ui,
+    icon: Icon,
+    label: &str,
+    tooltip: &str,
+    enabled: bool,
+    selected: bool,
+) -> Response {
+    toolbar_button_impl(ui, icon, label, tooltip, enabled, false, selected, None)
+}
+
+pub fn compact_toolbar_toggle_button(
+    ui: &mut egui::Ui,
+    icon: Icon,
+    label: &str,
+    tooltip: &str,
+    enabled: bool,
+    selected: bool,
+) -> Response {
+    toolbar_button_impl(ui, icon, label, tooltip, enabled, true, selected, None)
 }
 
 pub fn toolbar_button_with_badge(
@@ -823,7 +845,7 @@ pub fn toolbar_button_with_badge(
     enabled: bool,
     badge: Option<ButtonBadge<'_>>,
 ) -> Response {
-    toolbar_button_impl(ui, icon, label, tooltip, enabled, false, badge)
+    toolbar_button_impl(ui, icon, label, tooltip, enabled, false, false, badge)
 }
 
 pub fn compact_toolbar_button_with_badge(
@@ -834,7 +856,7 @@ pub fn compact_toolbar_button_with_badge(
     enabled: bool,
     badge: Option<ButtonBadge<'_>>,
 ) -> Response {
-    toolbar_button_impl(ui, icon, label, tooltip, enabled, true, badge)
+    toolbar_button_impl(ui, icon, label, tooltip, enabled, true, false, badge)
 }
 
 pub fn toolbar_button_width(ui: &egui::Ui, label: &str, compact: bool) -> f32 {
@@ -870,6 +892,7 @@ fn toolbar_button_impl(
     tooltip: &str,
     enabled: bool,
     compact: bool,
+    selected: bool,
     badge: Option<ButtonBadge<'_>>,
 ) -> Response {
     let palette = active_palette(ui);
@@ -893,13 +916,17 @@ fn toolbar_button_impl(
     let (rect, response) = ui.allocate_exact_size(size, sense);
 
     let hovered = enabled && (response.hovered() || response.has_focus());
-    if hovered {
-        ui.painter()
-            .rect_filled(rect, CornerRadius::same(6), palette.hover);
+    if selected || hovered {
+        let fill = if selected {
+            palette.accent_soft()
+        } else {
+            palette.hover
+        };
+        ui.painter().rect_filled(rect, CornerRadius::same(6), fill);
     }
     let color = if !enabled {
         palette.text_faint
-    } else if hovered {
+    } else if selected || hovered {
         palette.text
     } else {
         palette.text_muted

@@ -106,17 +106,204 @@ impl CentolaApp {
                     0.0
                 }
             }
-            AppPage::Editor | AppPage::Settings | AppPage::About => 0.0,
+            AppPage::Editor => {
+                let width = self.editor_top_bar_width(ui, compact);
+                if width > 0.0 {
+                    width + 8.0 + 2.0 * ui.spacing().item_spacing.x
+                } else {
+                    0.0
+                }
+            }
+            AppPage::Settings | AppPage::About => 0.0,
         }
     }
 
     fn section_top_bar(&mut self, bar: &mut TopBar<'_>) {
         match self.page {
             AppPage::History => self.history_top_bar(bar),
+            AppPage::Editor => self.editor_top_bar(bar),
             AppPage::Coder => self.agent_top_bar(bar, AppPage::Coder),
             AppPage::Reviewer => self.agent_top_bar(bar, AppPage::Reviewer),
             AppPage::Auditor => self.agent_top_bar(bar, AppPage::Auditor),
-            AppPage::Editor | AppPage::Settings | AppPage::About => {}
+            AppPage::Settings | AppPage::About => {}
+        }
+    }
+
+    fn editor_top_bar_width(&self, ui: &egui::Ui, compact: bool) -> f32 {
+        if self.editor.active_tab().is_none() {
+            return 0.0;
+        }
+        let spacing = ui.spacing().item_spacing.x;
+        let items = ["Blame", "Replace", "Find", "Reload", "Save"];
+        let widths: f32 = items
+            .iter()
+            .map(|label| controls::toolbar_button_width(ui, label, compact))
+            .sum();
+        widths + (items.len() as f32 - 1.0) * spacing
+    }
+
+    fn editor_top_bar(&mut self, bar: &mut TopBar<'_>) {
+        let Some(tab) = self.editor.active_tab() else {
+            return;
+        };
+        let key = tab.key;
+        let loaded = tab.loaded;
+        let binary = tab.binary;
+        let blocker = !tab.blocker.is_empty();
+        let dirty = tab.dirty();
+        let loading = tab.loading;
+        let search_open = tab.search_open;
+        let replace_open = tab.replace_open;
+        let show_blame = tab.show_blame;
+        let compact = bar.compact();
+        let ui = bar.ui();
+        let mut save = false;
+        let mut reload = false;
+        let mut find = false;
+        let mut replace = false;
+        let mut blame = false;
+
+        if compact {
+            if controls::compact_toolbar_toggle_button(
+                ui,
+                Icon::Blame,
+                "Blame",
+                "Show git blame annotations",
+                loaded,
+                show_blame,
+            )
+            .clicked()
+            {
+                blame = true;
+            }
+            if controls::compact_toolbar_toggle_button(
+                ui,
+                Icon::Replace,
+                "Replace",
+                "Find and replace (Ctrl+H)",
+                loaded,
+                replace_open,
+            )
+            .clicked()
+            {
+                replace = true;
+            }
+            if controls::compact_toolbar_toggle_button(
+                ui,
+                Icon::Search,
+                "Find",
+                "Find in file (Ctrl+F)",
+                true,
+                search_open,
+            )
+            .clicked()
+            {
+                find = true;
+            }
+            let can_reload = loaded && !dirty && !loading;
+            if controls::compact_toolbar_button(
+                ui,
+                Icon::Refresh,
+                "Reload",
+                "Reload from disk or commit",
+                can_reload,
+            )
+            .clicked()
+            {
+                reload = true;
+            }
+            let can_save = loaded && !binary && !blocker && dirty && !loading;
+            if controls::compact_toolbar_button(
+                ui,
+                Icon::Save,
+                "Save",
+                "Save changes (Ctrl+S)",
+                can_save,
+            )
+            .clicked()
+            {
+                save = true;
+            }
+        } else {
+            if controls::toolbar_toggle_button(
+                ui,
+                Icon::Blame,
+                "Blame",
+                "Show git blame annotations",
+                loaded,
+                show_blame,
+            )
+            .clicked()
+            {
+                blame = true;
+            }
+            if controls::toolbar_toggle_button(
+                ui,
+                Icon::Replace,
+                "Replace",
+                "Find and replace (Ctrl+H)",
+                loaded,
+                replace_open,
+            )
+            .clicked()
+            {
+                replace = true;
+            }
+            if controls::toolbar_toggle_button(
+                ui,
+                Icon::Search,
+                "Find",
+                "Find in file (Ctrl+F)",
+                true,
+                search_open,
+            )
+            .clicked()
+            {
+                find = true;
+            }
+            let can_reload = loaded && !dirty && !loading;
+            if controls::toolbar_button(
+                ui,
+                Icon::Refresh,
+                "Reload",
+                "Reload from disk or commit",
+                can_reload,
+            )
+            .clicked()
+            {
+                reload = true;
+            }
+            let can_save = loaded && !binary && !blocker && dirty && !loading;
+            if controls::toolbar_button(ui, Icon::Save, "Save", "Save changes (Ctrl+S)", can_save)
+                .clicked()
+            {
+                save = true;
+            }
+        }
+
+        if save {
+            self.editor_save(key);
+        }
+        if reload {
+            self.reload_editor_tab(key);
+        }
+        if let Some(tab) = self.editor.tab_mut(key) {
+            if find {
+                tab.search_open = !tab.search_open;
+                if tab.search_open {
+                    tab.focus_search = true;
+                }
+            }
+            if replace {
+                tab.replace_open = !tab.replace_open;
+                if tab.replace_open {
+                    tab.search_open = true;
+                    tab.focus_search = true;
+                }
+            }
+        }
+        if blame {
+            self.editor_toggle_blame(key);
         }
     }
 

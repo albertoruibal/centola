@@ -298,9 +298,14 @@ pub struct EditorView<'a> {
     pub scroll_to_line: Option<u32>,
 }
 
+pub struct EditorOutput {
+    pub response: egui::Response,
+    pub blame_commit_clicked: Option<String>,
+}
+
 /// Editable syntax-highlighted code area with line numbers, optional search
 /// match highlighting, optional blame annotations, and scroll-to-line support.
-pub fn show_editor(ui: &mut egui::Ui, view: EditorView<'_>) -> egui::Response {
+pub fn show_editor(ui: &mut egui::Ui, view: EditorView<'_>) -> EditorOutput {
     let language = language_for_path(view.path);
     let font_id = egui::TextStyle::Monospace.resolve(ui.style());
     let line_height =
@@ -328,10 +333,15 @@ pub fn show_editor(ui: &mut egui::Ui, view: EditorView<'_>) -> egui::Response {
     let content = view.content;
     let rows = view.rows;
     let id_salt = view.id_salt;
+    let mut blame_commit_clicked = None;
     let output = area.show(ui, |ui| {
-        let numbers = editor_gutter_job(ui, content, &font_id, line_height, blame);
+        let count = content.split('\n').count().max(1);
+        let numbers = editor_gutter_job(ui, content, &font_id, line_height);
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
+            if let Some(blame) = blame {
+                blame_commit_clicked = blame_gutter(ui, blame, count, line_height, &font_id);
+            }
             ui.add(
                 egui::Label::new(numbers)
                     .selectable(false)
@@ -354,33 +364,29 @@ pub fn show_editor(ui: &mut egui::Ui, view: EditorView<'_>) -> egui::Response {
         })
         .inner
     });
-    output.inner
+    EditorOutput {
+        response: output.inner,
+        blame_commit_clicked,
+    }
 }
 
-const BLAME_CELL_WIDTH: usize = 38;
+const BLAME_GUTTER_WIDTH: f32 = 190.0;
+const BLAME_PADDING: f32 = 6.0;
+const BLAME_AVATAR_SIZE: f32 = 16.0;
+const BLAME_GAP: f32 = 5.0;
 
 fn editor_gutter_job(
     ui: &egui::Ui,
     content: &str,
     font_id: &egui::FontId,
     line_height: f32,
-    blame: Option<&[BlameLine]>,
 ) -> egui::text::LayoutJob {
     let count = content.split('\n').count().max(1);
     let width = count.to_string().len().max(3);
     let mut job = egui::text::LayoutJob::default();
     job.wrap.max_width = f32::INFINITY;
     job.keep_trailing_whitespace = true;
-    let now = crate::dates::now_unix();
-    let mut blame_by_line: Vec<Option<&BlameLine>> = vec![None; count];
-    if let Some(blame) = blame {
-        for entry in blame {
-            if let Some(slot) = blame_by_line.get_mut(entry.line.saturating_sub(1) as usize) {
-                *slot = Some(entry);
-            }
-        }
-    }
-    for (offset, blame_entry) in blame_by_line.iter().enumerate() {
+    for offset in 0..count {
         if offset > 0 {
             job.append(
                 "\n",
@@ -389,19 +395,6 @@ fn editor_gutter_job(
                     font_id: font_id.clone(),
                     line_height: Some(line_height),
                     color: Color32::TRANSPARENT,
-                    ..Default::default()
-                },
-            );
-        }
-        if blame.is_some() {
-            let cell = blame_cell(*blame_entry, now);
-            job.append(
-                &cell,
-                0.0,
-                egui::TextFormat {
-                    font_id: font_id.clone(),
-                    color: ui.visuals().weak_text_color(),
-                    line_height: Some(line_height),
                     ..Default::default()
                 },
             );
@@ -421,26 +414,160 @@ fn editor_gutter_job(
     job
 }
 
-fn blame_cell(entry: Option<&BlameLine>, now: i64) -> String {
-    let text = match entry {
-        None => String::new(),
-        Some(entry) if entry.uncommitted => "Not committed".to_owned(),
-        Some(entry) => {
-            let author: String = entry.author.chars().take(12).collect();
-            let age = if entry.author_time > 0 {
-                format!(
-                    " {:<8}",
-                    crate::dates::relative_time(entry.author_time, now)
-                )
-            } else {
-                String::new()
-            };
-            format!("{} {:<12}{}", entry.short_commit, author, age)
+fn blame_info_text(entry: &BlameLine, now: i64, hovered: bool) -> String {
+    if hovered {
+        return entry.short_commit.clone();
+    }
+    if entry.author_time > 0 {
+        crate::dates::relative_time(entry.author_time, now)
+    } else {
+        String::new()
+    }
+}
+
+fn blame_line_at(
+    rect: egui::Rect,
+    count: usize,
+    line_height: f32,
+    pos: egui::Pos2,
+) -> Option<usize> {
+    if line_height <= 0.0 || !rect.contains(pos) {
+        return None;
+    }
+    let row = ((pos.y - rect.top()) / line_height).floor() as isize;
+    if row < 0 {
+        return None;
+    }
+    let row = row as usize;
+    (row < count).then_some(row)
+}
+
+fn blame_gutter(
+    ui: &mut egui::Ui,
+    blame: &[BlameLine],
+    count: usize,
+    line_height: f32,
+    font_id: &egui::FontId,
+) -> Option<String> {
+    let mut by_line: Vec<Option<&BlameLine>> = vec![None; count];
+    for entry in blame {
+        if let Some(slot) = by_line.get_mut(entry.line.saturating_sub(1) as usize) {
+            *slot = Some(entry);
         }
+    }
+    let height = count as f32 * line_height;
+    let (rect, response) =
+        ui.allocate_exact_size(egui::vec2(BLAME_GUTTER_WIDTH, height), egui::Sense::click());
+    let pointer = ui.input(|input| input.pointer.hover_pos());
+    let hovered_line = if response.hovered() {
+        pointer.and_then(|pos| blame_line_at(rect, count, line_height, pos))
+    } else {
+        None
     };
-    let clipped: String = text.chars().take(BLAME_CELL_WIDTH).collect();
-    let length = clipped.chars().count();
-    format!("{clipped}{} ", " ".repeat(BLAME_CELL_WIDTH - length))
+    let hovered_entry = hovered_line.and_then(|line| by_line.get(line).copied().flatten());
+    let clickable_hover = hovered_entry.is_some_and(|entry| !entry.uncommitted);
+    let palette = *crate::theme::active_palette(ui);
+    let painter = ui.painter().clone();
+    let now = crate::dates::now_unix();
+    let blame_font = egui::FontId::new(11.5, font_id.family.clone());
+    for (line, entry) in by_line.iter().enumerate() {
+        let Some(entry) = entry else { continue };
+        let row_top = rect.top() + line as f32 * line_height;
+        let row_rect = egui::Rect::from_min_size(
+            egui::pos2(rect.left(), row_top),
+            egui::vec2(rect.width(), line_height),
+        );
+        let row_center = row_rect.center().y;
+        let hovered = hovered_line == Some(line);
+        if hovered && !entry.uncommitted {
+            painter.rect_filled(
+                row_rect.shrink2(egui::vec2(2.0, 1.0)),
+                egui::CornerRadius::same(4),
+                palette.hover,
+            );
+        }
+        if entry.uncommitted {
+            let galley = painter.layout_no_wrap(
+                "Not committed".to_owned(),
+                blame_font.clone(),
+                palette.text_muted,
+            );
+            let pos = egui::pos2(
+                rect.left() + BLAME_PADDING,
+                row_center - galley.size().y / 2.0,
+            );
+            painter
+                .with_clip_rect(row_rect)
+                .galley(pos, galley, palette.text_muted);
+            continue;
+        }
+        let avatar_center = egui::pos2(
+            rect.left() + BLAME_PADDING + BLAME_AVATAR_SIZE / 2.0,
+            row_center,
+        );
+        let avatar_color = crate::icons::avatar_color(&entry.author);
+        painter.circle_filled(
+            avatar_center,
+            BLAME_AVATAR_SIZE / 2.0 - 0.5,
+            avatar_color.gamma_multiply(0.85),
+        );
+        painter.text(
+            avatar_center,
+            egui::Align2::CENTER_CENTER,
+            crate::icons::initials(&entry.author),
+            egui::FontId::proportional(7.5),
+            egui::Color32::from_rgb(16, 18, 22),
+        );
+        let text_left = rect.left() + BLAME_PADDING + BLAME_AVATAR_SIZE + BLAME_GAP;
+        let right = rect.right() - BLAME_PADDING;
+        let info_text = blame_info_text(entry, now, hovered);
+        let info_color = if hovered {
+            palette.text
+        } else {
+            palette.text_muted
+        };
+        let info_galley = painter.layout_no_wrap(info_text, blame_font.clone(), info_color);
+        let info_left = right - info_galley.size().x;
+        painter.galley(
+            egui::pos2(info_left, row_center - info_galley.size().y / 2.0),
+            info_galley,
+            info_color,
+        );
+        let author_max = (info_left - 4.0 - text_left).max(0.0);
+        if author_max > 0.0 {
+            let author_galley = painter.layout_no_wrap(
+                entry.author.clone(),
+                blame_font.clone(),
+                palette.text_muted,
+            );
+            let clip = egui::Rect::from_min_max(
+                egui::pos2(text_left, row_top),
+                egui::pos2(text_left + author_max, row_rect.bottom()),
+            );
+            painter.with_clip_rect(clip).galley(
+                egui::pos2(text_left, row_center - author_galley.size().y / 2.0),
+                author_galley,
+                palette.text_muted,
+            );
+        }
+    }
+    if clickable_hover {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    let clicked = if response.clicked() {
+        hovered_entry
+            .filter(|entry| !entry.uncommitted)
+            .map(|entry| entry.commit.clone())
+    } else {
+        None
+    };
+    if let Some(entry) = hovered_entry.filter(|entry| !entry.uncommitted) {
+        let _ = response.on_hover_text(format!(
+            "{}\n{} {}",
+            entry.commit, entry.author, entry.summary
+        ));
+    }
+    clicked
 }
 
 fn highlighted_editor_job(
@@ -749,25 +876,43 @@ mod tests {
     }
 
     #[test]
-    fn editor_gutter_includes_blame_annotations() {
+    fn editor_gutter_keeps_line_numbers_without_blame_text() {
         egui::__run_test_ui(|ui| {
             let font_id = TextStyle::Monospace.resolve(ui.style());
             let line_height = ui.fonts_mut(|fonts| fonts.row_height(&font_id));
-            let blame = vec![BlameLine {
-                line: 1,
-                commit: "a".repeat(40),
-                short_commit: "aaaaaaaa".to_owned(),
-                author: "Ada".to_owned(),
-                author_email: "ada@example.com".to_owned(),
-                author_time: 0,
-                summary: "Initial".to_owned(),
-                uncommitted: false,
-            }];
-            let job = editor_gutter_job(ui, "a\nb", &font_id, line_height, Some(&blame));
-            assert!(job.text.contains("aaaaaaaa"));
+            let job = editor_gutter_job(ui, "a\nb", &font_id, line_height);
             assert!(job.text.contains("1 "));
             assert!(job.text.contains("2 "));
+            assert!(!job.text.contains("aaaaaaaa"));
         });
+    }
+
+    #[test]
+    fn blame_hash_is_only_shown_when_hovered() {
+        let entry = BlameLine {
+            line: 1,
+            commit: "a".repeat(40),
+            short_commit: "aaaaaaaa".to_owned(),
+            author: "Ada".to_owned(),
+            author_email: "ada@example.com".to_owned(),
+            author_time: 0,
+            summary: "Initial".to_owned(),
+            uncommitted: false,
+        };
+        let normal = blame_info_text(&entry, 1_000, false);
+        let hovered = blame_info_text(&entry, 1_000, true);
+        assert!(!normal.contains(&entry.short_commit));
+        assert_eq!(hovered, entry.short_commit);
+    }
+
+    #[test]
+    fn blame_line_lookup_maps_pointer_rows() {
+        let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(190.0, 60.0));
+        assert_eq!(blame_line_at(rect, 3, 20.0, egui::pos2(5.0, 0.0)), Some(0));
+        assert_eq!(blame_line_at(rect, 3, 20.0, egui::pos2(5.0, 25.0)), Some(1));
+        assert_eq!(blame_line_at(rect, 3, 20.0, egui::pos2(5.0, 59.0)), Some(2));
+        assert_eq!(blame_line_at(rect, 3, 20.0, egui::pos2(5.0, 60.0)), None);
+        assert_eq!(blame_line_at(rect, 3, 20.0, egui::pos2(200.0, 5.0)), None);
     }
 
     #[test]

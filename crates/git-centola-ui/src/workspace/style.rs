@@ -92,6 +92,73 @@ pub(crate) fn tab_button(
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
+const TAB_CLOSE_SIZE: f32 = 16.0;
+const TAB_CLOSE_GAP: f32 = 4.0;
+const TAB_HORIZONTAL_PADDING: f32 = 8.0;
+
+/// A closable tab using the same visuals as the Git dock tabs.
+///
+/// Returns the tab response and whether its close affordance was clicked.
+pub(crate) fn closable_tab_button(
+    ui: &mut egui::Ui,
+    icon: TabIcon,
+    label: &str,
+    selected: bool,
+) -> (egui::Response, bool) {
+    let palette = *theme::active_palette(ui);
+    let galley = tab_label_galley(ui, label);
+    let content_width = TAB_ICON_SIZE + TAB_ICON_GAP + galley.size().x;
+    let width = TAB_HORIZONTAL_PADDING * 2.0 + content_width + TAB_CLOSE_GAP + TAB_CLOSE_SIZE;
+    let (rect, response) =
+        ui.allocate_exact_size(egui::vec2(width, TAB_HEIGHT), egui::Sense::click());
+    let hovered = response.hovered();
+    let pointer = ui.input(|input| input.pointer.hover_pos());
+    let close_rect = egui::Rect::from_center_size(
+        egui::pos2(
+            rect.right() - TAB_HORIZONTAL_PADDING - TAB_CLOSE_SIZE / 2.0,
+            rect.center().y,
+        ),
+        egui::Vec2::splat(TAB_CLOSE_SIZE),
+    );
+    let close_hovered = hovered && pointer.is_some_and(|pos| close_rect.contains(pos));
+    let (bg_fill, text_color) = tab_colors(&palette, palette.canvas, selected, hovered);
+    let painter = ui.painter();
+    painter.rect_filled(rect, egui::CornerRadius::same(TAB_CORNER_RADIUS), bg_fill);
+    let content_left = rect.left() + TAB_HORIZONTAL_PADDING;
+    let icon_rect = egui::Rect::from_center_size(
+        egui::pos2(content_left + TAB_ICON_SIZE / 2.0, rect.center().y),
+        egui::Vec2::splat(TAB_ICON_SIZE),
+    );
+    icon.paint(painter, icon_rect, text_color);
+    let pos = egui::pos2(
+        content_left + TAB_ICON_SIZE + TAB_ICON_GAP,
+        rect.center().y - galley.size().y / 2.0,
+    );
+    painter.galley(pos, galley, text_color);
+    if close_hovered {
+        painter.rect_filled(
+            close_rect,
+            egui::CornerRadius::same(4),
+            palette.tab_close_hover(),
+        );
+    }
+    let close_color = if close_hovered {
+        palette.text
+    } else {
+        palette.text_faint
+    };
+    crate::icons::paint(
+        painter,
+        close_rect.shrink(2.0),
+        crate::icons::Icon::Close,
+        close_color,
+    );
+    let close_clicked = response.clicked() && close_hovered;
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, label));
+    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+    (response, close_clicked)
+}
+
 pub(crate) const DOCK_AREA_PADDING: i8 = 6;
 pub(crate) const DOCK_TAB_BODY_MARGIN: i8 = 10;
 
