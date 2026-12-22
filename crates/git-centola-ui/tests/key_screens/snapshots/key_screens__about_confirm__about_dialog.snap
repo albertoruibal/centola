@@ -330,6 +330,191 @@ expression: tree
                     {
                       "children": [
                         {
+                          "children": [
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Edit files in commits"
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Edit files in commits"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            }
+                          ],
+                          "role": "GenericContainer"
+                        }
+                      ],
+                      "role": "GenericContainer"
+                    },
+                    {
+                      "children": [
+                        {
+                          "children": [
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Tabbed file editor"
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Tabbed file editor"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            }
+                          ],
+                          "role": "GenericContainer"
+                        }
+                      ],
+                      "role": "GenericContainer"
+                    },
+                    {
+                      "children": [
+                        {
+                          "children": [
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Remotes"
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Remotes"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            }
+                          ],
+                          "role": "GenericContainer"
+                        }
+                      ],
+                      "role": "GenericContainer"
+                    },
+                    {
+                      "children": [
+                        {
+                          "children": [
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Repository init"
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Repository init"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            }
+                          ],
+                          "role": "GenericContainer"
+                        }
+                      ],
+                      "role": "GenericContainer"
+                    }
+                  ],
+                  "role": "GenericContainer"
+                },
+                {
+                  "children": [
+                    {
+                      "children": [
+                        {
+                          "children": [
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Review suggestions"
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Review suggestions"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            }
+                          ],
+                          "role": "GenericContainer"
+                        }
+                      ],
+                      "role": "GenericContainer"
+                    },
+                    {
+                      "children": [
+                        {
+                          "children": [
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Sync status"
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Sync status"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            }
+                          ],
+                          "role": "GenericContainer"
+                        }
+                      ],
+                      "role": "GenericContainer"
+                    },
+                    {
+                      "children": [
+                        {
+                          "children": [
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Agent notifications"
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Agent notifications"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            }
+                          ],
+                          "role": "GenericContainer"
+                        }
+                      ],
+                      "role": "GenericContainer"
+                    }
+                  ],
+                  "role": "GenericContainer"
+                },
+                {
+                  "children": [
+                    {
+                      "children": [
+                        {
                           "role": "TextRun",
                           "value": "Agents"
                         }
