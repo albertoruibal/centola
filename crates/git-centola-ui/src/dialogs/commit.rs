@@ -256,7 +256,7 @@ impl CommitDialog {
                 ui.add_space(6.0);
                 let size = ui.available_size();
                 ui.allocate_ui_with_layout(size, egui::Layout::top_down(egui::Align::Min), |ui| {
-                    show_changes(
+                    actions.extend(show_changes(
                         ui,
                         &self.files,
                         &mut self.selected,
@@ -264,7 +264,7 @@ impl CommitDialog {
                         &self.diffs,
                         &mut self.viewer,
                         size.y,
-                    );
+                    ));
                 });
             });
         });
@@ -297,10 +297,11 @@ fn show_changes(
     diffs: &HashMap<String, String>,
     viewer: &mut DiffViewer,
     height: f32,
-) {
+) -> Vec<DialogAction> {
+    let mut actions = Vec::new();
     if files.is_empty() {
         ui.label("No changed files.");
-        return;
+        return actions;
     }
     if *selected_file >= files.len() {
         *selected_file = files.len() - 1;
@@ -356,15 +357,26 @@ fn show_changes(
                                 palette.success,
                                 palette.danger,
                             );
-                            if ui
-                                .add(
-                                    egui::Button::selectable(*selected_file == index, label)
-                                        .truncate(),
-                                )
-                                .clicked()
-                            {
+                            let response = ui.add(
+                                egui::Button::selectable(*selected_file == index, label).truncate(),
+                            );
+                            if response.clicked() {
                                 clicked = Some(index);
                             }
+                            theme::context_menu(&response, |ui| {
+                                theme::menu_title(ui, format!("File {}", file.path));
+                                if ui.button("Open in editor").clicked() {
+                                    actions.push(DialogAction::OpenWorktreeFile {
+                                        path: file.path.clone(),
+                                    });
+                                    ui.close();
+                                }
+                                ui.separator();
+                                if ui.button("Copy path").clicked() {
+                                    ui.ctx().copy_text(file.path.clone());
+                                    ui.close();
+                                }
+                            });
                         });
                     }
                 });
@@ -393,6 +405,7 @@ fn show_changes(
     if let Some(index) = clicked {
         *selected_file = index;
     }
+    actions
 }
 
 fn status_label(status: &StatusEntry) -> String {

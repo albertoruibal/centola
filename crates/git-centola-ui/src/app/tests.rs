@@ -3978,6 +3978,44 @@ fn edit_commit_file_action_loads_and_checks_the_file() {
 }
 
 #[test]
+fn opening_a_worktree_file_from_the_commit_dialog_navigates_to_the_editor() {
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, mut commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+    app.dialogs.commit.open(vec![git_centola_types::StatusFile {
+        path: "src/main.rs".to_owned(),
+        old_path: None,
+        status: git_centola_types::StatusEntry {
+            index: ' ',
+            worktree: 'M',
+        },
+        additions: 0,
+        deletions: 0,
+        binary: false,
+    }]);
+
+    app.handle_dialog_actions(
+        &egui::Context::default(),
+        vec![DialogAction::OpenWorktreeFile {
+            path: "src/main.rs".to_owned(),
+        }],
+    );
+
+    assert!(!app.dialogs.commit.open);
+    assert_eq!(app.page, AppPage::Editor);
+    assert_eq!(
+        app.editor.active_tab().expect("editor tab").path,
+        "src/main.rs"
+    );
+    assert!(matches!(
+        commands.try_recv().expect("read working file").command,
+        Command::FileContents { repo, hash: None, ref path, .. } if repo == RepoId(7) && path == "src/main.rs"
+    ));
+}
+
+#[test]
 fn editor_opens_saves_and_blames_worktree_files() {
     let mut workspace = Workspace::default();
     workspace.open_path(PathBuf::from("/tmp/repo"));

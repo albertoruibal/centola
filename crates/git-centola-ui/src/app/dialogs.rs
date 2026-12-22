@@ -155,6 +155,10 @@ impl CentolaApp {
                         });
                     }
                 }
+                DialogAction::OpenWorktreeFile { path } => {
+                    self.dialogs.commit.open = false;
+                    self.open_worktree_file(path);
+                }
                 DialogAction::LoadRebasePlan { onto } => {
                     if let Some(repo) = repo {
                         self.send(Command::RebasePlan { repo, onto });

@@ -291,3 +291,47 @@ fn commit_dialog_revert_selected_emits_revert_action() {
         [DialogAction::RevertPaths { paths }] if paths == &vec!["src/b.rs".to_owned()]
     ));
 }
+
+#[test]
+fn commit_dialog_file_context_menu_opens_the_file_in_the_editor() {
+    let mut dialog = CommitDialog::default();
+    dialog.open(vec![StatusFile {
+        path: "src/a.rs".to_owned(),
+        old_path: None,
+        status: StatusEntry {
+            index: ' ',
+            worktree: 'M',
+        },
+        additions: 0,
+        deletions: 0,
+        binary: false,
+    }]);
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 800.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (CommitDialog, Vec<DialogAction>)| {
+                state.1.extend(state.0.show(ui.ctx(), false));
+            },
+            (dialog, Vec::new()),
+        );
+    harness.run();
+
+    harness
+        .query_all_by_label_contains("src/a.rs")
+        .next()
+        .expect("file row")
+        .click_secondary();
+    harness.run();
+
+    assert!(harness.query_by_label("Open in editor").is_some());
+    assert!(harness.query_by_label("Copy path").is_some());
+
+    harness.get_by_label("Open in editor").click();
+    harness.run();
+    assert!(matches!(
+        harness.state().1.as_slice(),
+        [DialogAction::OpenWorktreeFile { path }] if path == "src/a.rs"
+    ));
+}

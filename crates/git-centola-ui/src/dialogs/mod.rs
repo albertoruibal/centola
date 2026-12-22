@@ -73,6 +73,9 @@ pub enum DialogAction {
         path: String,
         content: String,
     },
+    OpenWorktreeFile {
+        path: String,
+    },
     LoadRebasePlan {
         onto: String,
     },
