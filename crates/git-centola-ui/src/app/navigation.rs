@@ -12,7 +12,7 @@ pub(in crate::app) enum AppPage {
     About,
 }
 
-pub(super) const SIDEBAR_WIDTH: f32 = 176.0;
+pub(super) const SIDEBAR_WIDTH: f32 = 144.0;
 pub(super) const SIDEBAR_COLLAPSED_WIDTH: f32 = 44.0;
 pub(super) const SIDEBAR_PADDING: i8 = 4;
 pub(super) const SIDEBAR_COLLAPSED_PADDING: i8 = 4;
