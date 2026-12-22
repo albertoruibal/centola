@@ -92,8 +92,8 @@ pub(crate) fn tab_button(
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-const TAB_CLOSE_SIZE: f32 = 16.0;
-const TAB_CLOSE_GAP: f32 = 4.0;
+const TAB_CLOSE_SLOT: f32 = 24.0;
+const TAB_CLOSE_X_SIZE: f32 = 9.0;
 const TAB_HORIZONTAL_PADDING: f32 = 8.0;
 
 /// A closable tab using the same visuals as the Git dock tabs.
@@ -108,17 +108,14 @@ pub(crate) fn closable_tab_button(
     let palette = *theme::active_palette(ui);
     let galley = tab_label_galley(ui, label);
     let content_width = TAB_ICON_SIZE + TAB_ICON_GAP + galley.size().x;
-    let width = TAB_HORIZONTAL_PADDING * 2.0 + content_width + TAB_CLOSE_GAP + TAB_CLOSE_SIZE;
+    let width = TAB_HORIZONTAL_PADDING * 2.0 + content_width + TAB_CLOSE_SLOT;
     let (rect, response) =
         ui.allocate_exact_size(egui::vec2(width, TAB_HEIGHT), egui::Sense::click());
     let hovered = response.hovered();
     let pointer = ui.input(|input| input.pointer.hover_pos());
     let close_rect = egui::Rect::from_center_size(
-        egui::pos2(
-            rect.right() - TAB_HORIZONTAL_PADDING - TAB_CLOSE_SIZE / 2.0,
-            rect.center().y,
-        ),
-        egui::Vec2::splat(TAB_CLOSE_SIZE),
+        egui::pos2(rect.right() - TAB_CLOSE_SLOT / 2.0, rect.center().y),
+        egui::Vec2::splat(TAB_CLOSE_SLOT),
     );
     let close_hovered = hovered && pointer.is_some_and(|pos| close_rect.contains(pos));
     let (bg_fill, text_color) = tab_colors(&palette, palette.canvas, selected, hovered);
@@ -138,7 +135,12 @@ pub(crate) fn closable_tab_button(
     if close_hovered {
         painter.rect_filled(
             close_rect,
-            egui::CornerRadius::same(4),
+            egui::CornerRadius {
+                nw: 0,
+                sw: 0,
+                ne: TAB_CORNER_RADIUS,
+                se: TAB_CORNER_RADIUS,
+            },
             palette.tab_close_hover(),
         );
     }
@@ -147,11 +149,15 @@ pub(crate) fn closable_tab_button(
     } else {
         palette.text_faint
     };
-    crate::icons::paint(
-        painter,
-        close_rect.shrink(2.0),
-        crate::icons::Icon::Close,
-        close_color,
+    let x_rect =
+        egui::Rect::from_center_size(close_rect.center(), egui::Vec2::splat(TAB_CLOSE_X_SIZE));
+    painter.line_segment(
+        [x_rect.left_top(), x_rect.right_bottom()],
+        Stroke::new(1.0, close_color),
+    );
+    painter.line_segment(
+        [x_rect.right_top(), x_rect.left_bottom()],
+        Stroke::new(1.0, close_color),
     );
     let close_clicked = response.clicked() && close_hovered;
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, label));
