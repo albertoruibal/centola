@@ -402,15 +402,6 @@ impl CentolaApp {
             .ctx()
             .input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
 
-        let source_status = self.editor.active_tab().map(|tab| {
-            let (label, tooltip) = match &tab.source {
-                EditorSource::Worktree => {
-                    ("worktree".to_owned(), "Editing the working tree".to_owned())
-                }
-                EditorSource::Commit { id, short_id } => (format!("commit {short_id}"), id.clone()),
-            };
-            (label, tooltip)
-        });
         let mut select_tab = None;
         let mut close_key = None;
         egui::Frame::new()
@@ -422,74 +413,50 @@ impl CentolaApp {
                 bottom: 2,
             })
             .show(ui, |ui| {
-                egui::Sides::new().height(32.0).shrink_left().show(
-                    ui,
-                    |ui| {
-                        egui::ScrollArea::horizontal()
-                            .id_salt("editor-tabs")
-                            .auto_shrink([false, true])
-                            .show(ui, |ui| {
-                                ui.horizontal(|ui| {
-                                    ui.spacing_mut().item_spacing.x =
-                                        crate::workspace::REPO_TAB_SPACING;
-                                    if self.editor.tabs.is_empty() {
-                                        ui.weak("No files open");
+                egui::ScrollArea::horizontal()
+                    .id_salt("editor-tabs")
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = crate::workspace::REPO_TAB_SPACING;
+                            if self.editor.tabs.is_empty() {
+                                ui.weak("No files open");
+                            }
+                            for (index, tab) in self.editor.tabs.iter().enumerate() {
+                                let selected = self.editor.active == Some(index);
+                                let name = tab
+                                    .path
+                                    .rsplit('/')
+                                    .next()
+                                    .filter(|name| !name.is_empty())
+                                    .unwrap_or(tab.path.as_str());
+                                let dirty = if tab.dirty() { " •" } else { "" };
+                                let label = format!("{name}{dirty} ({})", tab.source.label());
+                                let icon = match &tab.source {
+                                    EditorSource::Worktree => {
+                                        crate::workspace::TabIcon::Icon(Icon::Document)
                                     }
-                                    for (index, tab) in self.editor.tabs.iter().enumerate() {
-                                        let selected = self.editor.active == Some(index);
-                                        let name = tab
-                                            .path
-                                            .rsplit('/')
-                                            .next()
-                                            .filter(|name| !name.is_empty())
-                                            .unwrap_or(tab.path.as_str());
-                                        let dirty = if tab.dirty() { " •" } else { "" };
-                                        let label =
-                                            format!("{name}{dirty} ({})", tab.source.label());
-                                        let icon = match &tab.source {
-                                            EditorSource::Worktree => {
-                                                crate::workspace::TabIcon::Icon(Icon::Document)
-                                            }
-                                            EditorSource::Commit { .. } => {
-                                                crate::workspace::TabIcon::Icon(Icon::Commit)
-                                            }
-                                        };
-                                        let (response, close_clicked) =
-                                            crate::workspace::closable_tab_button(
-                                                ui, icon, &label, selected,
-                                            );
-                                        let response = response.on_hover_text(format!(
-                                            "{}\n{}",
-                                            tab.path,
-                                            tab.source.label()
-                                        ));
-                                        if close_clicked {
-                                            close_key = Some(tab.key);
-                                        } else if response.clicked() {
-                                            select_tab = Some(index);
-                                        }
+                                    EditorSource::Commit { .. } => {
+                                        crate::workspace::TabIcon::Icon(Icon::Commit)
                                     }
-                                });
-                            });
-                    },
-                    |ui| {
-                        if let Some((label, tooltip)) = &source_status {
-                            let font = egui::FontId::new(
-                                theme::STATUS_FONT_SIZE,
-                                theme::monospace_family(),
-                            );
-                            ui.add(
-                                egui::Label::new(
-                                    egui::RichText::new(label)
-                                        .font(font)
-                                        .color(palette.text_muted),
-                                )
-                                .sense(egui::Sense::hover()),
-                            )
-                            .on_hover_text(tooltip);
-                        }
-                    },
-                );
+                                };
+                                let (response, close_clicked) =
+                                    crate::workspace::closable_tab_button(
+                                        ui, icon, &label, selected,
+                                    );
+                                let response = response.on_hover_text(format!(
+                                    "{}\n{}",
+                                    tab.path,
+                                    tab.source.label()
+                                ));
+                                if close_clicked {
+                                    close_key = Some(tab.key);
+                                } else if response.clicked() {
+                                    select_tab = Some(index);
+                                }
+                            }
+                        });
+                    });
             });
 
         if let Some(index) = select_tab {
@@ -508,6 +475,54 @@ impl CentolaApp {
             );
             return;
         }
+
+        let (source_label, source_tooltip, status_text, status_error) = {
+            let tab = self.editor.active_tab().expect("active editor tab");
+            let (label, tooltip) = match &tab.source {
+                EditorSource::Worktree => {
+                    ("worktree".to_owned(), "Editing the working tree".to_owned())
+                }
+                EditorSource::Commit { id, short_id } => (format!("commit {short_id}"), id.clone()),
+            };
+            (
+                label,
+                tooltip,
+                tab.status.text().to_owned(),
+                tab.status.is_error(),
+            )
+        };
+        egui::Frame::new()
+            .fill(palette.panel)
+            .stroke(egui::Stroke::new(1.0, palette.border))
+            .inner_margin(egui::Margin::symmetric(12, 2))
+            .show(ui, |ui| {
+                controls::status_bar_row(ui, |ui| {
+                    if !status_text.is_empty() {
+                        let color = if status_error {
+                            palette.danger
+                        } else {
+                            palette.text_muted
+                        };
+                        let font =
+                            egui::FontId::new(theme::STATUS_FONT_SIZE, theme::monospace_family());
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(status_text).font(font).color(color),
+                            )
+                            .truncate(),
+                        );
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        controls::chip_button_sized(
+                            ui,
+                            &source_label,
+                            palette.text_muted,
+                            theme::STATUS_FONT_SIZE,
+                        )
+                        .on_hover_text(source_tooltip);
+                    });
+                });
+            });
 
         if escape && let Some(tab) = self.editor.active_tab_mut() {
             if tab.replace_open {
@@ -700,24 +715,6 @@ impl CentolaApp {
                             open_blame_commit = Some((tab.repo, commit));
                         }
                     });
-            }
-            ui.add_space(4.0);
-            if !tab.status.is_empty() {
-                let status_color = if tab.status.is_error() {
-                    palette.danger
-                } else {
-                    palette.text_muted
-                };
-                let status_font =
-                    egui::FontId::new(theme::STATUS_FONT_SIZE, theme::monospace_family());
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(tab.status.text().to_owned())
-                            .font(status_font)
-                            .color(status_color),
-                    )
-                    .truncate(),
-                );
             }
         }
         if let Some((repo, commit)) = open_blame_commit {

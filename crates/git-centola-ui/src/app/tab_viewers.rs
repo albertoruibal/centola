@@ -114,7 +114,14 @@ impl TabViewer for RepoDockViewer<'_> {
                 ..Default::default()
             },
         );
-        job.append(tab.title(), 0.0, egui::TextFormat::default());
+        job.append(
+            tab.title(),
+            0.0,
+            egui::TextFormat {
+                color: egui::Color32::PLACEHOLDER,
+                ..Default::default()
+            },
+        );
         job.into()
     }
 
@@ -201,7 +208,14 @@ impl TabViewer for RepoTabViewer<'_> {
                 ..Default::default()
             },
         );
-        job.append(title, 0.0, egui::TextFormat::default());
+        job.append(
+            title,
+            0.0,
+            egui::TextFormat {
+                color: egui::Color32::PLACEHOLDER,
+                ..Default::default()
+            },
+        );
         job.into()
     }
 
