@@ -370,10 +370,9 @@ pub fn show_editor(ui: &mut egui::Ui, view: EditorView<'_>) -> EditorOutput {
     }
 }
 
-const BLAME_GUTTER_WIDTH: f32 = 190.0;
+const BLAME_GUTTER_WIDTH: f32 = 108.0;
 const BLAME_PADDING: f32 = 6.0;
 const BLAME_AVATAR_SIZE: f32 = 16.0;
-const BLAME_GAP: f32 = 5.0;
 
 fn editor_gutter_job(
     ui: &egui::Ui,
@@ -518,7 +517,6 @@ fn blame_gutter(
             egui::FontId::proportional(7.5),
             egui::Color32::from_rgb(16, 18, 22),
         );
-        let text_left = rect.left() + BLAME_PADDING + BLAME_AVATAR_SIZE + BLAME_GAP;
         let right = rect.right() - BLAME_PADDING;
         let info_text = blame_info_text(entry, now, hovered);
         let info_color = if hovered {
@@ -533,23 +531,6 @@ fn blame_gutter(
             info_galley,
             info_color,
         );
-        let author_max = (info_left - 4.0 - text_left).max(0.0);
-        if author_max > 0.0 {
-            let author_galley = painter.layout_no_wrap(
-                entry.author.clone(),
-                blame_font.clone(),
-                palette.text_muted,
-            );
-            let clip = egui::Rect::from_min_max(
-                egui::pos2(text_left, row_top),
-                egui::pos2(text_left + author_max, row_rect.bottom()),
-            );
-            painter.with_clip_rect(clip).galley(
-                egui::pos2(text_left, row_center - author_galley.size().y / 2.0),
-                author_galley,
-                palette.text_muted,
-            );
-        }
     }
     if clickable_hover {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -562,7 +543,7 @@ fn blame_gutter(
         None
     };
     if let Some(entry) = hovered_entry.filter(|entry| !entry.uncommitted) {
-        let _ = response.on_hover_text(format!(
+        let _ = response.on_hover_text_at_pointer(format!(
             "{}\n{} {}",
             entry.commit, entry.author, entry.summary
         ));
