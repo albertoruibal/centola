@@ -99,7 +99,7 @@ impl CentolaApp {
             ui,
             &palette,
             "Editor",
-            NavIcon::Glyph(Icon::Document),
+            NavIcon::Glyph(Icon::Code),
             self.page == AppPage::Editor,
             false,
             collapsed,

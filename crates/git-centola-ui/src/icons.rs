@@ -22,6 +22,7 @@ pub enum Icon {
     History,
     Detail,
     Document,
+    Code,
     Review,
     Compare,
     Save,

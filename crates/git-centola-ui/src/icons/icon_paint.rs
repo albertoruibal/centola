@@ -262,6 +262,34 @@ pub fn paint(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
                 ));
             }
         }
+        Icon::Code => {
+            let bracket = area.width() * 0.22;
+            let top_y = top + area.height() * 0.12;
+            let bottom_y = bottom - area.height() * 0.12;
+            painter.add(Shape::line(
+                vec![
+                    pos2(left + bracket, top_y),
+                    pos2(left, mid_y),
+                    pos2(left + bracket, bottom_y),
+                ],
+                stroke,
+            ));
+            painter.add(Shape::line(
+                vec![
+                    pos2(mid_x + area.width() * 0.09, top),
+                    pos2(mid_x - area.width() * 0.09, bottom),
+                ],
+                stroke,
+            ));
+            painter.add(Shape::line(
+                vec![
+                    pos2(right - bracket, top_y),
+                    pos2(right, mid_y),
+                    pos2(right - bracket, bottom_y),
+                ],
+                stroke,
+            ));
+        }
         Icon::Review => {
             let body = Rect::from_min_max(
                 pos2(left, top + area.height() * 0.08),

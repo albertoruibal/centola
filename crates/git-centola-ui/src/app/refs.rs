@@ -46,6 +46,7 @@ pub(super) fn icon_label(icon: Icon) -> &'static str {
         Icon::History => "📜",
         Icon::Detail => "📋",
         Icon::Document => "📄",
+        Icon::Code => "</>",
         Icon::Review => "✅",
         Icon::Compare => "🔀",
         Icon::Save => "💾",
