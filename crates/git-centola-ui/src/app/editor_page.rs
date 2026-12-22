@@ -402,6 +402,15 @@ impl CentolaApp {
             .ctx()
             .input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
 
+        let source_status = self.editor.active_tab().map(|tab| {
+            let (label, tooltip) = match &tab.source {
+                EditorSource::Worktree => {
+                    ("worktree".to_owned(), "Editing the working tree".to_owned())
+                }
+                EditorSource::Commit { id, short_id } => (format!("commit {short_id}"), id.clone()),
+            };
+            (label, tooltip)
+        });
         let mut select_tab = None;
         let mut close_key = None;
         egui::Frame::new()
@@ -413,50 +422,74 @@ impl CentolaApp {
                 bottom: 2,
             })
             .show(ui, |ui| {
-                egui::ScrollArea::horizontal()
-                    .id_salt("editor-tabs")
-                    .auto_shrink([false, true])
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = crate::workspace::REPO_TAB_SPACING;
-                            if self.editor.tabs.is_empty() {
-                                ui.weak("No files open");
-                            }
-                            for (index, tab) in self.editor.tabs.iter().enumerate() {
-                                let selected = self.editor.active == Some(index);
-                                let name = tab
-                                    .path
-                                    .rsplit('/')
-                                    .next()
-                                    .filter(|name| !name.is_empty())
-                                    .unwrap_or(tab.path.as_str());
-                                let dirty = if tab.dirty() { " •" } else { "" };
-                                let label = format!("{name}{dirty} ({})", tab.source.label());
-                                let icon = match &tab.source {
-                                    EditorSource::Worktree => {
-                                        crate::workspace::TabIcon::Icon(Icon::Document)
+                egui::Sides::new().height(32.0).shrink_left().show(
+                    ui,
+                    |ui| {
+                        egui::ScrollArea::horizontal()
+                            .id_salt("editor-tabs")
+                            .auto_shrink([false, true])
+                            .show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x =
+                                        crate::workspace::REPO_TAB_SPACING;
+                                    if self.editor.tabs.is_empty() {
+                                        ui.weak("No files open");
                                     }
-                                    EditorSource::Commit { .. } => {
-                                        crate::workspace::TabIcon::Icon(Icon::Commit)
+                                    for (index, tab) in self.editor.tabs.iter().enumerate() {
+                                        let selected = self.editor.active == Some(index);
+                                        let name = tab
+                                            .path
+                                            .rsplit('/')
+                                            .next()
+                                            .filter(|name| !name.is_empty())
+                                            .unwrap_or(tab.path.as_str());
+                                        let dirty = if tab.dirty() { " •" } else { "" };
+                                        let label =
+                                            format!("{name}{dirty} ({})", tab.source.label());
+                                        let icon = match &tab.source {
+                                            EditorSource::Worktree => {
+                                                crate::workspace::TabIcon::Icon(Icon::Document)
+                                            }
+                                            EditorSource::Commit { .. } => {
+                                                crate::workspace::TabIcon::Icon(Icon::Commit)
+                                            }
+                                        };
+                                        let (response, close_clicked) =
+                                            crate::workspace::closable_tab_button(
+                                                ui, icon, &label, selected,
+                                            );
+                                        let response = response.on_hover_text(format!(
+                                            "{}\n{}",
+                                            tab.path,
+                                            tab.source.label()
+                                        ));
+                                        if close_clicked {
+                                            close_key = Some(tab.key);
+                                        } else if response.clicked() {
+                                            select_tab = Some(index);
+                                        }
                                     }
-                                };
-                                let (response, close_clicked) =
-                                    crate::workspace::closable_tab_button(
-                                        ui, icon, &label, selected,
-                                    );
-                                let response = response.on_hover_text(format!(
-                                    "{}\n{}",
-                                    tab.path,
-                                    tab.source.label()
-                                ));
-                                if close_clicked {
-                                    close_key = Some(tab.key);
-                                } else if response.clicked() {
-                                    select_tab = Some(index);
-                                }
-                            }
-                        });
-                    });
+                                });
+                            });
+                    },
+                    |ui| {
+                        if let Some((label, tooltip)) = &source_status {
+                            let font = egui::FontId::new(
+                                theme::STATUS_FONT_SIZE,
+                                theme::monospace_family(),
+                            );
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(label)
+                                        .font(font)
+                                        .color(palette.text_muted),
+                                )
+                                .sense(egui::Sense::hover()),
+                            )
+                            .on_hover_text(tooltip);
+                        }
+                    },
+                );
             });
 
         if let Some(index) = select_tab {
@@ -669,45 +702,23 @@ impl CentolaApp {
                     });
             }
             ui.add_space(4.0);
-            let status_color = if tab.status.is_error() {
-                palette.danger
-            } else {
-                palette.text_muted
-            };
-            let status_text = tab.status.text().to_owned();
-            let (source_label, source_tooltip) = match &tab.source {
-                EditorSource::Worktree => {
-                    ("worktree".to_owned(), "Editing the working tree".to_owned())
-                }
-                EditorSource::Commit { id, short_id } => (format!("commit {short_id}"), id.clone()),
-            };
-            let source_font = egui::FontId::new(theme::STATUS_FONT_SIZE, theme::monospace_family());
-            egui::Sides::new().show(
-                ui,
-                |ui| {
-                    if !status_text.is_empty() {
-                        ui.add(
-                            egui::Label::new(
-                                egui::RichText::new(status_text.clone())
-                                    .font(source_font.clone())
-                                    .color(status_color),
-                            )
-                            .truncate(),
-                        );
-                    }
-                },
-                |ui| {
-                    ui.add(
-                        egui::Label::new(
-                            egui::RichText::new(&source_label)
-                                .font(source_font.clone())
-                                .color(palette.text_muted),
-                        )
-                        .sense(egui::Sense::hover()),
+            if !tab.status.is_empty() {
+                let status_color = if tab.status.is_error() {
+                    palette.danger
+                } else {
+                    palette.text_muted
+                };
+                let status_font =
+                    egui::FontId::new(theme::STATUS_FONT_SIZE, theme::monospace_family());
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(tab.status.text().to_owned())
+                            .font(status_font)
+                            .color(status_color),
                     )
-                    .on_hover_text(source_tooltip);
-                },
-            );
+                    .truncate(),
+                );
+            }
         }
         if let Some((repo, commit)) = open_blame_commit {
             self.open_commit_in_history(repo, commit);

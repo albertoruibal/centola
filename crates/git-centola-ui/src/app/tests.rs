@@ -4181,6 +4181,10 @@ fn editor_page_renders_open_tabs_and_source_status() {
         source.right() > 850.0,
         "source status should align right: {source:?}"
     );
+    assert!(
+        source.top() < 100.0,
+        "source status should sit at the top: {source:?}"
+    );
 }
 
 #[test]
@@ -4219,7 +4223,15 @@ fn editor_page_shows_commit_source_status() {
             .query_by_label("README.md (commit abc12345)")
             .is_some()
     );
-    assert!(harness.query_by_label("commit abc12345").is_some());
+    let source = harness.get_by_label("commit abc12345").rect();
+    assert!(
+        source.right() > 850.0,
+        "commit status should align right: {source:?}"
+    );
+    assert!(
+        source.top() < 100.0,
+        "commit status should sit at the top: {source:?}"
+    );
 }
 
 #[test]
