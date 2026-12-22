@@ -228,6 +228,7 @@ fn switching_back_restores_the_tabs_history() {
     app.activate_tab(0);
     assert_eq!(app.state.commits, vec![commit("aaaaaaa")]);
     assert!(app.state.history_loaded);
+    assert!(!app.state.history_loading);
     assert!(app.state.history_exhausted);
 }
 
@@ -355,6 +356,108 @@ fn history_loading_indicator_does_not_shift_the_graph() {
     harness.get_by_label("Loading more history…");
     let after = harness.get_by_label("main").rect();
     assert_eq!(before, after);
+}
+
+#[test]
+fn switching_to_an_unloaded_repo_shows_centered_loading_state() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut workspace = Workspace::default();
+    let one = repo("/tmp/one", 1);
+    let two = repo("/tmp/two", 2);
+    workspace.open_repo(one.clone());
+    workspace.open_repo(two);
+    workspace.set_active(0);
+    let (mut app, _commands) = app_with_workspace(workspace);
+    app.state.repo = Some(one);
+    app.state.commits = vec![commit("aaaaaaa")];
+    app.state.history_loaded = true;
+    app.state.history_exhausted = true;
+
+    app.activate_tab(1);
+    assert!(!app.state.history_loaded);
+    assert!(app.state.history_loading);
+
+    let mut harness = Harness::builder()
+        .with_size([420.0, 300.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.history_panel(ui), app);
+    harness.run_steps(2);
+
+    assert!(harness.query_by_label("No commits.").is_none());
+    let loading = harness.get_by_label("Loading history…").rect();
+    let center = harness.ctx.content_rect().center();
+    assert!(
+        (loading.center().x - center.x).abs() < 1.5,
+        "loading state should be horizontally centered: loading={loading:?} center={center:?}"
+    );
+    assert!(
+        (loading.center().y - center.y).abs() < 16.0,
+        "loading state should be vertically centered: loading={loading:?} center={center:?}"
+    );
+}
+
+#[test]
+fn empty_history_shows_centered_no_commits() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut workspace = Workspace::default();
+    workspace.open_repo(repo("/tmp/one", 1));
+    workspace.set_active(0);
+    let (mut app, _commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/one", 1));
+    app.state.history_loaded = true;
+    app.state.history_exhausted = true;
+
+    let mut harness = Harness::builder()
+        .with_size([420.0, 300.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.history_panel(ui), app);
+    harness.run();
+
+    assert!(harness.query_by_label("Loading history…").is_none());
+    let empty = harness.get_by_label("No commits.").rect();
+    let center = harness.ctx.content_rect().center();
+    assert!(
+        (empty.center().x - center.x).abs() < 1.5,
+        "empty state should be horizontally centered: empty={empty:?} center={center:?}"
+    );
+    assert!(
+        (empty.center().y - center.y).abs() < 1.5,
+        "empty state should be vertically centered: empty={empty:?} center={center:?}"
+    );
+}
+
+#[test]
+fn failed_initial_history_load_clears_loading_state() {
+    let mut workspace = Workspace::default();
+    let one = repo("/tmp/one", 1);
+    let two = repo("/tmp/two", 2);
+    workspace.open_repo(one.clone());
+    workspace.open_repo(two);
+    workspace.set_active(0);
+    let (mut app, _commands) = app_with_workspace(workspace);
+    app.state.repo = Some(one);
+
+    app.activate_tab(1);
+    assert!(app.state.history_loading);
+
+    app.event_tx
+        .try_send(Event::CommandFailed {
+            request_id: RequestId(99),
+            command: CommandKind::LogPage,
+            error: git_centola_types::ErrorPayload::new(
+                "log_failed",
+                "could not read history",
+                "git log failed",
+            ),
+        })
+        .expect("queue history failure");
+    app.drain_events(&egui::Context::default());
+
+    assert!(!app.state.history_loading);
 }
 
 #[test]

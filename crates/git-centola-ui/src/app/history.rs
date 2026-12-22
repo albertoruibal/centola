@@ -6,15 +6,24 @@ impl CentolaApp {
             ui.label("Open a repository to view history.");
             return;
         }
+        if !self.state.history_loaded && self.state.history_loading {
+            controls::centered_loading_state(ui, "history-loading-state", "Loading history…");
+            return;
+        }
         let commits = filter_commits(&self.state.commits, &self.state.search);
         let pending_changes = self.pending_changes();
         let conflict_count = self.state.conflicts.len();
         if commits.is_empty() && pending_changes == 0 && conflict_count == 0 {
-            ui.label(if self.state.search.is_empty() {
-                "No commits."
-            } else {
-                "No commits match the search."
-            });
+            controls::centered_empty_state(
+                ui,
+                "history-empty-state",
+                if self.state.search.is_empty() {
+                    "No commits."
+                } else {
+                    "No commits match the search."
+                },
+                "",
+            );
             return;
         }
         let operation = self.state.history_operation.or_else(|| {

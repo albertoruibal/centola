@@ -111,9 +111,12 @@ impl CentolaApp {
             self.state.status = snapshot.status;
             self.state.history_exhausted = snapshot.exhausted;
             self.state.history_loaded = true;
+            self.state.history_loading = false;
             self.state.history_operation = snapshot.operation;
             self.history_layout = snapshot.layout;
         } else {
+            self.state.history_loaded = false;
+            self.state.history_loading = true;
             self.history_layout = None;
         }
         self.history_layout_revision = self.state.history_revision;
