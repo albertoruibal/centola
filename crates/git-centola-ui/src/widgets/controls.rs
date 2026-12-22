@@ -1012,7 +1012,7 @@ pub fn window_control(ui: &mut egui::Ui, icon: Icon, tooltip: &str, danger: bool
     response.on_hover_text(tooltip)
 }
 
-/// Shared frame styling for the git and agent status bars.
+/// Shared frame styling for the git, agent, and editor status bars.
 pub fn status_bar_frame(palette: &Palette) -> egui::Frame {
     egui::Frame::new()
         .fill(palette.canvas)
@@ -1023,7 +1023,7 @@ pub fn status_bar_frame(palette: &Palette) -> egui::Frame {
 pub const STATUS_BAR_CONTENT_HEIGHT: f32 = 24.0;
 
 /// Lay out status bar contents in a fixed-height, vertically centered row so
-/// both the git and agent status bars have identical geometry.
+/// the git, agent, and editor status bars have identical geometry.
 pub fn status_bar_row<R>(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui) -> R) -> R {
     ui.allocate_ui_with_layout(
         vec2(ui.available_width(), STATUS_BAR_CONTENT_HEIGHT),

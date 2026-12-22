@@ -490,12 +490,7 @@ impl CentolaApp {
         };
         egui::Panel::bottom(ui.scope_id().with("editor-status-bar"))
             .resizable(false)
-            .frame(
-                egui::Frame::new()
-                    .fill(palette.panel)
-                    .stroke(egui::Stroke::new(1.0, palette.border))
-                    .inner_margin(egui::Margin::symmetric(12, 2)),
-            )
+            .frame(controls::status_bar_frame(&palette))
             .show(ui, |ui| {
                 controls::status_bar_row(ui, |ui| {
                     if !status_text.is_empty() {
