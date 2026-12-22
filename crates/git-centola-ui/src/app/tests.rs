@@ -55,6 +55,7 @@ fn app_with_workspace(workspace: Workspace) -> (CentolaApp, mpsc::Receiver<Comma
     let app = CentolaApp {
         state: AppState::default(),
         workspace,
+        editor: EditorState::default(),
         commands,
         event_tx: EventChannel::new(event_tx),
         event_rx,
@@ -85,6 +86,8 @@ fn app_with_workspace(workspace: Workspace) -> (CentolaApp, mpsc::Receiver<Comma
         last_refresh: None,
         reveal_detail: false,
         detail_view: DetailView::default(),
+        editor_restore: Vec::new(),
+        editor_restore_active: None,
         history_layout: None,
         history_layout_revision: 0,
         pending: HashMap::new(),
@@ -768,6 +771,7 @@ fn top_bar_title_matches_the_current_section() {
 
     for (page, title) in [
         (AppPage::History, "Git"),
+        (AppPage::Editor, "Editor"),
         (AppPage::Coder, "Coder"),
         (AppPage::Reviewer, "Reviewer"),
         (AppPage::Auditor, "Auditor"),
@@ -893,7 +897,9 @@ fn sidebar_switches_pages_and_has_about_and_settings() {
         );
     harness.run();
 
-    for label in ["Git", "Coder", "Reviewer", "Auditor", "Settings", "About"] {
+    for label in [
+        "Git", "Editor", "Coder", "Reviewer", "Auditor", "Settings", "About",
+    ] {
         assert!(harness.query_by_label(label).is_some(), "missing {label}");
     }
 
@@ -3938,8 +3944,13 @@ fn edit_commit_file_action_loads_and_checks_the_file() {
     ));
 
     app.open_edit_commit_file("abc123".to_owned(), "README.md".to_owned());
-    assert!(app.dialogs.commit_file.open);
-    assert_eq!(app.dialogs.commit_file.path, "README.md");
+    assert_eq!(app.page, AppPage::Editor);
+    let tab = app.editor.active_tab().expect("editor tab");
+    assert_eq!(tab.path, "README.md");
+    assert!(matches!(
+        tab.source,
+        crate::editor::EditorSource::Commit { .. }
+    ));
     assert!(matches!(
         commands.try_recv().expect("read commit file").command,
         Command::ReadCommitFileEdit { id, path, .. } if id == "abc123" && path == "README.md"
@@ -3961,8 +3972,213 @@ fn edit_commit_file_action_loads_and_checks_the_file() {
         .expect("queue file completion");
     app.drain_events(&context);
 
-    assert_eq!(app.dialogs.commit_file.content, "old\n");
-    assert!(app.dialogs.commit_file.blocker.contains("merge commit"));
+    let tab = app.editor.active_tab().expect("editor tab");
+    assert_eq!(tab.content, "old\n");
+    assert!(tab.blocker.contains("merge commit"));
+}
+
+#[test]
+fn editor_opens_saves_and_blames_worktree_files() {
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, mut commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+
+    app.open_worktree_file("src/main.rs".to_owned());
+    assert_eq!(app.page, AppPage::Editor);
+    let key = app.editor.active_tab().expect("editor tab").key;
+    assert!(matches!(
+        commands.try_recv().expect("read working file").command,
+        Command::FileContents { repo, hash: None, ref path, .. } if repo == RepoId(7) && path == "src/main.rs"
+    ));
+    let request_id = *app.pending.keys().next().expect("read pending");
+    let context = egui::Context::default();
+    app.event_tx
+        .try_send(Event::CommandCompleted {
+            request_id,
+            result: git_centola_types::CommandResult::FileContents {
+                contents: git_centola_types::FileContents {
+                    path: "src/main.rs".to_owned(),
+                    original: Some("fn main() {}\n".to_owned()),
+                    modified: Some("fn main() {}\n".to_owned()),
+                    binary: false,
+                },
+            },
+        })
+        .expect("queue load");
+    app.drain_events(&context);
+    {
+        let tab = app.editor.tab_mut(key).expect("editor tab");
+        assert!(tab.loaded);
+        assert!(!tab.dirty());
+        tab.content = "fn main() { let x = 1; }\n".to_owned();
+        assert!(tab.dirty());
+    }
+
+    app.editor_save(key);
+    assert!(matches!(
+        commands.try_recv().expect("save working file").command,
+        Command::WriteFile { repo, ref path, ref content }
+            if repo == RepoId(7)
+                && path == "src/main.rs"
+                && content == "fn main() { let x = 1; }\n"
+    ));
+    let request_id = *app.pending.keys().next().expect("save pending");
+    app.event_tx
+        .try_send(Event::CommandCompleted {
+            request_id,
+            result: git_centola_types::CommandResult::FileSaved {
+                path: "src/main.rs".to_owned(),
+            },
+        })
+        .expect("queue save");
+    app.drain_events(&context);
+    assert!(!app.editor.tab(key).expect("editor tab").dirty());
+
+    app.editor_toggle_blame(key);
+    let mut blamed = false;
+    while let Ok(envelope) = commands.try_recv() {
+        if matches!(
+            envelope.command,
+            Command::BlameFile { repo, hash: None, ref path }
+                if repo == RepoId(7) && path == "src/main.rs"
+        ) {
+            blamed = true;
+            break;
+        }
+    }
+    assert!(blamed, "expected a blame command");
+    let request_id = *app
+        .pending
+        .iter()
+        .find(|(_, request)| matches!(request.target, Some(PendingTarget::EditorBlame { .. })))
+        .map(|(id, _)| id)
+        .expect("blame pending");
+    app.event_tx
+        .try_send(Event::CommandCompleted {
+            request_id,
+            result: git_centola_types::CommandResult::FileBlame {
+                path: "src/main.rs".to_owned(),
+                hash: None,
+                lines: vec![git_centola_types::BlameLine {
+                    line: 1,
+                    commit: "a".repeat(40),
+                    short_commit: "aaaaaaaa".to_owned(),
+                    author: "Ada".to_owned(),
+                    author_email: "ada@example.com".to_owned(),
+                    author_time: 0,
+                    summary: "Initial".to_owned(),
+                    uncommitted: false,
+                }],
+            },
+        })
+        .expect("queue blame");
+    app.drain_events(&context);
+    let tab = app.editor.tab(key).expect("editor tab");
+    assert!(tab.show_blame);
+    assert_eq!(tab.blame.len(), 1);
+}
+
+#[test]
+fn editor_commit_tab_saves_and_updates_commit_id() {
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, mut commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+    app.open_commit_file("abc123".to_owned(), "README.md".to_owned());
+    assert_eq!(app.page, AppPage::Editor);
+    let key = app.editor.active_tab().expect("editor tab").key;
+    assert!(matches!(
+        commands.try_recv().expect("read commit file").command,
+        Command::ReadCommitFileEdit { ref id, ref path, .. }
+            if id == "abc123" && path == "README.md"
+    ));
+    let request_id = *app.pending.keys().next().expect("load pending");
+    let context = egui::Context::default();
+    app.event_tx
+        .try_send(Event::CommandCompleted {
+            request_id,
+            result: git_centola_types::CommandResult::CommitFileEditLoaded {
+                id: "abc123".to_owned(),
+                path: "README.md".to_owned(),
+                content: Some("old\n".to_owned()),
+                blocker: None,
+                warning: None,
+            },
+        })
+        .expect("queue load");
+    app.drain_events(&context);
+    app.editor.tab_mut(key).expect("tab").content = "new\n".to_owned();
+
+    app.editor_save(key);
+    assert!(matches!(
+        commands.try_recv().expect("save commit file").command,
+        Command::EditCommitFile { ref id, ref path, ref content, .. }
+            if id == "abc123" && path == "README.md" && content == "new\n"
+    ));
+    let request_id = *app
+        .pending
+        .iter()
+        .find(|(_, pending)| matches!(pending.target, Some(PendingTarget::EditorSave { .. })))
+        .map(|(id, _)| id)
+        .expect("save pending");
+    app.event_tx
+        .try_send(Event::CommandCompleted {
+            request_id,
+            result: git_centola_types::CommandResult::CommitFileEdited {
+                id: "def4567890".to_owned(),
+            },
+        })
+        .expect("queue save");
+    app.drain_events(&context);
+
+    let tab = app.editor.tab(key).expect("editor tab");
+    assert!(!tab.dirty());
+    assert!(matches!(
+        &tab.source,
+        crate::editor::EditorSource::Commit { id, short_id }
+            if id == "def4567890" && short_id == "def45678"
+    ));
+}
+
+#[test]
+fn editor_page_renders_open_tabs_and_tools() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, _commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+    app.page = AppPage::Editor;
+    app.open_worktree_file("src/main.rs".to_owned());
+    let key = app.editor.active_tab().expect("editor tab").key;
+    app.editor.load_worktree(
+        key,
+        &git_centola_types::FileContents {
+            path: "src/main.rs".to_owned(),
+            original: Some("fn main() {}\n".to_owned()),
+            modified: Some("fn main() {}\n".to_owned()),
+            binary: false,
+        },
+    );
+    let mut harness = Harness::builder()
+        .with_size([900.0, 600.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, app: &mut CentolaApp| {
+                egui::CentralPanel::default().show(ui, |ui| app.page_content(ui));
+            },
+            app,
+        );
+    harness.run_steps(2);
+    assert!(harness.query_by_label("Save").is_some());
+    assert!(harness.query_by_label("Find").is_some());
+    assert!(harness.query_by_label("Blame").is_some());
+    assert!(harness.query_by_label("main.rs (worktree)").is_some());
 }
 
 #[test]

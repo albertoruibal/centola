@@ -468,3 +468,42 @@ fn persists_closed_coder_jobs_so_closed_tabs_stay_closed() {
     assert!(!loaded.coder_job_closed("agent-1"));
     assert!(loaded.coder_job_closed("agent-2"));
 }
+
+#[test]
+fn persists_editor_tabs_and_active_selection() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let path = directory.path().join("ui-state.json");
+    let mut workspace = Workspace::default();
+    workspace.set_editor_state(PersistedEditor {
+        tabs: vec![
+            PersistedEditorTab {
+                repo_path: PathBuf::from("/tmp/repo"),
+                path: "src/main.rs".to_owned(),
+                source: PersistedEditorSource {
+                    kind: "worktree".to_owned(),
+                    id: String::new(),
+                    short_id: String::new(),
+                },
+            },
+            PersistedEditorTab {
+                repo_path: PathBuf::from("/tmp/repo"),
+                path: "README.md".to_owned(),
+                source: PersistedEditorSource {
+                    kind: "commit".to_owned(),
+                    id: "abc".repeat(14),
+                    short_id: "abc".to_owned(),
+                },
+            },
+        ],
+        active: Some(1),
+    });
+    workspace.save(&path).expect("save");
+
+    let mut loaded = Workspace::load(&path);
+    let editor = loaded.take_editor_restore();
+    assert_eq!(editor.tabs.len(), 2);
+    assert_eq!(editor.active, Some(1));
+    assert_eq!(editor.tabs[0].path, "src/main.rs");
+    assert_eq!(editor.tabs[1].source.kind, "commit");
+    assert!(loaded.take_editor_restore().tabs.is_empty());
+}

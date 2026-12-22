@@ -174,6 +174,18 @@ pub struct FileContents {
     pub binary: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BlameLine {
+    pub line: u32,
+    pub commit: String,
+    pub short_commit: String,
+    pub author: String,
+    pub author_email: String,
+    pub author_time: i64,
+    pub summary: String,
+    pub uncommitted: bool,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RefKind {

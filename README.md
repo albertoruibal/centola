@@ -8,8 +8,9 @@ host are native on Linux, Windows, and macOS.
 
 It supports a commit graph, commit / merge / rebase (interactive and
 non-interactive) / cherry-pick / revert, tags, branches and remotes, stash,
-file-level conflict resolution, submodules, worktrees, an embedded terminal, and
-multiple repositories in tabs.
+file-level conflict resolution, submodules, worktrees, an embedded terminal,
+multiple repositories in tabs, and a tabbed file editor with search, replace, and
+git blame.
 Its agents provide forge-agnostic (GitLab / GitHub) review of merge
 requests, pull requests, individual commits, and branch diffs in the Centola
 Reviewer window, a coding-agent harness in the Centola Coder window, and a

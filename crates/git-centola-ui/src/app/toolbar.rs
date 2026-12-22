@@ -106,7 +106,7 @@ impl CentolaApp {
                     0.0
                 }
             }
-            AppPage::Settings | AppPage::About => 0.0,
+            AppPage::Editor | AppPage::Settings | AppPage::About => 0.0,
         }
     }
 
@@ -116,7 +116,7 @@ impl CentolaApp {
             AppPage::Coder => self.agent_top_bar(bar, AppPage::Coder),
             AppPage::Reviewer => self.agent_top_bar(bar, AppPage::Reviewer),
             AppPage::Auditor => self.agent_top_bar(bar, AppPage::Auditor),
-            AppPage::Settings | AppPage::About => {}
+            AppPage::Editor | AppPage::Settings | AppPage::About => {}
         }
     }
 

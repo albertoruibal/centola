@@ -26,6 +26,7 @@ command cannot land without an entry here.
 | `diff` | Diff |
 | `worktree diff` | WorktreeDiff |
 | `file contents` | FileContents |
+| `blame file` | BlameFile |
 | `status` | Status |
 | `refs` | Refs |
 | `stashes` | Stashes |

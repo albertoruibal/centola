@@ -358,3 +358,75 @@ async fn cherry_picks_with_record_and_validates_mainline() {
         .await;
     assert!(invalid.is_err());
 }
+
+#[tokio::test]
+async fn blames_committed_and_working_files() {
+    let fixture = Fixture::new();
+    fixture.write("a.txt", "first\nsecond\n");
+    git(&fixture.root, &["add", "a.txt"]);
+    git(&fixture.root, &["commit", "-m", "Base"]);
+    let base = String::from_utf8(git(&fixture.root, &["rev-parse", "HEAD"]).stdout)
+        .expect("utf8")
+        .trim()
+        .to_owned();
+    fixture.write("a.txt", "first\nchanged\n");
+
+    let home = tempfile::tempdir().expect("home");
+    let mut backend = backend(home.path());
+    let cancel = CancellationToken::new();
+    let repo = repo_id(
+        backend
+            .execute(
+                Command::OpenRepo {
+                    path: fixture.root.clone(),
+                },
+                &cancel,
+            )
+            .await
+            .expect("open"),
+    );
+
+    let CommandResult::FileBlame { path, hash, lines } = backend
+        .execute(
+            Command::BlameFile {
+                repo,
+                hash: Some(base.clone()),
+                path: "a.txt".to_owned(),
+            },
+            &cancel,
+        )
+        .await
+        .expect("blame commit")
+    else {
+        panic!("expected blame");
+    };
+    assert_eq!(path, "a.txt");
+    assert_eq!(hash.as_deref(), Some(base.as_str()));
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0].line, 1);
+    assert_eq!(lines[0].commit, base);
+    assert_eq!(lines[0].author, "Centola Fixture");
+    assert_eq!(lines[0].author_email, "fixture@example.com");
+    assert!(lines[0].author_time > 0);
+    assert_eq!(lines[0].summary, "Base");
+    assert!(!lines[0].uncommitted);
+
+    let CommandResult::FileBlame { lines, .. } = backend
+        .execute(
+            Command::BlameFile {
+                repo,
+                hash: None,
+                path: "a.txt".to_owned(),
+            },
+            &cancel,
+        )
+        .await
+        .expect("blame worktree")
+    else {
+        panic!("expected blame");
+    };
+    assert_eq!(lines.len(), 2);
+    assert!(!lines[0].uncommitted);
+    assert!(lines[1].uncommitted);
+    assert_eq!(lines[1].author, "Not Committed Yet");
+}

@@ -67,6 +67,11 @@ pub enum Command {
         path: String,
         old_path: Option<String>,
     },
+    BlameFile {
+        repo: RepoId,
+        hash: Option<String>,
+        path: String,
+    },
     Status {
         repo: RepoId,
     },
@@ -641,6 +646,7 @@ impl Command {
             Self::Diff { .. } => CommandKind::Diff,
             Self::WorktreeDiff { .. } => CommandKind::WorktreeDiff,
             Self::FileContents { .. } => CommandKind::FileContents,
+            Self::BlameFile { .. } => CommandKind::BlameFile,
             Self::Status { .. } => CommandKind::Status,
             Self::Refs { .. } => CommandKind::Refs,
             Self::Stashes { .. } => CommandKind::Stashes,

@@ -169,6 +169,9 @@ impl CentolaApp {
                         old_path,
                     });
                 }
+                UiAction::OpenWorktreeFile(path) => {
+                    self.open_worktree_file(path);
+                }
                 UiAction::StagePaths(paths) => {
                     self.send(Command::StagePaths { repo, paths });
                 }

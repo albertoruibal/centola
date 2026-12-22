@@ -38,6 +38,31 @@ impl CentolaApp {
             }
         }
         self.workspace.set_agent_state(agent_state);
+        let editor_tabs = self
+            .editor
+            .tabs
+            .iter()
+            .map(|tab| PersistedEditorTab {
+                repo_path: tab.repo_path.clone(),
+                path: tab.path.clone(),
+                source: match &tab.source {
+                    crate::editor::EditorSource::Worktree => PersistedEditorSource {
+                        kind: "worktree".to_owned(),
+                        id: String::new(),
+                        short_id: String::new(),
+                    },
+                    crate::editor::EditorSource::Commit { id, short_id } => PersistedEditorSource {
+                        kind: "commit".to_owned(),
+                        id: id.clone(),
+                        short_id: short_id.clone(),
+                    },
+                },
+            })
+            .collect();
+        self.workspace.set_editor_state(PersistedEditor {
+            tabs: editor_tabs,
+            active: self.editor.active,
+        });
         if let Err(error) = self.workspace.save(&self.ui_state_path) {
             self.state
                 .set_error(format!("could not save UI state: {error}"));

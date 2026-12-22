@@ -82,6 +82,7 @@ impl CentolaApp {
                 if workspace_repo {
                     self.workspace.attach_repo(repo);
                     self.restore_reviewer_sessions_for_repo(repo);
+                    self.restore_editor_tabs_for_repo(repo);
                 } else {
                     opened = Some(repo.clone());
                 }
@@ -184,6 +185,7 @@ impl CentolaApp {
                 context.copy_text(message.clone());
                 self.state.set_notice("copied comment");
             }
+            self.handle_editor_event(&event, pending.as_ref());
             self.route_review_event(&event, pending);
             self.dialogs.handle_event(&event);
             if !stale && !workspace_repo {
@@ -281,6 +283,7 @@ impl CentolaApp {
             self.stash_active_history();
             let index = self.workspace.open_repo(repo.clone());
             self.restore_reviewer_sessions_for_repo(&repo);
+            self.restore_editor_tabs_for_repo(&repo);
             self.workspace.set_active(index);
             let selection = self.workspace.tabs()[index].selection.clone();
             self.state.clear_repo_data();

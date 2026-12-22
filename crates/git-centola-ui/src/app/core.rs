@@ -18,6 +18,11 @@ impl CentolaApp {
             .map(Some)
             .collect();
         let reviewer_restore_active = reviewer_restore_state.active;
+        let editor_restore_state = workspace.take_editor_restore();
+        let editor_restore_active = editor_restore_state
+            .active
+            .and_then(|index| editor_restore_state.tabs.get(index).cloned());
+        let editor_restore = editor_restore_state.tabs;
         theme::apply(&creation_context.egui_ctx, settings.ui.theme);
         store_layout(&creation_context.egui_ctx, diff_view);
         let diff_viewer = DiffViewer::with_layout(diff_view);
@@ -41,6 +46,7 @@ impl CentolaApp {
         let mut app = Self {
             state: AppState::default(),
             workspace,
+            editor: EditorState::default(),
             commands,
             event_tx,
             event_rx,
@@ -71,6 +77,8 @@ impl CentolaApp {
             last_refresh: None,
             reveal_detail: false,
             detail_view: DetailView::default(),
+            editor_restore,
+            editor_restore_active,
             history_layout: None,
             history_layout_revision: 0,
             pending: HashMap::new(),
@@ -189,6 +197,15 @@ impl CentolaApp {
     }
 
     pub(in crate::app) fn send_with(&mut self, command: Command, target: Option<PendingTarget>) {
+        self.send_with_repo(self.repo_id(), command, target);
+    }
+
+    pub(in crate::app) fn send_with_repo(
+        &mut self,
+        repo: Option<RepoId>,
+        command: Command,
+        target: Option<PendingTarget>,
+    ) {
         let request_id = RequestId(self.next_request);
         self.next_request += 1;
         let kind = command.kind();
@@ -210,7 +227,7 @@ impl CentolaApp {
             request_id,
             PendingRequest {
                 target,
-                repo: self.repo_id(),
+                repo,
                 kind,
                 label,
             },

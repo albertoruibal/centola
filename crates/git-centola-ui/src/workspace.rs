@@ -200,6 +200,7 @@ pub struct Workspace {
     /// or restarting the app does not bring them back.
     closed_coder_jobs: HashSet<String>,
     sidebar_collapsed: bool,
+    editor: PersistedEditor,
 }
 
 impl Default for Workspace {
@@ -212,6 +213,7 @@ impl Default for Workspace {
             agent: PersistedAgentWindow::default(),
             closed_coder_jobs: HashSet::new(),
             sidebar_collapsed: false,
+            editor: PersistedEditor::default(),
         }
     }
 }
@@ -230,6 +232,8 @@ struct PersistedWorkspace {
     closed_coder_jobs: Vec<String>,
     #[serde(default)]
     sidebar_collapsed: bool,
+    #[serde(default)]
+    editor: PersistedEditor,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -241,6 +245,30 @@ struct PersistedTab {
     selection: TabSelection,
     #[serde(default)]
     panels: Vec<PanelKind>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PersistedEditorSource {
+    pub kind: String,
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub short_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PersistedEditorTab {
+    pub repo_path: PathBuf,
+    pub path: String,
+    pub source: PersistedEditorSource,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub struct PersistedEditor {
+    #[serde(default)]
+    pub tabs: Vec<PersistedEditorTab>,
+    #[serde(default)]
+    pub active: Option<usize>,
 }
 
 mod persist;

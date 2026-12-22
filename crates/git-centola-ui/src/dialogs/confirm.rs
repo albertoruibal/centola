@@ -50,6 +50,9 @@ pub enum ConfirmIntent {
         id: String,
         window: AgentWindowKind,
     },
+    CloseEditorTab {
+        key: crate::editor::EditorKey,
+    },
     Generic,
 }
 

@@ -53,7 +53,7 @@ pub use branches::{
 pub use conflicts::{conflict_sides, conflicts, resolve_conflict, resolve_conflict_side};
 pub use discover::discover;
 pub use history::{
-    commit_details, commit_message, diff, file_contents, log, log_page, recent_subjects,
+    blame, commit_details, commit_message, diff, file_contents, log, log_page, recent_subjects,
     selected_worktree_diffs, worktree_patch,
 };
 pub use operations::{

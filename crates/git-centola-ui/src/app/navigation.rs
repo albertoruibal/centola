@@ -4,6 +4,7 @@ use super::*;
 pub(in crate::app) enum AppPage {
     #[default]
     History,
+    Editor,
     Coder,
     Reviewer,
     Auditor,
@@ -28,6 +29,7 @@ impl CentolaApp {
     pub(in crate::app) fn page_title(&self) -> &'static str {
         match self.page {
             AppPage::History => "Git",
+            AppPage::Editor => "Editor",
             AppPage::Coder => "Coder",
             AppPage::Reviewer => "Reviewer",
             AppPage::Auditor => "Auditor",
@@ -91,6 +93,18 @@ impl CentolaApp {
             collapsed,
         ) {
             selected = Some(AppPage::History);
+        }
+
+        if nav_item(
+            ui,
+            &palette,
+            "Editor",
+            NavIcon::Glyph(Icon::Document),
+            self.page == AppPage::Editor,
+            false,
+            collapsed,
+        ) {
+            selected = Some(AppPage::Editor);
         }
 
         if self.ai_available {
@@ -293,7 +307,11 @@ impl CentolaApp {
         let page = self.page;
         let margin = if matches!(
             page,
-            AppPage::Coder | AppPage::Reviewer | AppPage::Auditor | AppPage::Settings
+            AppPage::Editor
+                | AppPage::Coder
+                | AppPage::Reviewer
+                | AppPage::Auditor
+                | AppPage::Settings
         ) {
             egui::Margin::ZERO
         } else {
@@ -303,6 +321,7 @@ impl CentolaApp {
             ui.set_min_size(ui.available_size());
             match page {
                 AppPage::History => {}
+                AppPage::Editor => self.editor_page(ui),
                 AppPage::Coder => {
                     let repo = self.repo_id();
                     let response =

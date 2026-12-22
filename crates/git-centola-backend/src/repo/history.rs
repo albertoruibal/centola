@@ -336,6 +336,93 @@ pub async fn file_contents(
     })
 }
 
+pub async fn blame(
+    path: impl AsRef<Path>,
+    hash: Option<&str>,
+    file_path: &str,
+    cancel: &CancellationToken,
+) -> Result<Vec<git_centola_types::BlameLine>, BackendError> {
+    validate_relative_path(file_path)?;
+    let path = path.as_ref();
+    let mut args = vec!["blame".to_owned(), "--line-porcelain".to_owned()];
+    if let Some(hash) = hash {
+        validate_commit_id(hash)?;
+        args.push(hash.to_owned());
+    }
+    args.push("--".to_owned());
+    args.push(file_path.to_owned());
+    let output = run_git_checked(path, &args, cancel).await?;
+    Ok(parse_blame(&output.stdout))
+}
+
+fn parse_blame(output: &str) -> Vec<git_centola_types::BlameLine> {
+    let mut lines = Vec::new();
+    let mut current: Option<git_centola_types::BlameLine> = None;
+    for raw in output.lines() {
+        if raw.starts_with('\t') {
+            if let Some(line) = current.take() {
+                lines.push(line);
+            }
+            continue;
+        }
+        let mut fields = raw.split_whitespace();
+        let Some(commit) = fields.next() else {
+            continue;
+        };
+        let orig = fields.next();
+        let final_line = fields.next();
+        let header = (40..=64).contains(&commit.len())
+            && commit.chars().all(|ch| ch.is_ascii_hexdigit())
+            && orig.is_some_and(|value| value.parse::<u32>().is_ok())
+            && final_line.is_some_and(|value| value.parse::<u32>().is_ok());
+        if header {
+            if let Some(line) = current.take() {
+                lines.push(line);
+            }
+            let line = final_line
+                .and_then(|value| value.parse::<u32>().ok())
+                .unwrap_or(0);
+            let uncommitted = commit.chars().all(|ch| ch == '0');
+            current = Some(git_centola_types::BlameLine {
+                line,
+                commit: commit.to_owned(),
+                short_commit: commit.chars().take(8).collect(),
+                author: if uncommitted {
+                    "Not Committed Yet".to_owned()
+                } else {
+                    String::new()
+                },
+                author_email: String::new(),
+                author_time: 0,
+                summary: String::new(),
+                uncommitted,
+            });
+            continue;
+        }
+        let Some(line) = current.as_mut() else {
+            continue;
+        };
+        if let Some(value) = raw.strip_prefix("author ") {
+            line.author = value.trim().to_owned();
+        } else if let Some(value) = raw.strip_prefix("author-mail ") {
+            line.author_email = value
+                .trim()
+                .trim_start_matches('<')
+                .trim_end_matches('>')
+                .to_owned();
+        } else if let Some(value) = raw.strip_prefix("author-time ") {
+            line.author_time = value.trim().parse().unwrap_or(0);
+        } else if let Some(value) = raw.strip_prefix("summary ") {
+            line.summary = value.trim().to_owned();
+        }
+    }
+    if let Some(line) = current.take() {
+        lines.push(line);
+    }
+    lines.sort_by_key(|line| line.line);
+    lines
+}
+
 pub async fn selected_worktree_diffs(
     path: impl AsRef<Path>,
     files: &[String],

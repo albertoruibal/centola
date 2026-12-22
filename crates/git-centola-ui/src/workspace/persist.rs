@@ -42,6 +42,7 @@ impl Workspace {
             agent: persisted.agent,
             closed_coder_jobs: persisted.closed_coder_jobs.into_iter().collect(),
             sidebar_collapsed: persisted.sidebar_collapsed,
+            editor: persisted.editor,
         };
         workspace.sync_dock_active();
         workspace
@@ -64,6 +65,14 @@ impl Workspace {
 
     pub fn set_sidebar_collapsed(&mut self, collapsed: bool) {
         self.sidebar_collapsed = collapsed;
+    }
+
+    pub fn take_editor_restore(&mut self) -> PersistedEditor {
+        std::mem::take(&mut self.editor)
+    }
+
+    pub fn set_editor_state(&mut self, editor: PersistedEditor) {
+        self.editor = editor;
     }
 
     /// Whether the user closed this coder agent job's tab, so listing the
@@ -107,6 +116,10 @@ impl Workspace {
             agent: self.agent.clone(),
             closed_coder_jobs,
             sidebar_collapsed: self.sidebar_collapsed,
+            editor: PersistedEditor {
+                tabs: self.editor.tabs.clone(),
+                active: self.editor.active,
+            },
         };
         let bytes = serde_json::to_vec_pretty(&persisted)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;

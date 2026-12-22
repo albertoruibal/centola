@@ -110,6 +110,7 @@ impl Backend {
     ) -> Result<CommandResult, BackendError> {
         match &command {
             Command::ApplyConflictFix { .. }
+            | Command::BlameFile { .. }
             | Command::CloseRepo { .. }
             | Command::CommitDetails { .. }
             | Command::CheckCommitMessageEdit { .. }

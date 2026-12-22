@@ -102,6 +102,11 @@ impl Backend {
                 .await?;
                 Ok(CommandResult::FileContents { contents })
             }
+            Command::BlameFile { repo, hash, path } => {
+                let info = self.registry.get(repo)?.clone();
+                let lines = repo::blame(&info.path, hash.as_deref(), &path, cancel).await?;
+                Ok(CommandResult::FileBlame { path, hash, lines })
+            }
             Command::Status { repo } => {
                 let info = self.registry.get(repo)?.clone();
                 let status = repo::status_with_stats(&info.path, cancel).await?;

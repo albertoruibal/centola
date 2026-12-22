@@ -25,6 +25,7 @@ use crate::agent::{
 use crate::agent::{AuditorAction, CoderAction};
 use crate::dates;
 use crate::dialogs::{ConfirmIntent, DialogAction, Dialogs, NameMode, PromptIntent};
+use crate::editor::EditorState;
 use crate::host;
 use crate::icons::{self, Icon};
 use crate::search::{branch_matches, filter_commits, tag_matches};
@@ -40,8 +41,8 @@ use crate::widgets::diff::{
 };
 use crate::widgets::terminal::TerminalSession;
 use crate::workspace::{
-    CachedHistoryLayout, HistorySnapshot, PanelKind, RepoKey, Workspace, default_dock,
-    repo_dock_style,
+    CachedHistoryLayout, HistorySnapshot, PanelKind, PersistedEditor, PersistedEditorSource,
+    PersistedEditorTab, RepoKey, Workspace, default_dock, repo_dock_style,
 };
 
 mod actions;
@@ -62,6 +63,7 @@ mod core;
 mod detail_panel;
 mod dialog_open;
 mod dialogs;
+mod editor_page;
 mod events;
 mod history;
 mod menus;
@@ -91,6 +93,7 @@ const ACTIVITY_POLL_SECONDS: f64 = 0.75;
 pub struct CentolaApp {
     state: AppState,
     workspace: Workspace,
+    editor: EditorState,
     commands: mpsc::Sender<CommandEnvelope>,
     event_tx: EventChannel,
     event_rx: mpsc::Receiver<Event>,
@@ -121,6 +124,8 @@ pub struct CentolaApp {
     last_refresh: Option<std::time::Instant>,
     reveal_detail: bool,
     detail_view: DetailView,
+    editor_restore: Vec<PersistedEditorTab>,
+    editor_restore_active: Option<PersistedEditorTab>,
     history_layout: Option<CachedHistoryLayout>,
     history_layout_revision: u64,
     pending: HashMap<RequestId, PendingRequest>,

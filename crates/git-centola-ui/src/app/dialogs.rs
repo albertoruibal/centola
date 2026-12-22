@@ -527,6 +527,9 @@ impl CentolaApp {
                                 Some(PendingTarget::SavedSessions { repo, kind: window }),
                             );
                         }
+                        ConfirmIntent::CloseEditorTab { key } => {
+                            self.close_editor_tab(key);
+                        }
                         ConfirmIntent::Generic => {}
                     }
                 }

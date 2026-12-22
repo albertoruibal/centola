@@ -124,6 +124,7 @@ pub(super) enum UiAction {
         path: String,
         old_path: Option<String>,
     },
+    OpenWorktreeFile(String),
     StagePaths(Vec<String>),
     UnstagePaths(Vec<String>),
     StashApply(String),
@@ -212,6 +213,15 @@ pub(super) enum PendingTarget {
     CopyComment,
     WorkspaceRepo,
     CompareDialog,
+    EditorLoad {
+        key: crate::editor::EditorKey,
+    },
+    EditorSave {
+        key: crate::editor::EditorKey,
+    },
+    EditorBlame {
+        key: crate::editor::EditorKey,
+    },
 }
 
 impl PendingTarget {

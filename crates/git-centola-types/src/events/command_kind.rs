@@ -18,6 +18,7 @@ impl CommandKind {
             Self::Diff => ResultKind::Diff,
             Self::WorktreeDiff => ResultKind::WorktreeDiff,
             Self::FileContents => ResultKind::FileContents,
+            Self::BlameFile => ResultKind::FileBlame,
             Self::Status => ResultKind::Status,
             Self::Refs => ResultKind::Refs,
             Self::Stashes => ResultKind::Stashes,

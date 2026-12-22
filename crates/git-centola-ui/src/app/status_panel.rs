@@ -67,6 +67,9 @@ impl CentolaApp {
                             old_path: file.old_path.clone(),
                         });
                     }
+                    if ui.small_button("edit").clicked() {
+                        actions.push(UiAction::OpenWorktreeFile(file.path.clone()));
+                    }
                 },
             );
         }

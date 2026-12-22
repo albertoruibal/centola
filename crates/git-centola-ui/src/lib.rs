@@ -2,6 +2,7 @@ pub mod agent;
 mod app;
 mod dates;
 pub mod dialogs;
+mod editor;
 pub mod host;
 pub mod icons;
 pub mod search;

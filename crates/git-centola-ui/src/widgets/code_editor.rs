@@ -1,6 +1,8 @@
 use std::borrow::Cow;
+use std::ops::Range;
 
 use eframe::egui::{self, Color32, FontId, TextStyle};
+use git_centola_types::BlameLine;
 
 use crate::widgets::highlight::{
     HighlightPalette, Language, append_highlighted, language_for_path,
@@ -285,6 +287,260 @@ pub fn show_readonly_numbered(
         });
 }
 
+pub struct EditorView<'a> {
+    pub id_salt: &'a str,
+    pub path: &'a str,
+    pub content: &'a mut String,
+    pub rows: usize,
+    pub matches: &'a [Range<usize>],
+    pub current_match: Option<usize>,
+    pub blame: Option<&'a [BlameLine]>,
+    pub scroll_to_line: Option<u32>,
+}
+
+/// Editable syntax-highlighted code area with line numbers, optional search
+/// match highlighting, optional blame annotations, and scroll-to-line support.
+pub fn show_editor(ui: &mut egui::Ui, view: EditorView<'_>) -> egui::Response {
+    let language = language_for_path(view.path);
+    let font_id = egui::TextStyle::Monospace.resolve(ui.style());
+    let line_height =
+        ui.fonts_mut(|fonts| fonts.row_height(&font_id)) + ui.spacing().extra_text_line_spacing;
+    let matches = view.matches;
+    let current_match = view.current_match;
+    let mut layouter = |ui: &egui::Ui, buffer: &dyn egui::TextBuffer, wrap_width: f32| {
+        let job = highlighted_editor_job(
+            ui,
+            buffer.as_str(),
+            language,
+            wrap_width,
+            matches,
+            current_match,
+        );
+        ui.fonts_mut(|fonts| fonts.layout_job(job))
+    };
+    let mut area = egui::ScrollArea::both()
+        .id_salt(("code-editor", view.id_salt))
+        .auto_shrink([false, false]);
+    if let Some(line) = view.scroll_to_line {
+        area = area.vertical_scroll_offset((line.saturating_sub(1) as f32) * line_height);
+    }
+    let blame = view.blame;
+    let content = view.content;
+    let rows = view.rows;
+    let id_salt = view.id_salt;
+    let output = area.show(ui, |ui| {
+        let numbers = editor_gutter_job(ui, content, &font_id, line_height, blame);
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            ui.add(
+                egui::Label::new(numbers)
+                    .selectable(false)
+                    .wrap_mode(egui::TextWrapMode::Extend),
+            );
+            ui.add(
+                egui::TextEdit::multiline(content)
+                    .id_salt(id_salt)
+                    .code_editor()
+                    .desired_width(f32::INFINITY)
+                    .desired_rows(rows)
+                    .margin(egui::Margin {
+                        left: 6,
+                        right: 4,
+                        top: 0,
+                        bottom: 0,
+                    })
+                    .layouter(&mut layouter),
+            )
+        })
+        .inner
+    });
+    output.inner
+}
+
+const BLAME_CELL_WIDTH: usize = 38;
+
+fn editor_gutter_job(
+    ui: &egui::Ui,
+    content: &str,
+    font_id: &egui::FontId,
+    line_height: f32,
+    blame: Option<&[BlameLine]>,
+) -> egui::text::LayoutJob {
+    let count = content.split('\n').count().max(1);
+    let width = count.to_string().len().max(3);
+    let mut job = egui::text::LayoutJob::default();
+    job.wrap.max_width = f32::INFINITY;
+    job.keep_trailing_whitespace = true;
+    let now = crate::dates::now_unix();
+    let mut blame_by_line: Vec<Option<&BlameLine>> = vec![None; count];
+    if let Some(blame) = blame {
+        for entry in blame {
+            if let Some(slot) = blame_by_line.get_mut(entry.line.saturating_sub(1) as usize) {
+                *slot = Some(entry);
+            }
+        }
+    }
+    for (offset, blame_entry) in blame_by_line.iter().enumerate() {
+        if offset > 0 {
+            job.append(
+                "\n",
+                0.0,
+                egui::TextFormat {
+                    font_id: font_id.clone(),
+                    line_height: Some(line_height),
+                    color: Color32::TRANSPARENT,
+                    ..Default::default()
+                },
+            );
+        }
+        if blame.is_some() {
+            let cell = blame_cell(*blame_entry, now);
+            job.append(
+                &cell,
+                0.0,
+                egui::TextFormat {
+                    font_id: font_id.clone(),
+                    color: ui.visuals().weak_text_color(),
+                    line_height: Some(line_height),
+                    ..Default::default()
+                },
+            );
+        }
+        let number = offset + 1;
+        job.append(
+            &format!("{number:>width$} "),
+            0.0,
+            egui::TextFormat {
+                font_id: font_id.clone(),
+                color: ui.visuals().text_color().gamma_multiply(0.5),
+                line_height: Some(line_height),
+                ..Default::default()
+            },
+        );
+    }
+    job
+}
+
+fn blame_cell(entry: Option<&BlameLine>, now: i64) -> String {
+    let text = match entry {
+        None => String::new(),
+        Some(entry) if entry.uncommitted => "Not committed".to_owned(),
+        Some(entry) => {
+            let author: String = entry.author.chars().take(12).collect();
+            let age = if entry.author_time > 0 {
+                format!(
+                    " {:<8}",
+                    crate::dates::relative_time(entry.author_time, now)
+                )
+            } else {
+                String::new()
+            };
+            format!("{} {:<12}{}", entry.short_commit, author, age)
+        }
+    };
+    let clipped: String = text.chars().take(BLAME_CELL_WIDTH).collect();
+    let length = clipped.chars().count();
+    format!("{clipped}{} ", " ".repeat(BLAME_CELL_WIDTH - length))
+}
+
+fn highlighted_editor_job(
+    ui: &egui::Ui,
+    text: &str,
+    language: Language,
+    wrap_width: f32,
+    matches: &[Range<usize>],
+    current_match: Option<usize>,
+) -> egui::text::LayoutJob {
+    let font_id = egui::TextStyle::Monospace.resolve(ui.style());
+    let palette = HighlightPalette::for_visuals(ui.visuals());
+    let base = ui.visuals().text_color();
+    let line_height =
+        ui.fonts_mut(|fonts| fonts.row_height(&font_id)) + ui.spacing().extra_text_line_spacing;
+    let match_color = ui.visuals().selection.bg_fill.gamma_multiply(0.55);
+    let current_color = ui.visuals().selection.bg_fill;
+    let mut job = egui::text::LayoutJob::default();
+    job.wrap.max_width = wrap_width;
+    job.keep_trailing_whitespace = true;
+    let mut offset = 0usize;
+    for segment in text.split_inclusive('\n') {
+        let (line, newline) = match segment.strip_suffix('\n') {
+            Some(line) => (line, true),
+            None => (segment, false),
+        };
+        let line_start = offset;
+        offset += segment.len();
+        let mut line_job = egui::text::LayoutJob::default();
+        append_highlighted(&mut line_job, line, language, &font_id, palette, base);
+        job.text.push_str(line);
+        for section in line_job.sections {
+            let start = section.byte_range.start.0;
+            let end = section.byte_range.end.0;
+            let mut boundaries = vec![start, end];
+            for range in matches {
+                let local_start = range.start.saturating_sub(line_start);
+                let local_end = range.end.saturating_sub(line_start);
+                if local_end <= start || local_start >= end || local_start >= line.len() {
+                    continue;
+                }
+                boundaries.push(local_start.clamp(start, end));
+                boundaries.push(local_end.clamp(start, end));
+            }
+            boundaries.sort_unstable();
+            boundaries.dedup();
+            for pair in boundaries.windows(2) {
+                let piece_start = pair[0];
+                let piece_end = pair[1];
+                if piece_start >= piece_end {
+                    continue;
+                }
+                let mut format = section.format.clone();
+                let global_start = line_start + piece_start;
+                if let Some((index, _)) = matches
+                    .iter()
+                    .enumerate()
+                    .find(|(_, range)| range.start <= global_start && global_start < range.end)
+                {
+                    format.background = if Some(index) == current_match {
+                        current_color
+                    } else {
+                        match_color
+                    };
+                }
+                job.sections.push(egui::text::LayoutSection::new(
+                    (line_start + piece_start).into()..(line_start + piece_end).into(),
+                    format,
+                ));
+            }
+        }
+        if newline {
+            job.append(
+                "\n",
+                0.0,
+                egui::TextFormat {
+                    font_id: font_id.clone(),
+                    color: base,
+                    ..Default::default()
+                },
+            );
+        }
+    }
+    if job.sections.is_empty() {
+        job.append(
+            "",
+            0.0,
+            egui::TextFormat {
+                font_id: font_id.clone(),
+                color: base,
+                ..Default::default()
+            },
+        );
+    }
+    for section in &mut job.sections {
+        section.format.line_height = Some(line_height);
+    }
+    job
+}
+
 /// Build the line-number gutter with the same line height as the editor text.
 fn line_number_job(
     ui: &egui::Ui,
@@ -461,6 +717,56 @@ mod tests {
             let job = highlighted_code_job(ui, "", Language::Plain, 120.0, None);
             assert_eq!(job.text, "");
             assert!(!job.sections.is_empty());
+        });
+    }
+
+    #[test]
+    fn editor_job_highlights_search_matches_and_keeps_text_intact() {
+        egui::__run_test_ui(|ui| {
+            let text = "one two one\nthree\n";
+            let job = highlighted_editor_job(
+                ui,
+                text,
+                Language::Plain,
+                f32::INFINITY,
+                &[0..3, 8..11],
+                Some(1),
+            );
+            assert_eq!(job.text, text);
+            let backgrounds = job
+                .sections
+                .iter()
+                .filter(|section| section.format.background != Color32::TRANSPARENT)
+                .count();
+            assert!(backgrounds > 0);
+            let selected = ui.visuals().selection.bg_fill;
+            assert!(
+                job.sections
+                    .iter()
+                    .any(|section| section.format.background == selected)
+            );
+        });
+    }
+
+    #[test]
+    fn editor_gutter_includes_blame_annotations() {
+        egui::__run_test_ui(|ui| {
+            let font_id = TextStyle::Monospace.resolve(ui.style());
+            let line_height = ui.fonts_mut(|fonts| fonts.row_height(&font_id));
+            let blame = vec![BlameLine {
+                line: 1,
+                commit: "a".repeat(40),
+                short_commit: "aaaaaaaa".to_owned(),
+                author: "Ada".to_owned(),
+                author_email: "ada@example.com".to_owned(),
+                author_time: 0,
+                summary: "Initial".to_owned(),
+                uncommitted: false,
+            }];
+            let job = editor_gutter_job(ui, "a\nb", &font_id, line_height, Some(&blame));
+            assert!(job.text.contains("aaaaaaaa"));
+            assert!(job.text.contains("1 "));
+            assert!(job.text.contains("2 "));
         });
     }
 

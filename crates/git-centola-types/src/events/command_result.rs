@@ -60,6 +60,11 @@ pub enum CommandResult {
     FileContents {
         contents: crate::models::FileContents,
     },
+    FileBlame {
+        path: String,
+        hash: Option<String>,
+        lines: Vec<crate::models::BlameLine>,
+    },
     Status {
         status: RepoStatus,
     },
@@ -442,6 +447,7 @@ impl CommandResult {
             Self::Diff { .. } => ResultKind::Diff,
             Self::WorktreeDiff { .. } => ResultKind::WorktreeDiff,
             Self::FileContents { .. } => ResultKind::FileContents,
+            Self::FileBlame { .. } => ResultKind::FileBlame,
             Self::Status { .. } => ResultKind::Status,
             Self::Refs { .. } => ResultKind::Refs,
             Self::Stashes { .. } => ResultKind::Stashes,

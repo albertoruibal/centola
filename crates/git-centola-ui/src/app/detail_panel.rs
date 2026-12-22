@@ -100,6 +100,10 @@ impl CentolaApp {
                         });
                         ui.close();
                     }
+                    if ui.button("Open in editor").clicked() {
+                        actions.push(UiAction::OpenWorktreeFile(file.path.clone()));
+                        ui.close();
+                    }
                     if can_stage(file.status) && ui.button("Stage").clicked() {
                         actions.push(UiAction::StagePaths(vec![file.path.clone()]));
                         ui.close();
