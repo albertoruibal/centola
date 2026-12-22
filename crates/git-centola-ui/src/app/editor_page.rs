@@ -3,6 +3,11 @@ use crate::editor::{EditorKey, EditorSource, short_id_for};
 use crate::widgets::code_editor::{EditorView, show_editor};
 use crate::workspace::same_path;
 
+enum EditorStatusSource {
+    Worktree { path: String },
+    Commit { label: String, id: String },
+}
+
 impl CentolaApp {
     pub(in crate::app) fn open_worktree_file(&mut self, path: String) {
         let Some(repo) = self.repo_id() else {
@@ -473,20 +478,18 @@ impl CentolaApp {
             return;
         }
 
-        let (source_label, source_tooltip, status_text, status_error) = {
+        let (source, status_text, status_error) = {
             let tab = self.editor.active_tab().expect("active editor tab");
-            let (label, tooltip) = match &tab.source {
-                EditorSource::Worktree => {
-                    ("worktree".to_owned(), "Editing the working tree".to_owned())
-                }
-                EditorSource::Commit { id, short_id } => (format!("commit {short_id}"), id.clone()),
+            let source = match &tab.source {
+                EditorSource::Worktree => EditorStatusSource::Worktree {
+                    path: tab.repo_path.display().to_string(),
+                },
+                EditorSource::Commit { id, short_id } => EditorStatusSource::Commit {
+                    label: format!("commit {short_id}"),
+                    id: id.clone(),
+                },
             };
-            (
-                label,
-                tooltip,
-                tab.status.text().to_owned(),
-                tab.status.is_error(),
-            )
+            (source, tab.status.text().to_owned(), tab.status.is_error())
         };
         egui::Panel::bottom(ui.scope_id().with("editor-status-bar"))
             .resizable(false)
@@ -509,13 +512,43 @@ impl CentolaApp {
                         );
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        controls::chip_button_sized(
-                            ui,
-                            &source_label,
-                            palette.text_muted,
-                            theme::STATUS_FONT_SIZE,
-                        )
-                        .on_hover_text(source_tooltip);
+                        match source {
+                            EditorStatusSource::Worktree { path } => {
+                                let font = egui::FontId::new(
+                                    theme::STATUS_FONT_SIZE,
+                                    theme::monospace_family(),
+                                );
+                                let char_width = ui
+                                    .ctx()
+                                    .fonts_mut(|fonts| fonts.glyph_width(&font, '0'))
+                                    .max(1.0);
+                                let cols =
+                                    ((ui.available_width() / char_width).floor() as usize).max(8);
+                                let shown = ellipsize_left(&path, cols);
+                                let response = ui
+                                    .add(
+                                        egui::Label::new(
+                                            egui::RichText::new(shown)
+                                                .font(font)
+                                                .color(palette.text_muted),
+                                        )
+                                        .sense(egui::Sense::click()),
+                                    )
+                                    .on_hover_text(format!("{path}\nClick to copy path"));
+                                if response.clicked() {
+                                    ui.ctx().copy_text(path);
+                                }
+                            }
+                            EditorStatusSource::Commit { label, id } => {
+                                controls::chip_button_sized(
+                                    ui,
+                                    &label,
+                                    palette.text_muted,
+                                    theme::STATUS_FONT_SIZE,
+                                )
+                                .on_hover_text(id);
+                            }
+                        }
                     });
                 });
             });

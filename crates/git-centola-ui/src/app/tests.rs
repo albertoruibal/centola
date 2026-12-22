@@ -4349,7 +4349,7 @@ fn editor_page_renders_open_tabs_and_source_status() {
         );
     harness.run_steps(2);
     assert!(harness.query_by_label("main.rs (worktree)").is_some());
-    let source = harness.get_by_label("worktree").rect();
+    let source = harness.get_by_label("/tmp/repo").rect();
     assert!(
         source.right() > 850.0,
         "source status should align right: {source:?}"
