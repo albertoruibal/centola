@@ -314,6 +314,7 @@ pub fn show_editor(ui: &mut egui::Ui, view: EditorView<'_>) -> EditorOutput {
     let font_id = egui::TextStyle::Monospace.resolve(ui.style());
     let line_height =
         ui.fonts_mut(|fonts| fonts.row_height(&font_id)) + ui.spacing().extra_text_line_spacing;
+    let row_height = layout_row_height(ui, line_height);
     let matches = view.matches;
     let current_match = view.current_match;
     let mut layouter = |ui: &egui::Ui, buffer: &dyn egui::TextBuffer, wrap_width: f32| {
@@ -331,7 +332,7 @@ pub fn show_editor(ui: &mut egui::Ui, view: EditorView<'_>) -> EditorOutput {
         .id_salt(("code-editor", view.id_salt))
         .auto_shrink([false, false]);
     if let Some(line) = view.scroll_to_line {
-        area = area.vertical_scroll_offset((line.saturating_sub(1) as f32) * line_height);
+        area = area.vertical_scroll_offset((line.saturating_sub(1) as f32) * row_height);
     }
     let blame = view.blame;
     let content = view.content;
@@ -344,7 +345,7 @@ pub fn show_editor(ui: &mut egui::Ui, view: EditorView<'_>) -> EditorOutput {
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             if let Some(blame) = blame {
-                blame_commit_clicked = blame_gutter(ui, blame, count, line_height, &font_id);
+                blame_commit_clicked = blame_gutter(ui, blame, count, row_height, &font_id);
             }
             ui.add(
                 egui::Label::new(numbers)
@@ -366,6 +367,17 @@ pub fn show_editor(ui: &mut egui::Ui, view: EditorView<'_>) -> EditorOutput {
     EditorOutput {
         response: output.inner,
         blame_commit_clicked,
+    }
+}
+
+/// egui rounds every laid-out text row to a whole pixel, so geometry drawn
+/// next to the editor must use the same rounded row pitch to stay aligned.
+fn layout_row_height(ui: &egui::Ui, line_height: f32) -> f32 {
+    let pixels_per_point = ui.ctx().pixels_per_point();
+    if pixels_per_point > 0.0 {
+        (line_height * pixels_per_point).round() / pixels_per_point
+    } else {
+        line_height
     }
 }
 
@@ -913,5 +925,25 @@ mod tests {
         assert!(parts.gutter.text.contains("12"));
         assert_eq!(parts.content.text, "let x = 1;");
         assert!(!parts.content.text.contains("12"));
+    }
+
+    #[test]
+    fn blame_rows_follow_rounded_text_row_pitch() {
+        egui::__run_test_ui(|ui| {
+            let font_id = TextStyle::Monospace.resolve(ui.style());
+            let line_height = ui.fonts_mut(|fonts| fonts.row_height(&font_id))
+                + ui.spacing().extra_text_line_spacing;
+            let content = (1..=30)
+                .map(|index| format!("line {index}"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            let job =
+                highlighted_editor_job(ui, &content, Language::Plain, f32::INFINITY, &[], None);
+            let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+            let row_height = layout_row_height(ui, line_height);
+            assert_eq!(galley.rows.len(), 30);
+            assert!((galley.rows[29].pos.y - 29.0 * row_height).abs() < 0.01);
+            assert!((galley.size().y - 30.0 * row_height).abs() < 0.01);
+        });
     }
 }
