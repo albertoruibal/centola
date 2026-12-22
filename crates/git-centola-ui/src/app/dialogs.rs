@@ -197,6 +197,36 @@ impl CentolaApp {
                         });
                     }
                 }
+                DialogAction::AddRemote {
+                    name,
+                    fetch_url,
+                    push_url,
+                } => {
+                    if let Some(repo) = repo {
+                        self.send(Command::AddRemote {
+                            repo,
+                            name,
+                            fetch_url,
+                            push_url,
+                        });
+                    }
+                }
+                DialogAction::UpdateRemote {
+                    name,
+                    new_name,
+                    fetch_url,
+                    push_url,
+                } => {
+                    if let Some(repo) = repo {
+                        self.send(Command::UpdateRemote {
+                            repo,
+                            name,
+                            new_name,
+                            fetch_url,
+                            push_url,
+                        });
+                    }
+                }
                 DialogAction::CreateBranch { name, start_point } => {
                     if let Some(repo) = repo {
                         self.send(Command::CreateBranch {
@@ -470,6 +500,9 @@ impl CentolaApp {
                                 },
                                 Some(PendingTarget::RemoveWorktree { path, force }),
                             );
+                        }
+                        ConfirmIntent::RemoveRemote { name } => {
+                            self.send(Command::RemoveRemote { repo, name });
                         }
                         ConfirmIntent::HardReset { target } => {
                             self.send(Command::Reset {

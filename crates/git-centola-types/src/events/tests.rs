@@ -119,6 +119,23 @@ fn sample_commands() -> Vec<Command> {
             repo: RepoId(1),
             remote: "origin".to_owned(),
         },
+        Command::AddRemote {
+            repo: RepoId(1),
+            name: "upstream".to_owned(),
+            fetch_url: "https://example.com/repo.git".to_owned(),
+            push_url: None,
+        },
+        Command::UpdateRemote {
+            repo: RepoId(1),
+            name: "origin".to_owned(),
+            new_name: "upstream".to_owned(),
+            fetch_url: "https://example.com/repo.git".to_owned(),
+            push_url: None,
+        },
+        Command::RemoveRemote {
+            repo: RepoId(1),
+            name: "upstream".to_owned(),
+        },
         Command::Submodules { repo: RepoId(1) },
         Command::Worktrees { repo: RepoId(1) },
         Command::UpdateSubmodule {
@@ -673,6 +690,9 @@ fn expected_result_kind(command: &Command) -> ResultKind {
         Command::Remotes { .. } => ResultKind::Remotes,
         Command::RemoteStatus { .. } => ResultKind::RemoteStatus,
         Command::TestRemote { .. } => ResultKind::RemoteTested,
+        Command::AddRemote { .. } => ResultKind::RemoteAdded,
+        Command::UpdateRemote { .. } => ResultKind::RemoteUpdated,
+        Command::RemoveRemote { .. } => ResultKind::RemoteRemoved,
         Command::Submodules { .. } => ResultKind::Submodules,
         Command::Worktrees { .. } => ResultKind::Worktrees,
         Command::UpdateSubmodule { .. } => ResultKind::SubmoduleUpdated,

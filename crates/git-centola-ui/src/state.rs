@@ -261,6 +261,29 @@ impl AppState {
                 git_centola_types::CommandResult::RemoteTested => {
                     self.set_notice("remote reachable".to_owned());
                 }
+                git_centola_types::CommandResult::RemoteAdded { name } => {
+                    self.set_notice(format!("added remote {name}"));
+                    self.selected_remote = name;
+                    self.needs_refresh = true;
+                }
+                git_centola_types::CommandResult::RemoteUpdated { name, new_name } => {
+                    if self.selected_remote == name {
+                        self.selected_remote = new_name.clone();
+                    }
+                    if name == new_name {
+                        self.set_notice(format!("updated remote {new_name}"));
+                    } else {
+                        self.set_notice(format!("renamed remote {name} to {new_name}"));
+                    }
+                    self.needs_refresh = true;
+                }
+                git_centola_types::CommandResult::RemoteRemoved { name } => {
+                    if self.selected_remote == name {
+                        self.selected_remote.clear();
+                    }
+                    self.set_notice(format!("removed remote {name}"));
+                    self.needs_refresh = true;
+                }
                 git_centola_types::CommandResult::Submodules { submodules } => {
                     self.submodules = submodules;
                 }

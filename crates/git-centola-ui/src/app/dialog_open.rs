@@ -104,6 +104,14 @@ impl CentolaApp {
         self.dialogs.worktree.start(start_point, String::new());
     }
 
+    pub(in crate::app) fn open_add_remote(&mut self) {
+        self.dialogs.remote.start_add();
+    }
+
+    pub(in crate::app) fn open_edit_remote(&mut self, name: &str, fetch_url: &str, push_url: &str) {
+        self.dialogs.remote.start_edit(name, fetch_url, push_url);
+    }
+
     pub(in crate::app) fn open_name(&mut self, mode: NameMode, reference: String) {
         self.dialogs.name.start(mode, reference);
     }

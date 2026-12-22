@@ -135,7 +135,8 @@ impl Backend {
             | Command::Status { .. }
             | Command::UnstagePaths { .. }
             | Command::WorktreeDiff { .. } => self.execute_repo(command, cancel).await,
-            Command::AddSubmodule { .. }
+            Command::AddRemote { .. }
+            | Command::AddSubmodule { .. }
             | Command::AddWorktree { .. }
             | Command::DeinitSubmodule { .. }
             | Command::LockWorktree { .. }
@@ -143,12 +144,14 @@ impl Backend {
             | Command::PruneWorktrees { .. }
             | Command::RemoteStatus { .. }
             | Command::Remotes { .. }
+            | Command::RemoveRemote { .. }
             | Command::RemoveWorktree { .. }
             | Command::SubmoduleLog { .. }
             | Command::Submodules { .. }
             | Command::SyncSubmodules { .. }
             | Command::TestRemote { .. }
             | Command::UnlockWorktree { .. }
+            | Command::UpdateRemote { .. }
             | Command::UpdateSubmodule { .. }
             | Command::Worktrees { .. } => self.execute_worktrees(command, cancel).await,
             Command::AbortOperation { .. }

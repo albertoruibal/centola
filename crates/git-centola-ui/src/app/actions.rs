@@ -106,6 +106,19 @@ impl CentolaApp {
                 UiAction::TestRemote(remote) => {
                     self.send(Command::TestRemote { repo, remote });
                 }
+                UiAction::RemoveRemote(name) => {
+                    self.dialogs.confirm.ask(
+                        "Remove remote?",
+                        format!("Remove remote {name}?"),
+                        "Remove",
+                        true,
+                        Some(
+                            "This removes the remote configuration and its remote-tracking branches."
+                                .to_owned(),
+                        ),
+                        ConfirmIntent::RemoveRemote { name },
+                    );
+                }
                 UiAction::UpdateSubmodule { path, remote, init } => {
                     self.send(Command::UpdateSubmodule {
                         repo,

@@ -34,6 +34,9 @@ pub enum CommandKind {
     Remotes,
     RemoteStatus,
     TestRemote,
+    AddRemote,
+    UpdateRemote,
+    RemoveRemote,
     Submodules,
     Worktrees,
     UpdateSubmodule,
@@ -177,6 +180,9 @@ impl CommandKind {
         Self::Remotes,
         Self::RemoteStatus,
         Self::TestRemote,
+        Self::AddRemote,
+        Self::UpdateRemote,
+        Self::RemoveRemote,
         Self::Submodules,
         Self::Worktrees,
         Self::UpdateSubmodule,
@@ -320,6 +326,9 @@ impl CommandKind {
             Self::Remotes => "remotes",
             Self::RemoteStatus => "remote status",
             Self::TestRemote => "test remote",
+            Self::AddRemote => "add remote",
+            Self::UpdateRemote => "update remote",
+            Self::RemoveRemote => "remove remote",
             Self::Submodules => "submodules",
             Self::Worktrees => "worktrees",
             Self::UpdateSubmodule => "update submodule",
@@ -457,6 +466,9 @@ impl CommandKind {
                 | Self::ResolveConflictSide
                 | Self::ProposeConflictFix
                 | Self::ApplyConflictFix
+                | Self::AddRemote
+                | Self::UpdateRemote
+                | Self::RemoveRemote
                 | Self::UpdateSubmodule
                 | Self::SyncSubmodules
                 | Self::AddSubmodule

@@ -108,6 +108,16 @@ pub enum CommandResult {
         status: crate::models::RemoteStatus,
     },
     RemoteTested,
+    RemoteAdded {
+        name: String,
+    },
+    RemoteUpdated {
+        name: String,
+        new_name: String,
+    },
+    RemoteRemoved {
+        name: String,
+    },
     Submodules {
         submodules: Vec<crate::models::SubmoduleInfo>,
     },
@@ -463,6 +473,9 @@ impl CommandResult {
             Self::Remotes { .. } => ResultKind::Remotes,
             Self::RemoteStatus { .. } => ResultKind::RemoteStatus,
             Self::RemoteTested => ResultKind::RemoteTested,
+            Self::RemoteAdded { .. } => ResultKind::RemoteAdded,
+            Self::RemoteUpdated { .. } => ResultKind::RemoteUpdated,
+            Self::RemoteRemoved { .. } => ResultKind::RemoteRemoved,
             Self::Submodules { .. } => ResultKind::Submodules,
             Self::Worktrees { .. } => ResultKind::Worktrees,
             Self::SubmoduleUpdated { .. } => ResultKind::SubmoduleUpdated,

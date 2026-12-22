@@ -186,6 +186,18 @@ impl CentolaApp {
         let mut actions = Vec::new();
         let remotes = self.state.remotes.clone();
         let remote_status = self.state.remote_status.clone();
+        let has_repo = self.repo_id().is_some();
+        let mut add_remote = false;
+        let mut edit_remote: Option<(String, String, String)> = None;
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(has_repo, egui::Button::new("Add remote…"))
+                .clicked()
+            {
+                add_remote = true;
+            }
+        });
+        ui.add_space(4.0);
         if let Some(status) = remote_status {
             ui.horizontal(|ui| {
                 ui.label(format!(
@@ -208,25 +220,69 @@ impl CentolaApp {
                 .unwrap_or_default();
         }
         for remote in &remotes {
-            ui.horizontal(|ui| {
+            let row = ui.horizontal(|ui| {
                 ui.radio_value(
                     &mut self.state.selected_remote,
                     remote.name.clone(),
                     &remote.name,
                 );
                 ui.weak(&remote.fetch_url);
+                if ui.small_button("Edit…").clicked() {
+                    edit_remote = Some((
+                        remote.name.clone(),
+                        remote.fetch_url.clone(),
+                        remote.push_url.clone(),
+                    ));
+                }
+                if ui.small_button("Remove…").clicked() {
+                    actions.push(UiAction::RemoveRemote(remote.name.clone()));
+                }
                 if ui.small_button("Test").clicked() {
                     actions.push(UiAction::TestRemote(remote.name.clone()));
                 }
             });
+            theme::context_menu(&row.response, |ui| {
+                if has_repo && ui.button("Edit remote…").clicked() {
+                    edit_remote = Some((
+                        remote.name.clone(),
+                        remote.fetch_url.clone(),
+                        remote.push_url.clone(),
+                    ));
+                    ui.close();
+                }
+                if ui.button("Test remote").clicked() {
+                    actions.push(UiAction::TestRemote(remote.name.clone()));
+                    ui.close();
+                }
+                if ui.button("Remove remote…").clicked() {
+                    actions.push(UiAction::RemoveRemote(remote.name.clone()));
+                    ui.close();
+                }
+                if has_repo {
+                    ui.separator();
+                    if ui.button("Add remote…").clicked() {
+                        add_remote = true;
+                        ui.close();
+                    }
+                }
+            });
         }
         if remotes.is_empty() {
-            controls::panel_empty_state(
+            let action = has_repo.then_some("Add remote…");
+            if controls::panel_empty_state(
                 ui,
                 "No remotes configured.",
                 "Add a remote to fetch, pull, and push branches.",
-                None,
-            );
+                action,
+            ) {
+                add_remote = true;
+            }
+        }
+        if add_remote {
+            self.open_add_remote();
+        }
+        if let Some((name, fetch_url, push_url)) = edit_remote {
+            self.open_edit_remote(&name, &fetch_url, &push_url);
         }
         self.apply_actions(actions, None);
     }

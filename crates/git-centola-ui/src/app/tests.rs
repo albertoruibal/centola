@@ -5035,3 +5035,173 @@ fn git_and_agent_tabs_and_status_bars_share_the_same_geometry() {
         );
     }
 }
+
+#[test]
+fn remotes_panel_opens_add_and_edit_dialogs() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let (mut app, _commands) = app_with_workspace(Workspace::default());
+    app.state.repo = Some(repo("/tmp/repo", 7));
+    app.state.remotes = vec![git_centola_types::RemoteInfo {
+        name: "origin".to_owned(),
+        fetch_url: "https://fetch.example/repo.git".to_owned(),
+        push_url: "https://push.example/repo.git".to_owned(),
+    }];
+
+    let mut harness = Harness::builder()
+        .with_size([600.0, 300.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.remotes_panel(ui), app);
+    harness.run();
+
+    harness.get_by_label("Add remote…").click();
+    harness.run();
+    assert!(harness.state().dialogs.remote.open);
+    assert_eq!(harness.state().dialogs.remote.original_name, None);
+    assert!(harness.state().dialogs.remote.name.is_empty());
+
+    harness.state_mut().dialogs.remote.open = false;
+    harness.run();
+    harness.get_by_label("Edit…").click();
+    harness.run();
+    let remote = &harness.state().dialogs.remote;
+    assert!(remote.open);
+    assert_eq!(remote.original_name.as_deref(), Some("origin"));
+    assert_eq!(remote.name, "origin");
+    assert_eq!(remote.fetch_url, "https://fetch.example/repo.git");
+    assert_eq!(remote.push_url, "https://push.example/repo.git");
+}
+
+#[test]
+fn remote_dialog_actions_dispatch_add_and_update_commands() {
+    let (mut app, mut commands) = app_with_workspace(Workspace::default());
+    app.state.repo = Some(repo("/tmp/repo", 7));
+    let context = egui::Context::default();
+
+    app.handle_dialog_actions(
+        &context,
+        vec![DialogAction::AddRemote {
+            name: "upstream".to_owned(),
+            fetch_url: "https://example.com/repo.git".to_owned(),
+            push_url: Some("ssh://git@example.com/repo.git".to_owned()),
+        }],
+    );
+    assert_eq!(
+        commands.try_recv().expect("add remote command").command,
+        Command::AddRemote {
+            repo: RepoId(7),
+            name: "upstream".to_owned(),
+            fetch_url: "https://example.com/repo.git".to_owned(),
+            push_url: Some("ssh://git@example.com/repo.git".to_owned()),
+        }
+    );
+
+    app.handle_dialog_actions(
+        &context,
+        vec![DialogAction::UpdateRemote {
+            name: "upstream".to_owned(),
+            new_name: "origin".to_owned(),
+            fetch_url: "https://example.com/other.git".to_owned(),
+            push_url: None,
+        }],
+    );
+    assert_eq!(
+        commands.try_recv().expect("update remote command").command,
+        Command::UpdateRemote {
+            repo: RepoId(7),
+            name: "upstream".to_owned(),
+            new_name: "origin".to_owned(),
+            fetch_url: "https://example.com/other.git".to_owned(),
+            push_url: None,
+        }
+    );
+}
+
+#[test]
+fn removing_a_remote_from_the_panel_requires_confirmation() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let (mut app, mut commands) = app_with_workspace(Workspace::default());
+    app.state.repo = Some(repo("/tmp/repo", 7));
+    app.state.remotes = vec![git_centola_types::RemoteInfo {
+        name: "origin".to_owned(),
+        fetch_url: "https://example.com/repo.git".to_owned(),
+        push_url: "https://example.com/repo.git".to_owned(),
+    }];
+
+    let mut harness = Harness::builder()
+        .with_size([600.0, 300.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.remotes_panel(ui), app);
+    harness.run();
+
+    harness.get_by_label("Remove…").click();
+    harness.run();
+
+    let app = harness.state();
+    assert!(app.dialogs.confirm.open);
+    assert_eq!(
+        app.dialogs.confirm.intent,
+        Some(ConfirmIntent::RemoveRemote {
+            name: "origin".to_owned(),
+        })
+    );
+    assert!(commands.try_recv().is_err());
+
+    harness.state_mut().handle_dialog_actions(
+        &egui::Context::default(),
+        vec![DialogAction::Confirm(ConfirmIntent::RemoveRemote {
+            name: "origin".to_owned(),
+        })],
+    );
+    assert_eq!(
+        commands.try_recv().expect("remove remote command").command,
+        Command::RemoveRemote {
+            repo: RepoId(7),
+            name: "origin".to_owned(),
+        }
+    );
+}
+
+#[test]
+fn remote_results_refresh_and_keep_the_selection_in_sync() {
+    let (mut app, _commands) = app_with_workspace(Workspace::default());
+
+    app.state.apply_event(Event::CommandCompleted {
+        request_id: RequestId(1),
+        result: git_centola_types::CommandResult::RemoteAdded {
+            name: "origin".to_owned(),
+        },
+    });
+    assert_eq!(app.state.selected_remote, "origin");
+    assert_eq!(app.state.notice.as_deref(), Some("added remote origin"));
+    assert!(app.state.needs_refresh);
+
+    app.state.needs_refresh = false;
+    app.state.apply_event(Event::CommandCompleted {
+        request_id: RequestId(2),
+        result: git_centola_types::CommandResult::RemoteUpdated {
+            name: "origin".to_owned(),
+            new_name: "upstream".to_owned(),
+        },
+    });
+    assert_eq!(app.state.selected_remote, "upstream");
+    assert_eq!(
+        app.state.notice.as_deref(),
+        Some("renamed remote origin to upstream")
+    );
+    assert!(app.state.needs_refresh);
+
+    app.state.needs_refresh = false;
+    app.state.apply_event(Event::CommandCompleted {
+        request_id: RequestId(3),
+        result: git_centola_types::CommandResult::RemoteRemoved {
+            name: "upstream".to_owned(),
+        },
+    });
+    assert!(app.state.selected_remote.is_empty());
+    assert_eq!(app.state.notice.as_deref(), Some("removed remote upstream"));
+    assert!(app.state.needs_refresh);
+}

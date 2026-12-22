@@ -22,6 +22,41 @@ impl Backend {
                 repo::test_remote(&info.path, &remote, cancel).await?;
                 Ok(CommandResult::RemoteTested)
             }
+            Command::AddRemote {
+                repo,
+                name,
+                fetch_url,
+                push_url,
+            } => {
+                let info = self.registry.get(repo)?.clone();
+                repo::add_remote(&info.path, &name, &fetch_url, push_url.as_deref(), cancel)
+                    .await?;
+                Ok(CommandResult::RemoteAdded { name })
+            }
+            Command::UpdateRemote {
+                repo,
+                name,
+                new_name,
+                fetch_url,
+                push_url,
+            } => {
+                let info = self.registry.get(repo)?.clone();
+                repo::update_remote(
+                    &info.path,
+                    &name,
+                    &new_name,
+                    &fetch_url,
+                    push_url.as_deref(),
+                    cancel,
+                )
+                .await?;
+                Ok(CommandResult::RemoteUpdated { name, new_name })
+            }
+            Command::RemoveRemote { repo, name } => {
+                let info = self.registry.get(repo)?.clone();
+                repo::remove_remote(&info.path, &name, cancel).await?;
+                Ok(CommandResult::RemoteRemoved { name })
+            }
             Command::Submodules { repo } => {
                 let info = self.registry.get(repo)?.clone();
                 let submodules = repo::submodules(&info.path, cancel).await?;

@@ -430,3 +430,165 @@ async fn blames_committed_and_working_files() {
     assert!(lines[1].uncommitted);
     assert_eq!(lines[1].author, "Not Committed Yet");
 }
+
+#[tokio::test]
+async fn adds_updates_and_removes_remotes() {
+    let fetch = tempfile::tempdir().expect("fetch remote");
+    git(fetch.path(), &["init", "--bare", "--initial-branch=main"]);
+    let push = tempfile::tempdir().expect("push remote");
+    git(push.path(), &["init", "--bare", "--initial-branch=main"]);
+
+    let fixture = Fixture::new();
+    fixture.write("README.md", "hello\n");
+    git(&fixture.root, &["add", "README.md"]);
+    git(&fixture.root, &["commit", "-m", "Base"]);
+
+    let home = tempfile::tempdir().expect("home");
+    let mut backend = backend(home.path());
+    let cancel = CancellationToken::new();
+    let repo = repo_id(
+        backend
+            .execute(
+                Command::OpenRepo {
+                    path: fixture.root.clone(),
+                },
+                &cancel,
+            )
+            .await
+            .expect("open"),
+    );
+
+    let fetch_url = fetch.path().display().to_string();
+    let push_url = push.path().display().to_string();
+    let CommandResult::RemoteAdded { name } = backend
+        .execute(
+            Command::AddRemote {
+                repo,
+                name: "upstream".to_owned(),
+                fetch_url: fetch_url.clone(),
+                push_url: Some(push_url.clone()),
+            },
+            &cancel,
+        )
+        .await
+        .expect("add remote")
+    else {
+        panic!("expected remote added");
+    };
+    assert_eq!(name, "upstream");
+
+    let CommandResult::Remotes { remotes } = backend
+        .execute(Command::Remotes { repo }, &cancel)
+        .await
+        .expect("remotes")
+    else {
+        panic!("expected remotes");
+    };
+    assert_eq!(remotes.len(), 1);
+    assert_eq!(remotes[0].name, "upstream");
+    assert_eq!(remotes[0].fetch_url, fetch_url);
+    assert_eq!(remotes[0].push_url, push_url);
+
+    backend
+        .execute(
+            Command::AddRemote {
+                repo,
+                name: "upstream".to_owned(),
+                fetch_url: fetch_url.clone(),
+                push_url: None,
+            },
+            &cancel,
+        )
+        .await
+        .expect_err("duplicate remote");
+    backend
+        .execute(
+            Command::AddRemote {
+                repo,
+                name: "bad name".to_owned(),
+                fetch_url: fetch_url.clone(),
+                push_url: None,
+            },
+            &cancel,
+        )
+        .await
+        .expect_err("invalid remote name");
+
+    let CommandResult::RemoteUpdated { name, new_name } = backend
+        .execute(
+            Command::UpdateRemote {
+                repo,
+                name: "upstream".to_owned(),
+                new_name: "origin".to_owned(),
+                fetch_url: push_url.clone(),
+                push_url: None,
+            },
+            &cancel,
+        )
+        .await
+        .expect("update remote")
+    else {
+        panic!("expected remote updated");
+    };
+    assert_eq!(name, "upstream");
+    assert_eq!(new_name, "origin");
+
+    let CommandResult::Remotes { remotes } = backend
+        .execute(Command::Remotes { repo }, &cancel)
+        .await
+        .expect("remotes")
+    else {
+        panic!("expected remotes");
+    };
+    assert_eq!(remotes.len(), 1);
+    assert_eq!(remotes[0].name, "origin");
+    assert_eq!(remotes[0].fetch_url, push_url);
+    assert_eq!(remotes[0].push_url, push_url);
+
+    backend
+        .execute(
+            Command::UpdateRemote {
+                repo,
+                name: "missing".to_owned(),
+                new_name: "upstream".to_owned(),
+                fetch_url: fetch_url.clone(),
+                push_url: None,
+            },
+            &cancel,
+        )
+        .await
+        .expect_err("unknown remote");
+
+    let CommandResult::RemoteRemoved { name } = backend
+        .execute(
+            Command::RemoveRemote {
+                repo,
+                name: "origin".to_owned(),
+            },
+            &cancel,
+        )
+        .await
+        .expect("remove remote")
+    else {
+        panic!("expected remote removed");
+    };
+    assert_eq!(name, "origin");
+    let CommandResult::Remotes { remotes } = backend
+        .execute(Command::Remotes { repo }, &cancel)
+        .await
+        .expect("remotes")
+    else {
+        panic!("expected remotes");
+    };
+    assert!(remotes.is_empty());
+    backend
+        .execute(
+            Command::RemoveRemote {
+                repo,
+                name: "origin".to_owned(),
+            },
+            &cancel,
+        )
+        .await
+        .expect_err("unknown remote");
+}

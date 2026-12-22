@@ -23,6 +23,9 @@ pub enum ConfirmIntent {
         path: PathBuf,
         force: bool,
     },
+    RemoveRemote {
+        name: String,
+    },
     HardReset {
         target: String,
     },

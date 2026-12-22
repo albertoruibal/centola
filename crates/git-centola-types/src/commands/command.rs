@@ -133,6 +133,23 @@ pub enum Command {
         repo: RepoId,
         remote: String,
     },
+    AddRemote {
+        repo: RepoId,
+        name: String,
+        fetch_url: String,
+        push_url: Option<String>,
+    },
+    UpdateRemote {
+        repo: RepoId,
+        name: String,
+        new_name: String,
+        fetch_url: String,
+        push_url: Option<String>,
+    },
+    RemoveRemote {
+        repo: RepoId,
+        name: String,
+    },
     Submodules {
         repo: RepoId,
     },
@@ -662,6 +679,9 @@ impl Command {
             Self::Remotes { .. } => CommandKind::Remotes,
             Self::RemoteStatus { .. } => CommandKind::RemoteStatus,
             Self::TestRemote { .. } => CommandKind::TestRemote,
+            Self::AddRemote { .. } => CommandKind::AddRemote,
+            Self::UpdateRemote { .. } => CommandKind::UpdateRemote,
+            Self::RemoveRemote { .. } => CommandKind::RemoveRemote,
             Self::Submodules { .. } => CommandKind::Submodules,
             Self::Worktrees { .. } => CommandKind::Worktrees,
             Self::UpdateSubmodule { .. } => CommandKind::UpdateSubmodule,

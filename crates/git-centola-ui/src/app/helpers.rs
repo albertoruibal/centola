@@ -61,6 +61,12 @@ pub(super) fn pending_action_label(command: &Command) -> Option<String> {
             Some(path) => format!("updating submodule {path}"),
             None => "updating submodules".to_owned(),
         },
+        Command::AddRemote { name, .. } => format!("adding remote {name}"),
+        Command::UpdateRemote { name, new_name, .. } if name != new_name => {
+            format!("renaming remote {name} to {new_name}")
+        }
+        Command::UpdateRemote { new_name, .. } => format!("updating remote {new_name}"),
+        Command::RemoveRemote { name, .. } => format!("removing remote {name}"),
         Command::AddSubmodule { url, .. } => format!("adding submodule {url}"),
         Command::DeinitSubmodule { path, .. } => format!("deinitializing submodule {path}"),
         Command::AddWorktree { path, .. } => format!("adding worktree {}", path.display()),
@@ -97,6 +103,7 @@ pub(super) enum UiAction {
     },
     DeleteTag(String),
     TestRemote(String),
+    RemoveRemote(String),
     UpdateSubmodule {
         path: Option<String>,
         remote: bool,

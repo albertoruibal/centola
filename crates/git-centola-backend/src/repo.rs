@@ -66,7 +66,7 @@ pub use parse::{
     parse_status, parse_submodules, parse_worktrees,
 };
 pub use refs::{refs, revert_paths, stage_paths, stashes, unstage_paths};
-pub use remotes::{remote_status, remotes, test_remote};
+pub use remotes::{add_remote, remote_status, remotes, remove_remote, test_remote, update_remote};
 pub use status::{dirty_guard, status, status_with_stats};
 pub use submodules::{
     add_submodule, deinit_submodule, submodule_log, submodules, sync_submodules, update_submodule,

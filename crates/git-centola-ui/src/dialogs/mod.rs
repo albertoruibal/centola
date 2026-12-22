@@ -13,6 +13,7 @@ pub mod diff;
 pub mod name;
 pub mod prompt;
 pub mod rebase;
+pub mod remote;
 pub mod reset;
 pub mod review_log;
 pub mod review_step;
@@ -44,6 +45,7 @@ pub use diff::DiffDialog;
 pub use name::{NameDialog, NameMode};
 pub use prompt::{PromptDialog, PromptIntent};
 pub use rebase::RebaseDialog;
+pub use remote::RemoteDialog;
 pub use reset::ResetDialog;
 pub use review_log::ReviewLogDialog;
 pub use settings::SettingsDialog;
@@ -93,6 +95,17 @@ pub enum DialogAction {
         path: PathBuf,
         branch: String,
         start_point: Option<String>,
+    },
+    AddRemote {
+        name: String,
+        fetch_url: String,
+        push_url: Option<String>,
+    },
+    UpdateRemote {
+        name: String,
+        new_name: String,
+        fetch_url: String,
+        push_url: Option<String>,
     },
     CreateBranch {
         name: String,
@@ -598,6 +611,7 @@ pub struct Dialogs {
     pub reset: ResetDialog,
     pub stash: StashDialog,
     pub worktree: WorktreeDialog,
+    pub remote: RemoteDialog,
     pub name: NameDialog,
     pub cherry_pick: CherryPickDialog,
     pub sync: SyncDialog,
@@ -626,6 +640,7 @@ impl Dialogs {
             || self.reset.open
             || self.stash.open
             || self.worktree.open
+            || self.remote.open
             || self.name.open
             || self.cherry_pick.open
             || self.sync.open
@@ -774,6 +789,7 @@ impl Dialogs {
         actions.extend(self.reset.show(ctx));
         actions.extend(self.stash.show(ctx));
         actions.extend(self.worktree.show(ctx));
+        actions.extend(self.remote.show(ctx));
         actions.extend(self.name.show(ctx));
         actions.extend(self.cherry_pick.show(ctx));
         actions.extend(self.sync.show(ctx));

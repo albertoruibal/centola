@@ -42,6 +42,9 @@ command cannot land without an entry here.
 | `remotes` | Remotes |
 | `remote status` | RemoteStatus |
 | `test remote` | TestRemote |
+| `add remote` | AddRemote |
+| `update remote` | UpdateRemote |
+| `remove remote` | RemoveRemote |
 | `submodules` | Submodules |
 | `worktrees` | Worktrees |
 | `update submodule` | UpdateSubmodule |
@@ -168,7 +171,7 @@ The dialogs below have native widgets in
 | Worktree input | `WorktreeInputDialog` |
 | Name (branch / tag) | `NameDialog` |
 | Cherry-pick | `CherryPickDialog` |
-| Remotes | `RemotesDialog` |
+| Remote editor | `RemoteDialog` |
 | Sync | `SyncDialog` |
 | Confirm | `ConfirmDialog` |
 | About | `AboutDialog` |
