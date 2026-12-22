@@ -183,6 +183,179 @@ pub async fn execute_rebase(
     run_rebase_todo(path, Some(&plan.onto), &resolved, cancel).await
 }
 
+/// Returns why editing a commit message is not allowed, plus a non-blocking
+/// warning when the commit is already published on a remote branch.
+pub async fn check_edit_commit_message(
+    path: impl AsRef<Path>,
+    id: &str,
+    cancel: &CancellationToken,
+) -> Result<(Option<String>, Option<String>), BackendError> {
+    validate_commit_id(id)?;
+    let path = path.as_ref();
+    if operation_state(path, cancel).await?.is_some() {
+        return Ok((
+            Some(
+                "finish or abort the current operation before editing a commit message".to_owned(),
+            ),
+            None,
+        ));
+    }
+    let hash = resolve_commit(path, id, cancel).await?;
+    let head = resolve_commit(path, "HEAD", cancel).await?;
+    let blocker = match plan_commit_message_edit(path, &hash, &head, cancel).await? {
+        Ok(_) => None,
+        Err(blocker) => Some(blocker.message().to_owned()),
+    };
+    let warning = if blocker.is_none() {
+        published_commit_warning(path, &hash, cancel).await?
+    } else {
+        None
+    };
+    Ok((blocker, warning))
+}
+
+enum CommitMessageEditPlan {
+    Head,
+    Rewrite {
+        onto: Option<String>,
+        items: Vec<RebasePlanItem>,
+        target_index: usize,
+    },
+}
+
+enum CommitMessageEditBlocker {
+    Invalid(String),
+    Conflict(String),
+}
+
+impl CommitMessageEditBlocker {
+    fn message(&self) -> &str {
+        match self {
+            Self::Invalid(message) | Self::Conflict(message) => message,
+        }
+    }
+
+    fn into_error(self) -> BackendError {
+        match self {
+            Self::Invalid(message) => BackendError::InvalidInput(message),
+            Self::Conflict(message) => BackendError::Conflict(message),
+        }
+    }
+}
+
+async fn plan_commit_message_edit(
+    path: &Path,
+    hash: &str,
+    head: &str,
+    cancel: &CancellationToken,
+) -> Result<Result<CommitMessageEditPlan, CommitMessageEditBlocker>, BackendError> {
+    if hash == head {
+        return Ok(Ok(CommitMessageEditPlan::Head));
+    }
+
+    let count = status(path, cancel).await?.files.len();
+    if count > 0 {
+        let changes = if count == 1 { "change" } else { "changes" };
+        return Ok(Err(CommitMessageEditBlocker::Conflict(format!(
+            "{count} uncommitted {changes} — commit or stash before rebasing"
+        ))));
+    }
+
+    let parents = run_git_checked(
+        path,
+        &[
+            "rev-list".to_owned(),
+            "--parents".to_owned(),
+            "-n".to_owned(),
+            "1".to_owned(),
+            hash.to_owned(),
+        ],
+        cancel,
+    )
+    .await?;
+    let parent_hashes: Vec<&str> = parents.stdout.split_whitespace().skip(1).collect();
+    let onto = match parent_hashes.as_slice() {
+        [] => None,
+        [parent] => Some((*parent).to_owned()),
+        _ => {
+            return Ok(Err(CommitMessageEditBlocker::Invalid(
+                "editing a merge commit's message is not supported".to_owned(),
+            )));
+        }
+    };
+
+    let range = match onto.as_deref() {
+        Some(parent) => format!("{parent}..HEAD"),
+        None => "HEAD".to_owned(),
+    };
+    let merges = run_git_checked(
+        path,
+        &["rev-list".to_owned(), "--merges".to_owned(), range.clone()],
+        cancel,
+    )
+    .await?;
+    if !merges.stdout.trim().is_empty() {
+        return Ok(Err(CommitMessageEditBlocker::Invalid(
+            "editing a commit in a history that contains merges is not supported; use interactive rebase"
+                .to_owned(),
+        )));
+    }
+
+    let items = read_rebase_items(path, &range, cancel).await?;
+    let Some(target_index) = items.iter().position(|item| item.hash.as_str() == hash) else {
+        return Ok(Err(CommitMessageEditBlocker::Invalid(
+            "commit is not on the current branch".to_owned(),
+        )));
+    };
+    Ok(Ok(CommitMessageEditPlan::Rewrite {
+        onto,
+        items,
+        target_index,
+    }))
+}
+
+async fn published_commit_warning(
+    path: &Path,
+    hash: &str,
+    cancel: &CancellationToken,
+) -> Result<Option<String>, BackendError> {
+    let output = run_git(
+        path,
+        &[
+            "for-each-ref".to_owned(),
+            "--contains".to_owned(),
+            hash.to_owned(),
+            "--format=%(refname:short)".to_owned(),
+            "refs/remotes".to_owned(),
+        ],
+        cancel,
+    )
+    .await?;
+    if !output.status.success() {
+        return Ok(None);
+    }
+    let refs: Vec<&str> = output
+        .stdout
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect();
+    let Some(first) = refs.first() else {
+        return Ok(None);
+    };
+    let warning = if refs.len() == 1 {
+        format!(
+            "This commit is already on {first}; rewriting it changes published history and will require a force push."
+        )
+    } else {
+        format!(
+            "This commit is already on {} remote branches (including {first}); rewriting it changes published history and will require a force push.",
+            refs.len()
+        )
+    };
+    Ok(Some(warning))
+}
+
 /// Rewords one commit on the current branch. Editing the tip uses a
 /// message-only amend; older commits are rewritten by replaying the range
 /// through the same todo machinery as the interactive rebase dialog.
@@ -208,101 +381,63 @@ pub async fn edit_commit_message(
 
     let hash = resolve_commit(path, id, cancel).await?;
     let head = resolve_commit(path, "HEAD", cancel).await?;
-    if hash == head {
-        run_git_checked(
-            path,
-            &[
-                "-c".to_owned(),
-                "commit.gpgSign=false".to_owned(),
-                "commit".to_owned(),
-                "--amend".to_owned(),
-                "--only".to_owned(),
-                "-m".to_owned(),
-                message.to_owned(),
-            ],
-            cancel,
-        )
-        .await?;
-        let head =
-            run_git_checked(path, &["rev-parse".to_owned(), "HEAD".to_owned()], cancel).await?;
-        return Ok(head.stdout.trim().to_owned());
-    }
-
-    dirty_guard(path, "rebasing", cancel).await?;
-
-    let parents = run_git_checked(
-        path,
-        &[
-            "rev-list".to_owned(),
-            "--parents".to_owned(),
-            "-n".to_owned(),
-            "1".to_owned(),
-            hash.clone(),
-        ],
-        cancel,
-    )
-    .await?;
-    let parent_hashes: Vec<&str> = parents.stdout.split_whitespace().skip(1).collect();
-    let onto = match parent_hashes.as_slice() {
-        [] => None,
-        [parent] => Some((*parent).to_owned()),
-        _ => {
-            return Err(BackendError::InvalidInput(
-                "editing a merge commit's message is not supported".to_owned(),
-            ));
+    let plan = match plan_commit_message_edit(path, &hash, &head, cancel).await? {
+        Ok(plan) => plan,
+        Err(blocker) => return Err(blocker.into_error()),
+    };
+    match plan {
+        CommitMessageEditPlan::Head => {
+            run_git_checked(
+                path,
+                &[
+                    "-c".to_owned(),
+                    "commit.gpgSign=false".to_owned(),
+                    "commit".to_owned(),
+                    "--amend".to_owned(),
+                    "--only".to_owned(),
+                    "-m".to_owned(),
+                    message.to_owned(),
+                ],
+                cancel,
+            )
+            .await?;
+            let head =
+                run_git_checked(path, &["rev-parse".to_owned(), "HEAD".to_owned()], cancel).await?;
+            Ok(head.stdout.trim().to_owned())
         }
-    };
+        CommitMessageEditPlan::Rewrite {
+            onto,
+            items,
+            target_index,
+        } => {
+            let todo: Vec<RebaseTodoItem> = items
+                .iter()
+                .enumerate()
+                .map(|(index, item)| RebaseTodoItem {
+                    hash: item.hash.clone(),
+                    subject: item.subject.clone(),
+                    author: item.author.clone(),
+                    timestamp: item.timestamp,
+                    action: if index == target_index {
+                        RebaseAction::Reword
+                    } else {
+                        RebaseAction::Pick
+                    },
+                    message: (index == target_index).then(|| message.to_owned()),
+                })
+                .collect();
 
-    let range = match onto.as_deref() {
-        Some(parent) => format!("{parent}..HEAD"),
-        None => "HEAD".to_owned(),
-    };
-    let merges = run_git_checked(
-        path,
-        &["rev-list".to_owned(), "--merges".to_owned(), range.clone()],
-        cancel,
-    )
-    .await?;
-    if !merges.stdout.trim().is_empty() {
-        return Err(BackendError::InvalidInput(
-            "editing a commit in a history that contains merges is not supported; use interactive rebase"
-                .to_owned(),
-        ));
+            run_rebase_todo(path, onto.as_deref(), &todo, cancel).await?;
+            let distance = todo.len() - 1 - target_index;
+            let new_id = run_git_checked(
+                path,
+                &["rev-parse".to_owned(), format!("HEAD~{distance}")],
+                cancel,
+            )
+            .await?;
+            Ok(new_id.stdout.trim().to_owned())
+        }
     }
-
-    let items = read_rebase_items(path, &range, cancel).await?;
-    let target_index = items
-        .iter()
-        .position(|item| item.hash == hash)
-        .ok_or_else(|| {
-            BackendError::InvalidInput("commit is not on the current branch".to_owned())
-        })?;
-    let todo: Vec<RebaseTodoItem> = items
-        .iter()
-        .enumerate()
-        .map(|(index, item)| RebaseTodoItem {
-            hash: item.hash.clone(),
-            subject: item.subject.clone(),
-            author: item.author.clone(),
-            timestamp: item.timestamp,
-            action: if index == target_index {
-                RebaseAction::Reword
-            } else {
-                RebaseAction::Pick
-            },
-            message: (index == target_index).then(|| message.to_owned()),
-        })
-        .collect();
-
-    run_rebase_todo(path, onto.as_deref(), &todo, cancel).await?;
-    let distance = todo.len() - 1 - target_index;
-    let new_id = run_git_checked(
-        path,
-        &["rev-parse".to_owned(), format!("HEAD~{distance}")],
-        cancel,
-    )
-    .await?;
-    Ok(new_id.stdout.trim().to_owned())
 }
 
 async fn run_rebase_todo(

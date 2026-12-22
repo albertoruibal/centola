@@ -30,6 +30,10 @@ fn sample_commands() -> Vec<Command> {
             repo: RepoId(1),
             id: "abc".to_owned(),
         },
+        Command::CheckCommitMessageEdit {
+            repo: RepoId(1),
+            id: "abc".to_owned(),
+        },
         Command::EditCommitMessage {
             repo: RepoId(1),
             id: "abc".to_owned(),
@@ -630,6 +634,7 @@ fn expected_result_kind(command: &Command) -> ResultKind {
         Command::LogPage { .. } => ResultKind::LogPage,
         Command::CommitDetails { .. } => ResultKind::CommitDetails,
         Command::ReadCommitMessage { .. } => ResultKind::CommitMessageRead,
+        Command::CheckCommitMessageEdit { .. } => ResultKind::CommitMessageEditChecked,
         Command::EditCommitMessage { .. } => ResultKind::CommitMessageEdited,
         Command::Diff { .. } => ResultKind::Diff,
         Command::WorktreeDiff { .. } => ResultKind::WorktreeDiff,

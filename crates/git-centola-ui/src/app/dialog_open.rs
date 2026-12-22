@@ -54,7 +54,11 @@ impl CentolaApp {
             .map(|commit| commit.short_id.clone())
             .unwrap_or_else(|| crate::dialogs::short(&id, 8));
         self.dialogs.commit_message.start(id.clone(), short_id);
-        self.send(Command::ReadCommitMessage { repo, id });
+        self.send(Command::ReadCommitMessage {
+            repo,
+            id: id.clone(),
+        });
+        self.send(Command::CheckCommitMessageEdit { repo, id });
     }
 
     pub(in crate::app) fn rebase_onto(&mut self, upstream: String) {

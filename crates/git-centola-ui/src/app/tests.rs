@@ -3860,6 +3860,66 @@ fn copy_comment_action_reads_and_copies_the_full_message() {
 }
 
 #[test]
+fn edit_commit_message_action_checks_the_rewrite_before_allowing_save() {
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, mut commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+
+    app.handle_graph_action(
+        GraphAction::EditCommitMessage("abc123".to_owned()),
+        &egui::Context::default(),
+    );
+
+    assert!(app.dialogs.commit_message.open);
+    assert!(matches!(
+        commands.try_recv().expect("read commit message").command,
+        Command::ReadCommitMessage { id, .. } if id == "abc123"
+    ));
+    assert!(matches!(
+        commands.try_recv().expect("check commit message edit").command,
+        Command::CheckCommitMessageEdit { id, .. } if id == "abc123"
+    ));
+
+    let mut read_id = None;
+    let mut check_id = None;
+    for (request_id, pending) in &app.pending {
+        match pending.kind {
+            git_centola_types::CommandKind::ReadCommitMessage => read_id = Some(*request_id),
+            git_centola_types::CommandKind::CheckCommitMessageEdit => check_id = Some(*request_id),
+            _ => {}
+        }
+    }
+    let read_id = read_id.expect("read pending");
+    let check_id = check_id.expect("check pending");
+    let context = egui::Context::default();
+    app.event_tx
+        .try_send(Event::CommandCompleted {
+            request_id: read_id,
+            result: git_centola_types::CommandResult::CommitMessageRead {
+                id: "abc123".to_owned(),
+                message: "old message".to_owned(),
+            },
+        })
+        .expect("queue read completion");
+    app.event_tx
+        .try_send(Event::CommandCompleted {
+            request_id: check_id,
+            result: git_centola_types::CommandResult::CommitMessageEditChecked {
+                id: "abc123".to_owned(),
+                blocker: Some("editing a merge commit's message is not supported".to_owned()),
+                warning: None,
+            },
+        })
+        .expect("queue check completion");
+    app.drain_events(&context);
+
+    assert_eq!(app.dialogs.commit_message.message, "old message");
+    assert!(app.dialogs.commit_message.blocker.contains("merge commit"));
+}
+
+#[test]
 fn non_interactive_rebase_action_sends_the_rebase_command() {
     let mut workspace = Workspace::default();
     workspace.open_path(PathBuf::from("/tmp/repo"));

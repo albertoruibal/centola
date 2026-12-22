@@ -651,7 +651,11 @@ impl Dialogs {
             ) {
                 self.review_log
                     .fail_export(format!("Could not save model log: {}", error.message));
-            } else if *command == git_centola_types::CommandKind::ReadCommitMessage {
+            } else if matches!(
+                *command,
+                git_centola_types::CommandKind::ReadCommitMessage
+                    | git_centola_types::CommandKind::CheckCommitMessageEdit
+            ) {
                 self.commit_message.fail(error.message.clone());
             } else if *command == git_centola_types::CommandKind::RevertPaths {
                 self.commit.fail(error.message.clone());
@@ -677,6 +681,13 @@ impl Dialogs {
             R::CommitMessageRead { id, message } => {
                 self.commit_message.load(id.clone(), message.clone())
             }
+            R::CommitMessageEditChecked {
+                id,
+                blocker,
+                warning,
+            } => self
+                .commit_message
+                .check(id.clone(), blocker.clone(), warning.clone()),
             R::FileContents { contents } => self.code.load(contents.clone()),
             R::FileContent { path, content } => {
                 self.code.load_working(path.clone(), content.clone())

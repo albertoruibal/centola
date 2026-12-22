@@ -48,6 +48,16 @@ impl Backend {
                 let message = repo::commit_message(&info.path, &id, cancel).await?;
                 Ok(CommandResult::CommitMessageRead { id, message })
             }
+            Command::CheckCommitMessageEdit { repo, id } => {
+                let info = self.registry.get(repo)?.clone();
+                let (blocker, warning) =
+                    repo::check_edit_commit_message(&info.path, &id, cancel).await?;
+                Ok(CommandResult::CommitMessageEditChecked {
+                    id,
+                    blocker,
+                    warning,
+                })
+            }
             Command::Diff { repo, id, path } => {
                 let info = self.registry.get(repo)?.clone();
                 let patch = repo::diff(&info.path, &id, &path, cancel).await?;

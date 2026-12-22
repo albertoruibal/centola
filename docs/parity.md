@@ -19,6 +19,7 @@ command cannot land without an entry here.
 | `log page` | LogPage |
 | `commit details` | CommitDetails |
 | `read commit message` | ReadCommitMessage |
+| `check commit message edit` | CheckCommitMessageEdit |
 | `edit commit message` | EditCommitMessage |
 | `diff` | Diff |
 | `worktree diff` | WorktreeDiff |
@@ -131,6 +132,7 @@ command cannot land without an entry here.
 | `export audit report` | ExportAuditReport |
 | `pause audit` | PauseAudit |
 | `resume audit` | ResumeAudit |
+| `resume audit at step` | ResumeAuditAtStep |
 | `cancel audit` | CancelAudit |
 | `list audit sessions` | ListAuditSessions |
 | `load audit session` | LoadAuditSession |

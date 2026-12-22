@@ -31,6 +31,11 @@ pub enum CommandResult {
         id: String,
         message: String,
     },
+    CommitMessageEditChecked {
+        id: String,
+        blocker: Option<String>,
+        warning: Option<String>,
+    },
     CommitMessageEdited {
         id: String,
     },
@@ -420,6 +425,7 @@ impl CommandResult {
             Self::LogPage { .. } => ResultKind::LogPage,
             Self::CommitDetails { .. } => ResultKind::CommitDetails,
             Self::CommitMessageRead { .. } => ResultKind::CommitMessageRead,
+            Self::CommitMessageEditChecked { .. } => ResultKind::CommitMessageEditChecked,
             Self::CommitMessageEdited { .. } => ResultKind::CommitMessageEdited,
             Self::Diff { .. } => ResultKind::Diff,
             Self::WorktreeDiff { .. } => ResultKind::WorktreeDiff,

@@ -342,3 +342,148 @@ async fn rejects_empty_messages_and_merge_histories() {
         "unexpected error: {merge}"
     );
 }
+
+#[tokio::test]
+async fn checks_which_commit_messages_cannot_be_rewritten() {
+    let fixture = Fixture::new();
+    fixture.write("base.txt", "base\n");
+    git(&fixture.root, &["add", "base.txt"]);
+    git(&fixture.root, &["commit", "-m", "Base"]);
+    fixture.write("a.txt", "a\n");
+    git(&fixture.root, &["add", "a.txt"]);
+    git(&fixture.root, &["commit", "-m", "A"]);
+    fixture.write("b.txt", "b\n");
+    git(&fixture.root, &["add", "b.txt"]);
+    git(&fixture.root, &["commit", "-m", "B"]);
+
+    let home = tempfile::tempdir().expect("home");
+    let mut backend = backend(home.path());
+    let cancel = CancellationToken::new();
+    let repo = repo_id(
+        backend
+            .execute(
+                Command::OpenRepo {
+                    path: fixture.root.clone(),
+                },
+                &cancel,
+            )
+            .await
+            .expect("open"),
+    );
+    let CommandResult::Log { commits } = backend
+        .execute(Command::Log { repo, limit: 10 }, &cancel)
+        .await
+        .expect("log")
+    else {
+        panic!("expected log");
+    };
+    let a = commits
+        .iter()
+        .find(|commit| commit.summary == "A")
+        .expect("A commit")
+        .id
+        .clone();
+    let tip = commits[0].id.clone();
+
+    let CommandResult::CommitMessageEditChecked {
+        id,
+        blocker,
+        warning,
+    } = backend
+        .execute(
+            Command::CheckCommitMessageEdit {
+                repo,
+                id: a.clone(),
+            },
+            &cancel,
+        )
+        .await
+        .expect("check")
+    else {
+        panic!("expected check result");
+    };
+    assert_eq!(id, a);
+    assert!(blocker.is_none(), "clean linear history should be allowed");
+    assert!(warning.is_none(), "unpublished history needs no warning");
+
+    fixture.write("dirty.txt", "dirty\n");
+    let CommandResult::CommitMessageEditChecked { blocker, .. } = backend
+        .execute(
+            Command::CheckCommitMessageEdit {
+                repo,
+                id: a.clone(),
+            },
+            &cancel,
+        )
+        .await
+        .expect("check dirty")
+    else {
+        panic!("expected check result");
+    };
+    assert!(
+        blocker
+            .as_deref()
+            .is_some_and(|message| message.contains("uncommitted")),
+        "expected dirty warning, got {blocker:?}"
+    );
+
+    let CommandResult::CommitMessageEditChecked { blocker, .. } = backend
+        .execute(
+            Command::CheckCommitMessageEdit {
+                repo,
+                id: tip.clone(),
+            },
+            &cancel,
+        )
+        .await
+        .expect("check tip")
+    else {
+        panic!("expected check result");
+    };
+    assert!(
+        blocker.is_none(),
+        "amending the tip does not rebase and should be allowed"
+    );
+}
+
+#[tokio::test]
+async fn warns_before_rewriting_a_published_commit() {
+    let fixture = Fixture::new();
+    fixture.write("a.txt", "a\n");
+    git(&fixture.root, &["add", "a.txt"]);
+    git(&fixture.root, &["commit", "-m", "A"]);
+    let head = rev(&fixture.root, "HEAD");
+    git(
+        &fixture.root,
+        &["update-ref", "refs/remotes/origin/main", &head],
+    );
+
+    let home = tempfile::tempdir().expect("home");
+    let mut backend = backend(home.path());
+    let cancel = CancellationToken::new();
+    let repo = repo_id(
+        backend
+            .execute(
+                Command::OpenRepo {
+                    path: fixture.root.clone(),
+                },
+                &cancel,
+            )
+            .await
+            .expect("open"),
+    );
+
+    let CommandResult::CommitMessageEditChecked {
+        blocker, warning, ..
+    } = backend
+        .execute(Command::CheckCommitMessageEdit { repo, id: head }, &cancel)
+        .await
+        .expect("check")
+    else {
+        panic!("expected check result");
+    };
+    assert!(blocker.is_none());
+    let warning = warning.expect("published commit warning");
+    assert!(warning.contains("origin/main"), "{warning}");
+    assert!(warning.contains("force push"), "{warning}");
+}

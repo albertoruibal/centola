@@ -11,6 +11,7 @@ impl CommandKind {
             Self::LogPage => ResultKind::LogPage,
             Self::CommitDetails => ResultKind::CommitDetails,
             Self::ReadCommitMessage => ResultKind::CommitMessageRead,
+            Self::CheckCommitMessageEdit => ResultKind::CommitMessageEditChecked,
             Self::EditCommitMessage => ResultKind::CommitMessageEdited,
             Self::Diff => ResultKind::Diff,
             Self::WorktreeDiff => ResultKind::WorktreeDiff,

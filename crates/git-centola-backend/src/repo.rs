@@ -57,8 +57,8 @@ pub use history::{
     selected_worktree_diffs, worktree_patch,
 };
 pub use operations::{
-    abort_operation, continue_operation, edit_commit_message, execute_rebase, load_rebase_plan,
-    operation_state, rebase, skip_operation,
+    abort_operation, check_edit_commit_message, continue_operation, edit_commit_message,
+    execute_rebase, load_rebase_plan, operation_state, rebase, skip_operation,
 };
 pub use parse::{
     parse_hunk_header, parse_log, parse_numstat, parse_refs, parse_remotes, parse_stashes,

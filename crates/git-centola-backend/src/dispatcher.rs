@@ -112,6 +112,7 @@ impl Backend {
             Command::ApplyConflictFix { .. }
             | Command::CloseRepo { .. }
             | Command::CommitDetails { .. }
+            | Command::CheckCommitMessageEdit { .. }
             | Command::ConflictSides { .. }
             | Command::Conflicts { .. }
             | Command::Diff { .. }

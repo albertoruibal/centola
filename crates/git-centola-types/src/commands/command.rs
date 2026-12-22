@@ -31,6 +31,10 @@ pub enum Command {
         repo: RepoId,
         id: String,
     },
+    CheckCommitMessageEdit {
+        repo: RepoId,
+        id: String,
+    },
     EditCommitMessage {
         repo: RepoId,
         id: String,
@@ -619,6 +623,7 @@ impl Command {
             Self::LogPage { .. } => CommandKind::LogPage,
             Self::CommitDetails { .. } => CommandKind::CommitDetails,
             Self::ReadCommitMessage { .. } => CommandKind::ReadCommitMessage,
+            Self::CheckCommitMessageEdit { .. } => CommandKind::CheckCommitMessageEdit,
             Self::EditCommitMessage { .. } => CommandKind::EditCommitMessage,
             Self::Diff { .. } => CommandKind::Diff,
             Self::WorktreeDiff { .. } => CommandKind::WorktreeDiff,
