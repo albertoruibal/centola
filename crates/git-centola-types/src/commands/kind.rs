@@ -4,6 +4,7 @@ use super::*;
 #[serde(rename_all = "snake_case")]
 pub enum CommandKind {
     OpenRepo,
+    InitRepo,
     CloseRepo,
     ListRepos,
     RepoInfo,
@@ -150,6 +151,7 @@ pub enum CommandKind {
 impl CommandKind {
     pub const ALL: &'static [Self] = &[
         Self::OpenRepo,
+        Self::InitRepo,
         Self::CloseRepo,
         Self::ListRepos,
         Self::RepoInfo,
@@ -296,6 +298,7 @@ impl CommandKind {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::OpenRepo => "open repo",
+            Self::InitRepo => "init repo",
             Self::CloseRepo => "close repo",
             Self::ListRepos => "list repos",
             Self::RepoInfo => "repo info",
@@ -444,6 +447,7 @@ impl CommandKind {
         matches!(
             self,
             Self::OpenRepo
+                | Self::InitRepo
                 | Self::Commit
                 | Self::Push
                 | Self::Pull

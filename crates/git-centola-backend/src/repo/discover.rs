@@ -1,5 +1,25 @@
 use super::*;
 
+pub async fn init(
+    path: impl AsRef<Path>,
+    cancel: &CancellationToken,
+) -> Result<DiscoveredRepo, BackendError> {
+    let path = path.as_ref();
+    if path.exists() {
+        if !path.is_dir() {
+            return Err(BackendError::InvalidInput(format!(
+                "{} is not a directory",
+                path.display()
+            )));
+        }
+    } else {
+        fs::create_dir_all(path)?;
+    }
+
+    run_git_checked(path, &["init".to_owned()], cancel).await?;
+    discover(path, cancel).await
+}
+
 pub async fn discover(
     path: impl AsRef<Path>,
     cancel: &CancellationToken,

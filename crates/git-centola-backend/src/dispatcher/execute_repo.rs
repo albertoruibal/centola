@@ -12,6 +12,11 @@ impl Backend {
                 let info = self.registry.register(discovered);
                 Ok(CommandResult::RepoOpened { repo: info })
             }
+            Command::InitRepo { path } => {
+                let discovered = repo::init(path, cancel).await?;
+                let info = self.registry.register(discovered);
+                Ok(CommandResult::RepoOpened { repo: info })
+            }
             Command::CloseRepo { repo } => {
                 self.registry.forget(repo);
                 Ok(CommandResult::RepoClosed { repo })

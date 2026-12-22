@@ -7,6 +7,9 @@ pub enum Command {
     OpenRepo {
         path: PathBuf,
     },
+    InitRepo {
+        path: PathBuf,
+    },
     CloseRepo {
         repo: RepoId,
     },
@@ -649,6 +652,7 @@ impl Command {
     pub fn kind(&self) -> CommandKind {
         match self {
             Self::OpenRepo { .. } => CommandKind::OpenRepo,
+            Self::InitRepo { .. } => CommandKind::InitRepo,
             Self::CloseRepo { .. } => CommandKind::CloseRepo,
             Self::ListRepos => CommandKind::ListRepos,
             Self::RepoInfo { .. } => CommandKind::RepoInfo,

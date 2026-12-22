@@ -17,13 +17,14 @@ impl CentolaApp {
             app: self,
             activated: false,
             open_requested: false,
+            init_requested: false,
         };
         DockArea::new(&mut dock)
             .id(egui::Id::unique("repo-tab-dock"))
             .style(repo_dock_style(ui, reserve))
             .allowed_splits(AllowedSplits::None)
             .show_add_buttons(true)
-            .show_add_popup(false)
+            .show_add_popup(true)
             .show_close_buttons(true)
             .show_leaf_close_all_buttons(false)
             .show_leaf_collapse_buttons(false)
@@ -32,6 +33,7 @@ impl CentolaApp {
             .show_inside(ui, &mut viewer);
         let activated = std::mem::take(&mut viewer.activated);
         let open_requested = std::mem::take(&mut viewer.open_requested);
+        let init_requested = std::mem::take(&mut viewer.init_requested);
         self.repo_dock_suspended = false;
         Self::repo_tab_arrows(ui, &mut dock, &self.workspace, reserve);
         self.workspace.put_repo_dock(dock);
@@ -51,6 +53,12 @@ impl CentolaApp {
         if open_requested && let Some(path) = host::pick_repository_folder() {
             self.state.repo_path = path.display().to_string();
             self.send(Command::OpenRepo {
+                path: self.state.repo_path.clone().into(),
+            });
+        }
+        if init_requested && let Some(path) = host::pick_initialize_folder() {
+            self.state.repo_path = path.display().to_string();
+            self.send(Command::InitRepo {
                 path: self.state.repo_path.clone().into(),
             });
         }

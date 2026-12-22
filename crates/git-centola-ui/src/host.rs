@@ -208,6 +208,13 @@ pub fn pick_repository_folder() -> Option<PathBuf> {
         .pick_folder()
 }
 
+/// Open a native folder picker for choosing where to initialize a repository.
+pub fn pick_initialize_folder() -> Option<PathBuf> {
+    rfd::FileDialog::new()
+        .set_title("Initialize Git repository")
+        .pick_folder()
+}
+
 /// Open a native save dialog for exporting a model log.
 pub fn save_model_log(default_name: &str) -> Option<PathBuf> {
     rfd::FileDialog::new()

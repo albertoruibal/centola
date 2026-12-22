@@ -118,6 +118,7 @@ impl Backend {
             | Command::Conflicts { .. }
             | Command::Diff { .. }
             | Command::FileContents { .. }
+            | Command::InitRepo { .. }
             | Command::ListRepos
             | Command::Log { .. }
             | Command::LogPage { .. }

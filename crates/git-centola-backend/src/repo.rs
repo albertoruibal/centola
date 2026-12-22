@@ -51,7 +51,7 @@ pub use branches::{
     reset, revert, stash_apply, stash_drop, stash_pop, stash_push,
 };
 pub use conflicts::{conflict_sides, conflicts, resolve_conflict, resolve_conflict_side};
-pub use discover::discover;
+pub use discover::{discover, init};
 pub use history::{
     blame, commit_details, commit_message, diff, file_contents, log, log_page, recent_subjects,
     selected_worktree_diffs, worktree_patch,

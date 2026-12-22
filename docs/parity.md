@@ -12,6 +12,7 @@ command cannot land without an entry here.
 | Command | Rust variant |
 | --- | --- |
 | `open repo` | OpenRepo |
+| `init repo` | InitRepo |
 | `close repo` | CloseRepo |
 | `list repos` | ListRepos |
 | `repo info` | RepoInfo |

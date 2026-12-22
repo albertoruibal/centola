@@ -453,3 +453,49 @@ async fn pages_through_log_history() {
     assert_eq!(commits[0].summary, "One");
     assert!(commits.iter().all(|commit| !first_ids.contains(&commit.id)));
 }
+
+#[tokio::test]
+async fn initializes_and_opens_repository() {
+    let home = tempfile::tempdir().expect("home");
+    let mut backend = backend(home.path());
+    let cancel = CancellationToken::new();
+    let workspace = tempfile::tempdir().expect("workspace");
+    let path = workspace.path().join("new-repo");
+
+    let CommandResult::RepoOpened { repo } = backend
+        .execute(Command::InitRepo { path: path.clone() }, &cancel)
+        .await
+        .expect("init repo")
+    else {
+        panic!("expected opened repo");
+    };
+
+    assert!(path.join(".git").is_dir());
+    assert!(same_path(&repo.path, &path));
+    assert_eq!(repo.name, "new-repo");
+
+    let CommandResult::Log { commits } = backend
+        .execute(
+            Command::Log {
+                repo: repo.id,
+                limit: 10,
+            },
+            &cancel,
+        )
+        .await
+        .expect("log")
+    else {
+        panic!("expected log");
+    };
+    assert!(commits.is_empty());
+
+    let CommandResult::Status { status } = backend
+        .execute(Command::Status { repo: repo.id }, &cancel)
+        .await
+        .expect("status")
+    else {
+        panic!("expected status");
+    };
+    assert!(status.clean);
+    assert!(status.branch.is_some());
+}

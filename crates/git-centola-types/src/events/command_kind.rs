@@ -3,7 +3,7 @@ use super::*;
 impl CommandKind {
     pub const fn result_kind(self) -> ResultKind {
         match self {
-            Self::OpenRepo => ResultKind::RepoOpened,
+            Self::OpenRepo | Self::InitRepo => ResultKind::RepoOpened,
             Self::CloseRepo => ResultKind::RepoClosed,
             Self::ListRepos => ResultKind::RepoList,
             Self::RepoInfo => ResultKind::RepoInfo,

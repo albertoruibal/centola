@@ -10,6 +10,9 @@ fn sample_commands() -> Vec<Command> {
         Command::OpenRepo {
             path: PathBuf::from("/tmp/repo"),
         },
+        Command::InitRepo {
+            path: PathBuf::from("/tmp/new-repo"),
+        },
         Command::CloseRepo { repo: RepoId(1) },
         Command::ListRepos,
         Command::RepoInfo { repo: RepoId(1) },
@@ -659,7 +662,7 @@ fn sample_review_changes() -> crate::agent::reviewer::ReviewChanges {
 
 fn expected_result_kind(command: &Command) -> ResultKind {
     match command {
-        Command::OpenRepo { .. } => ResultKind::RepoOpened,
+        Command::OpenRepo { .. } | Command::InitRepo { .. } => ResultKind::RepoOpened,
         Command::CloseRepo { .. } => ResultKind::RepoClosed,
         Command::ListRepos => ResultKind::RepoList,
         Command::RepoInfo { .. } => ResultKind::RepoInfo,

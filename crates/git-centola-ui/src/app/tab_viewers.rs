@@ -176,6 +176,7 @@ pub(super) struct RepoTabViewer<'a> {
     pub(super) app: &'a mut CentolaApp,
     pub(super) activated: bool,
     pub(super) open_requested: bool,
+    pub(super) init_requested: bool,
 }
 
 impl TabViewer for RepoTabViewer<'_> {
@@ -218,8 +219,17 @@ impl TabViewer for RepoTabViewer<'_> {
         true
     }
 
-    fn on_add(&mut self, _path: egui_dock::NodePath) {
-        self.open_requested = true;
+    fn on_add(&mut self, _path: egui_dock::NodePath) {}
+
+    fn add_popup(&mut self, ui: &mut egui::Ui, _path: egui_dock::NodePath) {
+        if ui.button("Open repository…").clicked() {
+            self.open_requested = true;
+            ui.close();
+        }
+        if ui.button("Initialize repository…").clicked() {
+            self.init_requested = true;
+            ui.close();
+        }
     }
 
     fn allowed_in_windows(&self, _tab: &mut Self::Tab) -> bool {

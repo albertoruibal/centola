@@ -69,6 +69,7 @@ pub(super) fn pending_action_label(command: &Command) -> Option<String> {
         Command::RemoveRemote { name, .. } => format!("removing remote {name}"),
         Command::AddSubmodule { url, .. } => format!("adding submodule {url}"),
         Command::DeinitSubmodule { path, .. } => format!("deinitializing submodule {path}"),
+        Command::InitRepo { path, .. } => format!("initializing {}", path.display()),
         Command::AddWorktree { path, .. } => format!("adding worktree {}", path.display()),
         Command::RemoveWorktree { path, .. } => format!("removing worktree {}", path.display()),
         Command::MoveWorktree { path, to, .. } => {
