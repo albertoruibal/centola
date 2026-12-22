@@ -464,21 +464,11 @@ impl CentolaApp {
         }
 
         if self.editor.active_tab().is_none() {
-            let body = ui.available_rect_before_wrap();
-            let mut child = ui.new_child(
-                egui::UiBuilder::new()
-                    .max_rect(body)
-                    .layout(egui::Layout::centered_and_justified(
-                        egui::Direction::TopDown,
-                    ))
-                    .id_salt("editor-empty-state"),
-            );
-            child.label(
-                egui::RichText::new(
-                    "Open a modified file from the changes list or edit a file in a commit.",
-                )
-                .font(egui::FontId::proportional(12.5))
-                .color(palette.text_muted),
+            controls::centered_empty_state(
+                ui,
+                "editor-empty-state",
+                "No files open",
+                "Open a modified file from the changes list or edit a file in a commit.",
             );
             return;
         }

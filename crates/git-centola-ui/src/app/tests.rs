@@ -4144,6 +4144,38 @@ fn editor_commit_tab_saves_and_updates_commit_id() {
 }
 
 #[test]
+fn editor_page_empty_state_shows_no_files_open() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, _commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+    app.page = AppPage::Editor;
+    let mut harness = Harness::builder()
+        .with_size([900.0, 600.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, app: &mut CentolaApp| {
+                egui::CentralPanel::default().show(ui, |ui| app.page_content(ui));
+            },
+            app,
+        );
+    harness.run_steps(2);
+
+    let title = harness.get_by_label("No files open").rect();
+    let body = harness
+        .get_by_label("Open a modified file from the changes list or edit a file in a commit.")
+        .rect();
+    assert!(
+        body.top() >= title.bottom(),
+        "editor empty body should sit below the title: title={title:?} body={body:?}"
+    );
+}
+
+#[test]
 fn editor_page_renders_open_tabs_and_source_status() {
     use egui_kittest::{Harness, kittest::Queryable};
 

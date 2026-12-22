@@ -35,16 +35,20 @@ impl AgentWindowKind {
         }
     }
 
-    pub fn empty_message(self) -> &'static str {
+    pub fn empty_title(self) -> &'static str {
         match self {
-            AgentWindowKind::Coder => {
-                "No coder sessions yet. Start a new session to describe a task."
-            }
-            AgentWindowKind::Auditor => {
-                "No audits yet. Start a new audit to scan a revision or diff."
-            }
+            AgentWindowKind::Coder => "No coder sessions yet.",
+            AgentWindowKind::Auditor => "No audits yet.",
+            AgentWindowKind::Reviewer => "No reviews yet.",
+        }
+    }
+
+    pub fn empty_body(self) -> &'static str {
+        match self {
+            AgentWindowKind::Coder => "Start a new session to describe a task.",
+            AgentWindowKind::Auditor => "Start a new audit to scan a revision or diff.",
             AgentWindowKind::Reviewer => {
-                "No reviews yet. Review a merge request, commit, or branch compare to open one here."
+                "Review a merge request, commit, or branch compare to open one here."
             }
         }
     }
@@ -698,16 +702,12 @@ impl AgentWindowState {
             );
             child.spacing_mut().item_spacing = egui::vec2(AGENT_ACTION_GAP, 0.0);
             let action = session_icon_buttons(&mut child, kind);
-            let body = ui.available_rect_before_wrap();
-            let mut child = ui.new_child(
-                egui::UiBuilder::new()
-                    .max_rect(body)
-                    .layout(egui::Layout::centered_and_justified(
-                        egui::Direction::TopDown,
-                    ))
-                    .id_salt(("agent-session-empty-message", kind.id_prefix())),
+            crate::widgets::controls::centered_empty_state(
+                ui,
+                ("agent-session-empty-message", kind.id_prefix()),
+                kind.empty_title(),
+                kind.empty_body(),
             );
-            child.weak(kind.empty_message());
             action
         } else {
             self.show_session_dock(ui, diff, &mut response, ai)

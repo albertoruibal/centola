@@ -2636,7 +2636,8 @@ fn empty_state_messages_sit_below_the_session_tab_bar() {
         AgentWindowState::reviewer(),
         AgentWindowState::auditor(),
     ] {
-        let message = window.kind.empty_message();
+        let title = window.kind.empty_title();
+        let body = window.kind.empty_body();
         let mut harness = Harness::builder()
             .with_size([1000.0, 700.0])
             .allow_missing_glyphs()
@@ -2654,11 +2655,17 @@ fn empty_state_messages_sit_below_the_session_tab_bar() {
             );
         harness.run_steps(2);
 
-        let empty = harness.get_by_label(message).rect();
+        let title_rect = harness.get_by_label(title).rect();
+        let body_rect = harness.get_by_label(body).rect();
         let restore = harness.get_by_label("Restore previous session").rect();
         assert!(
-            empty.top() >= restore.bottom(),
-            "{:?} empty message should sit below the tab bar: restore={restore:?} empty={empty:?}",
+            title_rect.top() >= restore.bottom(),
+            "{:?} empty title should sit below the tab bar: restore={restore:?} title={title_rect:?}",
+            harness.state().0.kind
+        );
+        assert!(
+            body_rect.top() >= title_rect.bottom(),
+            "{:?} empty body should sit below the title: title={title_rect:?} body={body_rect:?}",
             harness.state().0.kind
         );
     }

@@ -732,6 +732,36 @@ pub fn view_tab(
     }
 }
 
+pub fn centered_empty_state(
+    ui: &mut egui::Ui,
+    id_salt: impl egui::AsIdSalt,
+    title: &str,
+    body: &str,
+) {
+    let palette = active_palette(ui);
+    let rect = ui.available_rect_before_wrap();
+    let title_font = FontId::new(14.0, semibold_family());
+    let body_font = FontId::proportional(12.5);
+    let title_height = ui.fonts_mut(|fonts| fonts.row_height(&title_font));
+    let body_height = ui.fonts_mut(|fonts| fonts.row_height(&body_font));
+    let gap = 4.0;
+    let content_height = title_height + gap + body_height;
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(rect)
+            .layout(Layout::top_down(Align::Center))
+            .id_salt(id_salt),
+    );
+    child.add_space(((rect.height() - content_height) * 0.5).max(0.0));
+    child.label(RichText::new(title).font(title_font).color(palette.text));
+    child.add_space(gap);
+    child.label(
+        RichText::new(body)
+            .font(body_font)
+            .color(palette.text_muted),
+    );
+}
+
 pub fn empty_state(ui: &mut egui::Ui, title: &str, body: &str, action: Option<&str>) -> bool {
     let palette = active_palette(ui);
     let mut clicked = false;
