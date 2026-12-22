@@ -32,7 +32,7 @@ pub(super) fn sidebar_content_width(ui: &egui::Ui, tabs: &[PanelKind], spacing: 
             ui,
             None,
             f32::INFINITY,
-            egui::TextStyle::Button,
+            crate::workspace::tab_font(),
         );
         width += galley.size().x + 16.0;
     }
@@ -76,7 +76,7 @@ pub(super) fn repo_content_width(
             ui,
             None,
             f32::INFINITY,
-            egui::TextStyle::Button,
+            crate::workspace::tab_font(),
         );
         width += galley.size().x + 16.0 + 24.0;
     }
@@ -102,7 +102,15 @@ impl TabViewer for RepoDockViewer<'_> {
             return egui::WidgetText::default();
         }
         if PanelKind::SIDEBAR_PANELS.contains(tab) {
-            return egui::WidgetText::from(tab.title());
+            return egui::text::LayoutJob::single_section(
+                tab.title().to_owned(),
+                egui::TextFormat {
+                    font_id: crate::workspace::tab_font(),
+                    color: egui::Color32::PLACEHOLDER,
+                    ..Default::default()
+                },
+            )
+            .into();
         }
         let icon = tab.icon();
         let mut job = egui::text::LayoutJob::default();
@@ -110,6 +118,7 @@ impl TabViewer for RepoDockViewer<'_> {
             &format!("{} ", icon_label(icon)),
             0.0,
             egui::TextFormat {
+                font_id: crate::workspace::tab_font(),
                 color: self.app.theme_color(),
                 ..Default::default()
             },
@@ -118,6 +127,7 @@ impl TabViewer for RepoDockViewer<'_> {
             tab.title(),
             0.0,
             egui::TextFormat {
+                font_id: crate::workspace::tab_font(),
                 color: egui::Color32::PLACEHOLDER,
                 ..Default::default()
             },
@@ -204,6 +214,7 @@ impl TabViewer for RepoTabViewer<'_> {
             &format!("{} ", icon_label(Icon::Folder)),
             0.0,
             egui::TextFormat {
+                font_id: crate::workspace::tab_font(),
                 color: self.app.theme_color(),
                 ..Default::default()
             },
@@ -212,6 +223,7 @@ impl TabViewer for RepoTabViewer<'_> {
             title,
             0.0,
             egui::TextFormat {
+                font_id: crate::workspace::tab_font(),
                 color: egui::Color32::PLACEHOLDER,
                 ..Default::default()
             },

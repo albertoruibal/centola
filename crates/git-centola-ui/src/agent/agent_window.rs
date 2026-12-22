@@ -823,7 +823,7 @@ pub(super) fn agent_content_width(
             ui,
             None,
             f32::INFINITY,
-            egui::TextStyle::Button,
+            crate::workspace::tab_font(),
         );
         width += galley.size().x + 16.0 + 24.0;
     }
@@ -934,7 +934,15 @@ impl TabViewer for AgentDockViewer<'_> {
         let Some(session) = self.sessions.iter().find(|session| session.id == *tab) else {
             return egui::WidgetText::default();
         };
-        egui::RichText::new(agent_tab_label(session)).into()
+        egui::text::LayoutJob::single_section(
+            agent_tab_label(session),
+            egui::TextFormat {
+                font_id: crate::workspace::tab_font(),
+                color: egui::Color32::PLACEHOLDER,
+                ..Default::default()
+            },
+        )
+        .into()
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, tab: &mut Self::Tab) {
@@ -1029,12 +1037,7 @@ pub(super) fn paint_agent_tab_spinner(
 ) {
     let ctx = &response.ctx;
     let painter = ctx.layer_painter(response.layer_id);
-    let font_id = ctx
-        .global_style()
-        .text_styles
-        .get(&egui::TextStyle::Button)
-        .cloned()
-        .unwrap_or_else(|| egui::FontId::proportional(14.0));
+    let font_id = crate::workspace::tab_font();
     let galley = painter.layout_no_wrap(label.to_owned(), font_id.clone(), palette.text);
     let slot = painter
         .layout_no_wrap(AGENT_TAB_SPINNER_SLOT.to_owned(), font_id, palette.text)

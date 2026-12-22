@@ -278,7 +278,7 @@ mod tests;
 
 pub(crate) use persist::same_path;
 pub(crate) use style::{
-    DOCK_AREA_PADDING, TabIcon, closable_tab_button, tab_button, tab_button_width,
+    DOCK_AREA_PADDING, TabIcon, closable_tab_button, tab_button, tab_button_width, tab_font,
 };
 pub use style::{
     REPO_TAB_SPACING, SIDEBAR_TAB_GUTTER, SIDEBAR_TAB_SPACING, default_dock, dock_style,

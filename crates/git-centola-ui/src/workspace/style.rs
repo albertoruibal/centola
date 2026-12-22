@@ -34,6 +34,11 @@ const TAB_ICON_SIZE: f32 = 13.0;
 const TAB_ICON_GAP: f32 = 5.0;
 const TAB_LABEL_SIZE: f32 = 14.0;
 
+/// Font shared by every tab label, matching the git repository dock tabs.
+pub(crate) fn tab_font() -> egui::FontId {
+    egui::FontId::new(TAB_LABEL_SIZE, egui::FontFamily::Proportional)
+}
+
 #[derive(Clone, Copy)]
 pub(crate) enum TabIcon {
     Icon(Icon),
@@ -50,9 +55,7 @@ impl TabIcon {
 }
 
 fn tab_label_galley(ui: &egui::Ui, label: &str) -> std::sync::Arc<egui::Galley> {
-    let font = egui::TextStyle::Button.resolve(ui.style());
-    let font = egui::FontId::new(TAB_LABEL_SIZE, font.family);
-    egui::WidgetText::from(label).into_galley(ui, None, f32::INFINITY, font)
+    egui::WidgetText::from(label).into_galley(ui, None, f32::INFINITY, tab_font())
 }
 
 /// Width of a standalone tab button including its icon and padding.
