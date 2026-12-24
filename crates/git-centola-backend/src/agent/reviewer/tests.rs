@@ -1411,6 +1411,7 @@ fn snapshots_the_stored_review_session() {
             }],
             error: None,
             stalled_batch: None,
+            context_usage: None,
         },
     };
     let stored = to_stored_session(&session).expect("stored");

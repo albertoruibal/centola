@@ -21,6 +21,7 @@ fn agent_job(id: &str, state: AgentJobState) -> AgentJob {
         diff_bytes: 0,
         diff_preview: String::new(),
         error: None,
+        context_usage: None,
     }
 }
 

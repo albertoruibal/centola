@@ -1,7 +1,7 @@
 use super::*;
 use crate::LockExt;
 
-use crate::agent::engine::budget::BATCH_BUDGET_FRACTION;
+use crate::agent::engine::budget::{BATCH_BUDGET_FRACTION, provider_context_window};
 use crate::agent::engine::registry;
 use crate::agent::engine::sandbox::start_run_sandbox;
 use crate::agent::plugins::FunctionPlugins;
@@ -122,6 +122,9 @@ impl AuditManager {
                 llm_duration_ms: 0,
                 error: None,
                 stalled_batch: None,
+                context_usage: Some(git_centola_types::ContextUsage::new(
+                    provider_context_window(provider),
+                )),
             },
         };
         let mut session = session;

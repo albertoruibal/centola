@@ -3,6 +3,7 @@ use crate::LockExt;
 
 use git_centola_types::{SessionKind, SessionState, SessionSummary};
 
+use crate::agent::engine::budget::provider_context_window;
 use crate::agent::engine::sandbox::start_run_sandbox;
 use crate::agent::plugins::FunctionPlugins;
 use crate::agent::sandbox::Sandbox;
@@ -176,6 +177,9 @@ impl AgentManager {
             diff_bytes: 0,
             diff_preview: String::new(),
             error: None,
+            context_usage: Some(git_centola_types::ContextUsage::new(
+                provider_context_window(&provider),
+            )),
         };
         let handle = Arc::new(AgentHandle::new(
             job.clone(),
@@ -229,6 +233,7 @@ impl AgentManager {
         let config = handle.config();
         let sandbox = start_agent_sandbox(&config, handle.workspace()).await?;
         handle.reset_for_resume();
+        handle.set_context_window(provider_context_window(&provider));
         handle.set_state(AgentJobState::Running);
         spawn_agent(
             handle.clone(),
@@ -297,6 +302,7 @@ impl AgentManager {
                 handle.append_user_turn(prompt.clone(), checkpoint.step as u32 + 1);
                 handle.enqueue_prompt(prompt);
                 handle.reset_for_resume();
+                handle.set_context_window(provider_context_window(&provider));
                 handle.set_state(AgentJobState::Running);
                 spawn_agent(
                     handle.clone(),

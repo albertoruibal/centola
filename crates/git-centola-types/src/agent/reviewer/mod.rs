@@ -247,6 +247,8 @@ pub struct ReviewJob {
     pub comments: Vec<ReviewComment>,
     pub error: Option<String>,
     pub stalled_batch: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_usage: Option<crate::agent::ContextUsage>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

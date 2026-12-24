@@ -36,6 +36,11 @@ pub fn effective_context_window(provider: &StoredProvider) -> usize {
     resolve_context_window(provider.context_window as usize)
 }
 
+/// The resolved context window as recorded on a job for status display.
+pub fn provider_context_window(provider: &StoredProvider) -> u32 {
+    effective_context_window(provider).min(u32::MAX as usize) as u32
+}
+
 pub fn output_reserve_for(window: usize, provider: &StoredProvider) -> usize {
     let window = resolve_context_window(window);
     if provider.max_tokens > 0 {
@@ -170,6 +175,10 @@ mod tests {
     fn unset_context_uses_the_shared_default_window() {
         let unset = provider(0, 0, 0);
         assert_eq!(effective_context_window(&unset), DEFAULT_CONTEXT_WINDOW);
+        assert_eq!(
+            provider_context_window(&unset),
+            DEFAULT_CONTEXT_WINDOW as u32
+        );
         assert_eq!(
             tool_result_chars_for(&unset),
             (DEFAULT_CONTEXT_WINDOW as f64 * TOOL_RESULT_CONTEXT_FRACTION * CHARS_PER_TOKEN)

@@ -153,6 +153,10 @@ pub(crate) fn lean_job(job: &AuditJob) -> AuditJob {
         llm_duration_ms: job.llm_duration_ms,
         error: job.error.clone(),
         stalled_batch: job.stalled_batch,
+        context_usage: crate::agent::engine::run::refreshed_context_usage(
+            job.context_usage,
+            &job.prompts,
+        ),
     }
 }
 

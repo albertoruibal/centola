@@ -146,6 +146,7 @@ fn sample_job(id: &str) -> git_centola_types::ReviewJob {
         comments: Vec::new(),
         error: None,
         stalled_batch: None,
+        context_usage: None,
     }
 }
 
@@ -168,6 +169,7 @@ fn sample_agent_job(
         diff_bytes: 0,
         diff_preview: String::new(),
         error: None,
+        context_usage: None,
     }
 }
 
@@ -1309,6 +1311,7 @@ fn agent_actions_render_and_dispatch_from_the_top_bar() {
         llm_duration_ms: 0,
         error: None,
         stalled_batch: None,
+        context_usage: None,
     };
     app.auditor.add_auditor_session(repo, Some(job));
     let mut harness = Harness::builder()
@@ -5581,6 +5584,7 @@ fn model_log_audit_resume_targets_the_logged_audit_repository() {
         llm_duration_ms: 0,
         error: None,
         stalled_batch: None,
+        context_usage: None,
     };
     app.dialogs.review_log.start_audit_for_repo(RepoId(7), &job);
 

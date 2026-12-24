@@ -150,6 +150,8 @@ pub struct AgentJob {
     pub diff_preview: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_usage: Option<crate::agent::ContextUsage>,
 }
 
 /// Mirrors `ReviewPromptStep` so the existing prompt journal and model-log

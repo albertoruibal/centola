@@ -1,10 +1,10 @@
 use egui_kittest::{Harness, kittest::Queryable};
 use git_centola_types::{
     AgentJob, AgentJobState, AgentTaskMode, AuditConfidence, AuditFinding, AuditJob, AuditJobState,
-    AuditScope, AuditSeverity, CommandResult, DiffRefs, ForgeKind, RepoId, ReviewChanges,
-    ReviewComment, ReviewCommentStage, ReviewCommentStatus, ReviewFile, ReviewJob, ReviewJobState,
-    ReviewPromptStep, ReviewRequest, ReviewSession, ReviewSeverity, SessionKind, SessionState,
-    SessionSummary,
+    AuditScope, AuditSeverity, CommandResult, ContextUsage, DiffRefs, ForgeKind, RepoId,
+    ReviewChanges, ReviewComment, ReviewCommentStage, ReviewCommentStatus, ReviewFile, ReviewJob,
+    ReviewJobState, ReviewPromptStep, ReviewRequest, ReviewSession, ReviewSeverity, SessionKind,
+    SessionState, SessionSummary,
 };
 use git_centola_ui::agent::coder::CoderAction;
 use git_centola_ui::agent::{
@@ -64,6 +64,7 @@ fn job(state: ReviewJobState) -> ReviewJob {
         comments: vec![],
         error: None,
         stalled_batch: None,
+        context_usage: None,
     }
 }
 
@@ -156,11 +157,13 @@ fn session_controls_follow_the_review_state() {
 #[test]
 fn status_button_opens_the_model_log() {
     let mut window = AgentWindowState::default();
-    window.add_session(AgentSession::with_job(
-        RepoId(1),
-        changes(),
-        job(ReviewJobState::Done),
-    ));
+    let mut job = job(ReviewJobState::Done);
+    job.context_usage = Some(ContextUsage {
+        tokens: Some(12_345),
+        window: 128_000,
+        estimated: false,
+    });
+    window.add_session(AgentSession::with_job(RepoId(1), changes(), job));
     let mut harness = Harness::builder()
         .with_size([1000.0, 700.0])
         .allow_missing_glyphs()
@@ -184,6 +187,12 @@ fn status_button_opens_the_model_log() {
     harness.run_steps(2);
 
     let status = harness.get_by_label_contains("Review Done");
+    assert!(
+        harness
+            .query_by_label_contains("Review Done · batch 1 / 1 · step 1 · 12.3k/128k")
+            .is_some(),
+        "review status should include current/total context"
+    );
     let status_rect = status.rect();
     let content = harness.ctx.content_rect();
     assert!(
@@ -431,6 +440,11 @@ fn auditor_status_button_opens_the_model_log_from_the_header() {
         segments: Vec::new(),
         error: None,
     });
+    job.context_usage = Some(ContextUsage {
+        tokens: Some(2_500),
+        window: 8_192,
+        estimated: false,
+    });
     window.add_auditor_session(RepoId(1), Some(job));
 
     let mut harness = Harness::builder()
@@ -452,6 +466,12 @@ fn auditor_status_button_opens_the_model_log_from_the_header() {
     harness.run_steps(2);
 
     let status = harness.get_by_label_contains("Audit Done · 1 prompts");
+    assert!(
+        harness
+            .query_by_label_contains("Audit Done · 1 prompts · 2.5k/8.2k")
+            .is_some(),
+        "audit status should include current/total context"
+    );
     let status_rect = status.rect();
     let content = harness.ctx.content_rect();
     assert!(
@@ -474,6 +494,11 @@ fn agent_status_appears_in_the_header() {
     let mut job = agent_job("agent-1", AgentJobState::Running);
     job.prompt_count = 2;
     job.llm_duration_ms = 65_000;
+    job.context_usage = Some(ContextUsage {
+        tokens: Some(12_345),
+        window: 128_000,
+        estimated: true,
+    });
     window.add_coder_session(RepoId(1), Some(job));
     let mut harness = Harness::builder()
         .with_size([1000.0, 700.0])
@@ -492,6 +517,12 @@ fn agent_status_appears_in_the_header() {
         );
     harness.run_steps(2);
     let status = harness.get_by_label_contains("Agent Running · 2 prompts · 1m05s");
+    assert!(
+        harness
+            .query_by_label_contains("Agent Running · 2 prompts · 1m05s · ~12.3k/128k")
+            .is_some(),
+        "agent status should include estimated current/total context"
+    );
     let status_rect = status.rect();
     let content = harness.ctx.content_rect();
     assert!(
@@ -652,6 +683,7 @@ fn audit_job(id: &str, state: AuditJobState) -> AuditJob {
         llm_duration_ms: 0,
         error: None,
         stalled_batch: None,
+        context_usage: None,
     }
 }
 
@@ -690,6 +722,7 @@ fn agent_job(id: &str, state: AgentJobState) -> AgentJob {
         diff_bytes: 0,
         diff_preview: String::new(),
         error: None,
+        context_usage: None,
     }
 }
 

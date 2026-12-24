@@ -61,6 +61,63 @@ pub(super) fn session_content(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut 
         });
 }
 
+/// Compact "current/total context" token ratio shared by status labels and
+/// the model-log table.
+pub(crate) fn context_ratio(tokens: u32, window: u32, estimated: bool) -> String {
+    let estimated = if estimated { "~" } else { "" };
+    format!(
+        "{estimated}{}/{}",
+        format_token_count(tokens),
+        format_token_count(window)
+    )
+}
+
+/// Append the compact "current/total context" meter to a model-log status.
+pub(super) fn append_context_usage(
+    status: &mut String,
+    usage: Option<&git_centola_types::ContextUsage>,
+) {
+    let Some(usage) = usage else {
+        return;
+    };
+    let Some(tokens) = usage.tokens else {
+        return;
+    };
+    if usage.window == 0 {
+        return;
+    }
+    status.push_str(" · ");
+    status.push_str(&context_ratio(tokens, usage.window, usage.estimated));
+}
+
+fn format_token_count(tokens: u32) -> String {
+    if tokens < 1_000 {
+        return tokens.to_string();
+    }
+    if tokens < 1_000_000 {
+        let k = tokens as f64 / 1_000.0;
+        if k < 99.95 {
+            return trim_token_decimal(k, "k");
+        }
+        if k < 999.5 {
+            return format!("{k:.0}k");
+        }
+        return trim_token_decimal(tokens as f64 / 1_000_000.0, "M");
+    }
+    let m = tokens as f64 / 1_000_000.0;
+    if m < 99.95 {
+        trim_token_decimal(m, "M")
+    } else {
+        format!("{m:.0}M")
+    }
+}
+
+fn trim_token_decimal(value: f64, unit: &str) -> String {
+    let text = format!("{value:.1}");
+    let text = text.strip_suffix(".0").unwrap_or(&text);
+    format!("{text}{unit}")
+}
+
 pub(super) fn model_log_button(ui: &mut egui::Ui, status: &str) -> bool {
     crate::widgets::controls::plain_icon_button(
         ui,
@@ -186,4 +243,42 @@ pub(super) fn model_combo(
             }
         });
     effective_model(selected, ai)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn formats_token_counts_compactly() {
+        assert_eq!(format_token_count(0), "0");
+        assert_eq!(format_token_count(999), "999");
+        assert_eq!(format_token_count(1_000), "1k");
+        assert_eq!(format_token_count(12_345), "12.3k");
+        assert_eq!(format_token_count(128_000), "128k");
+        assert_eq!(format_token_count(999_499), "999k");
+        assert_eq!(format_token_count(999_999), "1M");
+        assert_eq!(format_token_count(1_000_000), "1M");
+        assert_eq!(format_token_count(1_234_567), "1.2M");
+        assert_eq!(format_token_count(2_500_000), "2.5M");
+    }
+
+    #[test]
+    fn appends_context_usage_only_when_complete() {
+        let mut status = "Agent Running".to_owned();
+        append_context_usage(&mut status, None);
+        assert_eq!(status, "Agent Running");
+
+        let no_tokens = git_centola_types::ContextUsage::new(8192);
+        append_context_usage(&mut status, Some(&no_tokens));
+        assert_eq!(status, "Agent Running");
+
+        let usage = git_centola_types::ContextUsage {
+            tokens: Some(12_345),
+            window: 128_000,
+            estimated: true,
+        };
+        append_context_usage(&mut status, Some(&usage));
+        assert_eq!(status, "Agent Running · ~12.3k/128k");
+    }
 }

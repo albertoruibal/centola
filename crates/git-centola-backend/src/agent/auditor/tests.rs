@@ -166,6 +166,7 @@ fn session_with(
             llm_duration_ms: 0,
             error: None,
             stalled_batch: None,
+            context_usage: None,
         },
     }
 }
@@ -365,6 +366,7 @@ fn restores_interrupted_audit_sessions_as_paused() {
             llm_duration_ms: 0,
             error: None,
             stalled_batch: None,
+            context_usage: None,
         },
     };
     let stored = to_stored_session(&session).expect("stored");

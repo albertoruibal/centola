@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 use git_centola_types::{RunJobState, SessionSummary};
 
 use crate::LockExt;
+use crate::agent::engine::budget::provider_context_window;
 use crate::agent::engine::guards::MAX_LIVE_JOBS;
 use crate::agent::engine::run::{RunHandle, RunSession};
 use crate::agent::model_log::load_prompt_journal;
@@ -226,4 +227,5 @@ pub(crate) fn prepare_resume<S: RunSession>(
     record.set_job_state(RunJobState::Running);
     record.set_job_error(None);
     record.ensure_provider_id(&provider.id);
+    record.set_context_window(provider_context_window(provider));
 }

@@ -60,11 +60,21 @@ impl AgentHandle {
         self.record.lock_or_recover()
     }
 
+    pub(super) fn set_context_window(&self, window: u32) {
+        let mut record = self.lock_record();
+        match record.job.context_usage.as_mut() {
+            Some(usage) => usage.window = window,
+            None => record.job.context_usage = Some(git_centola_types::ContextUsage::new(window)),
+        }
+    }
+
     pub fn status(&self) -> AgentJob {
         let record = self.lock_record();
         let mut job = record.job.clone();
         job.prompt_count = record.prompts.len() as u32;
         job.history_count = record.history.len() as u32;
+        job.context_usage =
+            crate::agent::engine::run::refreshed_context_usage(job.context_usage, &record.prompts);
         job
     }
 
@@ -87,6 +97,8 @@ impl AgentHandle {
         let mut job = record.job.clone();
         job.prompt_count = record.prompts.len() as u32;
         job.history_count = record.history.len() as u32;
+        job.context_usage =
+            crate::agent::engine::run::refreshed_context_usage(job.context_usage, &record.prompts);
         AgentLogExport {
             job,
             prompts: record.prompts.clone(),

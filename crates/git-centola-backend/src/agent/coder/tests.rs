@@ -187,6 +187,7 @@ async fn setup_seeded(
         diff_bytes: 0,
         diff_preview: String::new(),
         error: None,
+        context_usage: None,
     };
     let handle = Arc::new(AgentHandle::new(
         job,
@@ -1352,6 +1353,7 @@ async fn live_agent_smoke() {
         diff_bytes: 0,
         diff_preview: String::new(),
         error: None,
+        context_usage: None,
     };
     let handle = Arc::new(AgentHandle::new(
         job,
@@ -1510,6 +1512,7 @@ async fn retries_after_context_overflow_with_the_reported_context() {
         diff_bytes: 0,
         diff_preview: String::new(),
         error: None,
+        context_usage: None,
     };
     let handle = Arc::new(AgentHandle::new(
         job,

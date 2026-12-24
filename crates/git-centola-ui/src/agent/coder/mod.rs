@@ -486,6 +486,7 @@ impl CoderState {
             status.push_str(" · ");
             status.push_str(&crate::agent::format_duration_ms(job.llm_duration_ms));
         }
+        super::controls::append_context_usage(&mut status, job.context_usage.as_ref());
         Some(status)
     }
 
@@ -1071,6 +1072,7 @@ mod tests {
             diff_bytes: 0,
             diff_preview: String::new(),
             error: None,
+            context_usage: None,
         }
     }
 

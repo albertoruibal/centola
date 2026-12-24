@@ -2,8 +2,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use git_centola_types::{
-    ReviewOutputKind, ReviewOutputSegment, ReviewPromptStep, ReviewTraceStep, RunJobState,
-    SessionKind, SessionState, SessionSummary, StoredSession,
+    ContextUsage, ReviewOutputKind, ReviewOutputSegment, ReviewPromptStep, ReviewTraceStep,
+    RunJobState, SessionKind, SessionState, SessionSummary, StoredSession,
 };
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
@@ -73,6 +73,7 @@ pub(crate) trait RunSession:
     fn session_summary(&self) -> SessionSummary;
     fn record_token_drift(&mut self, _drift: f64) {}
     fn ensure_provider_id(&mut self, _provider_id: &str) {}
+    fn set_context_window(&mut self, _window: u32) {}
 
     fn to_stored(&self) -> Option<StoredSession> {
         let value = serde_json::to_value(self).ok()?;
@@ -315,6 +316,12 @@ macro_rules! impl_run_session {
                     self.provider_id = Some(provider_id.to_owned());
                 }
             }
+            fn set_context_window(&mut self, window: u32) {
+                match self.job.context_usage.as_mut() {
+                    Some(usage) => usage.window = window,
+                    None => self.job.context_usage = Some(git_centola_types::ContextUsage::new(window)),
+                }
+            }
             $( $extra )*
         }
     };
@@ -356,6 +363,17 @@ pub(crate) fn finish_with_error<S: RunSession>(
 
 pub(crate) fn now_duration_ms(started: u64) -> u64 {
     now_ms().saturating_sub(started)
+}
+
+/// Keep the stored context window while refreshing usage from the prompts the
+/// job currently holds.
+pub(crate) fn refreshed_context_usage(
+    usage: Option<ContextUsage>,
+    prompts: &[ReviewPromptStep],
+) -> Option<ContextUsage> {
+    let mut usage = usage?;
+    usage.refresh_from_prompts(prompts);
+    Some(usage)
 }
 
 pub(crate) fn lean_prompt_steps(prompts: &[ReviewPromptStep]) -> Vec<ReviewPromptStep> {

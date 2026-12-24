@@ -19,7 +19,7 @@ pub use agent::reviewer::{
 pub use agent::{
     AgentAnswer, AgentJob, AgentJobState, AgentLogExport, AgentOption, AgentPromptStep,
     AgentQuestion, AgentTaskMode, AgentTodo, AgentTodoStatus, AgentTurn, AgentTurnRole,
-    RunJobState,
+    ContextUsage, RunJobState,
 };
 pub use commands::{Command, CommandEnvelope, CommandKind, RequestId};
 pub use events::{CommandResult, ErrorPayload, Event, LogLevel, ResultKind};

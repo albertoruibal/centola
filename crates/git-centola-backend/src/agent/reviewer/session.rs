@@ -19,6 +19,10 @@ pub(super) fn lean_job_ref(job: &ReviewJob) -> ReviewJob {
         comments: job.comments.clone(),
         error: job.error.clone(),
         stalled_batch: job.stalled_batch,
+        context_usage: crate::agent::engine::run::refreshed_context_usage(
+            job.context_usage,
+            &job.prompts,
+        ),
     }
 }
 

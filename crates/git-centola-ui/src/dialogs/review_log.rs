@@ -6,7 +6,7 @@ use git_centola_types::{
 
 use super::review_step::{ReviewStepContent, ReviewStepDialog};
 use super::{DialogAction, header_body, tokens_per_second};
-use crate::agent::format_duration_ms;
+use crate::agent::{context_ratio, format_duration_ms};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 enum LogSource {
@@ -105,6 +105,7 @@ impl ReviewLogDialog {
         current.state = agent_review_state(&job.state);
         current.error = job.error.clone();
         current.trace = agent_trace(&job.trace);
+        current.context_usage = job.context_usage;
         current.llm_duration_ms = prompt_duration_ms(&current.prompts);
     }
 
@@ -153,6 +154,7 @@ impl ReviewLogDialog {
         current.llm_duration_ms = updated.llm_duration_ms;
         current.error = updated.error;
         current.stalled_batch = updated.stalled_batch;
+        current.context_usage = updated.context_usage;
     }
 
     pub fn load(&mut self, prompt: ReviewPromptStep) {
@@ -424,6 +426,7 @@ struct ReviewLogColumns {
     kind: f32,
     input: f32,
     output: f32,
+    context: f32,
     time: f32,
     actions: f32,
     resume: f32,
@@ -431,11 +434,11 @@ struct ReviewLogColumns {
 
 impl ReviewLogColumns {
     fn for_width(width: f32) -> Self {
-        let spacing = crate::agent::TABLE_SPACING * 6.0;
+        let spacing = crate::agent::TABLE_SPACING * 7.0;
         // Input/Output have their own actions column and Resume gets a separate
         // one so the three buttons never compete for the same space. The kind
         // column absorbs whatever is left.
-        let fixed = [40.0_f32, 72.0, 78.0, 84.0, 110.0, 136.0];
+        let fixed = [40.0_f32, 72.0, 78.0, 84.0, 84.0, 110.0, 136.0];
         let fixed_width: f32 = fixed.iter().sum();
         let kind_min = 60.0;
         let scale = ((width - spacing - kind_min) / fixed_width).clamp(0.0, 1.0);
@@ -445,9 +448,10 @@ impl ReviewLogColumns {
             kind,
             input: fixed[1] * scale,
             output: fixed[2] * scale,
-            time: fixed[3] * scale,
-            actions: fixed[4] * scale,
-            resume: fixed[5] * scale,
+            context: fixed[3] * scale,
+            time: fixed[4] * scale,
+            actions: fixed[5] * scale,
+            resume: fixed[6] * scale,
         }
     }
 }
@@ -459,6 +463,7 @@ fn show_log_header(ui: &mut egui::Ui, columns: &ReviewLogColumns, height: f32) {
             ("Kind", columns.kind, false),
             ("Input tok", columns.input, true),
             ("Output tok", columns.output, true),
+            ("Context", columns.context, true),
             ("Time", columns.time, true),
             ("Actions", columns.actions, false),
             ("Resume", columns.resume, false),
@@ -531,6 +536,16 @@ fn show_prompt(
     };
     let input_tokens = token(prompt.prompt_tokens);
     let output_tokens = token(prompt.completion_tokens);
+    let context = job
+        .context_usage
+        .as_ref()
+        .filter(|usage| usage.window > 0)
+        .and_then(|usage| {
+            let input = prompt.prompt_tokens?;
+            let tokens = input.saturating_add(prompt.completion_tokens.unwrap_or(0));
+            Some(context_ratio(tokens, usage.window, prompt.usage_estimated))
+        })
+        .unwrap_or_default();
     let time = format_duration_ms(prompt.duration_ms);
     let can_resume = matches!(source, LogSource::Review | LogSource::Audit)
         && matches!(
@@ -577,6 +592,12 @@ fn show_prompt(
                 columns.output,
                 row_height,
                 egui::RichText::new(output_tokens),
+            );
+            crate::agent::table_cell_right(
+                row,
+                columns.context,
+                row_height,
+                egui::RichText::new(context),
             );
             crate::agent::table_cell_right(
                 row,
@@ -687,6 +708,7 @@ fn agent_log_job(job: &AgentJob, mut prompts: Vec<ReviewPromptStep>) -> ReviewJo
         comments: Vec::new(),
         error: job.error.clone(),
         stalled_batch: None,
+        context_usage: job.context_usage,
     }
 }
 
@@ -706,6 +728,7 @@ fn audit_log_job(job: &AuditJob) -> ReviewJob {
         comments: Vec::new(),
         error: job.error.clone(),
         stalled_batch: job.stalled_batch,
+        context_usage: job.context_usage,
     }
 }
 
@@ -879,6 +902,12 @@ fn show_trace(
             );
             crate::agent::table_cell_right(
                 row,
+                columns.context,
+                row_height,
+                egui::RichText::new(""),
+            );
+            crate::agent::table_cell_right(
+                row,
                 columns.time,
                 row_height,
                 egui::RichText::new(time),
@@ -925,6 +954,7 @@ mod tests {
             comments: Vec::new(),
             error: None,
             stalled_batch: None,
+            context_usage: None,
         }
     }
 
@@ -959,6 +989,7 @@ mod tests {
             llm_duration_ms: 100,
             error: None,
             stalled_batch: None,
+            context_usage: None,
         };
         let mut dialog = ReviewLogDialog::default();
         dialog.start_audit_for_repo(RepoId(1), &job);
@@ -1022,6 +1053,7 @@ mod tests {
             diff_bytes: 0,
             diff_preview: String::new(),
             error: None,
+            context_usage: None,
         };
         let prompt = |step: u32, duration_ms: u64| ReviewPromptStep {
             batch_index: 0,
@@ -1062,6 +1094,7 @@ mod tests {
             diff_bytes: 0,
             diff_preview: String::new(),
             error: None,
+            context_usage: None,
         };
         let mut dialog = ReviewLogDialog::default();
         dialog.start_coder_for_repo(RepoId(1), &job, Vec::new());
@@ -1102,6 +1135,81 @@ mod tests {
         assert_eq!(logged.prompts.len(), 1);
         assert_eq!(logged.prompts[0].batch_index, 1);
         assert_eq!(logged.llm_duration_ms, 30);
+    }
+
+    #[test]
+    fn agent_and_audit_logs_keep_the_context_window() {
+        let usage = git_centola_types::ContextUsage {
+            tokens: Some(12_345),
+            window: 128_000,
+            estimated: false,
+        };
+        let agent = AgentJob {
+            id: "agent-1".to_owned(),
+            title: String::new(),
+            mode: git_centola_types::AgentTaskMode::Build,
+            state: AgentJobState::Running,
+            todos: Vec::new(),
+            commits: Vec::new(),
+            resumable: false,
+            prompt_count: 0,
+            history_count: 0,
+            llm_duration_ms: 0,
+            trace: Vec::new(),
+            diff_bytes: 0,
+            diff_preview: String::new(),
+            error: None,
+            context_usage: Some(usage),
+        };
+        let review = agent_log_job(&agent, Vec::new());
+        assert_eq!(review.context_usage, Some(usage));
+
+        let mut updated = agent.clone();
+        updated.context_usage = Some(git_centola_types::ContextUsage {
+            tokens: Some(2_500),
+            window: 8_192,
+            estimated: false,
+        });
+        let mut dialog = ReviewLogDialog::default();
+        dialog.start_coder_for_repo(RepoId(1), &agent, Vec::new());
+        dialog.sync_agent_job(&updated);
+        assert_eq!(
+            dialog.job.as_ref().and_then(|job| job.context_usage),
+            updated.context_usage
+        );
+
+        let audit = AuditJob {
+            id: "audit-1".to_owned(),
+            instructions: String::new(),
+            scope: git_centola_types::AuditScope::Repository {
+                rev: "HEAD".to_owned(),
+            },
+            state: AuditJobState::Done,
+            batch_index: 1,
+            batch_total: 1,
+            batch_step: 0,
+            trace: Vec::new(),
+            prompts: Vec::new(),
+            findings: Vec::new(),
+            llm_duration_ms: 0,
+            error: None,
+            stalled_batch: None,
+            context_usage: Some(usage),
+        };
+        assert_eq!(audit_log_job(&audit).context_usage, Some(usage));
+        let mut dialog = ReviewLogDialog::default();
+        dialog.start_audit_for_repo(RepoId(1), &audit);
+        let mut updated_audit = audit;
+        updated_audit.context_usage = Some(git_centola_types::ContextUsage {
+            tokens: Some(2_500),
+            window: 8_192,
+            estimated: false,
+        });
+        dialog.sync_audit_job(&updated_audit);
+        assert_eq!(
+            dialog.job.as_ref().and_then(|job| job.context_usage),
+            updated_audit.context_usage
+        );
     }
 
     #[test]

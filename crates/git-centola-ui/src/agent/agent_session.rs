@@ -694,6 +694,7 @@ impl AgentSession {
                 job.batch_total.max(1),
                 job.batch_step.max(1)
             ));
+            super::controls::append_context_usage(&mut status, job.context_usage.as_ref());
             status
         })
     }

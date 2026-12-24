@@ -15,6 +15,7 @@ fn review_job(state: ReviewJobState) -> ReviewJob {
         comments: Vec::new(),
         error: None,
         stalled_batch: None,
+        context_usage: None,
     }
 }
 
@@ -80,6 +81,7 @@ fn review_log_renders_a_table() {
         "Kind",
         "Input tok",
         "Output tok",
+        "Context",
         "Time",
         "Actions",
         "Resume",
@@ -145,6 +147,7 @@ fn agent_model_log_opens_in_its_own_window_with_download() {
         diff_bytes: 0,
         diff_preview: String::new(),
         error: None,
+        context_usage: None,
     };
     let mut dialog = ReviewLogDialog::default();
     dialog.start_coder_for_repo(
@@ -213,6 +216,7 @@ fn audit_model_log_opens_in_its_own_window_with_download() {
         llm_duration_ms: 0,
         error: None,
         stalled_batch: None,
+        context_usage: None,
     };
     let mut dialog = ReviewLogDialog::default();
     dialog.start_audit_for_repo(git_centola_types::RepoId(1), &job);
@@ -279,6 +283,7 @@ fn audit_model_log_resumes_from_a_logged_step() {
         llm_duration_ms: 0,
         error: Some("failed".to_owned()),
         stalled_batch: None,
+        context_usage: None,
     };
     let mut dialog = ReviewLogDialog::default();
     dialog.start_audit_for_repo(git_centola_types::RepoId(1), &job);
@@ -321,6 +326,7 @@ fn agent_model_log_hides_resume_from_here() {
         diff_bytes: 0,
         diff_preview: String::new(),
         error: Some("failed".to_owned()),
+        context_usage: None,
     };
     let mut dialog = ReviewLogDialog::default();
     dialog.start_coder_for_repo(
@@ -340,4 +346,49 @@ fn agent_model_log_hides_resume_from_here() {
         );
     harness.run();
     assert!(harness.query_by_label("Resume from here").is_none());
+}
+
+#[test]
+fn review_log_shows_context_ratio_column_per_prompt() {
+    let mut job = review_job(ReviewJobState::Done);
+    job.prompts[0].prompt_tokens = Some(12_335);
+    job.prompts[0].completion_tokens = Some(10);
+    job.context_usage = Some(git_centola_types::ContextUsage {
+        tokens: Some(12_345),
+        window: 128_000,
+        estimated: false,
+    });
+    job.trace.push(ReviewTraceStep {
+        batch_index: 1,
+        step: 1,
+        tool: "read_file".to_owned(),
+        args: json!({ "path": "a.txt" }),
+        result_summary: String::new(),
+        result: String::new(),
+        duration_ms: 0,
+    });
+    let harness = review_log_harness_for_job(job);
+    assert_eq!(
+        harness.query_all_by_label("12.3k/128k").count(),
+        1,
+        "the prompt row should show context and tool rows should stay blank"
+    );
+}
+
+#[test]
+fn review_log_marks_estimated_context_ratio() {
+    let mut job = review_job(ReviewJobState::Done);
+    job.prompts[0].prompt_tokens = Some(12_335);
+    job.prompts[0].completion_tokens = Some(10);
+    job.prompts[0].usage_estimated = true;
+    job.context_usage = Some(git_centola_types::ContextUsage {
+        tokens: Some(12_345),
+        window: 128_000,
+        estimated: true,
+    });
+    let harness = review_log_harness_for_job(job);
+    assert!(
+        harness.query_by_label("~12.3k/128k").is_some(),
+        "estimated usage should be marked with ~"
+    );
 }

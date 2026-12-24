@@ -2,7 +2,9 @@ use crate::LockExt;
 
 use super::*;
 
+use crate::agent::engine::budget::provider_context_window;
 use crate::agent::engine::registry;
+use crate::agent::engine::run::RunSession as _;
 use crate::agent::engine::sandbox::start_run_sandbox;
 use crate::agent::plugins::FunctionPlugins;
 use crate::agent::sandbox::Sandbox;
@@ -99,6 +101,9 @@ impl ReviewManager {
                 comments: Vec::new(),
                 error: None,
                 stalled_batch: None,
+                context_usage: Some(git_centola_types::ContextUsage::new(
+                    provider_context_window(provider),
+                )),
             },
         };
         let sandbox = match start_review_sandbox(&session, &sandbox_config).await {
@@ -333,6 +338,7 @@ impl ReviewManager {
             record.job.batch_step = step as u32;
             record.worktree = Some(worktree);
             record.sandbox = Some(sandbox_config);
+            record.set_context_window(provider_context_window(provider));
         }
         handle.control.bump_generation();
         handle.control.reset_for_resume();
