@@ -244,17 +244,35 @@ impl AgentWorkspace {
 
     pub async fn diff_from(&self, base: &str) -> Result<String, BackendError> {
         let cancel = CancellationToken::new();
-        let output = run_git_checked(
+        let index_dir = tempfile::Builder::new()
+            .prefix("centola-diff-index-")
+            .tempdir()?;
+        let index_path = index_dir.path().join("index");
+        let index_arg = path_arg(&index_path)?;
+        let envs = [("GIT_INDEX_FILE", index_arg.as_str())];
+
+        run_git_with_env(
+            &self.root,
+            &["add".to_owned(), "-A".to_owned()],
+            &envs,
+            &cancel,
+        )
+        .await?
+        .ensure_success()?;
+
+        let output = run_git_with_env(
             &self.root,
             &[
                 "diff".to_owned(),
                 "--no-ext-diff".to_owned(),
                 FULL_DIFF_CONTEXT.to_owned(),
-                format!("{base}..HEAD"),
+                base.to_owned(),
             ],
+            &envs,
             &cancel,
         )
-        .await?;
+        .await?
+        .ensure_success()?;
         Ok(output.stdout)
     }
 
@@ -765,6 +783,45 @@ mod tests {
         let diff = workspace.diff().await.expect("diff");
         assert!(diff.contains("file.txt"));
         assert!(diff.contains("+two"));
+
+        workspace.discard().await.expect("discard");
+    }
+
+    #[tokio::test]
+    async fn diff_includes_uncommitted_and_untracked_work() {
+        let repo = fixture().await;
+        fs::write(repo.path().join(".gitignore"), "*.tmp\n").expect("gitignore");
+        git(repo.path(), &["add", "-A"]).await;
+        git(repo.path(), &["commit", "-qm", "ignore temp files"]).await;
+
+        let parent = tempfile::tempdir().expect("worktree parent");
+        let workspace =
+            AgentWorkspace::provision(repo.path(), "HEAD", "dirty-diff", Some(parent.path()))
+                .await
+                .expect("provision");
+
+        fs::write(workspace.root.join("file.txt"), "two\n").expect("edit");
+        fs::write(workspace.root.join("new.txt"), "new\n").expect("new file");
+        fs::write(workspace.root.join("scratch.tmp"), "temporary\n").expect("temp file");
+
+        let diff = workspace.diff().await.expect("diff");
+        assert!(diff.contains("file.txt"), "{diff}");
+        assert!(diff.contains("+two"), "{diff}");
+        assert!(diff.contains("new.txt"), "{diff}");
+        assert!(diff.contains("+new"), "{diff}");
+        assert!(!diff.contains("scratch.tmp"), "{diff}");
+
+        let cancel = CancellationToken::new();
+        let status = run_git_checked(
+            &workspace.root,
+            &["status".to_owned(), "--porcelain".to_owned()],
+            &cancel,
+        )
+        .await
+        .expect("status")
+        .stdout;
+        assert!(status.lines().any(|line| line == " M file.txt"), "{status}");
+        assert!(status.lines().any(|line| line == "?? new.txt"), "{status}");
 
         workspace.discard().await.expect("discard");
     }

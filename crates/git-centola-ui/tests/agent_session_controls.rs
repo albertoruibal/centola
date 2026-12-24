@@ -1,8 +1,8 @@
 use egui_kittest::{Harness, kittest::Queryable};
 use git_centola_types::{
     AgentJob, AgentJobState, AgentTaskMode, AuditConfidence, AuditFinding, AuditJob, AuditJobState,
-    AuditScope, AuditSeverity, DiffRefs, ForgeKind, RepoId, ReviewChanges, ReviewComment,
-    ReviewCommentStage, ReviewCommentStatus, ReviewFile, ReviewJob, ReviewJobState,
+    AuditScope, AuditSeverity, CommandResult, DiffRefs, ForgeKind, RepoId, ReviewChanges,
+    ReviewComment, ReviewCommentStage, ReviewCommentStatus, ReviewFile, ReviewJob, ReviewJobState,
     ReviewPromptStep, ReviewRequest, ReviewSession, ReviewSeverity, SessionKind, SessionState,
     SessionSummary,
 };
@@ -501,6 +501,43 @@ fn agent_status_appears_in_the_header() {
 }
 
 #[test]
+fn running_agent_status_is_not_duplicated_in_the_status_bar() {
+    let running = agent_job("agent-1", AgentJobState::Running);
+    let mut window = AgentWindowState::default();
+    window.open = true;
+    window.add_coder_session(RepoId(1), Some(running.clone()));
+    let session = &mut window.sessions[0];
+    let agent = session.coder.as_mut().expect("coder state");
+    agent.status.set_info("Starting…");
+    assert!(agent.apply_result(&CommandResult::AgentStarted { job: running }));
+    session.status = agent.status.clone();
+
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (AgentWindowState, DiffViewer)| {
+                let _ = state.0.show(
+                    ui.ctx(),
+                    &mut state.1,
+                    Some(RepoId(1)),
+                    &git_centola_types::PublicAiSettings::default(),
+                );
+            },
+            (window, DiffViewer::default()),
+        );
+    harness.run_steps(2);
+
+    assert_eq!(
+        harness.query_all_by_label_contains("Agent Running").count(),
+        1,
+        "job state should appear only on the model-log button"
+    );
+    assert_eq!(harness.query_all_by_label("Starting…").count(), 0);
+}
+
+#[test]
 fn saved_sessions_dialog_lists_sessions_in_a_table() {
     let mut harness = saved_sessions_harness(true);
     harness.run_steps(2);
@@ -692,10 +729,8 @@ fn new_session_icon_adds_an_implementation_session() {
     );
     let start = harness.get_by_label("Start").rect();
     let repo = harness.get_by_label("Repo").rect();
-    let mode = harness.get_by_label("Mode").rect();
     assert!(harness.query_by_label("Refresh").is_none());
     assert!(start.top() < repo.bottom() && repo.top() < start.bottom());
-    assert!(start.top() < mode.bottom() && mode.top() < start.bottom());
 
     let empty = harness.get_by_label("No agent jobs yet.").rect();
     let task_input = harness
@@ -703,7 +738,7 @@ fn new_session_icon_adds_an_implementation_session() {
         .rect();
     assert!(
         task_input.top() > empty.bottom() && start.top() > task_input.bottom(),
-        "the repo, mode, and start controls should sit below the task input: input={task_input:?} empty={empty:?} start={start:?}"
+        "the repo and start controls should sit below the task input: input={task_input:?} empty={empty:?} start={start:?}"
     );
     assert!(
         (start.right() - task_input.right()).abs() <= 1.0,

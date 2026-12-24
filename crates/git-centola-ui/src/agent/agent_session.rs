@@ -117,10 +117,8 @@ impl AgentSession {
 
     /// A new implementation session: a coding-agent task form waiting for input.
     pub fn new_coder(repo: RepoId) -> Self {
-        let mut agent = CoderState::default();
-        agent.mode = AgentTaskMode::Build;
         Self {
-            coder: Some(agent),
+            coder: Some(CoderState::default()),
             ..Self::base(repo)
         }
     }
@@ -128,7 +126,6 @@ impl AgentSession {
     /// An implementation session restored from a persisted agent job.
     pub fn new_coder_with_job(repo: RepoId, job: AgentJob) -> Self {
         let mut agent = CoderState::default();
-        agent.mode = job.mode;
         agent.selected = Some(job.id.clone());
         agent.jobs = vec![job.clone()];
         agent.loaded = true;

@@ -673,7 +673,9 @@ async fn plan_mode_finish_leaves_dirty_worktree_uncommitted() {
             .expect("commits")
             .is_empty()
     );
-    assert!(fixture.workspace.diff().await.expect("diff").is_empty());
+    let diff = fixture.workspace.diff().await.expect("diff");
+    assert!(diff.contains("dirty.txt"), "{diff}");
+    assert!(diff.contains("+dirty"), "{diff}");
     assert!(fixture.workspace.root.join("dirty.txt").exists());
 }
 

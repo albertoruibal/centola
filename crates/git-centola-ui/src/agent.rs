@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use eframe::egui;
 use egui_dock::{AllowedSplits, DockArea, DockState, TabViewer};
 use git_centola_types::{
-    AgentJob, AgentTaskMode, AuditJob, AuditScope, CommandResult, DiffRefs, ForgeKind, ModelRef,
+    AgentJob, AuditJob, AuditScope, CommandResult, DiffRefs, ForgeKind, ModelRef,
     PublicAiSettings, RepoId, RepoInfo, ReviewChanges, ReviewComment, ReviewCommentStatus,
     ReviewFile, ReviewJob, ReviewJobState, ReviewRequest, ReviewSession, ReviewSessionView,
     ReviewSeverity, SessionKind, SessionSummary,

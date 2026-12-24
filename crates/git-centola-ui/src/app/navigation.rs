@@ -42,6 +42,9 @@ impl CentolaApp {
             self.open_settings();
         }
         self.page = page;
+        if page == AppPage::Coder {
+            self.coder.request_prompt_focus();
+        }
     }
 
     pub(in crate::app) fn show_agent_page(&mut self, page: AppPage) {
@@ -302,6 +305,7 @@ impl CentolaApp {
         match kind {
             AgentWindowKind::Coder => {
                 self.coder.add_coder_session(repo, None);
+                self.coder.request_prompt_focus();
                 true
             }
             AgentWindowKind::Auditor => {

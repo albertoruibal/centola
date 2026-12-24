@@ -19,7 +19,6 @@ pub enum CoderPanel {
 pub struct CoderState {
     pub task: String,
     pub base_ref: Option<String>,
-    pub mode: AgentTaskMode,
     pub model: Option<ModelRef>,
     pub jobs: Vec<AgentJob>,
     pub selected: Option<String>,
@@ -27,7 +26,6 @@ pub struct CoderState {
     pub history: Vec<AgentTurn>,
     pub panel: CoderPanel,
     pub follow_up_text: String,
-    pub follow_up_mode: Option<AgentTaskMode>,
     pub diff: Option<String>,
     pub diff_for: Option<String>,
     pub diff_selected: usize,
@@ -44,6 +42,7 @@ pub struct CoderState {
     pending_log_job: Option<String>,
     pending_diff_job: Option<String>,
     pending_history_job: Option<String>,
+    focus_prompt: bool,
 }
 
 impl Default for CoderState {
@@ -51,7 +50,6 @@ impl Default for CoderState {
         Self {
             task: String::new(),
             base_ref: None,
-            mode: AgentTaskMode::Build,
             model: None,
             jobs: Vec::new(),
             selected: None,
@@ -59,7 +57,6 @@ impl Default for CoderState {
             history: Vec::new(),
             panel: CoderPanel::Conversation,
             follow_up_text: String::new(),
-            follow_up_mode: None,
             diff: None,
             diff_for: None,
             diff_selected: 0,
@@ -76,6 +73,7 @@ impl Default for CoderState {
             pending_log_job: None,
             pending_diff_job: None,
             pending_history_job: None,
+            focus_prompt: false,
         }
     }
 }
@@ -141,6 +139,10 @@ pub(super) fn job_error_message(job: &AgentJob) -> StatusMessage {
 }
 
 impl CoderState {
+    pub fn request_prompt_focus(&mut self) {
+        self.focus_prompt = true;
+    }
+
     pub(crate) fn fail_pending(&mut self, message: &str) {
         self.status.set_error(message);
         self.starting = false;
@@ -250,7 +252,6 @@ impl CoderState {
             self.selected = Some(job.id.clone());
             self.prompts.clear();
             self.history.clear();
-            self.follow_up_mode = None;
             self.scroll_to_bottom = false;
             self.diff = None;
             self.diff_for = None;
@@ -276,6 +277,9 @@ impl CoderState {
         });
         ui.add_space(8.0);
 
+        if self.panel == CoderPanel::Diff {
+            self.focus_prompt = false;
+        }
         super::controls::session_content(ui, |ui| match self.panel {
             CoderPanel::Conversation => {
                 let background = crate::theme::active_palette(ui).panel;
@@ -473,15 +477,11 @@ impl CoderState {
 
     pub(super) fn model_log_status(&self) -> Option<String> {
         let job = self.selected_job().or_else(|| self.jobs.first())?;
-        let state = match &job.state {
-            AgentJobState::Running => "Running",
-            AgentJobState::AwaitingInput { .. } => "Needs answer",
-            AgentJobState::Done { .. } => "Done",
-            AgentJobState::Paused { .. } => "Paused",
-            AgentJobState::Cancelled { .. } => "Cancelled",
-            AgentJobState::Failed { .. } => "Failed",
-        };
-        let mut status = format!("Agent {state} · {} prompts", job.prompt_count);
+        let mut status = format!(
+            "{} · {} prompts",
+            agent_state_label(&job.state),
+            job.prompt_count
+        );
         if job.llm_duration_ms > 0 {
             status.push_str(" · ");
             status.push_str(&crate::agent::format_duration_ms(job.llm_duration_ms));
@@ -520,15 +520,6 @@ impl CoderState {
     }
 
     fn show_diff(&mut self, ui: &mut egui::Ui, job: &AgentJob, actions: &mut Vec<CoderAction>) {
-        if !matches!(
-            job.state,
-            AgentJobState::Done { .. }
-                | AgentJobState::Paused { .. }
-                | AgentJobState::Cancelled { .. }
-        ) {
-            ui.weak("The diff is available when the run pauses or finishes.");
-            return;
-        }
         if self.diff_for.as_deref() != Some(job.id.as_str()) && !self.diff_loading {
             self.diff_loading = true;
             self.pending_diff_job = Some(job.id.clone());
@@ -571,12 +562,25 @@ impl CoderState {
         if !ai_available || !self.jobs.is_empty() {
             return actions;
         }
-        ui.add(
+        let response = ui.add(
             egui::TextEdit::multiline(&mut self.task)
+                .id_salt("coding-agent-task")
                 .desired_rows(3)
                 .desired_width(f32::INFINITY)
-                .hint_text("Describe the task (fix a bug, add a feature, write tests…)"),
+                .hint_text(
+                    "Describe the task (fix a bug, add a feature, write tests…). Start with /plan for Plan mode.",
+                )
+                .return_key(egui::KeyboardShortcut::new(
+                    egui::Modifiers::SHIFT,
+                    egui::Key::Enter,
+                )),
         );
+        if std::mem::take(&mut self.focus_prompt) {
+            response.request_focus();
+        }
+        let enter_pressed = response.has_focus() && plain_enter_pressed(ui);
+        let (mode, task) = parse_prompt(&self.task);
+        let can_submit = !self.starting && !task.is_empty();
         ui.horizontal(|ui| {
             let repo_caption = ui.label("Repo");
             egui::ComboBox::from_id_salt("coding-agent-repo")
@@ -588,44 +592,29 @@ impl CoderState {
                 })
                 .response
                 .labelled_by(repo_caption.id);
-            let mode_caption = ui.label("Mode");
-            egui::ComboBox::from_id_salt("coding-agent-mode")
-                .selected_text(mode_label(self.mode))
-                .show_ui(ui, |ui| {
-                    for mode in MODE_CHOICES {
-                        ui.selectable_value(&mut self.mode, mode, mode_label(mode));
-                    }
-                })
-                .response
-                .labelled_by(mode_caption.id);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let start_clicked = crate::widgets::controls::primary_icon_button(
                     ui,
                     crate::icons::Icon::Play,
                     "Start",
                     "Start the agent",
-                    !self.starting && !self.task.trim().is_empty(),
+                    can_submit,
                 )
                 .clicked();
                 let model =
                     super::controls::model_combo(ui, "coding-agent-model", &mut self.model, ai);
-                if start_clicked {
+                if (start_clicked || enter_pressed) && can_submit {
                     self.starting = true;
                     self.status.set_info("Starting…");
                     self.selected = None;
                     self.prompts.clear();
                     self.history.clear();
                     self.panel = CoderPanel::Conversation;
-                    self.follow_up_mode = None;
                     self.diff = None;
                     self.diff_for = None;
                     self.diff_selected = 0;
                     self.diff_viewer.reset();
-                    actions.push(CoderAction::Start {
-                        mode: self.mode,
-                        task: self.task.trim().to_owned(),
-                        model,
-                    });
+                    actions.push(CoderAction::Start { mode, task, model });
                 }
             });
         });
@@ -641,6 +630,7 @@ impl CoderState {
     ) -> Vec<CoderAction> {
         let mut actions = Vec::new();
         if !ai_available || self.jobs.is_empty() {
+            self.focus_prompt = false;
             return actions;
         }
         let job = self.jobs[0].clone();
@@ -652,6 +642,7 @@ impl CoderState {
                 | AgentJobState::Done { .. }
         );
         if !allowed {
+            self.focus_prompt = false;
             ui.weak("Start a new run to continue this session.");
             return actions;
         }
@@ -659,32 +650,31 @@ impl CoderState {
             job.state,
             AgentJobState::Paused { .. } | AgentJobState::Done { .. }
         );
-        let mut mode = self.follow_up_mode.unwrap_or(AgentTaskMode::Build);
-        if !can_change_mode {
-            mode = job.mode;
-        }
-        ui.add(
+        let plan_requested = plan_command_body(&self.follow_up_text).is_some();
+        let (parsed_mode, prompt) = parse_prompt(&self.follow_up_text);
+        let mode_conflict = !can_change_mode && plan_requested && job.mode != AgentTaskMode::Plan;
+        let can_submit = !self.starting && !prompt.is_empty() && !mode_conflict;
+        let response = ui.add(
             egui::TextEdit::multiline(&mut self.follow_up_text)
+                .id_salt(("coding-agent-follow-up", job.id.as_str()))
                 .desired_rows(2)
                 .desired_width(f32::INFINITY)
-                .hint_text("Add another prompt to this session…"),
+                .hint_text("Add another prompt to this session… (/plan for Plan mode)")
+                .return_key(egui::KeyboardShortcut::new(
+                    egui::Modifiers::SHIFT,
+                    egui::Key::Enter,
+                )),
         );
+        if std::mem::take(&mut self.focus_prompt) {
+            response.request_focus();
+        }
+        let enter_pressed = response.has_focus() && plain_enter_pressed(ui);
         ui.horizontal(|ui| {
-            if can_change_mode {
-                let label = ui.label("Follow-up mode");
-                egui::ComboBox::from_id_salt(("coding-agent-follow-up-mode", job.id.as_str()))
-                    .selected_text(mode_label(mode))
-                    .show_ui(ui, |ui| {
-                        for option in MODE_CHOICES {
-                            ui.selectable_value(&mut mode, option, mode_label(option));
-                        }
-                    })
-                    .response
-                    .labelled_by(label.id);
-                self.follow_up_mode = Some(mode);
+            if mode_conflict {
+                ui.weak("Pause or finish the session to switch modes.");
             }
             let label = if can_change_mode {
-                if job.mode == AgentTaskMode::Plan && mode != AgentTaskMode::Plan {
+                if job.mode == AgentTaskMode::Plan && parsed_mode != AgentTaskMode::Plan {
                     "Implement plan"
                 } else {
                     "Send and continue"
@@ -693,19 +683,19 @@ impl CoderState {
                 "Queue prompt"
             };
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui
+                let clicked = ui
                     .add_enabled(
-                        !self.starting && !self.follow_up_text.trim().is_empty(),
+                        can_submit,
                         egui::Button::new(label).min_size(egui::vec2(0.0, 30.0)),
                     )
-                    .clicked()
-                {
+                    .clicked();
+                if (clicked || enter_pressed) && can_submit {
                     self.starting = true;
                     self.status.set_info("Sending prompt…");
                     actions.push(CoderAction::SendPrompt {
                         job_id: job.id.clone(),
-                        text: self.follow_up_text.trim().to_owned(),
-                        mode: can_change_mode.then_some(mode),
+                        text: prompt,
+                        mode: can_change_mode.then_some(parsed_mode),
                     });
                     self.follow_up_text.clear();
                 }
@@ -722,11 +712,16 @@ impl CoderState {
             | CommandResult::AgentStatus { job }
             | CommandResult::AgentResumed { job }
             | CommandResult::AgentPromptQueued { job } => {
-                let was_failed = self
+                let previous_state = self
                     .jobs
                     .iter()
                     .find(|existing| existing.id == job.id)
-                    .is_some_and(|existing| matches!(existing.state, AgentJobState::Failed { .. }));
+                    .map(|existing| existing.state.clone());
+                let was_failed = previous_state
+                    .as_ref()
+                    .is_some_and(|state| matches!(state, AgentJobState::Failed { .. }));
+                let state_changed = previous_state.as_ref() != Some(&job.state);
+                let pending_status = matches!(self.status.text(), "Starting…" | "Sending prompt…");
                 self.upsert(job.clone());
                 self.selected = Some(job.id.clone());
                 self.starting = false;
@@ -735,8 +730,8 @@ impl CoderState {
                     if !was_failed {
                         self.status = job_error_message(job);
                     }
-                } else if was_failed || self.status.is_error() {
-                    self.status.set_info(agent_state_label(&job.state));
+                } else if was_failed || self.status.is_error() || state_changed || pending_status {
+                    self.status.clear();
                 }
                 if matches!(
                     job.state,
@@ -745,6 +740,10 @@ impl CoderState {
                         | AgentJobState::Cancelled { .. }
                 ) {
                     self.diff = None;
+                    self.diff_for = None;
+                } else if self.panel == CoderPanel::Diff
+                    && self.selected.as_deref() == Some(job.id.as_str())
+                {
                     self.diff_for = None;
                 }
                 true
@@ -788,9 +787,22 @@ impl CoderState {
             CommandResult::AgentDiff { patch } => {
                 self.diff_loading = false;
                 self.diff_for = self.pending_diff_job.take();
-                self.diff = Some(patch.clone());
-                self.diff_selected = 0;
-                self.diff_viewer.reset();
+                let previous_path = self.diff.as_deref().and_then(|previous| {
+                    patch_files(previous)
+                        .get(self.diff_selected)
+                        .map(|file| file.new_path.clone())
+                });
+                if self.diff.as_deref() != Some(patch.as_str()) {
+                    self.diff = Some(patch.clone());
+                    self.diff_selected = previous_path
+                        .and_then(|path| {
+                            patch_files(patch)
+                                .iter()
+                                .position(|file| file.new_path == path)
+                        })
+                        .unwrap_or(0);
+                    self.diff_viewer.reset();
+                }
                 true
             }
             CommandResult::AgentHistory { job_id, turns } => {
@@ -870,6 +882,8 @@ fn show_tool_calls(ui: &mut egui::Ui, traces: &[ReviewTraceStep]) {
     }
     ui.separator();
     ui.label(egui::RichText::new("Tool calls").strong());
+    let spacing = ui.spacing().item_spacing;
+    ui.spacing_mut().item_spacing.y = 2.0;
     for trace in traces {
         ui.horizontal(|ui| {
             ui.add(
@@ -882,6 +896,7 @@ fn show_tool_calls(ui: &mut egui::Ui, traces: &[ReviewTraceStep]) {
             }
         });
     }
+    ui.spacing_mut().item_spacing = spacing;
 }
 
 /// Split a unified patch into one entry per file so the diff tab can show the
@@ -993,13 +1008,37 @@ fn repo_label(
         .unwrap_or_else(|| format!("Repository {}", repo.0))
 }
 
-const MODE_CHOICES: [AgentTaskMode; 2] = [AgentTaskMode::Build, AgentTaskMode::Plan];
+fn plan_command_body(text: &str) -> Option<&str> {
+    let trimmed = text.trim();
+    let rest = trimmed.strip_prefix("/plan")?;
+    (rest.is_empty() || rest.starts_with(char::is_whitespace)).then_some(rest.trim_start())
+}
 
-fn mode_label(mode: AgentTaskMode) -> &'static str {
-    match mode {
-        AgentTaskMode::Plan => "Plan",
-        AgentTaskMode::Build => "Build",
+fn parse_prompt(text: &str) -> (AgentTaskMode, String) {
+    if let Some(rest) = plan_command_body(text) {
+        return (AgentTaskMode::Plan, rest.to_owned());
     }
+    (AgentTaskMode::Build, text.trim().to_owned())
+}
+
+fn plain_enter_pressed(ui: &egui::Ui) -> bool {
+    ui.input(|input| {
+        input.events.iter().any(|event| {
+            matches!(
+                event,
+                egui::Event::Key {
+                    key: egui::Key::Enter,
+                    pressed: true,
+                    repeat: false,
+                    modifiers,
+                    ..
+                } if !modifiers.shift
+                    && !modifiers.ctrl
+                    && !modifiers.command
+                    && !modifiers.alt
+            )
+        })
+    })
 }
 
 fn tab_title(text: &str) -> String {
@@ -1036,14 +1075,31 @@ mod tests {
     }
 
     #[test]
-    fn plan_mode_is_labelled() {
-        assert_eq!(mode_label(AgentTaskMode::Plan), "Plan");
-        assert_eq!(mode_label(AgentTaskMode::Build), "Build");
+    fn plan_command_selects_plan_mode_and_is_stripped() {
+        assert_eq!(
+            parse_prompt("  /plan investigate the bug\nwith detail  "),
+            (
+                AgentTaskMode::Plan,
+                "investigate the bug\nwith detail".to_owned()
+            )
+        );
+        assert_eq!(parse_prompt("/plan"), (AgentTaskMode::Plan, String::new()));
     }
 
     #[test]
-    fn mode_picker_offers_only_build_and_plan() {
-        assert_eq!(MODE_CHOICES, [AgentTaskMode::Build, AgentTaskMode::Plan]);
+    fn regular_prompt_uses_build_mode() {
+        assert_eq!(
+            parse_prompt("  fix the test  "),
+            (AgentTaskMode::Build, "fix the test".to_owned())
+        );
+        assert_eq!(
+            parse_prompt("/planning the work"),
+            (AgentTaskMode::Build, "/planning the work".to_owned())
+        );
+        assert_eq!(
+            parse_prompt("please /plan this"),
+            (AgentTaskMode::Build, "please /plan this".to_owned())
+        );
     }
 
     #[test]
@@ -1074,5 +1130,103 @@ mod tests {
             ..CoderState::default()
         };
         assert_eq!(state.tab_label(), "Add a settings page");
+    }
+
+    #[test]
+    fn starting_status_clears_instead_of_duplicating_job_state() {
+        let mut state = CoderState::default();
+        state.starting = true;
+        state.status.set_info("Starting…");
+        let running = job("agent-1", "Fix the flaky test", AgentJobState::Running);
+
+        assert!(state.apply_result(&CommandResult::AgentStarted {
+            job: running.clone(),
+        }));
+        assert!(state.status.is_empty());
+        assert_eq!(
+            state.model_log_status().as_deref(),
+            Some("Agent Running · 0 prompts")
+        );
+
+        let mut with_tool_call = running;
+        with_tool_call.prompt_count = 3;
+        assert!(state.apply_result(&CommandResult::AgentStatus {
+            job: with_tool_call,
+        }));
+        assert!(state.status.is_empty());
+        assert_eq!(
+            state.model_log_status().as_deref(),
+            Some("Agent Running · 3 prompts")
+        );
+
+        let done = job(
+            "agent-1",
+            "Fix the flaky test",
+            AgentJobState::Done { commits: vec![] },
+        );
+        assert!(state.apply_result(&CommandResult::AgentStatus { job: done }));
+        assert!(state.status.is_empty());
+        assert_eq!(
+            state.model_log_status().as_deref(),
+            Some("Agent Done · 0 prompts")
+        );
+    }
+
+    fn two_file_patch(first_old: &str, first_new: &str) -> String {
+        format!(
+            "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-{first_old}\n+{first_new}\ndiff --git a/b.txt b/b.txt\n--- a/b.txt\n+++ b/b.txt\n@@ -1 +1 @@\n-old\n+new\n"
+        )
+    }
+
+    #[test]
+    fn live_poll_refreshes_open_diff_without_losing_selection() {
+        let patch = two_file_patch("one", "two");
+        let mut state = CoderState {
+            panel: CoderPanel::Diff,
+            selected: Some("agent-1".to_owned()),
+            jobs: vec![job("agent-1", "Fix the flaky test", AgentJobState::Running)],
+            diff: Some(patch.clone()),
+            diff_for: Some("agent-1".to_owned()),
+            diff_selected: 1,
+            ..CoderState::default()
+        };
+
+        assert!(state.apply_result(&CommandResult::AgentStatus {
+            job: job("agent-1", "Fix the flaky test", AgentJobState::Running),
+        }));
+        assert_eq!(state.diff_for, None);
+
+        state.pending_diff_job = Some("agent-1".to_owned());
+        assert!(state.apply_result(&CommandResult::AgentDiff {
+            patch: patch.clone(),
+        }));
+        assert_eq!(state.diff_for.as_deref(), Some("agent-1"));
+        assert_eq!(state.diff_selected, 1);
+
+        state.pending_diff_job = Some("agent-1".to_owned());
+        let reordered = "diff --git a/b.txt b/b.txt\n--- a/b.txt\n+++ b/b.txt\n@@ -1 +1 @@\n-old\n+new\ndiff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-one\n+three\n".to_owned();
+        assert!(state.apply_result(&CommandResult::AgentDiff {
+            patch: reordered.clone(),
+        }));
+        assert_eq!(state.diff_selected, 0);
+        assert_eq!(state.diff.as_deref(), Some(reordered.as_str()));
+    }
+
+    #[test]
+    fn queued_prompt_clears_transient_status() {
+        let mut state = CoderState::default();
+        let running = job("agent-1", "Fix the flaky test", AgentJobState::Running);
+        state.apply_result(&CommandResult::AgentStarted {
+            job: running.clone(),
+        });
+        state.starting = true;
+        state.status.set_info("Sending prompt…");
+
+        assert!(state.apply_result(&CommandResult::AgentPromptQueued { job: running }));
+        assert!(state.status.is_empty());
+        assert_eq!(
+            state.model_log_status().as_deref(),
+            Some("Agent Running · 0 prompts")
+        );
     }
 }

@@ -617,7 +617,6 @@ impl CentolaApp {
                 if let Some(new_index) = self.coder.index_of_key(key)
                     && let Some(agent) = self.coder.sessions[new_index].coder.as_mut()
                 {
-                    agent.mode = git_centola_types::AgentTaskMode::Build;
                     agent.task = task;
                     agent.base_ref = base_ref;
                     agent.starting = false;

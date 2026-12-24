@@ -160,7 +160,7 @@ also carries commented Rust, Java, and Node toolchain examples.
 
 ### Task modes
 
-The pickers offer two task modes (`crates/git-centola-ui/src/agent/coder/mod.rs`):
+The prompt text selects between two task modes (`crates/git-centola-ui/src/agent/coder/mod.rs`): start the prompt with `/plan` for Plan mode; otherwise it runs in Build mode. The `/plan` prefix is stripped before the prompt reaches the agent.
 
 | Mode | Focus |
 | --- | --- |

@@ -75,6 +75,7 @@ pub struct AgentWindowState {
     /// Repositories whose backend agent jobs were already requested this run,
     /// so opening the window does not recreate tabs on every frame.
     requested_coder_repos: std::collections::HashSet<RepoId>,
+    prompt_focus_pending: bool,
 }
 
 impl Default for AgentWindowState {
@@ -98,6 +99,7 @@ impl Default for AgentWindowState {
             notice: StatusMessage::default(),
             maximize: DialogMaximize::default(),
             requested_coder_repos: std::collections::HashSet::new(),
+            prompt_focus_pending: false,
         }
     }
 }
@@ -119,6 +121,10 @@ pub struct AgentWindowResponse {
 }
 
 impl AgentWindowState {
+    pub fn request_prompt_focus(&mut self) {
+        self.prompt_focus_pending = true;
+    }
+
     pub fn coder() -> Self {
         Self {
             kind: AgentWindowKind::Coder,
@@ -523,6 +529,9 @@ impl AgentWindowState {
         if order_before != order_after || self.active != active_before {
             response.changed = true;
         }
+        if kind == AgentWindowKind::Coder && self.active != active_before {
+            self.request_prompt_focus();
+        }
         response.session_actions.extend(actions);
         response.coding_actions.extend(coding_actions);
         response.auditor_actions.extend(auditor_actions);
@@ -623,6 +632,16 @@ impl AgentWindowState {
             response.sessions_repo = Some(repo);
         }
 
+        if kind == AgentWindowKind::Coder
+            && self.prompt_focus_pending
+            && let Some(agent) = self
+                .active
+                .and_then(|index| self.sessions.get_mut(index))
+                .and_then(|session| session.coder.as_mut())
+        {
+            agent.request_prompt_focus();
+            self.prompt_focus_pending = false;
+        }
         let palette = theme::active_palette(ui);
         let active = if self.saved_open { None } else { self.active };
         let status = if self.saved_open && !self.saved_status.is_empty() {

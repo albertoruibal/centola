@@ -2977,7 +2977,6 @@ fn fix_with_ai_prefills_the_coder_conversation() {
         .coder
         .as_ref()
         .expect("implementation session");
-    assert_eq!(agent.mode, git_centola_types::AgentTaskMode::Build);
     assert!(agent.task.contains("Check this"));
     assert_eq!(agent.base_ref, Some("b".repeat(40)));
     assert!(!agent.starting);
@@ -5374,8 +5373,7 @@ fn agent_failures_stay_in_the_agent_status_bar_and_not_git_state() {
     app.drain_events(&egui::Context::default());
 
     let status = app.coder.sessions[0].status.clone();
-    assert!(!status.is_error());
-    assert_eq!(status.text(), "Agent Running");
+    assert!(status.is_empty());
 }
 
 fn unmerged_branch_delete(app: &mut CentolaApp, force: bool) {

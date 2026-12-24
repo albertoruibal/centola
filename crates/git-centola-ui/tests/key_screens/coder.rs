@@ -1,7 +1,9 @@
 use super::*;
-use crate::common::snapshot_tree;
-use git_centola_types::{AgentTurn, AgentTurnRole};
+use crate::common::{assert_role_focused, snapshot_tree};
+use git_centola_types::{AgentTurn, AgentTurnRole, RepoId};
+use git_centola_ui::agent::AgentWindowState;
 use git_centola_ui::agent::coder::CoderPanel;
+use git_centola_ui::widgets::diff::DiffViewer;
 
 fn agent_job(id: &str, state: AgentJobState) -> AgentJob {
     AgentJob {
@@ -48,6 +50,39 @@ fn snapshots_the_coder_done_panel() {
     assert!(harness.query_by_label("Conversation").is_some());
     assert!(harness.query_by_label("Diff").is_some());
     assert!(harness.query_by_label("Start").is_none());
+}
+
+#[test]
+fn coder_diff_is_available_while_running() {
+    let mut state = CoderState::default();
+    state.jobs = vec![agent_job("agent-1", AgentJobState::Running)];
+    state.selected = Some("agent-1".to_owned());
+    state.panel = CoderPanel::Diff;
+    state.diff = Some(
+        "diff --git a/src/lib.rs b/src/lib.rs\n--- a/src/lib.rs\n+++ b/src/lib.rs\n@@ -1 +1 @@\n-old\n+added line\n"
+            .to_owned(),
+    );
+    state.diff_for = Some("agent-1".to_owned());
+
+    let mut harness = Harness::builder().allow_missing_glyphs().build_ui_state(
+        |ui, state: &mut CoderState| {
+            let _ = state.show_in_session(ui, true);
+        },
+        state,
+    );
+    harness.run();
+    assert!(
+        harness
+            .query_all_by_label_contains("src/lib.rs")
+            .next()
+            .is_some()
+    );
+    assert!(harness.query_by_label_contains("added line").is_some());
+    assert!(
+        harness
+            .query_by_label("The diff is available when the run pauses or finishes.")
+            .is_none()
+    );
 }
 
 #[test]
@@ -193,6 +228,188 @@ fn coder_follow_up_composer_emits_a_prompt() {
             if job_id == "agent-4"
                 && text == "add another test"
                 && *mode == Some(AgentTaskMode::Build)
+    )));
+}
+
+#[test]
+fn coder_enter_starts_the_task_and_shift_enter_adds_a_line() {
+    let state = CoderState::default();
+    let mut harness = Harness::builder()
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, (state, actions): &mut (CoderState, Vec<CoderAction>)| {
+                actions.extend(state.show_in_session(ui, true));
+            },
+            (state, Vec::new()),
+        );
+    harness.run_steps(2);
+
+    harness
+        .get_by_role(egui::accesskit::Role::MultilineTextInput)
+        .focus();
+    harness.run();
+    harness
+        .get_by_role(egui::accesskit::Role::MultilineTextInput)
+        .type_text("/plan fix the test");
+    harness.run();
+    harness.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::Enter);
+    harness.run_steps(2);
+    assert!(harness.state().1.is_empty());
+    assert_eq!(harness.state().0.task, "/plan fix the test\n");
+
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(2);
+    assert!(harness.state().1.iter().any(|action| matches!(
+        action,
+        CoderAction::Start { mode, task, .. }
+            if *mode == AgentTaskMode::Plan && task == "fix the test"
+    )));
+}
+
+#[test]
+fn coder_enter_sends_a_follow_up() {
+    let mut state = CoderState::default();
+    state.jobs = vec![agent_job(
+        "agent-enter",
+        AgentJobState::Done {
+            commits: Vec::new(),
+        },
+    )];
+    state.selected = Some("agent-enter".to_owned());
+    let mut harness = Harness::builder().allow_missing_glyphs().build_ui_state(
+        |ui, (state, actions): &mut (CoderState, Vec<CoderAction>)| {
+            actions.extend(state.show_follow_up_composer(ui, true));
+        },
+        (state, Vec::new()),
+    );
+    harness.run_steps(2);
+
+    harness
+        .get_by_role(egui::accesskit::Role::MultilineTextInput)
+        .focus();
+    harness.run();
+    harness
+        .get_by_role(egui::accesskit::Role::MultilineTextInput)
+        .type_text("/plan add coverage");
+    harness.run();
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(2);
+    assert!(harness.state().1.iter().any(|action| matches!(
+        action,
+        CoderAction::SendPrompt { job_id, text, mode }
+            if job_id == "agent-enter"
+                && text == "add coverage"
+                && *mode == Some(AgentTaskMode::Plan)
+    )));
+}
+
+#[test]
+fn coder_window_request_focuses_the_prompt() {
+    let mut window = AgentWindowState::coder();
+    window.open = true;
+    window.add_coder_session(RepoId(1), None);
+    window.request_prompt_focus();
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (AgentWindowState, DiffViewer)| {
+                let _ = state.0.show(
+                    ui.ctx(),
+                    &mut state.1,
+                    Some(RepoId(1)),
+                    &git_centola_types::PublicAiSettings::default(),
+                );
+            },
+            (window, DiffViewer::default()),
+        );
+    harness.run_steps(2);
+    assert_role_focused(&harness, egui::accesskit::Role::MultilineTextInput);
+}
+
+#[test]
+fn coder_live_plan_follow_up_queues_without_command() {
+    let mut job = agent_job("agent-live-plan", AgentJobState::Running);
+    job.mode = AgentTaskMode::Plan;
+    let mut state = CoderState::default();
+    state.jobs = vec![job];
+    state.selected = Some("agent-live-plan".to_owned());
+    state.follow_up_text = "keep investigating".to_owned();
+
+    let mut harness = Harness::builder().allow_missing_glyphs().build_ui_state(
+        |ui, (state, actions): &mut (CoderState, Vec<CoderAction>)| {
+            actions.extend(state.show_follow_up_composer(ui, true));
+        },
+        (state, Vec::new()),
+    );
+    harness.run();
+    harness.get_by_label("Queue prompt").click();
+    harness.run_steps(2);
+    assert!(harness.state().1.iter().any(|action| matches!(
+        action,
+        CoderAction::SendPrompt { job_id, text, mode }
+            if job_id == "agent-live-plan"
+                && text == "keep investigating"
+                && mode.is_none()
+    )));
+}
+
+#[test]
+fn coder_live_build_follow_up_rejects_plan_command() {
+    let mut state = CoderState::default();
+    state.jobs = vec![agent_job("agent-live-build", AgentJobState::Running)];
+    state.selected = Some("agent-live-build".to_owned());
+    state.follow_up_text = "/plan investigate".to_owned();
+
+    let mut harness = Harness::builder().allow_missing_glyphs().build_ui_state(
+        |ui, (state, actions): &mut (CoderState, Vec<CoderAction>)| {
+            actions.extend(state.show_follow_up_composer(ui, true));
+        },
+        (state, Vec::new()),
+    );
+    harness.run();
+    assert!(
+        harness
+            .query_by_label("Pause or finish the session to switch modes.")
+            .is_some()
+    );
+    harness.get_by_label("Queue prompt").click();
+    harness.run_steps(2);
+    assert!(harness.state().1.is_empty());
+}
+
+#[test]
+fn coder_plan_command_selects_plan_follow_up() {
+    let mut job = agent_job(
+        "agent-plan-command",
+        AgentJobState::Done {
+            commits: Vec::new(),
+        },
+    );
+    job.mode = AgentTaskMode::Plan;
+    let mut state = CoderState::default();
+    state.jobs = vec![job];
+    state.selected = Some("agent-plan-command".to_owned());
+    state.follow_up_text = "/plan refine it".to_owned();
+
+    let mut harness = Harness::builder().allow_missing_glyphs().build_ui_state(
+        |ui, (state, actions): &mut (CoderState, Vec<CoderAction>)| {
+            actions.extend(state.show_follow_up_composer(ui, true));
+        },
+        (state, Vec::new()),
+    );
+    harness.run();
+    assert!(harness.query_by_label("Implement plan").is_none());
+    harness.get_by_label("Send and continue").click();
+    harness.run_steps(2);
+    assert!(harness.state().1.iter().any(|action| matches!(
+        action,
+        CoderAction::SendPrompt { job_id, text, mode }
+            if job_id == "agent-plan-command"
+                && text == "refine it"
+                && *mode == Some(AgentTaskMode::Plan)
     )));
 }
 
@@ -385,7 +602,7 @@ fn coder_tool_calls_are_interleaved_between_turns() {
 }
 
 #[test]
-fn coder_follow_up_mode_sits_beside_the_send_button() {
+fn coder_follow_up_send_sits_under_the_input() {
     let mut state = CoderState::default();
     state.jobs = vec![agent_job(
         "agent-order",
@@ -406,15 +623,11 @@ fn coder_follow_up_mode_sits_beside_the_send_button() {
     let input = harness
         .get_by_role(egui::accesskit::Role::MultilineTextInput)
         .rect();
-    let mode = harness.get_by_label("Follow-up mode").rect();
     let send = harness.get_by_label("Send and continue").rect();
+    assert!(harness.query_by_label("Follow-up mode").is_none());
     assert!(
-        input.bottom() <= mode.top(),
-        "follow-up mode should sit under the input: input={input:?} mode={mode:?}"
-    );
-    assert!(
-        (mode.top() - send.top()).abs() <= 1.0 && mode.right() <= send.left(),
-        "follow-up mode should share a row with send and sit to its left: mode={mode:?} send={send:?}"
+        input.bottom() <= send.top(),
+        "send should sit under the input: input={input:?} send={send:?}"
     );
     assert!(
         (send.right() - input.right()).abs() <= 1.0,
