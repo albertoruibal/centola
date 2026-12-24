@@ -127,6 +127,7 @@ where
         plugins,
         exec_timeout_ms,
         tool_result_chars: harness.tool_result_chars(provider),
+        mode: None,
     };
 
     let mut messages = resume

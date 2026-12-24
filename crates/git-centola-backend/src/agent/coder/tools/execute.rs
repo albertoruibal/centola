@@ -1,8 +1,10 @@
 use std::collections::HashSet;
 
+use git_centola_types::AgentTaskMode;
 use serde_json::Value;
 
 use super::*;
+use crate::agent::coder::policy::plan_mode_bash_refusal;
 use crate::agent::harness::{self, non_empty_string};
 use crate::agent::tools::{ToolCall, truncate_head_tail};
 use crate::error::BackendError;
@@ -33,6 +35,14 @@ pub async fn execute(
         "ask_user" => return ask_user(&call.args),
         "todo_write" => return todo_write(&call.args),
         _ => {}
+    }
+
+    if call.name == "bash"
+        && context.mode == Some(AgentTaskMode::Plan)
+        && let Some(command) = call.args.get("command").and_then(Value::as_str)
+        && let Some(refusal) = plan_mode_bash_refusal(command)
+    {
+        return Ok(AgentToolOutcome::Result(refusal));
     }
 
     if let Some(text) = harness::execute_common(context, &call.name, &call.args, cancel).await? {

@@ -78,8 +78,10 @@ Settings → Sandbox Containerfile, using the shared shell timeout. Bash calls r
 the container, preserving exported environment state between calls; every
 command starts in the current run's worktree under `/workspaces`, and a timed-out
 command restarts the shell while keeping the container.
-CPU and memory caps default to 2 CPUs and 2 GB (`CENTOLA_SANDBOX_CPUS` and
-`CENTOLA_SANDBOX_MEMORY` override them). The repository container is created on first use and stopped—not removed—when
+CPU and memory caps default to 2 CPUs and 4 GB (`CENTOLA_SANDBOX_CPUS` and
+`CENTOLA_SANDBOX_MEMORY` override them, for example `CENTOLA_SANDBOX_MEMORY=8g`).
+Plan mode is inspection-only: builds, tests, installs, and dependency fetches
+are refused so planning does not get stuck compiling or polling OOM builds. The repository container is created on first use and stopped—not removed—when
 the sandbox ends, so its writable filesystem layer persists across later runs.
 Rebuild sandboxes from Settings → Sandbox to reset them or after changing the
 base image or package versions; Clean rebuild bypasses the build cache. If the auto-selected container runtime cannot
@@ -161,7 +163,7 @@ The pickers offer two task modes (`crates/git-centola-ui/src/agent/coder/mod.rs`
 | Mode | Focus |
 | --- | --- |
 | `Build` | Default: one end-to-end change combining diagnosis, implementation, tests, and logical commits. |
-| `Plan` | Investigation and planning: bash, including builds and tests, is allowed in the writable scratch worktree, but file-edit and commit tools are unavailable and finish does not commit. Finish with an implementation plan. |
+| `Plan` | Read-only investigation and planning: bash is for inspection only, and builds, tests, installs, and dependency fetches are refused. File-edit and commit tools are unavailable and finish does not commit. Plan runs are capped at 24 rounds or 5 minutes, and repeated timeouts, background commands, or log polling switch to finish-only mode. Finish with an implementation plan. |
 
 `Plan` restricts the model to `list_files`, `read_file`, `search_code`,
 `git_log`, `show_commit`, `bash`, `todo_write`, `ask_user`, and `finish`

@@ -64,6 +64,7 @@ async fn writes_reads_and_edits_inside_the_worktree() {
         plugins: no_plugins(),
         exec_timeout_ms: 120_000,
         tool_result_chars: 10_000,
+        mode: None,
     };
 
     let outcome = run(
@@ -113,6 +114,7 @@ async fn reads_see_uncommitted_edits_and_list_includes_untracked() {
         plugins: no_plugins(),
         exec_timeout_ms: 120_000,
         tool_result_chars: 10_000,
+        mode: None,
     };
 
     run(
@@ -148,6 +150,7 @@ async fn rejects_paths_outside_the_worktree() {
         plugins: no_plugins(),
         exec_timeout_ms: 120_000,
         tool_result_chars: 10_000,
+        mode: None,
     };
 
     let error = run(
@@ -186,6 +189,7 @@ async fn edit_requires_a_unique_match() {
         plugins: no_plugins(),
         exec_timeout_ms: 120_000,
         tool_result_chars: 10_000,
+        mode: None,
     };
 
     run(
@@ -224,6 +228,7 @@ async fn edit_can_replace_every_occurrence() {
         plugins: no_plugins(),
         exec_timeout_ms: 120_000,
         tool_result_chars: 10_000,
+        mode: None,
     };
 
     run(
@@ -266,6 +271,7 @@ async fn todo_ask_and_finish_are_control_outcomes() {
         plugins: no_plugins(),
         exec_timeout_ms: 120_000,
         tool_result_chars: 10_000,
+        mode: None,
     };
 
     let outcome = run(
@@ -316,6 +322,7 @@ async fn scratch_commit_commits_and_bash_degrades_without_sandbox() {
         plugins: no_plugins(),
         exec_timeout_ms: 120_000,
         tool_result_chars: 10_000,
+        mode: None,
     };
 
     run(
@@ -348,6 +355,7 @@ async fn read_file_numbers_lines_and_returns_a_continuation_hint() {
         plugins: no_plugins(),
         exec_timeout_ms: 120_000,
         tool_result_chars: 90,
+        mode: None,
     };
     run(
         &context,
@@ -383,6 +391,34 @@ async fn read_file_numbers_lines_and_returns_a_continuation_hint() {
         panic!("expected read result");
     };
     assert!(text.starts_with(&format!("{next}: ")), "{text}");
+
+    workspace.discard().await.expect("discard");
+}
+
+#[tokio::test]
+async fn plan_mode_refuses_build_commands_before_the_sandbox() {
+    let (_repo, _parent, workspace) = fixture().await;
+    let context = AgentToolContext {
+        workspace: &workspace,
+        sandbox: None,
+        plugins: no_plugins(),
+        exec_timeout_ms: 120_000,
+        tool_result_chars: 10_000,
+        mode: Some(git_centola_types::AgentTaskMode::Plan),
+    };
+
+    let outcome = run(
+        &context,
+        "bash",
+        json!({ "command": "timeout 180 cargo test --offline" }),
+    )
+    .await
+    .expect("bash refusal");
+    let AgentToolOutcome::Result(text) = outcome else {
+        panic!("expected refusal result");
+    };
+    assert!(text.contains("inspection-only"), "{text}");
+    assert!(!text.contains("unavailable in this run"), "{text}");
 
     workspace.discard().await.expect("discard");
 }

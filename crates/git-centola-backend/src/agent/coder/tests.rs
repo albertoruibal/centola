@@ -1532,3 +1532,96 @@ async fn retries_after_context_overflow_with_the_reported_context() {
             .any(|step| step.tool == "finish")
     );
 }
+
+#[test]
+fn plan_mode_tool_descriptions_reflect_plan_behavior() {
+    let plan = native_tools(AgentTaskMode::Plan, &FunctionPlugins::default());
+    let find = |tools: &[Value], name: &str| {
+        tools
+            .iter()
+            .find(|tool| tool["function"]["name"] == name)
+            .and_then(|tool| tool["function"]["description"].as_str())
+            .expect("tool description")
+            .to_owned()
+    };
+    assert!(find(&plan, "finish").contains("implementation plan"));
+    assert!(find(&plan, "bash").contains("refused"));
+
+    let build = native_tools(AgentTaskMode::Build, &FunctionPlugins::default());
+    assert!(find(&build, "finish").contains("implemented"));
+}
+
+#[tokio::test]
+async fn plan_mode_wraps_up_at_its_own_round_limit() {
+    let mut responses: Vec<Value> = (0..24)
+        .map(|index| {
+            tool_response(vec![(
+                "bash",
+                json!({ "command": format!("echo {index}") }),
+            )])
+        })
+        .collect();
+    responses.push(finish_response("implementation plan"));
+    let (fixture, task) = setup(
+        responses,
+        "plan a change",
+        AgentTaskMode::Plan,
+        AgentLimits::default(),
+    )
+    .await;
+
+    let state = wait_done(task).await;
+    assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
+    assert_eq!(fixture.handle.prompts().len(), 25);
+    let trace = fixture.handle.status().trace;
+    assert_eq!(
+        trace.iter().filter(|step| step.tool == "bash").count(),
+        24,
+        "{trace:?}"
+    );
+    assert!(
+        fixture.handle.messages().iter().any(|message| message
+            .content
+            .contains("plan reached its round or time limit")),
+        "plan-specific wrap-up nudge must be sent"
+    );
+    let history = fixture.handle.history();
+    assert_eq!(history.last().expect("history").text, "implementation plan");
+}
+
+#[test]
+fn repeated_timeouts_and_polling_are_flagged_for_plan_mode() {
+    let timeout_call = crate::agent::tools::ToolCall {
+        id: "c1".to_owned(),
+        name: "bash".to_owned(),
+        args: json!({ "command": "sleep 5; tail -3 /tmp/check.log" }),
+    };
+    let poll_call = crate::agent::tools::ToolCall {
+        id: "c2".to_owned(),
+        name: "bash".to_owned(),
+        args: json!({ "command": "tail -3 /tmp/check.log" }),
+    };
+    let mut timeouts = 0usize;
+    let mut polls = 0usize;
+    let timed_out = adjust_bash_result(
+        &timeout_call,
+        "command timed out after 120s".to_owned(),
+        true,
+        &mut timeouts,
+        &mut polls,
+    );
+    assert_eq!((timeouts, polls), (1, 1));
+    assert!(timed_out.contains("do not background commands"));
+    assert!(timed_out.contains("Plan mode: do not background"));
+
+    let polled = adjust_bash_result(
+        &poll_call,
+        "still compiling".to_owned(),
+        true,
+        &mut timeouts,
+        &mut polls,
+    );
+    assert_eq!((timeouts, polls), (1, 2));
+    assert!(polled.contains("Plan mode: do not background"));
+    assert!(polls >= 2, "repeated polling trips the plan wrap-up guard");
+}

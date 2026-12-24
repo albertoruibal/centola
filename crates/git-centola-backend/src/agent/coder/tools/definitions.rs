@@ -1,15 +1,24 @@
+use git_centola_types::AgentTaskMode;
 use serde_json::json;
 
 use crate::agent::harness::common_tool_definitions;
 use crate::agent::tools::ToolDefinition;
 
-pub fn tool_definitions() -> Vec<ToolDefinition> {
+pub fn tool_definitions(mode: AgentTaskMode) -> Vec<ToolDefinition> {
     let tool = |name: &str, description: &str, parameters: serde_json::Value| ToolDefinition {
         name: name.to_owned(),
         description: description.to_owned(),
         parameters,
     };
     let mut tools = common_tool_definitions();
+    if mode == AgentTaskMode::Plan
+        && let Some(bash) = tools.iter_mut().find(|tool| tool.name == "bash")
+    {
+        bash.description = "Inspect the repository in Plan mode. Read-only shell inspection is allowed; \
+             builds, tests, installs, and dependency fetches are refused. Every command starts at the \
+             repository root; /tmp is scratch. Do not background commands or poll logs."
+            .to_owned();
+    }
     tools.extend([
         tool(
             "scratch_commit",
@@ -77,7 +86,14 @@ pub fn tool_definitions() -> Vec<ToolDefinition> {
         ),
         tool(
             "finish",
-            "Finish the run. State what was implemented, which tests/checks were run and their result, and any remaining risk.",
+            match mode {
+                AgentTaskMode::Plan => {
+                    "Finish the plan. Pass a concrete implementation plan: affected files and symbols, intended approach, risks, and the checks to run later. Plan mode does not implement or commit."
+                }
+                AgentTaskMode::Build => {
+                    "Finish the run. State what was implemented, which tests/checks were run and their result, and any remaining risk."
+                }
+            },
             json!({
                 "type": "object",
                 "properties": { "summary": { "type": "string" } },

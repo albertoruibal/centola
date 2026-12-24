@@ -19,8 +19,8 @@ use crate::error::BackendError;
 use crate::exec::{GitOutput, run_program, run_program_streaming};
 
 const CONTAINER_PREFIX: &str = "centola-sandbox-";
-const MEMORY_LIMIT: &str = "2g";
-const MEMORY_LIMIT_UPPER: &str = "2G";
+const MEMORY_LIMIT: &str = "4g";
+const MEMORY_LIMIT_UPPER: &str = "4G";
 const CPU_LIMIT: &str = "2";
 const PIDS_LIMIT: &str = "512";
 const TMPFS_SIZE: &str = "512m";
@@ -2033,7 +2033,7 @@ mod tests {
         assert!(!args.contains(&"--rm".to_owned()));
         assert!(args.contains(&"--pids-limit".to_owned()));
         assert!(args.contains(&"--user".to_owned()));
-        assert!(args.contains(&"2g".to_owned()));
+        assert!(args.contains(&"4g".to_owned()));
         assert!(
             args.iter().any(|arg| arg.contains("tmpfs-size=512m")),
             "{args:?}"
@@ -2056,7 +2056,7 @@ mod tests {
         assert!(!args.contains(&"--read-only".to_owned()));
         assert!(!args.contains(&"--pids-limit".to_owned()));
         assert!(args.contains(&"--ulimit".to_owned()));
-        assert!(args.contains(&"2G".to_owned()));
+        assert!(args.contains(&"4G".to_owned()));
         assert!(args.contains(&"/tmp:size=512M".to_owned()));
         assert!(args.contains(&"GIT_CONFIG_GLOBAL=/dev/null".to_owned()));
         assert!(args.iter().any(|arg| arg == "/tmp:/workspaces"), "{args:?}");
@@ -2074,7 +2074,7 @@ mod tests {
         let args = sandbox.run_args(None).expect("args");
         assert!(!args.contains(&"--read-only".to_owned()));
         assert!(!args.contains(&"--rm".to_owned()));
-        assert!(args.contains(&"2G".to_owned()));
+        assert!(args.contains(&"4G".to_owned()));
         assert!(args.contains(&"/tmp:size=512M".to_owned()));
         assert!(args.contains(&"GIT_CONFIG_GLOBAL=/dev/null".to_owned()));
         assert!(

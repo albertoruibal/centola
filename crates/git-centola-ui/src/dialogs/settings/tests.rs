@@ -313,3 +313,45 @@ fn agent_finish_sound_is_only_shown_when_ai_is_enabled() {
             .is_some()
     );
 }
+
+#[test]
+fn shell_timeout_converts_between_seconds_and_milliseconds() {
+    assert_eq!(timeout_seconds_from_ms(120_000), 120);
+    assert_eq!(timeout_ms_from_seconds(120), 120_000);
+    assert_eq!(timeout_seconds_from_ms(3_600), 4);
+    assert_eq!(timeout_seconds_from_ms(0), 1);
+    assert_eq!(timeout_ms_from_seconds(1), 1_000);
+}
+
+#[test]
+fn loading_and_saving_shell_timeout_preserves_milliseconds() {
+    let mut settings = git_centola_backend::Settings::default();
+    settings.exec_timeout_ms = 120_000;
+    let mut dialog = SettingsDialog::default();
+    dialog.load(settings.public());
+    assert_eq!(dialog.exec_timeout_ms, 120_000);
+    assert_eq!(dialog.patch().exec_timeout_ms, Some(120_000));
+}
+
+#[test]
+fn rendering_sandbox_settings_does_not_clamp_the_shell_timeout() {
+    use egui_kittest::Harness;
+
+    let mut settings = git_centola_backend::Settings::default();
+    settings.exec_timeout_ms = 120_000;
+    let mut dialog = SettingsDialog::default();
+    dialog.load(settings.public());
+    let mut harness = Harness::builder()
+        .with_size([600.0, 1400.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (SettingsDialog, Vec<crate::dialogs::DialogAction>)| {
+                state.0.show_sandbox(ui, &mut state.1);
+            },
+            (dialog, Vec::new()),
+        );
+    harness.run_steps(1);
+    assert_eq!(harness.state().0.exec_timeout_ms, 120_000);
+    assert_eq!(harness.state().0.patch().exec_timeout_ms, Some(120_000));
+}

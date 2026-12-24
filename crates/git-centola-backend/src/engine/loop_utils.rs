@@ -194,9 +194,9 @@ pub(crate) fn messages_from_prompt(text: &str) -> Option<Vec<ChatMessage>> {
 /// Start condensing older history before the prompt fills the model window.
 /// Compaction only touches messages outside the recent tail, so the stable
 /// prefix stays cacheable until the conversation actually crosses the trigger.
-const COMPACT_TRIGGER_FRACTION: f64 = 0.7;
+const COMPACT_TRIGGER_FRACTION: f64 = 0.5;
 const COMPACT_RECENT_MESSAGES: usize = 8;
-const COMPACT_MIN_CHARS: usize = 400;
+const COMPACT_MIN_CHARS: usize = 200;
 
 pub(crate) fn compact_messages(messages: &mut [ChatMessage], budget: usize) {
     if budget == 0 || messages.len() <= COMPACT_RECENT_MESSAGES + 1 {
@@ -347,5 +347,29 @@ mod tests {
                 .contains("(earlier observation, condensed)")
         );
         assert_eq!(&messages[messages.len() - 8..], recent_tail.as_slice());
+    }
+    #[test]
+    fn compacts_long_poll_histories_before_half_budget() {
+        let mut messages = vec![message("system", "rules"), message("user", "task")];
+        for index in 0..20 {
+            messages.push(message(
+                "tool",
+                &format!("bash output {index}: {}", "log line\n".repeat(60)),
+            ));
+            messages.push(message(
+                "assistant",
+                &"checking compile progress ".repeat(25),
+            ));
+        }
+        let budget = 12_000;
+        let before = messages_tokens(&messages);
+        assert!(before > ((budget as f64) * COMPACT_TRIGGER_FRACTION) as usize);
+        assert!(before < budget);
+
+        compact_messages(&mut messages, budget);
+
+        assert!(messages[2].content.contains("condensed"));
+        assert!(!messages.last().expect("last").content.contains("condensed"));
+        assert!(messages_tokens(&messages) < before);
     }
 }

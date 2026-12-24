@@ -12,7 +12,7 @@ pub(super) fn fresh_messages(config: &AgentRunConfig) -> Vec<ChatMessage> {
 pub(super) fn system_prompt(config: &AgentRunConfig) -> String {
     let mode = match config.mode {
         AgentTaskMode::Plan => {
-            "Plan mode: investigate the repository and produce an implementation plan. You may run shell commands, including builds and tests, in the writable scratch worktree; commands may modify that scratch worktree, but do not commit. The write_file, edit_file, and scratch_commit tools are unavailable, and finish does not commit. Call finish with a concrete implementation plan: the affected files and symbols, the intended approach, risks, and the checks that should be run."
+            "Plan mode: inspect the repository and produce an implementation plan. Do not modify the worktree or run builds, tests, installs, or dependency fetches; bash is for read-only inspection only and heavy commands are refused. Do not launch background commands or poll logs. The write_file, edit_file, and scratch_commit tools are unavailable, and finish does not commit. Call finish as soon as you have a concrete plan: the affected files and symbols, the intended approach, risks, and the checks that should be run later."
         }
         AgentTaskMode::Build => {
             "Build mode: diagnose the defect or implement the requested change following existing repo patterns. Keep the worktree clean, add or update tests when the change warrants it, run the relevant checks, and commit completed work with scratch_commit. Todo planning is optional; use todo_write only when it helps track multi-step work."
@@ -22,12 +22,25 @@ pub(super) fn system_prompt(config: &AgentRunConfig) -> String {
         .test_command
         .as_deref()
         .filter(|command| !command.trim().is_empty())
-        .map(|command| {
-            format!(
-                "The project's test command is `{command}`; run it through bash when relevant. "
-            )
+        .map(|command| match config.mode {
+            AgentTaskMode::Plan => {
+                format!("The project's test command is `{command}`; list it in the plan's checks, do not run it here. ")
+            }
+            AgentTaskMode::Build => {
+                format!(
+                    "The project's test command is `{command}`; run it through bash when relevant. "
+                )
+            }
         })
         .unwrap_or_default();
+    let closing = match config.mode {
+        AgentTaskMode::Plan => {
+            "When the plan is ready, either call finish with the implementation plan, or reply with that plan directly."
+        }
+        AgentTaskMode::Build => {
+            "When the task is complete, either call finish with a summary of what changed, which checks you ran and their result, and any remaining risk, or reply with that summary directly."
+        }
+    };
     format!(
         "You are Centola's coding agent. Work only inside the scratch worktree. \
          Use the structured tools to read, search, write, edit, and commit. \
@@ -38,7 +51,7 @@ pub(super) fn system_prompt(config: &AgentRunConfig) -> String {
          network is disabled unless the session enabled it. Do not install anything unless asked. \
          Keep the worktree free of temporary logs, build outputs, and scratch files; remove them before scratch_commit or finish. \
          {mode} {test}\
-         When the task is complete, either call finish with a summary of what changed, which checks you ran and their result, and any remaining risk, or reply with that summary directly."
+         {closing}"
     )
 }
 
@@ -72,7 +85,7 @@ pub(super) fn build_request_with_tools(
 }
 
 pub(super) fn tool_catalogue(mode: AgentTaskMode, plugins: &FunctionPlugins) -> ToolCatalogue {
-    let mut tools: Vec<Value> = tool_definitions()
+    let mut tools: Vec<Value> = tool_definitions(mode)
         .into_iter()
         .filter(|tool| tool_allowed_in_mode(mode, &tool.name, plugins))
         .map(|tool| tool.native_json())

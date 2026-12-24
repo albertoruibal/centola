@@ -69,6 +69,22 @@ pub(super) async fn run_agent_loop(
     plugins: &FunctionPlugins,
 ) -> AgentJobState {
     let limits = &config.limits;
+    let is_plan_mode = config.mode == AgentTaskMode::Plan;
+    let max_rounds = if is_plan_mode {
+        limits.max_rounds.min(PLAN_MAX_ROUNDS)
+    } else {
+        limits.max_rounds
+    };
+    let max_llm_ms = if is_plan_mode {
+        limits.max_llm_ms.min(PLAN_MAX_LLM_MS)
+    } else {
+        limits.max_llm_ms
+    };
+    let round_limit_nudge = if is_plan_mode {
+        PLAN_ROUND_LIMIT_NUDGE
+    } else {
+        ROUND_LIMIT_NUDGE
+    };
     let mut messages = checkpoint
         .as_ref()
         .map(|checkpoint| checkpoint.messages.clone())
@@ -172,6 +188,9 @@ pub(super) async fn run_agent_loop(
     let mut typo_reads = 0usize;
     let mut nudges = 0u32;
     let mut last_round_limit_nudge = false;
+    let mut forced_plan_wrapup = false;
+    let mut bash_timeouts = 0usize;
+    let mut plan_poll_commands = 0usize;
     let mut context_budget =
         prompt_budget(provider.context_window as usize, provider, tools.tokens());
     let mut token_drift = 1.0f64;
@@ -200,6 +219,9 @@ pub(super) async fn run_agent_loop(
             typo_reads = 0;
             nudges = 0;
             last_round_limit_nudge = false;
+            forced_plan_wrapup = false;
+            bash_timeouts = 0;
+            plan_poll_commands = 0;
             set_checkpoint(
                 handle,
                 step,
@@ -217,15 +239,15 @@ pub(super) async fn run_agent_loop(
 
         let turn_step = step.saturating_sub(turn_start_step) as u32;
         let turn_llm_ms = llm_ms.saturating_sub(turn_start_llm_ms);
-        let limit_ask = turn_step >= limits.max_rounds || turn_llm_ms >= limits.max_llm_ms;
+        let limit_ask = forced_plan_wrapup || turn_step >= max_rounds || turn_llm_ms >= max_llm_ms;
         if limit_ask && capped_rounds >= limits.max_capped_rounds {
             return paused_state(handle, workspace, &config.base_ref, "round limit reached").await;
         }
         if limit_ask
             && !last_round_limit_nudge
-            && messages.last().map(|message| message.content.as_str()) != Some(ROUND_LIMIT_NUDGE)
+            && messages.last().map(|message| message.content.as_str()) != Some(round_limit_nudge)
         {
-            messages.push(ChatMessage::user(ROUND_LIMIT_NUDGE));
+            messages.push(ChatMessage::user(round_limit_nudge));
             last_round_limit_nudge = true;
         }
 
@@ -448,6 +470,7 @@ pub(super) async fn run_agent_loop(
                 plugins,
                 exec_timeout_ms: config.exec_timeout_ms,
                 tool_result_chars: config.tool_result_chars,
+                mode: Some(config.mode),
             };
             let duplicates: Vec<bool> = calls
                 .iter()
@@ -464,7 +487,7 @@ pub(super) async fn run_agent_loop(
             let outcomes = futures_util::future::join_all(futures).await;
             for (index, (call, (outcome, duration_ms))) in calls.iter().zip(outcomes).enumerate() {
                 let text = match outcome {
-                    Ok(AgentToolOutcome::Result(text)) => {
+                    Ok(AgentToolOutcome::Result(mut text)) => {
                         if call.name == "search_code" && text.starts_with("(no matches for ") {
                             empty_searches = empty_searches.saturating_add(1);
                         }
@@ -473,6 +496,13 @@ pub(super) async fn run_agent_loop(
                         {
                             typo_reads = typo_reads.saturating_add(1);
                         }
+                        text = adjust_bash_result(
+                            call,
+                            text,
+                            is_plan_mode,
+                            &mut bash_timeouts,
+                            &mut plan_poll_commands,
+                        );
                         text
                     }
                     Ok(_) => "(unknown tool: expected a read-only result)".to_owned(),
@@ -504,7 +534,11 @@ pub(super) async fn run_agent_loop(
                 let duplicate = !seen_calls.insert(call_key(call));
                 let tool_started = Instant::now();
                 let text = if limit_ask && call.name != "finish" {
-                    "(round limit: only finish is executable — call finish with a summary of the work.)"
+                    if is_plan_mode {
+                        "(round limit: only finish is executable — call finish with the implementation plan.)"
+                    } else {
+                        "(round limit: only finish is executable — call finish with a summary of the work.)"
+                    }
                     .to_owned()
                 } else if !tool_allowed_in_mode(config.mode, &call.name, plugins) {
                     "(this run does not allow file writes or commits; inspect the repository, use bash or the structured tools, and call finish with a plan.)"
@@ -524,9 +558,10 @@ pub(super) async fn run_agent_loop(
                         plugins,
                         exec_timeout_ms: config.exec_timeout_ms,
                         tool_result_chars: config.tool_result_chars,
+                        mode: Some(config.mode),
                     };
                     match crate::agent::coder::tools::execute(&context, call, &cancel).await {
-                        Ok(AgentToolOutcome::Result(text)) => {
+                        Ok(AgentToolOutcome::Result(mut text)) => {
                             if call.name == "search_code" && text.starts_with("(no matches for ") {
                                 empty_searches = empty_searches.saturating_add(1);
                             }
@@ -540,6 +575,13 @@ pub(super) async fn run_agent_loop(
                             {
                                 last_commit = Some(sha.trim().to_owned());
                             }
+                            text = adjust_bash_result(
+                                call,
+                                text,
+                                is_plan_mode,
+                                &mut bash_timeouts,
+                                &mut plan_poll_commands,
+                            );
                             text
                         }
                         Ok(AgentToolOutcome::RebaseFinished {
@@ -682,6 +724,10 @@ pub(super) async fn run_agent_loop(
             }
         }
 
+        if is_plan_mode && !forced_plan_wrapup && (bash_timeouts >= 2 || plan_poll_commands >= 2) {
+            forced_plan_wrapup = true;
+        }
+
         set_messages(handle, &messages);
 
         if let Some(summary) = finish_summary {
@@ -742,6 +788,42 @@ pub(super) async fn run_agent_loop(
             .await;
         }
     }
+}
+
+pub(super) fn adjust_bash_result(
+    call: &crate::agent::tools::ToolCall,
+    mut text: String,
+    is_plan_mode: bool,
+    bash_timeouts: &mut usize,
+    plan_poll_commands: &mut usize,
+) -> String {
+    if call.name != "bash" {
+        return text;
+    }
+    let command = call
+        .args
+        .get("command")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default();
+    if text.contains("command timed out after") {
+        *bash_timeouts = bash_timeouts.saturating_add(1);
+        if is_plan_mode {
+            text.push_str(
+                "\n(do not background commands or poll logs after a timeout; use what you have or call finish with the plan.)",
+            );
+        } else {
+            text.push_str(
+                "\n(hint: do not background commands or poll logs after a timeout; run a shorter command or proceed with what you have.)",
+            );
+        }
+    }
+    if is_plan_mode && is_background_poll_command(command) {
+        *plan_poll_commands = plan_poll_commands.saturating_add(1);
+        text.push_str(
+            "\n(Plan mode: do not background commands or poll logs; call finish with the plan instead.)",
+        );
+    }
+    text
 }
 
 fn is_parallel_read_tool(name: &str) -> bool {

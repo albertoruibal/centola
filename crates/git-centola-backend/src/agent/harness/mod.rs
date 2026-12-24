@@ -1,3 +1,4 @@
+use git_centola_types::AgentTaskMode;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
@@ -15,6 +16,7 @@ pub struct HarnessToolContext<'a> {
     pub plugins: &'a FunctionPlugins,
     pub exec_timeout_ms: u64,
     pub tool_result_chars: usize,
+    pub mode: Option<AgentTaskMode>,
 }
 
 mod definitions;

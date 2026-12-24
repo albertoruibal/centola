@@ -106,7 +106,13 @@ impl SettingsDialog {
         }
         ui.add_space(10.0);
         field_row(ui, "Shell timeout (seconds)", |ui| {
-            ui.add(egui::DragValue::new(&mut self.exec_timeout_ms).range(1..=3600));
+            let mut seconds = timeout_seconds_from_ms(self.exec_timeout_ms);
+            if ui
+                .add(egui::DragValue::new(&mut seconds).range(1..=3600))
+                .changed()
+            {
+                self.exec_timeout_ms = timeout_ms_from_seconds(seconds);
+            }
         });
         hint(
             ui,

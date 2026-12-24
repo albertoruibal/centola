@@ -97,4 +97,12 @@ mod theme_card;
 
 pub use provider::ProviderDraft;
 
+pub(super) fn timeout_seconds_from_ms(ms: u64) -> u64 {
+    ms.div_ceil(1_000).max(1)
+}
+
+pub(super) fn timeout_ms_from_seconds(seconds: u64) -> u64 {
+    seconds.saturating_mul(1_000).max(1_000)
+}
+
 use provider::*;

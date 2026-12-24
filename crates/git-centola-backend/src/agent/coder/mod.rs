@@ -36,6 +36,9 @@ use crate::error::BackendError;
 const CHECKPOINT_VERSION: u32 = 1;
 const DIFF_PREVIEW_CHARS: usize = 4_000;
 const ROUND_LIMIT_NUDGE: &str = "The run reached its round or time limit. Exploration is over: only finish is executable now. Call finish with a summary of what changed, which checks ran, and any remaining risk.";
+const PLAN_MAX_ROUNDS: u32 = 24;
+const PLAN_MAX_LLM_MS: u64 = 5 * 60 * 1000;
+const PLAN_ROUND_LIMIT_NUDGE: &str = "The plan reached its round or time limit. Exploration is over: only finish is executable now. Call finish with the concrete implementation plan; do not run more commands.";
 const TEXT_NUDGE: &str =
     "Continue by calling a tool (or finish when the task is complete). Do not answer in prose.";
 pub const REBASE_CONFLICT_PROMPT: &str = "The rebase of this scratch branch onto the repository's current HEAD stopped with merge conflicts. Resolve every conflict marker in the worktree while preserving both the repository's changes and the coder's intended changes. Run the checks you need, then call rebase_continue. If more conflicts appear, resolve them and call rebase_continue again until it reports the rebase completed, then call finish with a summary of the conflict resolution. Do not call finish before the rebase completes.";
@@ -105,6 +108,7 @@ mod checkpoint;
 mod handle;
 mod loop_helpers;
 mod manager;
+mod policy;
 mod run;
 #[cfg(test)]
 mod tests;
@@ -115,4 +119,5 @@ pub use manager::AgentManager;
 use checkpoint::*;
 use handle::*;
 use loop_helpers::*;
+use policy::*;
 use run::*;
