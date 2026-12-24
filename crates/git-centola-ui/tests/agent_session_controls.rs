@@ -2476,6 +2476,28 @@ fn implementation_conversation_lists_tool_calls_without_results() {
         git_centola_types::ReviewTraceStep {
             batch_index: 0,
             step: 3,
+            tool: "firecrawl_search".to_owned(),
+            args: serde_json::json!({ "limit": 5, "query": "rust egui docs" }),
+            result_summary: "2 results".to_owned(),
+            result: "[...]".to_owned(),
+            duration_ms: 10,
+        },
+        git_centola_types::ReviewTraceStep {
+            batch_index: 0,
+            step: 4,
+            tool: "firecrawl_scrape".to_owned(),
+            args: serde_json::json!({
+                "url": "https://example.com/guide",
+                "formats": ["markdown"],
+                "onlyMainContent": true
+            }),
+            result_summary: "# Guide".to_owned(),
+            result: "# Guide".to_owned(),
+            duration_ms: 12,
+        },
+        git_centola_types::ReviewTraceStep {
+            batch_index: 0,
+            step: 5,
             tool: "finish".to_owned(),
             args: serde_json::json!({ "summary": "truncated finish plan text" }),
             result_summary: "truncated finish plan text".to_owned(),
@@ -2508,6 +2530,39 @@ fn implementation_conversation_lists_tool_calls_without_results() {
             .query_all_by_label_contains("fn main")
             .next()
             .is_some()
+    );
+    assert!(
+        harness
+            .query_all_by_label_contains("firecrawl_search")
+            .next()
+            .is_some()
+    );
+    assert!(
+        harness
+            .query_all_by_label_contains("rust egui docs")
+            .next()
+            .is_some(),
+        "firecrawl_search should show the query it searched"
+    );
+    assert!(
+        harness
+            .query_all_by_label_contains("firecrawl_scrape")
+            .next()
+            .is_some()
+    );
+    assert!(
+        harness
+            .query_all_by_label_contains("https://example.com/guide")
+            .next()
+            .is_some(),
+        "firecrawl_scrape should show the URL it scraped"
+    );
+    assert!(
+        harness
+            .query_all_by_label_contains("[\"markdown\"]")
+            .next()
+            .is_none(),
+        "firecrawl_scrape should not show its formats instead of the URL"
     );
     assert!(
         harness

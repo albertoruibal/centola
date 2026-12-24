@@ -836,6 +836,8 @@ fn preferred_arguments(tool: &str) -> &'static [&'static str] {
         "search_code" => &["pattern", "glob", "ref"],
         "git_log" => &["path", "ref"],
         "show_commit" => &["sha"],
+        "firecrawl_search" => &["query"],
+        "firecrawl_scrape" => &["url"],
         "add_comment" => &["filePath", "body"],
         "finish" | "finish_batch" => &[],
         _ => &[],
@@ -1269,6 +1271,31 @@ mod tests {
                 &serde_json::json!({ "body": "looks wrong", "filePath": "src/lib.rs" })
             ),
             Some("src/lib.rs".to_owned())
+        );
+        assert_eq!(
+            trace_argument_value(
+                "firecrawl_search",
+                &serde_json::json!({ "limit": 5, "query": "rust egui" })
+            ),
+            Some("rust egui".to_owned())
+        );
+        assert_eq!(
+            trace_argument_value(
+                "firecrawl_search",
+                &serde_json::json!({ "query": "rust egui", "limit": 8 })
+            ),
+            Some("rust egui".to_owned())
+        );
+        assert_eq!(
+            trace_argument_value(
+                "firecrawl_scrape",
+                &serde_json::json!({
+                    "formats": ["markdown"],
+                    "onlyMainContent": true,
+                    "url": "https://example.com/docs"
+                })
+            ),
+            Some("https://example.com/docs".to_owned())
         );
         assert_eq!(
             trace_argument_value("finish_batch", &serde_json::json!({})),
