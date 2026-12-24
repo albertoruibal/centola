@@ -2269,6 +2269,47 @@ fn implementation_renders_assistant_markdown_and_keeps_finish_summary_out_of_too
 }
 
 #[test]
+fn implementation_renders_markdown_tables_as_cells() {
+    let table = "| Name | Value |\n| --- | ---: |\n| alpha | **bold** |\n| beta | `code` |";
+    let mut job = agent_job(
+        "agent-1",
+        AgentJobState::Done {
+            commits: Vec::new(),
+        },
+    );
+    job.mode = AgentTaskMode::Plan;
+    let mut harness = implementation_harness(job);
+    harness.state_mut().0.sessions[0]
+        .coder
+        .as_mut()
+        .expect("agent state")
+        .history = vec![git_centola_types::AgentTurn {
+        role: git_centola_types::AgentTurnRole::Assistant,
+        text: table.to_owned(),
+        step: 2,
+        at: 0,
+    }];
+    harness.run_steps(2);
+    assert!(harness.query_by_label_contains("Name").is_some());
+    assert!(harness.query_by_label_contains("Value").is_some());
+    assert_eq!(
+        harness.query_all_by_label_contains("alpha").count(),
+        1,
+        "table cells should each render once"
+    );
+    assert!(harness.query_by_label_contains("bold").is_some());
+    assert!(harness.query_by_label_contains("code").is_some());
+    assert!(
+        harness.query_by_label_contains("| ---").is_none(),
+        "the delimiter row must not be rendered as text"
+    );
+    assert!(
+        harness.query_by_label_contains("Name | Value").is_none(),
+        "table rows must not collapse into a single pipe-delimited paragraph"
+    );
+}
+
+#[test]
 fn implementation_session_metadata_stays_outside_the_conversation_tab() {
     let job = agent_job(
         "agent-1",

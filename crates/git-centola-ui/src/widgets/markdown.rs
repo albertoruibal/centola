@@ -62,6 +62,12 @@ pub fn show(ui: &mut egui::Ui, text: &str) {
             continue;
         }
 
+        if let Some(table) = table_start(&lines, index) {
+            index = show_table(ui, table);
+            wrote_block = true;
+            continue;
+        }
+
         if lines[index].trim_start().starts_with('>') {
             let mut quoted = Vec::new();
             while index < lines.len() {
@@ -92,6 +98,7 @@ pub fn show(ui: &mut egui::Ui, text: &str) {
             && !is_horizontal_rule(lines[index])
             && !lines[index].trim_start().starts_with('>')
             && list_item(lines[index]).is_none()
+            && table_start(&lines, index).is_none()
         {
             index += 1;
         }
@@ -306,6 +313,227 @@ fn show_quote(ui: &mut egui::Ui, text: &str) {
         },
     );
     ui.add(egui::Label::new(job).wrap());
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TableAlignment {
+    Left,
+    Center,
+    Right,
+}
+
+struct Table {
+    header: Vec<String>,
+    rows: Vec<Vec<String>>,
+    alignments: Vec<TableAlignment>,
+    next_index: usize,
+}
+
+fn table_start(lines: &[&str], index: usize) -> Option<Table> {
+    let header_line = lines.get(index)?;
+    if !header_line.contains('|') || is_block_start(header_line) {
+        return None;
+    }
+    let alignments = table_delimiter_row(lines.get(index + 1)?)?;
+    let header = split_table_row(header_line);
+    if header.is_empty() || header.len() != alignments.len() {
+        return None;
+    }
+    let columns = header.len();
+    let mut rows = Vec::new();
+    let mut next_index = index + 2;
+    while let Some(line) = lines.get(next_index) {
+        if line.trim().is_empty() || !line.contains('|') || is_block_start(line) {
+            break;
+        }
+        let mut row = split_table_row(line);
+        row.resize(columns, String::new());
+        rows.push(row);
+        next_index += 1;
+    }
+    Some(Table {
+        header,
+        rows,
+        alignments,
+        next_index,
+    })
+}
+
+fn is_block_start(line: &str) -> bool {
+    fence_start(line).is_some()
+        || heading(line).is_some()
+        || line.trim_start().starts_with('>')
+        || list_item(line).is_some()
+}
+
+fn table_delimiter_row(line: &str) -> Option<Vec<TableAlignment>> {
+    if !line.contains('|') {
+        return None;
+    }
+    let cells = split_table_row(line);
+    if cells.is_empty() {
+        return None;
+    }
+    let mut alignments = Vec::with_capacity(cells.len());
+    for cell in &cells {
+        let dashes = cell.trim_start_matches(':').trim_end_matches(':');
+        if dashes.is_empty() || !dashes.chars().all(|character| character == '-') {
+            return None;
+        }
+        alignments.push(
+            match (cell.starts_with(':'), cell.ends_with(':') && cell.len() > 1) {
+                (true, true) => TableAlignment::Center,
+                (false, true) => TableAlignment::Right,
+                _ => TableAlignment::Left,
+            },
+        );
+    }
+    Some(alignments)
+}
+
+fn split_table_row(line: &str) -> Vec<String> {
+    let trimmed = line.trim();
+    let trimmed = trimmed.strip_prefix('|').unwrap_or(trimmed);
+    let trimmed = match trimmed.strip_suffix('|') {
+        Some(rest) if !rest.ends_with('\\') => rest,
+        _ => trimmed,
+    };
+    let mut cells = Vec::new();
+    let mut current = String::new();
+    let mut in_code = false;
+    let mut chars = trimmed.chars().peekable();
+    while let Some(character) = chars.next() {
+        match character {
+            '\\' if !in_code && chars.peek() == Some(&'|') => {
+                chars.next();
+                current.push('|');
+            }
+            '`' => {
+                in_code = !in_code;
+                current.push(character);
+            }
+            '|' if !in_code => {
+                cells.push(current.trim().to_owned());
+                current.clear();
+            }
+            _ => current.push(character),
+        }
+    }
+    cells.push(current.trim().to_owned());
+    cells
+}
+
+fn show_table(ui: &mut egui::Ui, table: Table) -> usize {
+    let columns = table.header.len();
+    let widths = table_column_widths(ui, &table, columns);
+    let body_font = TextStyle::Body.resolve(ui.style());
+    let header_font = FontId::new(body_font.size, crate::theme::semibold_family());
+    let header_color = ui.visuals().strong_text_color();
+    let body_color = ui.visuals().text_color();
+    let max_width = widths.iter().copied().fold(0.0_f32, f32::max);
+    let id = ui.next_auto_id();
+    ui.scope(|ui| {
+        ui.visuals_mut().override_text_color = Some(body_color);
+        egui::Frame::new()
+            .fill(ui.visuals().widgets.noninteractive.bg_fill)
+            .corner_radius(egui::CornerRadius::same(6))
+            .inner_margin(egui::Margin::symmetric(10, 8))
+            .show(ui, |ui| {
+                egui::Grid::new(id.with("table"))
+                    .num_columns(columns)
+                    .spacing([12.0, 4.0])
+                    .max_col_width(max_width)
+                    .with_row_color(|row, style| (row == 0).then_some(style.visuals.faint_bg_color))
+                    .show(ui, |ui| {
+                        for (row_index, row) in std::iter::once(&table.header)
+                            .chain(table.rows.iter())
+                            .enumerate()
+                        {
+                            let header = row_index == 0;
+                            let font = if header {
+                                header_font.clone()
+                            } else {
+                                body_font.clone()
+                            };
+                            let color = if header { header_color } else { body_color };
+                            for column in 0..columns {
+                                let cell = row.get(column).map(String::as_str).unwrap_or_default();
+                                let width = widths.get(column).copied().unwrap_or(1.0).max(1.0);
+                                let mut job = egui::text::LayoutJob::default();
+                                job.wrap.max_width = width;
+                                append_inline(
+                                    &mut job,
+                                    ui,
+                                    cell,
+                                    &font,
+                                    color,
+                                    InlineStyle {
+                                        bold: header,
+                                        ..Default::default()
+                                    },
+                                );
+                                let align = match table.alignments.get(column) {
+                                    Some(TableAlignment::Center) => egui::Align::Center,
+                                    Some(TableAlignment::Right) => egui::Align::RIGHT,
+                                    _ => egui::Align::LEFT,
+                                };
+                                ui.allocate_ui_with_layout(
+                                    egui::vec2(width, 0.0),
+                                    egui::Layout::top_down(align),
+                                    |ui| {
+                                        ui.add(egui::Label::new(job).wrap());
+                                    },
+                                );
+                            }
+                            ui.end_row();
+                        }
+                    });
+            });
+    });
+    table.next_index
+}
+
+fn table_column_widths(ui: &egui::Ui, table: &Table, columns: usize) -> Vec<f32> {
+    const MIN_COLUMN_WIDTH: f32 = 48.0;
+    const COLUMN_SPACING: f32 = 12.0;
+    let font = TextStyle::Body.resolve(ui.style());
+    let color = ui.visuals().text_color();
+    let mut natural = vec![0.0_f32; columns];
+    for (row_index, row) in std::iter::once(&table.header)
+        .chain(table.rows.iter())
+        .enumerate()
+    {
+        let font = if row_index == 0 {
+            FontId::new(font.size, crate::theme::semibold_family())
+        } else {
+            font.clone()
+        };
+        for (column, cell) in row.iter().enumerate().take(columns) {
+            let width = ui
+                .painter()
+                .layout_no_wrap(cell.clone(), font.clone(), color)
+                .size()
+                .x;
+            natural[column] = natural[column].max(width);
+        }
+    }
+    let available = ui.available_width().max(1.0)
+        - 2.0 * 10.0
+        - (columns.saturating_sub(1) as f32) * COLUMN_SPACING;
+    let available = available.max(columns as f32 * MIN_COLUMN_WIDTH);
+    let minimums: Vec<f32> = natural
+        .iter()
+        .map(|width| (width + 2.0).max(MIN_COLUMN_WIDTH))
+        .collect();
+    let total: f32 = minimums.iter().sum();
+    if total <= available {
+        minimums
+            .iter()
+            .map(|width| width * available / total)
+            .collect()
+    } else {
+        vec![available / columns as f32; columns]
+    }
 }
 
 fn show_inline(ui: &mut egui::Ui, text: &str, font: FontId, color: Color32, style: InlineStyle) {
@@ -550,6 +778,51 @@ mod tests {
             output = Some(job);
         });
         output.expect("ui")
+    }
+
+    #[test]
+    fn parses_table_delimiters_and_alignment() {
+        assert_eq!(
+            table_delimiter_row("| --- | :---: | ---: |"),
+            Some(vec![
+                TableAlignment::Left,
+                TableAlignment::Center,
+                TableAlignment::Right
+            ])
+        );
+        assert_eq!(
+            table_delimiter_row("--- | ---"),
+            Some(vec![TableAlignment::Left, TableAlignment::Left])
+        );
+        assert_eq!(table_delimiter_row("---"), None);
+        assert_eq!(table_delimiter_row("| a | b |"), None);
+    }
+
+    #[test]
+    fn splits_table_rows_with_escapes_and_code_spans() {
+        assert_eq!(
+            split_table_row("| `a | b` | c \\| d |"),
+            vec!["`a | b`".to_owned(), "c | d".to_owned()]
+        );
+        assert_eq!(
+            split_table_row("name | value"),
+            vec!["name".to_owned(), "value".to_owned()]
+        );
+    }
+
+    #[test]
+    fn detects_tables_and_normalizes_rows() {
+        let text = "| Name | Value |\n| --- | ---: |\n| a | 1 |\n| b |\n\nafter";
+        let lines: Vec<&str> = text.lines().collect();
+        let table = table_start(&lines, 0).expect("table");
+        assert_eq!(table.header, vec!["Name".to_owned(), "Value".to_owned()]);
+        assert_eq!(table.rows.len(), 2);
+        assert_eq!(table.rows[1], vec!["b".to_owned(), String::new()]);
+        assert_eq!(table.next_index, 4);
+        assert!(table_start(&lines, 4).is_none());
+        assert!(table_start(&lines, 1).is_none());
+        let paragraph: Vec<&str> = vec!["a | b", "---"];
+        assert!(table_start(&paragraph, 0).is_none());
     }
 
     #[test]
