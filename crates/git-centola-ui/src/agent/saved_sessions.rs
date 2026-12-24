@@ -384,10 +384,11 @@ pub(super) fn show_saved_sessions_dialog(
             }
             SessionKind::Coder => {
                 if let Some(repo) = state.saved_repo
-                    && let Some(job) = session.coder
+                    && let Some(job) = session.coder.clone()
                 {
                     state.add_coder_session(repo, Some(job));
                     response.changed = true;
+                    response.open_saved_session = Some(session);
                 }
             }
             SessionKind::Auditor => {

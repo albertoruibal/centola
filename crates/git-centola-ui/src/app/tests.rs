@@ -95,6 +95,10 @@ fn app_with_workspace(workspace: Workspace) -> (CentolaApp, mpsc::Receiver<Comma
         title_tab_drag: None,
         reviewer_restore: Vec::new(),
         reviewer_restore_active: None,
+        coder_restore: Vec::new(),
+        coder_restore_active: None,
+        auditor_restore: Vec::new(),
+        auditor_restore_active: None,
     };
     (app, command_rx)
 }
@@ -6079,4 +6083,53 @@ fn rebuild_sandbox_action_opens_the_progress_dialog_and_sends_the_command() {
         commands.try_recv().expect("rebuild command").command,
         Command::RebuildSandboxImage { clean: false }
     ));
+}
+
+#[test]
+fn startup_restores_open_coder_sessions_even_with_a_stale_closed_marker() {
+    let mut workspace = Workspace::default();
+    let repo = repo("/tmp/repo", 7);
+    workspace.open_repo(repo.clone());
+    workspace.set_active(0);
+    workspace.close_coder_job("agent-1");
+    let (mut app, mut commands) = app_with_workspace(workspace);
+    app.coder_restore = vec![Some(PersistedAgentSession {
+        repo_path: repo.path.clone(),
+        session_id: "agent-1".to_owned(),
+        selected_file: 0,
+        panel: ReviewerPanelTab::Diff,
+        show_hidden_comments: false,
+    })];
+    app.coder_restore_active = Some(0);
+
+    app.restore_coder_sessions_for_repo(&repo);
+    let envelope = commands.try_recv().expect("list agent sessions");
+    let target = app
+        .pending
+        .get(&envelope.request_id)
+        .and_then(|pending| pending.target.clone());
+    app.route_review_event(
+        &Event::CommandCompleted {
+            request_id: envelope.request_id,
+            result: git_centola_types::CommandResult::AgentSessions {
+                sessions: vec![sample_agent_job(
+                    "agent-1",
+                    git_centola_types::AgentJobState::Paused {
+                        reason: "paused".to_owned(),
+                        commits: Vec::new(),
+                    },
+                )],
+            },
+        },
+        Some(PendingRequest {
+            target,
+            repo: Some(repo.id),
+            kind: CommandKind::ListAgentSessions,
+            label: None,
+        }),
+    );
+
+    assert_eq!(app.coder.sessions.len(), 1);
+    assert!(!app.workspace.coder_job_closed("agent-1"));
+    assert_eq!(app.coder.active, Some(0));
 }

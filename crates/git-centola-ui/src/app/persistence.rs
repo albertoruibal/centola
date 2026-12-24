@@ -24,6 +24,7 @@ impl CentolaApp {
 
     pub(in crate::app) fn persist_workspace(&mut self) {
         self.persist_active_selection();
+        self.backfill_agent_session_paths();
         let mut agent_state = self.reviewer.persisted();
         for entry in self.reviewer_restore.iter().flatten() {
             let already_stored = agent_state.sessions.iter().any(|session| {
@@ -34,6 +35,26 @@ impl CentolaApp {
             }
         }
         self.workspace.set_agent_state(agent_state);
+        let mut coder_state = self.coder.persisted();
+        for entry in self.coder_restore.iter().flatten() {
+            let already_stored = coder_state.sessions.iter().any(|session| {
+                session.repo_path == entry.repo_path && session.session_id == entry.session_id
+            });
+            if !already_stored {
+                coder_state.sessions.push(entry.clone());
+            }
+        }
+        self.workspace.set_coder_state(coder_state);
+        let mut auditor_state = self.auditor.persisted();
+        for entry in self.auditor_restore.iter().flatten() {
+            let already_stored = auditor_state.sessions.iter().any(|session| {
+                session.repo_path == entry.repo_path && session.session_id == entry.session_id
+            });
+            if !already_stored {
+                auditor_state.sessions.push(entry.clone());
+            }
+        }
+        self.workspace.set_auditor_state(auditor_state);
         let editor_tabs = self
             .editor
             .tabs
@@ -62,6 +83,29 @@ impl CentolaApp {
         if let Err(error) = self.workspace.save(&self.ui_state_path) {
             self.state
                 .set_error(format!("could not save UI state: {error}"));
+        }
+    }
+
+    fn backfill_agent_session_paths(&mut self) {
+        let mut repo_paths: Vec<(RepoId, PathBuf)> = Vec::new();
+        if let Some(repo) = self.state.repo.as_ref() {
+            repo_paths.push((repo.id, repo.path.clone()));
+        }
+        for tab in self.workspace.tabs() {
+            if let Some(repo) = tab.repo.as_ref()
+                && !repo_paths.iter().any(|(id, _)| *id == repo.id)
+            {
+                repo_paths.push((repo.id, repo.path.clone()));
+            }
+        }
+        for window in [&mut self.coder, &mut self.reviewer, &mut self.auditor] {
+            for session in &mut window.sessions {
+                if session.repo_path.as_os_str().is_empty()
+                    && let Some((_, path)) = repo_paths.iter().find(|(id, _)| *id == session.repo)
+                {
+                    session.repo_path = path.clone();
+                }
+            }
         }
     }
 

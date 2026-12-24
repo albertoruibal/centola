@@ -187,6 +187,9 @@ pub(super) enum PendingTarget {
     CoderJobList {
         repo: RepoId,
     },
+    CoderRestore {
+        repo: RepoId,
+    },
     ReviewerSession {
         session_id: String,
     },
@@ -202,6 +205,12 @@ pub(super) enum PendingTarget {
         selected_file: usize,
         panel: ReviewerPanelTab,
         show_hidden_comments: bool,
+        active: bool,
+    },
+    AuditorRestore {
+        repo: RepoId,
+        position: usize,
+        entry: PersistedAgentSession,
         active: bool,
     },
     Push {
@@ -244,9 +253,11 @@ impl PendingTarget {
                 | Self::AuditorStart { .. }
                 | Self::AuditorJob { .. }
                 | Self::CoderJobList { .. }
+                | Self::CoderRestore { .. }
                 | Self::ReviewerSession { .. }
                 | Self::SavedSessions { .. }
                 | Self::ReviewerRestore { .. }
+                | Self::AuditorRestore { .. }
         )
     }
 }

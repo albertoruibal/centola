@@ -40,6 +40,8 @@ impl Workspace {
             active,
             repo_dock,
             agent: persisted.agent,
+            coder_agent: persisted.coder_agent,
+            auditor_agent: persisted.auditor_agent,
             closed_coder_jobs: persisted.closed_coder_jobs.into_iter().collect(),
             sidebar_collapsed: persisted.sidebar_collapsed,
             sidebar_width: persisted
@@ -60,6 +62,26 @@ impl Workspace {
     /// Store the current open agent sessions for the next save.
     pub fn set_agent_state(&mut self, agent: PersistedAgentWindow) {
         self.agent = agent;
+    }
+
+    /// Take the coder sessions captured by the previous run.
+    pub fn take_coder_restore(&mut self) -> PersistedAgentWindow {
+        std::mem::take(&mut self.coder_agent)
+    }
+
+    /// Store the current open coder sessions for the next save.
+    pub fn set_coder_state(&mut self, agent: PersistedAgentWindow) {
+        self.coder_agent = agent;
+    }
+
+    /// Take the auditor sessions captured by the previous run.
+    pub fn take_auditor_restore(&mut self) -> PersistedAgentWindow {
+        std::mem::take(&mut self.auditor_agent)
+    }
+
+    /// Store the current open auditor sessions for the next save.
+    pub fn set_auditor_state(&mut self, agent: PersistedAgentWindow) {
+        self.auditor_agent = agent;
     }
 
     pub fn sidebar_collapsed(&self) -> bool {
@@ -126,6 +148,8 @@ impl Workspace {
                 })
                 .collect(),
             agent: self.agent.clone(),
+            coder_agent: self.coder_agent.clone(),
+            auditor_agent: self.auditor_agent.clone(),
             closed_coder_jobs,
             sidebar_collapsed: self.sidebar_collapsed,
             sidebar_width: self.sidebar_width(),

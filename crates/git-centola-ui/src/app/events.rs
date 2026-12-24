@@ -82,6 +82,8 @@ impl CentolaApp {
                 if workspace_repo {
                     self.workspace.attach_repo(repo);
                     self.restore_reviewer_sessions_for_repo(repo);
+                    self.restore_coder_sessions_for_repo(repo);
+                    self.restore_auditor_sessions_for_repo(repo);
                     self.restore_editor_tabs_for_repo(repo);
                 } else {
                     opened = Some(repo.clone());
@@ -283,6 +285,8 @@ impl CentolaApp {
             self.stash_active_history();
             let index = self.workspace.open_repo(repo.clone());
             self.restore_reviewer_sessions_for_repo(&repo);
+            self.restore_coder_sessions_for_repo(&repo);
+            self.restore_auditor_sessions_for_repo(&repo);
             self.restore_editor_tabs_for_repo(&repo);
             self.workspace.set_active(index);
             let selection = self.workspace.tabs()[index].selection.clone();
@@ -447,9 +451,26 @@ impl CentolaApp {
                     self.reviewer.sessions[index].status.set_error(message);
                 }
             }
-            PendingTarget::CoderJobList { .. } => {
+            PendingTarget::CoderJobList { .. } | PendingTarget::CoderRestore { .. } => {
                 self.coder.notice.set_error(message);
                 self.coder.saved_status.set_error(message);
+            }
+            PendingTarget::AuditorRestore {
+                entry,
+                position,
+                active,
+                ..
+            } => {
+                self.auditor.notice.set_error(message);
+                self.auditor.saved_status.set_error(message);
+                if let Some(slot) = self.auditor_restore.get_mut(position)
+                    && slot.is_none()
+                {
+                    *slot = Some(entry);
+                    if active {
+                        self.auditor_restore_active = Some(position);
+                    }
+                }
             }
             PendingTarget::ReviewerRestore {
                 repo_path,
@@ -551,6 +572,9 @@ impl CentolaApp {
                         .map(|auditor| auditor.status.clone())
                         .unwrap_or_default();
                     self.auditor.sessions[index].status = status;
+                    if matches!(result, R::AuditStarted { .. } | R::AuditResumed { .. }) {
+                        self.persist_workspace();
+                    }
                 }
                 self.dialogs.review_log.sync_audit_job(job);
                 return;
@@ -613,6 +637,39 @@ impl CentolaApp {
             }
             R::AuditSessions { .. } => return,
             R::AuditSessionLoaded { view } => {
+                if let Some(PendingTarget::AuditorRestore {
+                    repo,
+                    position,
+                    entry,
+                    active,
+                }) = target.as_ref()
+                {
+                    let existing = self.auditor.sessions.iter().position(|session| {
+                        session.repo == *repo
+                            && session
+                                .auditor
+                                .as_ref()
+                                .and_then(|auditor| auditor.job_id())
+                                == Some(view.job.id.as_str())
+                    });
+                    let key = if let Some(index) = existing {
+                        self.auditor.sessions[index].id
+                    } else {
+                        let mut session =
+                            AgentSession::new_auditor_with_job(*repo, view.job.clone());
+                        session.repo_path = entry.repo_path.clone();
+                        session
+                            .status
+                            .set_info(format!("restored audit session {}", view.session.id));
+                        self.auditor.insert_session_at(*position, session)
+                    };
+                    if *active {
+                        self.auditor.set_active_key(key);
+                    }
+                    self.dialogs.review_log.sync_audit_job(&view.job);
+                    self.persist_workspace();
+                    return;
+                }
                 if let Some(PendingTarget::AuditorJob { key } | PendingTarget::AuditorStart { key }) =
                     target.as_ref()
                     && let Some(index) = self.auditor.index_of_key(*key)
@@ -638,6 +695,11 @@ impl CentolaApp {
         }
 
         if let R::AgentSessions { sessions } = result {
+            if let Some(PendingTarget::CoderRestore { repo }) = target.as_ref() {
+                let sessions: Vec<_> = sessions.iter().cloned().collect();
+                self.restore_coder_jobs(*repo, &sessions);
+                return;
+            }
             let sessions: Vec<_> = sessions
                 .iter()
                 .filter(|job| !self.workspace.coder_job_closed(&job.id))
@@ -646,6 +708,7 @@ impl CentolaApp {
             match target.as_ref() {
                 Some(PendingTarget::CoderJobList { repo }) => {
                     let _ = self.coder.sync_coder_jobs(*repo, &sessions, None);
+                    self.persist_workspace();
                     return;
                 }
                 Some(PendingTarget::CoderWindow { key }) => {
@@ -656,6 +719,7 @@ impl CentolaApp {
                             agent.loaded = true;
                         }
                     }
+                    self.persist_workspace();
                     return;
                 }
                 _ => {}
@@ -680,6 +744,9 @@ impl CentolaApp {
                 self.sync_open_agent_log(index, result);
                 if close {
                     self.coder.remove_session(index);
+                }
+                if close || matches!(result, R::AgentStarted { .. } | R::AgentResumed { .. }) {
+                    self.persist_workspace();
                 }
                 return;
             }

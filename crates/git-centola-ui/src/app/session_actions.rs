@@ -50,6 +50,8 @@ impl CentolaApp {
         _ctx: &egui::Context,
         response: AgentWindowResponse,
     ) {
+        let opened_saved = response.open_saved_session.is_some();
+        let changed = response.changed;
         let sessions_repo = response
             .sessions_repo
             .or(self.coder.saved_repo)
@@ -191,6 +193,9 @@ impl CentolaApp {
                 self.close_coder_session(index);
             }
         }
+        if changed || opened_saved {
+            self.persist_workspace();
+        }
     }
 
     fn open_saved_session(&mut self, repo: RepoId, session: git_centola_types::SessionSummary) {
@@ -207,14 +212,24 @@ impl CentolaApp {
             SessionKind::Coder => {
                 self.workspace.reopen_coder_job(&session.id);
                 if let Some(job) = session.coder {
-                    self.coder.add_coder_session(repo, Some(job));
+                    let key = self.coder.add_coder_session(repo, Some(job));
+                    if let Some(index) = self.coder.index_of_key(key)
+                        && let Some(path) = self.repo_path_for(repo)
+                    {
+                        self.coder.sessions[index].repo_path = path;
+                    }
                     self.coder.saved_open = false;
                 }
             }
             SessionKind::Auditor => {
                 self.auditor.saved_open = false;
                 if let Some(job) = session.auditor {
-                    self.auditor.add_auditor_session(repo, Some(job));
+                    let key = self.auditor.add_auditor_session(repo, Some(job));
+                    if let Some(index) = self.auditor.index_of_key(key)
+                        && let Some(path) = self.repo_path_for(repo)
+                    {
+                        self.auditor.sessions[index].repo_path = path;
+                    }
                 } else {
                     let key = self.auditor.add_auditor_session(repo, None);
                     self.send_with(
@@ -278,6 +293,7 @@ impl CentolaApp {
     }
 
     pub(in crate::app) fn handle_auditor_response(&mut self, response: AgentWindowResponse) {
+        let opened_saved = response.open_saved_session.is_some();
         let sessions_repo = response
             .sessions_repo
             .or(self.auditor.saved_repo)
@@ -311,7 +327,7 @@ impl CentolaApp {
                 self.close_auditor_session(index);
             }
         }
-        if response.changed {
+        if response.changed || opened_saved {
             self.persist_workspace();
         }
     }

@@ -135,6 +135,10 @@ pub struct CentolaApp {
     title_tab_drag: Option<TitleTabKey>,
     reviewer_restore: Vec<Option<PersistedAgentSession>>,
     reviewer_restore_active: Option<usize>,
+    coder_restore: Vec<Option<PersistedAgentSession>>,
+    coder_restore_active: Option<usize>,
+    auditor_restore: Vec<Option<PersistedAgentSession>>,
+    auditor_restore_active: Option<usize>,
 }
 
 impl CentolaApp {

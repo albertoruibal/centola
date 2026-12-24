@@ -376,6 +376,18 @@ impl AgentWindowState {
         }
     }
 
+    fn persisted_session_id<'a>(&self, session: &'a AgentSession) -> Option<&'a str> {
+        match self.kind {
+            AgentWindowKind::Reviewer => session.job_id(),
+            AgentWindowKind::Coder => session
+                .coder
+                .as_ref()
+                .and_then(|agent| agent.selected_job().or_else(|| agent.jobs.last()))
+                .map(|job| job.id.as_str()),
+            AgentWindowKind::Auditor => session.auditor.as_ref().and_then(AuditorState::job_id),
+        }
+    }
+
     /// Snapshot the open sessions in display order for `ui-state.json`.
     pub fn persisted(&self) -> PersistedAgentWindow {
         let mut sessions = Vec::new();
@@ -385,7 +397,7 @@ impl AgentWindowState {
                 continue;
             };
             let session = &self.sessions[index];
-            let Some(session_id) = session.job_id() else {
+            let Some(session_id) = self.persisted_session_id(session) else {
                 continue;
             };
             if session.repo_path.as_os_str().is_empty() {

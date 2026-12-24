@@ -18,6 +18,16 @@ impl CentolaApp {
             .map(Some)
             .collect();
         let reviewer_restore_active = reviewer_restore_state.active;
+        let coder_restore_state = workspace.take_coder_restore();
+        let coder_restore = coder_restore_state.sessions.into_iter().map(Some).collect();
+        let coder_restore_active = coder_restore_state.active;
+        let auditor_restore_state = workspace.take_auditor_restore();
+        let auditor_restore = auditor_restore_state
+            .sessions
+            .into_iter()
+            .map(Some)
+            .collect();
+        let auditor_restore_active = auditor_restore_state.active;
         let editor_restore_state = workspace.take_editor_restore();
         let editor_restore_active = editor_restore_state
             .active
@@ -86,6 +96,10 @@ impl CentolaApp {
             title_tab_drag: None,
             reviewer_restore,
             reviewer_restore_active,
+            coder_restore,
+            coder_restore_active,
+            auditor_restore,
+            auditor_restore_active,
         };
 
         if let Some(path) = host::initial_repository() {
@@ -160,6 +174,113 @@ impl CentolaApp {
                     selected_file: entry.selected_file,
                     panel: entry.panel,
                     show_hidden_comments: entry.show_hidden_comments,
+                    active,
+                }),
+            );
+        }
+    }
+
+    /// Reload the coder sessions that were open for a repository that just
+    /// became available.
+    pub(in crate::app) fn restore_coder_sessions_for_repo(
+        &mut self,
+        repo: &git_centola_types::RepoInfo,
+    ) {
+        let matches = self
+            .coder_restore
+            .iter()
+            .flatten()
+            .any(|entry| same_path(&entry.repo_path, &repo.path));
+        if !matches {
+            return;
+        }
+        self.send_with(
+            Command::ListAgentSessions { repo: repo.id },
+            Some(PendingTarget::CoderRestore { repo: repo.id }),
+        );
+    }
+
+    pub(in crate::app) fn restore_coder_jobs(
+        &mut self,
+        repo: RepoId,
+        jobs: &[git_centola_types::AgentJob],
+    ) {
+        let Some(repo_path) = self.repo_path_for(repo) else {
+            return;
+        };
+        let mut restored = Vec::new();
+        let mut missing = false;
+        for (position, slot) in self.coder_restore.iter_mut().enumerate() {
+            let Some(entry) = slot.as_ref() else {
+                continue;
+            };
+            if !same_path(&entry.repo_path, &repo_path) {
+                continue;
+            }
+            let session_id = entry.session_id.clone();
+            let entry_path = entry.repo_path.clone();
+            if let Some(job) = jobs.iter().find(|job| job.id == session_id).cloned() {
+                let _ = slot.take();
+                restored.push((position, entry_path, job));
+            } else {
+                missing = true;
+            }
+        }
+        for (position, repo_path, job) in restored {
+            self.workspace.reopen_coder_job(&job.id);
+            let existing = self.coder.sessions.iter().position(|session| {
+                session.repo == repo
+                    && session
+                        .coder
+                        .as_ref()
+                        .is_some_and(|agent| agent.jobs.iter().any(|current| current.id == job.id))
+            });
+            let key = if let Some(index) = existing {
+                self.coder.sessions[index].id
+            } else {
+                let mut session = AgentSession::new_coder_with_job(repo, job);
+                session.repo_path = repo_path;
+                self.coder.insert_session_at(position, session)
+            };
+            if self.coder_restore_active == Some(position) {
+                self.coder.set_active_key(key);
+            }
+        }
+        if missing {
+            self.coder
+                .notice
+                .set_error("could not restore some coder sessions");
+        }
+        self.persist_workspace();
+    }
+
+    /// Reload the auditor sessions that were open for a repository that just
+    /// became available.
+    pub(in crate::app) fn restore_auditor_sessions_for_repo(
+        &mut self,
+        repo: &git_centola_types::RepoInfo,
+    ) {
+        for position in 0..self.auditor_restore.len() {
+            let matches = self.auditor_restore[position]
+                .as_ref()
+                .is_some_and(|entry| same_path(&entry.repo_path, &repo.path));
+            if !matches {
+                continue;
+            }
+            let Some(entry) = self.auditor_restore[position].take() else {
+                continue;
+            };
+            let active = self.auditor_restore_active == Some(position);
+            let session_id = entry.session_id.clone();
+            self.send_with(
+                Command::LoadAuditSession {
+                    repo: repo.id,
+                    session_id,
+                },
+                Some(PendingTarget::AuditorRestore {
+                    repo: repo.id,
+                    position,
+                    entry,
                     active,
                 }),
             );
