@@ -1873,7 +1873,9 @@ fn sidebar_icons_stay_in_place_when_collapsed() {
     status.behind = 2;
     harness.state_mut().state.status = Some(status);
     harness.run();
-    let labels = ["Editor", "Coder", "Reviewer", "Auditor", "Settings", "About"];
+    let labels = [
+        "Editor", "Coder", "Reviewer", "Auditor", "Settings", "About",
+    ];
     let expanded: Vec<egui::Rect> = labels
         .iter()
         .map(|label| harness.get_by_label(label).rect())
