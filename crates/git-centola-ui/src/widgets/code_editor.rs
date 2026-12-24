@@ -1,4 +1,3 @@
-use std::borrow::Cow;
 use std::ops::Range;
 
 use eframe::egui::{self, Color32, FontId, TextStyle};
@@ -7,28 +6,7 @@ use git_centola_types::BlameLine;
 use crate::widgets::highlight::{
     HighlightPalette, Language, append_highlighted, language_for_path,
 };
-use crate::widgets::line::{code_line_parts, show_line_parts};
-
-/// Model logs embed whole diffs as JSON strings, so a single logical line can
-/// be megabytes long. Laying out such a line freezes egui; clip it for display
-/// while keeping the full text available to the rest of the app.
-const MAX_DISPLAY_LINE_CHARS: usize = 4096;
-const MAX_DISPLAY_LINE_BYTES: usize = MAX_DISPLAY_LINE_CHARS * 4;
-
-fn display_line(line: &str) -> Cow<'_, str> {
-    if line.len() <= MAX_DISPLAY_LINE_CHARS {
-        return Cow::Borrowed(line);
-    }
-    let chars = line.chars().count();
-    if line.len() <= MAX_DISPLAY_LINE_BYTES && chars <= MAX_DISPLAY_LINE_CHARS {
-        return Cow::Borrowed(line);
-    }
-    let clipped: String = line.chars().take(MAX_DISPLAY_LINE_CHARS).collect();
-    let remaining = chars.saturating_sub(MAX_DISPLAY_LINE_CHARS);
-    Cow::Owned(format!(
-        "{clipped} … [line clipped, {remaining} more chars]"
-    ))
-}
+use crate::widgets::line::{code_line_parts, display_line, show_line_parts};
 
 #[derive(Debug, Clone, Default)]
 pub struct CodeViewer {

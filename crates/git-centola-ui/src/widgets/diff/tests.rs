@@ -745,3 +745,74 @@ fn selecting_lines_copies_only_code() {
         "selection should copy only the code, without line numbers or markers"
     );
 }
+
+#[test]
+fn clips_megabyte_lines_and_skips_word_diffing() {
+    let palette = HighlightPalette::for_visuals(&egui::Visuals::dark());
+    let font = FontId::monospace(12.0);
+    let base = Color32::from_rgb(232, 236, 242);
+    let mut long = "x".repeat(500_000);
+    long.push_str("old");
+    let old_line = line(LineKind::Del, Some(1), None, &long);
+    let replaced = long.replace("old", "new");
+    let new_line = line(LineKind::Add, None, Some(1), &replaced);
+
+    let parts = line_parts(
+        &old_line,
+        Gutter::Unified,
+        Language::Json,
+        &palette,
+        base,
+        &font,
+    );
+    assert!(parts.content.text.contains("line clipped"));
+    assert!(parts.content.text.len() < 5000);
+
+    let word = word_parts(
+        &old_line,
+        &old_line.text,
+        &new_line.text,
+        WordSide::Removed,
+        Gutter::Unified,
+        Language::Json,
+        &palette,
+        base,
+        &font,
+    );
+    assert!(word.content.text.contains("line clipped"));
+    assert!(
+        word.content
+            .sections
+            .iter()
+            .all(|section| section.format.background == line_background(true, LineKind::Del)),
+        "long paired lines should skip the expensive word diff"
+    );
+}
+
+#[test]
+fn virtualizes_a_large_diff_without_laying_out_hidden_rows() {
+    use egui_kittest::Harness;
+
+    let mut patch = String::from(
+        "diff --git a/big.json b/big.json\n--- a/big.json\n+++ b/big.json\n@@ -1,5000 +1,5000 @@\n",
+    );
+    let huge = "x".repeat(100_000);
+    patch.push_str(&format!("-{huge}\n+{}\n", "y".repeat(100_000)));
+    for index in 1..5000 {
+        patch.push_str(&format!(" {index}\n"));
+    }
+
+    for layout in [DiffView::Unified, DiffView::Split] {
+        let source = patch.clone();
+        let mut harness = Harness::builder()
+            .with_size([640.0, 320.0])
+            .allow_missing_glyphs()
+            .build_ui_state(
+                move |ui, viewer: &mut DiffViewer| {
+                    viewer.show(ui, &source, "big.json");
+                },
+                DiffViewer::with_layout(layout),
+            );
+        harness.run();
+    }
+}

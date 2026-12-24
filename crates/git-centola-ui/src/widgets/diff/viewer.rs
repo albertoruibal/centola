@@ -1,21 +1,245 @@
 use super::*;
 
-pub(super) fn viewer_signature(path: &str, patch: &str) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    path.hash(&mut hasher);
-    patch.hash(&mut hasher);
-    hasher.finish()
+#[derive(Debug, Clone, Copy)]
+struct MetaLoc {
+    section: usize,
+    line: usize,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct LineLoc {
+    section: usize,
+    hunk: usize,
+    line: usize,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum UnifiedRow {
+    Meta(MetaLoc),
+    Single(LineLoc),
+    Changed {
+        old: LineLoc,
+        new: LineLoc,
+        side: WordSide,
+    },
+}
+
+#[derive(Debug, Clone, Copy)]
+struct SplitRow {
+    old: Option<LineLoc>,
+    new: Option<LineLoc>,
+}
+
+#[derive(Debug)]
+struct PreparedDiff {
+    sections: Vec<DiffSection>,
+    unified_rows: Vec<UnifiedRow>,
+    split_rows: Vec<SplitRow>,
+    unified_change_rows: Vec<usize>,
+    split_change_rows: Vec<usize>,
+}
+
+impl PreparedDiff {
+    fn new(patch: &str) -> Self {
+        let sections = parse_patch(patch);
+        let mut unified_rows = Vec::new();
+        let mut unified_change_rows = Vec::new();
+        let mut split_rows = Vec::new();
+        let mut split_change_rows = Vec::new();
+
+        for (section_index, section) in sections.iter().enumerate() {
+            for (line_index, _) in section.meta.iter().enumerate() {
+                unified_rows.push(UnifiedRow::Meta(MetaLoc {
+                    section: section_index,
+                    line: line_index,
+                }));
+            }
+            for (hunk_index, hunk) in section.hunks.iter().enumerate() {
+                let mut index = 0;
+                while index < hunk.lines.len() {
+                    let line = &hunk.lines[index];
+                    if is_change_kind(line.kind) {
+                        let end = change_block_end(&hunk.lines, index);
+                        unified_change_rows.push(unified_rows.len());
+                        let mut removed = Vec::new();
+                        let mut added = Vec::new();
+                        for (line_index, line) in
+                            hunk.lines.iter().enumerate().take(end).skip(index)
+                        {
+                            if line.kind == LineKind::Del {
+                                removed.push(line_index);
+                            } else if line.kind == LineKind::Add {
+                                added.push(line_index);
+                            }
+                        }
+                        if removed.is_empty() || added.is_empty() {
+                            for line_index in index..end {
+                                unified_rows.push(UnifiedRow::Single(LineLoc {
+                                    section: section_index,
+                                    hunk: hunk_index,
+                                    line: line_index,
+                                }));
+                            }
+                        } else {
+                            for offset in 0..removed.len().max(added.len()) {
+                                if let (Some(&old), Some(&new)) =
+                                    (removed.get(offset), added.get(offset))
+                                {
+                                    unified_rows.push(UnifiedRow::Changed {
+                                        old: LineLoc {
+                                            section: section_index,
+                                            hunk: hunk_index,
+                                            line: old,
+                                        },
+                                        new: LineLoc {
+                                            section: section_index,
+                                            hunk: hunk_index,
+                                            line: new,
+                                        },
+                                        side: WordSide::Removed,
+                                    });
+                                    unified_rows.push(UnifiedRow::Changed {
+                                        old: LineLoc {
+                                            section: section_index,
+                                            hunk: hunk_index,
+                                            line: old,
+                                        },
+                                        new: LineLoc {
+                                            section: section_index,
+                                            hunk: hunk_index,
+                                            line: new,
+                                        },
+                                        side: WordSide::Added,
+                                    });
+                                } else if let Some(&old) = removed.get(offset) {
+                                    unified_rows.push(UnifiedRow::Single(LineLoc {
+                                        section: section_index,
+                                        hunk: hunk_index,
+                                        line: old,
+                                    }));
+                                } else if let Some(&new) = added.get(offset) {
+                                    unified_rows.push(UnifiedRow::Single(LineLoc {
+                                        section: section_index,
+                                        hunk: hunk_index,
+                                        line: new,
+                                    }));
+                                }
+                            }
+                            for (line_index, line) in
+                                hunk.lines.iter().enumerate().take(end).skip(index)
+                            {
+                                if line.kind == LineKind::NoNewline {
+                                    unified_rows.push(UnifiedRow::Single(LineLoc {
+                                        section: section_index,
+                                        hunk: hunk_index,
+                                        line: line_index,
+                                    }));
+                                }
+                            }
+                        }
+                        index = end;
+                    } else {
+                        unified_rows.push(UnifiedRow::Single(LineLoc {
+                            section: section_index,
+                            hunk: hunk_index,
+                            line: index,
+                        }));
+                        index += 1;
+                    }
+                }
+
+                let mut split_index = 0;
+                while split_index < hunk.lines.len() {
+                    match hunk.lines[split_index].kind {
+                        LineKind::Context => {
+                            let loc = LineLoc {
+                                section: section_index,
+                                hunk: hunk_index,
+                                line: split_index,
+                            };
+                            split_rows.push(SplitRow {
+                                old: Some(loc),
+                                new: Some(loc),
+                            });
+                            split_index += 1;
+                        }
+                        LineKind::NoNewline => split_index += 1,
+                        _ => {
+                            let mut deleted = Vec::new();
+                            let mut added = Vec::new();
+                            while split_index < hunk.lines.len() {
+                                match hunk.lines[split_index].kind {
+                                    LineKind::NoNewline => {}
+                                    LineKind::Del => deleted.push(split_index),
+                                    LineKind::Add => added.push(split_index),
+                                    _ => break,
+                                }
+                                split_index += 1;
+                            }
+                            split_change_rows.push(split_rows.len());
+                            for offset in 0..deleted.len().max(added.len()) {
+                                split_rows.push(SplitRow {
+                                    old: deleted.get(offset).copied().map(|line| LineLoc {
+                                        section: section_index,
+                                        hunk: hunk_index,
+                                        line,
+                                    }),
+                                    new: added.get(offset).copied().map(|line| LineLoc {
+                                        section: section_index,
+                                        hunk: hunk_index,
+                                        line,
+                                    }),
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Self {
+            sections,
+            unified_rows,
+            split_rows,
+            unified_change_rows,
+            split_change_rows,
+        }
+    }
+
+    fn meta(&self, loc: MetaLoc) -> &DiffLine {
+        &self.sections[loc.section].meta[loc.line]
+    }
+
+    fn line(&self, loc: LineLoc) -> &DiffLine {
+        &self.sections[loc.section].hunks[loc.hunk].lines[loc.line]
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PatchKey {
+    path: String,
+    ptr: usize,
+    len: usize,
+}
+
+impl PatchKey {
+    fn new(path: &str, patch: &str) -> Self {
+        Self {
+            path: path.to_owned(),
+            ptr: patch.as_ptr() as usize,
+            len: patch.len(),
+        }
+    }
 }
 
 /// Persistent layout and navigation state shared by the inline and modal viewers.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct DiffViewer {
     pub layout: DiffView,
     pub change_index: usize,
     pending_scroll: Option<usize>,
-    pending_scroll_instant: bool,
-    last_signature: Option<u64>,
+    last_key: Option<PatchKey>,
+    prepared: Option<PreparedDiff>,
     split_scroll_y: f32,
 }
 
@@ -25,8 +249,8 @@ impl Default for DiffViewer {
             layout: DiffView::Unified,
             change_index: 0,
             pending_scroll: None,
-            pending_scroll_instant: false,
-            last_signature: None,
+            last_key: None,
+            prepared: None,
             split_scroll_y: 0.0,
         }
     }
@@ -44,22 +268,30 @@ impl DiffViewer {
     pub fn reset(&mut self) {
         self.change_index = 0;
         self.pending_scroll = None;
-        self.pending_scroll_instant = false;
-        self.last_signature = None;
+        self.last_key = None;
+        self.prepared = None;
         self.split_scroll_y = 0.0;
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, patch: &str, path: &str) -> egui::Response {
-        let sections = parse_patch(patch);
-        let total = change_count(&sections);
-        let signature = viewer_signature(path, patch);
-        if self.last_signature != Some(signature) {
-            self.last_signature = Some(signature);
+        let key = PatchKey::new(path, patch);
+        if self.last_key.as_ref() != Some(&key) {
+            self.last_key = Some(key);
+            self.prepared = Some(PreparedDiff::new(patch));
             self.change_index = 0;
-            self.pending_scroll = (total > 0).then_some(0);
-            self.pending_scroll_instant = true;
             self.split_scroll_y = 0.0;
+            let total = self
+                .prepared
+                .as_ref()
+                .map(|prepared| prepared.unified_change_rows.len())
+                .unwrap_or(0);
+            self.pending_scroll = (total > 0).then_some(0);
         }
+        let total = self
+            .prepared
+            .as_ref()
+            .map(|prepared| prepared.unified_change_rows.len())
+            .unwrap_or(0);
         self.clamp(total);
         self.layout = match shared_layout(ui.ctx()) {
             Some(layout) => layout,
@@ -141,10 +373,12 @@ impl DiffViewer {
             response.mark_changed();
         }
 
+        let prepared = self.prepared.take().expect("prepared diff is present");
         response |= match self.layout {
-            DiffView::Unified => self.show_unified(ui, &sections, path),
-            DiffView::Split => self.show_split(ui, &sections, path),
+            DiffView::Unified => self.show_unified(ui, &prepared, path),
+            DiffView::Split => self.show_split(ui, &prepared, path),
         };
+        self.prepared = Some(prepared);
         response
     }
 
@@ -160,7 +394,6 @@ impl DiffViewer {
         if next != self.change_index {
             self.change_index = next;
             self.pending_scroll = Some(self.change_index);
-            self.pending_scroll_instant = false;
         }
     }
 
@@ -178,64 +411,70 @@ impl DiffViewer {
     fn show_unified(
         &mut self,
         ui: &mut egui::Ui,
-        sections: &[DiffSection],
+        prepared: &PreparedDiff,
         path: &str,
     ) -> egui::Response {
         let language = language_for_path(path);
         let palette = HighlightPalette::for_visuals(ui.visuals());
         let base = ui.visuals().text_color();
         let font = FontId::monospace(12.0);
-        let mut change_index = 0usize;
-        egui::ScrollArea::both()
-            .id_salt("diff-unified")
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                for section in sections {
-                    for line in &section.meta {
-                        ui.add(
-                            egui::Label::new(
-                                egui::RichText::new(&line.text)
-                                    .monospace()
-                                    .color(base.gamma_multiply(0.55)),
-                            )
-                            .wrap_mode(egui::TextWrapMode::Extend),
-                        );
-                    }
-                    for hunk in &section.hunks {
-                        show_unified_hunk(
-                            ui,
-                            hunk,
-                            language,
-                            &palette,
-                            base,
-                            &font,
-                            &mut change_index,
-                            &mut self.pending_scroll,
-                            self.pending_scroll_instant,
-                        );
-                    }
-                }
+        let row_height = ui.text_style_height(&egui::TextStyle::Monospace).max(14.0);
+        let target_offset = self
+            .pending_scroll
+            .and_then(|index| prepared.unified_change_rows.get(index).copied())
+            .map(|row| {
+                scroll_offset_for_row(
+                    row,
+                    row_height,
+                    ui.available_height(),
+                    ui.spacing().item_spacing.y,
+                )
             });
-        if self.pending_scroll.is_some() {
-            self.pending_scroll = None;
+        let mut area = egui::ScrollArea::both()
+            .id_salt("diff-unified")
+            .auto_shrink([false, false]);
+        if let Some(offset) = target_offset {
+            area = area.vertical_scroll_offset(offset);
         }
+        show_virtual_rows(
+            area,
+            ui,
+            row_height,
+            prepared.unified_rows.len(),
+            |ui, index| {
+                show_unified_row(
+                    ui,
+                    prepared,
+                    prepared.unified_rows[index],
+                    language,
+                    &palette,
+                    base,
+                    &font,
+                );
+            },
+        );
+        self.pending_scroll = None;
         ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover())
     }
 
     fn show_split(
         &mut self,
         ui: &mut egui::Ui,
-        sections: &[DiffSection],
+        prepared: &PreparedDiff,
         path: &str,
     ) -> egui::Response {
         let language = language_for_path(path);
         let palette = HighlightPalette::for_visuals(ui.visuals());
         let base = ui.visuals().text_color();
         let font = FontId::monospace(12.0);
-        let mut change_index = 0usize;
-        let mut shared_scroll = self.split_scroll_y;
-        let mut response = ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover());
+        let row_height = ui.text_style_height(&egui::TextStyle::Monospace).max(14.0);
         let height = ui.available_height();
+        let mut shared_scroll = self
+            .pending_scroll
+            .and_then(|index| prepared.split_change_rows.get(index).copied())
+            .map(|row| scroll_offset_for_row(row, row_height, height, ui.spacing().item_spacing.y))
+            .unwrap_or(self.split_scroll_y);
+        let mut response = ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover());
         response |= ui
             .horizontal(|ui| {
                 let width = (ui.available_width() - 12.0) / 2.0;
@@ -243,25 +482,27 @@ impl DiffViewer {
                     egui::vec2(width, height),
                     egui::Layout::top_down(Align::Min),
                     |ui| {
-                        egui::ScrollArea::both()
-                            .id_salt("diff-split-old")
-                            .auto_shrink([false, false])
-                            .vertical_scroll_offset(shared_scroll)
-                            .show(ui, |ui| {
-                                change_index = 0;
-                                show_split_side(
+                        show_virtual_rows(
+                            egui::ScrollArea::both()
+                                .id_salt("diff-split-old")
+                                .auto_shrink([false, false])
+                                .vertical_scroll_offset(shared_scroll),
+                            ui,
+                            row_height,
+                            prepared.split_rows.len(),
+                            |ui, index| {
+                                show_split_row(
                                     ui,
-                                    sections,
+                                    prepared,
+                                    prepared.split_rows[index],
                                     Side::Old,
                                     language,
                                     &palette,
                                     base,
                                     &font,
-                                    &mut change_index,
-                                    &mut self.pending_scroll,
-                                    self.pending_scroll_instant,
                                 );
-                            })
+                            },
+                        )
                     },
                 );
                 let old_scroll = old.inner.state.clamped_offset().y;
@@ -272,26 +513,27 @@ impl DiffViewer {
                     egui::vec2(width, height),
                     egui::Layout::top_down(Align::Min),
                     |ui| {
-                        egui::ScrollArea::both()
-                            .id_salt("diff-split-new")
-                            .auto_shrink([false, false])
-                            .vertical_scroll_offset(shared_scroll)
-                            .show(ui, |ui| {
-                                let mut ignored_index = 0;
-                                let mut ignored_scroll = None;
-                                show_split_side(
+                        show_virtual_rows(
+                            egui::ScrollArea::both()
+                                .id_salt("diff-split-new")
+                                .auto_shrink([false, false])
+                                .vertical_scroll_offset(shared_scroll),
+                            ui,
+                            row_height,
+                            prepared.split_rows.len(),
+                            |ui, index| {
+                                show_split_row(
                                     ui,
-                                    sections,
+                                    prepared,
+                                    prepared.split_rows[index],
                                     Side::New,
                                     language,
                                     &palette,
                                     base,
                                     &font,
-                                    &mut ignored_index,
-                                    &mut ignored_scroll,
-                                    false,
                                 );
-                            })
+                            },
+                        )
                     },
                 );
                 let new_scroll = new.inner.state.clamped_offset().y;
@@ -309,194 +551,165 @@ impl DiffViewer {
             })
             .response;
         self.split_scroll_y = shared_scroll;
-        if self.pending_scroll.is_some() {
-            self.pending_scroll = None;
-        }
+        self.pending_scroll = None;
         response
     }
+}
+
+fn show_virtual_rows(
+    area: egui::ScrollArea,
+    ui: &mut egui::Ui,
+    row_height: f32,
+    total_rows: usize,
+    mut add_row: impl FnMut(&mut egui::Ui, usize),
+) -> egui::scroll_area::ScrollAreaOutput<()> {
+    let spacing_y = ui.spacing().item_spacing.y;
+    let stride = row_height + spacing_y;
+    area.show_viewport(ui, |ui, viewport| {
+        let total_height = (stride * total_rows as f32 - spacing_y).max(0.0);
+        ui.set_height(total_height);
+        if total_rows == 0 {
+            return;
+        }
+        let min_row = ((viewport.min.y / stride).floor().max(0.0) as usize).min(total_rows);
+        let max_row = ((viewport.max.y / stride).ceil() as usize + 1).min(total_rows);
+        if min_row >= max_row {
+            return;
+        }
+        ui.add_space(min_row as f32 * stride);
+        for index in min_row..max_row {
+            add_row(ui, index);
+        }
+    })
+}
+
+fn scroll_offset_for_row(row: usize, row_height: f32, viewport_height: f32, spacing_y: f32) -> f32 {
+    let stride = row_height + spacing_y;
+    (row as f32 * stride + row_height * 0.5 - viewport_height * 0.5).max(0.0)
+}
+
+fn show_meta_row(ui: &mut egui::Ui, line: &DiffLine, base: Color32) {
+    let display = display_line(&line.text);
+    ui.add(
+        egui::Label::new(
+            egui::RichText::new(display.as_ref())
+                .monospace()
+                .color(base.gamma_multiply(0.55)),
+        )
+        .wrap_mode(egui::TextWrapMode::Extend),
+    );
+}
+
+fn show_unified_row(
+    ui: &mut egui::Ui,
+    prepared: &PreparedDiff,
+    row: UnifiedRow,
+    language: Language,
+    palette: &HighlightPalette,
+    base: Color32,
+    font: &FontId,
+) {
+    match row {
+        UnifiedRow::Meta(loc) => show_meta_row(ui, prepared.meta(loc), base),
+        UnifiedRow::Single(loc) => {
+            let parts = line_parts(
+                prepared.line(loc),
+                Gutter::Unified,
+                language,
+                palette,
+                base,
+                font,
+            );
+            show_line_parts(ui, parts, egui::TextWrapMode::Extend);
+        }
+        UnifiedRow::Changed { old, new, side } => {
+            let old_line = prepared.line(old);
+            let new_line = prepared.line(new);
+            let line = match side {
+                WordSide::Removed => old_line,
+                WordSide::Added => new_line,
+            };
+            let parts = word_parts(
+                line,
+                &old_line.text,
+                &new_line.text,
+                side,
+                Gutter::Unified,
+                language,
+                palette,
+                base,
+                font,
+            );
+            show_line_parts(ui, parts, egui::TextWrapMode::Extend);
+        }
+    }
+}
+
+fn split_row_parts_for(
+    prepared: &PreparedDiff,
+    row: SplitRow,
+    side: Side,
+    language: Language,
+    palette: &HighlightPalette,
+    base: Color32,
+    font: &FontId,
+) -> LineParts {
+    let (loc, paired_loc) = match side {
+        Side::Old => (row.old, row.new),
+        Side::New => (row.new, row.old),
+    };
+    let columns = match side {
+        Side::Old => Gutter::Old,
+        Side::New => Gutter::New,
+    };
+    match (
+        loc.map(|loc| prepared.line(loc)),
+        paired_loc.map(|loc| prepared.line(loc)),
+    ) {
+        (Some(line), Some(paired)) if is_change_kind(line.kind) => {
+            let (old_text, new_text) = match side {
+                Side::Old => (line.text.as_str(), paired.text.as_str()),
+                Side::New => (paired.text.as_str(), line.text.as_str()),
+            };
+            word_parts(
+                line,
+                old_text,
+                new_text,
+                match side {
+                    Side::Old => WordSide::Removed,
+                    Side::New => WordSide::Added,
+                },
+                columns,
+                language,
+                palette,
+                base,
+                font,
+            )
+        }
+        (Some(line), _) => line_parts(line, columns, language, palette, base, font),
+        (None, _) => split_filler_parts(columns, font),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn show_split_row(
+    ui: &mut egui::Ui,
+    prepared: &PreparedDiff,
+    row: SplitRow,
+    side: Side,
+    language: Language,
+    palette: &HighlightPalette,
+    base: Color32,
+    font: &FontId,
+) {
+    let parts = split_row_parts_for(prepared, row, side, language, palette, base, font);
+    show_line_parts(ui, parts, egui::TextWrapMode::Extend);
 }
 
 #[derive(Clone, Copy)]
 pub(crate) enum Side {
     Old,
     New,
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(super) fn show_unified_hunk(
-    ui: &mut egui::Ui,
-    hunk: &DiffHunk,
-    language: Language,
-    palette: &HighlightPalette,
-    base: Color32,
-    font: &FontId,
-    change_index: &mut usize,
-    pending_scroll: &mut Option<usize>,
-    instant: bool,
-) {
-    let mut index = 0;
-    while index < hunk.lines.len() {
-        let line = &hunk.lines[index];
-        if is_change_kind(line.kind) {
-            let start = index;
-            index = change_block_end(&hunk.lines, index);
-            let anchor = ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover());
-            if *pending_scroll == Some(*change_index) {
-                if instant {
-                    anchor.scroll_to_me_animation(
-                        Some(Align::Center),
-                        egui::style::ScrollAnimation::none(),
-                    );
-                } else {
-                    anchor.scroll_to_me(Some(Align::Center));
-                }
-            }
-            show_change_block(ui, &hunk.lines[start..index], language, palette, base, font);
-            *change_index += 1;
-            continue;
-        }
-        let parts = line_parts(line, Gutter::Unified, language, palette, base, font);
-        show_line_parts(ui, parts, egui::TextWrapMode::Extend);
-        index += 1;
-    }
-}
-
-pub(super) fn show_change_block(
-    ui: &mut egui::Ui,
-    block: &[DiffLine],
-    language: Language,
-    palette: &HighlightPalette,
-    base: Color32,
-    font: &FontId,
-) {
-    let removed: Vec<&DiffLine> = block
-        .iter()
-        .filter(|line| line.kind == LineKind::Del)
-        .collect();
-    let added: Vec<&DiffLine> = block
-        .iter()
-        .filter(|line| line.kind == LineKind::Add)
-        .collect();
-
-    if removed.is_empty() || added.is_empty() {
-        for line in block {
-            let parts = line_parts(line, Gutter::Unified, language, palette, base, font);
-            show_line_parts(ui, parts, egui::TextWrapMode::Extend);
-        }
-        return;
-    }
-
-    for offset in 0..removed.len().max(added.len()) {
-        if let (Some(old), Some(new)) = (removed.get(offset), added.get(offset)) {
-            let old_parts = word_parts(
-                old,
-                old.text.as_str(),
-                new.text.as_str(),
-                WordSide::Removed,
-                Gutter::Unified,
-                language,
-                palette,
-                base,
-                font,
-            );
-            show_line_parts(ui, old_parts, egui::TextWrapMode::Extend);
-            let new_parts = word_parts(
-                new,
-                old.text.as_str(),
-                new.text.as_str(),
-                WordSide::Added,
-                Gutter::Unified,
-                language,
-                palette,
-                base,
-                font,
-            );
-            show_line_parts(ui, new_parts, egui::TextWrapMode::Extend);
-        } else if let Some(old) = removed.get(offset) {
-            let parts = line_parts(old, Gutter::Unified, language, palette, base, font);
-            show_line_parts(ui, parts, egui::TextWrapMode::Extend);
-        } else if let Some(new) = added.get(offset) {
-            let parts = line_parts(new, Gutter::Unified, language, palette, base, font);
-            show_line_parts(ui, parts, egui::TextWrapMode::Extend);
-        }
-    }
-    for line in block.iter().filter(|line| line.kind == LineKind::NoNewline) {
-        let parts = line_parts(line, Gutter::Unified, language, palette, base, font);
-        show_line_parts(ui, parts, egui::TextWrapMode::Extend);
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(super) fn show_split_side(
-    ui: &mut egui::Ui,
-    sections: &[DiffSection],
-    side: Side,
-    language: Language,
-    palette: &HighlightPalette,
-    base: Color32,
-    font: &FontId,
-    change_index: &mut usize,
-    pending_scroll: &mut Option<usize>,
-    instant: bool,
-) {
-    for section in sections {
-        for line in &section.meta {
-            ui.add(
-                egui::Label::new(
-                    egui::RichText::new(&line.text)
-                        .monospace()
-                        .color(base.gamma_multiply(0.55)),
-                )
-                .wrap_mode(egui::TextWrapMode::Extend),
-            );
-        }
-        for hunk in &section.hunks {
-            let rows = pair_hunk(hunk);
-            let mut index = 0;
-            while index < rows.len() {
-                if split_row_changed(&rows[index]) {
-                    let anchor = ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover());
-                    if side_is_old(side) && *pending_scroll == Some(*change_index) {
-                        if instant {
-                            anchor.scroll_to_me_animation(
-                                Some(Align::Center),
-                                egui::style::ScrollAnimation::none(),
-                            );
-                        } else {
-                            anchor.scroll_to_me(Some(Align::Center));
-                        }
-                    }
-                    while index < rows.len() && split_row_changed(&rows[index]) {
-                        show_split_row(ui, &rows[index], side, language, palette, base, font);
-                        index += 1;
-                    }
-                    *change_index += 1;
-                } else {
-                    show_split_row(ui, &rows[index], side, language, palette, base, font);
-                    index += 1;
-                }
-            }
-        }
-    }
-}
-
-pub(super) fn split_row_changed(row: &(Option<DiffLine>, Option<DiffLine>)) -> bool {
-    row.0.as_ref().is_some_and(|line| is_change_kind(line.kind))
-        || row.1.as_ref().is_some_and(|line| is_change_kind(line.kind))
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(super) fn show_split_row(
-    ui: &mut egui::Ui,
-    row: &(Option<DiffLine>, Option<DiffLine>),
-    side: Side,
-    language: Language,
-    palette: &HighlightPalette,
-    base: Color32,
-    font: &FontId,
-) {
-    let parts = split_row_parts(row, side, language, palette, base, font);
-    show_line_parts(ui, parts, egui::TextWrapMode::Extend);
 }
 
 #[allow(clippy::too_many_arguments)]

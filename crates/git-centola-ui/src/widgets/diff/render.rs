@@ -39,10 +39,6 @@ pub(super) fn split_filler_parts(columns: Gutter, font: &FontId) -> LineParts {
     LineParts { gutter, content }
 }
 
-pub(super) fn side_is_old(side: Side) -> bool {
-    matches!(side, Side::Old)
-}
-
 pub(crate) fn split_filler(font: &FontId) -> egui::text::LayoutJob {
     let mut job = egui::text::LayoutJob::default();
     job.append(
@@ -133,9 +129,10 @@ pub(super) fn line_parts(
 ) -> LineParts {
     let mut gutter = egui::text::LayoutJob::default();
     let mut content = egui::text::LayoutJob::default();
+    let display = display_line(&line.text);
     if line.kind == LineKind::Hunk || line.kind == LineKind::Meta {
         content.append(
-            &line.text,
+            &display,
             0.0,
             egui::TextFormat {
                 font_id: font.clone(),
@@ -186,7 +183,7 @@ pub(super) fn line_parts(
     if line.kind == LineKind::Add || line.kind == LineKind::Del {
         append_highlighted_with_background(
             &mut content,
-            &line.text,
+            &display,
             language,
             font,
             *palette,
@@ -194,7 +191,7 @@ pub(super) fn line_parts(
             background,
         );
     } else {
-        append_highlighted(&mut content, &line.text, language, font, *palette, base);
+        append_highlighted(&mut content, &display, language, font, *palette, base);
     }
     ensure_content(&mut content, font, base, background);
     LineParts { gutter, content }
@@ -212,10 +209,19 @@ pub(super) fn line_job(
     line_parts(line, columns, language, palette, base, font).combined()
 }
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 pub(super) enum WordSide {
     Removed,
     Added,
+}
+
+const MAX_WORD_DIFF_CHARS: usize = 2048;
+
+fn within_word_diff_limit(text: &str) -> bool {
+    if text.len() > MAX_WORD_DIFF_CHARS * 4 {
+        return false;
+    }
+    text.chars().take(MAX_WORD_DIFF_CHARS + 1).count() <= MAX_WORD_DIFF_CHARS
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -276,7 +282,12 @@ pub(super) fn word_parts(
         },
     );
 
-    let diff = TextDiff::from_words(old_text, new_text);
+    let old_display = display_line(old_text);
+    let new_display = display_line(new_text);
+    if !within_word_diff_limit(&old_display) || !within_word_diff_limit(&new_display) {
+        return line_parts(line, columns, language, palette, base, font);
+    }
+    let diff = TextDiff::from_words(&old_display, &new_display);
     for change in diff.iter_all_changes() {
         let include = match side {
             WordSide::Removed => change.tag() != ChangeTag::Insert,

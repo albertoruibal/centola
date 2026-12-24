@@ -1,6 +1,27 @@
+use std::borrow::Cow;
+
 use eframe::egui::{self, Color32, FontId};
 
 use crate::widgets::highlight::{HighlightPalette, Language, append_highlighted};
+
+/// Model logs embed whole diffs as JSON strings, so a single logical line can
+/// be megabytes long. Laying out such a line freezes egui; clip it for display
+/// while keeping the full text available to the rest of the app.
+pub(crate) const MAX_DISPLAY_LINE_CHARS: usize = 4096;
+
+pub(crate) fn display_line(line: &str) -> Cow<'_, str> {
+    if line.len() <= MAX_DISPLAY_LINE_CHARS {
+        return Cow::Borrowed(line);
+    }
+    let Some((end, _)) = line.char_indices().nth(MAX_DISPLAY_LINE_CHARS) else {
+        return Cow::Borrowed(line);
+    };
+    let clipped = &line[..end];
+    let remaining_bytes = line.len() - end;
+    Cow::Owned(format!(
+        "{clipped} … [line clipped, {remaining_bytes} more bytes]"
+    ))
+}
 
 /// A rendered line split into its non-selectable gutter (line numbers and diff
 /// markers) and its selectable content (the code itself).

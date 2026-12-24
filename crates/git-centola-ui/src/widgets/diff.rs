@@ -8,7 +8,7 @@ use crate::widgets::highlight::{
     HighlightPalette, Language, append_highlighted, append_highlighted_with_background,
     language_for_path,
 };
-use crate::widgets::line::{LineParts, ensure_content, show_line_parts};
+use crate::widgets::line::{LineParts, display_line, ensure_content, show_line_parts};
 
 const DIFF_VIEW_KEY: &str = "centola.diff-view";
 

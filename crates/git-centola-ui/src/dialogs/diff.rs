@@ -39,7 +39,10 @@ impl DiffDialog {
         if !self.open || self.path != path {
             return;
         }
-        self.patch = patch;
+        if self.patch != patch {
+            self.patch = patch;
+            self.viewer.reset();
+        }
         self.status.clear();
     }
 
