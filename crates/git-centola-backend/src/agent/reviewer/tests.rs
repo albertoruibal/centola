@@ -1564,7 +1564,7 @@ fn prunes_a_large_recent_tool_result() {
     ];
     let budget = 500;
     assert!(messages_tokens(&messages) > budget);
-    assert!(prune_messages(&mut messages, budget));
+    assert!(prune_messages(&mut messages, budget, 8192));
     assert!(messages_tokens(&messages) <= budget);
     assert!(messages[3].content.contains("condensed"));
 }

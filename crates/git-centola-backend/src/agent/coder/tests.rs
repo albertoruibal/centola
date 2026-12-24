@@ -1729,7 +1729,10 @@ fn coder_prompt_budget_is_capped_for_large_context_windows() {
         context_window: 1_000_000,
         ..StoredProvider::default()
     };
-    assert_eq!(coder_prompt_budget(&large, 1_000), MAX_CODER_PROMPT_TOKENS);
+    assert_eq!(
+        coder_prompt_budget(&large, 1_000),
+        LARGE_CODER_PROMPT_TOKENS
+    );
     let medium = StoredProvider {
         context_window: 32_768,
         ..StoredProvider::default()

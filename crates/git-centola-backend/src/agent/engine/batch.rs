@@ -9,6 +9,7 @@ use tokio_util::sync::CancellationToken;
 use crate::LockExt;
 use crate::agent::engine::budget::{
     MAX_CONTEXT_RETRIES, MAX_NUDGES, MAX_STREAM_RETRIES, REQUEST_OVERHEAD_TOKENS,
+    effective_context_window,
 };
 use crate::agent::engine::completion::{chat_request, complete_once, wait_transient_retry};
 use crate::agent::engine::guards::{
@@ -188,7 +189,7 @@ where
             }
             let budget = harness.prompt_budget(handle, provider, plugins);
             harness.refresh_system_prompt(handle, &mut messages, budget);
-            if !prune_messages(&mut messages, budget) {
+            if !prune_messages(&mut messages, budget, effective_context_window(provider)) {
                 return Err(harness.context_limit_error(&messages, budget, tools_tokens, plugins));
             }
             {

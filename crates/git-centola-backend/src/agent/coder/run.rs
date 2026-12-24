@@ -12,8 +12,12 @@ pub(super) fn job_repo(config: &AgentRunConfig) -> PathBuf {
 }
 
 pub(super) fn coder_prompt_budget(provider: &StoredProvider, tools_tokens: usize) -> usize {
-    prompt_budget(provider.context_window as usize, provider, tools_tokens)
-        .min(MAX_CODER_PROMPT_TOKENS)
+    let max = if provider.context_window as usize > LARGE_CODER_WINDOW {
+        LARGE_CODER_PROMPT_TOKENS
+    } else {
+        MAX_CODER_PROMPT_TOKENS
+    };
+    prompt_budget(provider.context_window as usize, provider, tools_tokens).min(max)
 }
 
 pub(super) fn build_progress_limits(provider: &StoredProvider) -> (usize, u64) {
@@ -281,7 +285,7 @@ pub(super) async fn run_agent_loop(
         let budget = ((context_budget as f64) / token_drift.max(1.0))
             .floor()
             .max(1024.0) as usize;
-        if !prune_messages(&mut messages, budget) {
+        if !prune_messages(&mut messages, budget, provider.context_window as usize) {
             return failed_state(
                 handle,
                 "agent prompt is too large for the model context; raise Context or use a smaller task",
