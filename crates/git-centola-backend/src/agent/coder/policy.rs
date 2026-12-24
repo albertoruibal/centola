@@ -45,6 +45,15 @@ pub(super) fn is_background_poll_command(command: &str) -> bool {
     })
 }
 
+pub(super) fn is_file_read_command(command: &str) -> bool {
+    scan_commands(command, 0, &mut |program, _args| {
+        matches!(
+            program,
+            "cat" | "head" | "tail" | "sed" | "less" | "more" | "grep" | "rg"
+        )
+    })
+}
+
 fn invokes_heavy_command(command: &str) -> bool {
     scan_commands(command, 0, &mut |program, args| {
         if HEAVY_PLAN_PROGRAMS.contains(&program) {
@@ -277,6 +286,27 @@ mod tests {
                 plan_mode_bash_refusal(command).is_none(),
                 "should allow: {command}"
             );
+        }
+    }
+
+    #[test]
+    fn detects_shell_file_read_commands() {
+        for command in [
+            "sed -n 1,80p src/lib.rs",
+            "cat Cargo.toml",
+            "grep -rn status src",
+            "rg -n coder crates",
+            "head -20 README.md",
+        ] {
+            assert!(is_file_read_command(command), "should flag: {command}");
+        }
+        for command in [
+            "cargo test --offline",
+            "git status --short",
+            "ls -la",
+            "echo hi",
+        ] {
+            assert!(!is_file_read_command(command), "should not flag: {command}");
         }
     }
 

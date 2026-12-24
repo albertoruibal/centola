@@ -12,10 +12,10 @@ pub(super) fn fresh_messages(config: &AgentRunConfig) -> Vec<ChatMessage> {
 pub(super) fn system_prompt(config: &AgentRunConfig) -> String {
     let mode = match config.mode {
         AgentTaskMode::Plan => {
-            "Plan mode: inspect the repository and produce an implementation plan. Do not modify the worktree or run builds, tests, installs, or dependency fetches; bash is for read-only inspection only and heavy commands are refused. Do not launch background commands or poll logs. The write_file, edit_file, and scratch_commit tools are unavailable, and finish does not commit. Call finish as soon as you have a concrete plan: the affected files and symbols, the intended approach, risks, and the checks that should be run later."
+            "Plan mode: inspect only and produce an implementation plan with affected files/symbols, approach, risks, and checks. No edits, builds, tests, installs, or fetches; heavy bash is refused; no background commands or log polling; finish does not commit."
         }
         AgentTaskMode::Build => {
-            "Build mode: diagnose the defect or implement the requested change following existing repo patterns. Keep the worktree clean, add or update tests when the change warrants it, run the relevant checks, and commit completed work with scratch_commit. Todo planning is optional; use todo_write only when it helps track multi-step work."
+            "Build mode: diagnose or implement the change following repo patterns; add tests when useful and commit completed work with scratch_commit."
         }
     };
     let test = config
@@ -24,34 +24,24 @@ pub(super) fn system_prompt(config: &AgentRunConfig) -> String {
         .filter(|command| !command.trim().is_empty())
         .map(|command| match config.mode {
             AgentTaskMode::Plan => {
-                format!("The project's test command is `{command}`; list it in the plan's checks, do not run it here. ")
+                format!("Test command: `{command}` (list it in the plan, do not run it). ")
             }
             AgentTaskMode::Build => {
-                format!(
-                    "The project's test command is `{command}`; run it through bash when relevant. "
-                )
+                format!("Test command: `{command}` (run it when relevant). ")
             }
         })
         .unwrap_or_default();
     let closing = match config.mode {
-        AgentTaskMode::Plan => {
-            "When the plan is ready, either call finish with the implementation plan, or reply with that plan directly."
-        }
+        AgentTaskMode::Plan => "Call finish with the implementation plan when ready.",
         AgentTaskMode::Build => {
-            "When the task is complete, either call finish with a summary of what changed, which checks you ran and their result, and any remaining risk, or reply with that summary directly."
+            "Call finish with what changed, checks run, and remaining risk when complete."
         }
     };
     format!(
-        "You are Centola's coding agent. Work only inside the scratch worktree. \
-         Use the structured tools to read, search, write, edit, and commit. \
-         bash runs inside this repository's persistent sandbox container with the current worktree mounted; \
-         every bash command starts at the repository root, so use relative paths without prefixing cd; \
-         /tmp is scratch, and changes elsewhere in the container filesystem persist across runs; \
-         git is available read-only (use scratch_commit, not git commit); \
-         network is disabled unless the session enabled it. Do not install anything unless asked. \
-         Keep the worktree free of temporary logs, build outputs, and scratch files; remove them before scratch_commit or finish. \
-         {mode} {test}\
-         {closing}"
+        "Centola coding agent. Work only in the scratch worktree and keep it clean. \
+         Workflow: inspect with read_file/search_code/list_files (batch independent calls); use bash for builds, tests, and git, not file reading; edit once you understand the code; avoid re-reading the same files; verify once, remove temp files, and finish. \
+         Commands start at the repo root; /tmp is scratch; git is read-only (use scratch_commit, not git commit); network is off unless enabled; do not install unless asked. \
+         {mode} {test}{closing}"
     )
 }
 

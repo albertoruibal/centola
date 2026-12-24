@@ -1,6 +1,6 @@
 use super::*;
 use crate::agent::engine::budget::{
-    MAX_CONTEXT_RETRIES, MAX_STREAM_RETRIES, adjust_budget_for_overflow,
+    MAX_CONTEXT_RETRIES, MAX_STREAM_RETRIES, adjust_budget_for_overflow, effective_context_window,
 };
 use crate::agent::engine::completion::{CompletionFailure, complete_once, wait_transient_retry};
 use crate::agent::engine::run::prompt_step;
@@ -9,6 +9,22 @@ use crate::agent::tools::messages_tokens;
 
 pub(super) fn job_repo(config: &AgentRunConfig) -> PathBuf {
     config.repo.clone()
+}
+
+pub(super) fn coder_prompt_budget(provider: &StoredProvider, tools_tokens: usize) -> usize {
+    prompt_budget(provider.context_window as usize, provider, tools_tokens)
+        .min(MAX_CODER_PROMPT_TOKENS)
+}
+
+pub(super) fn build_progress_limits(provider: &StoredProvider) -> (usize, u64) {
+    let window = effective_context_window(provider);
+    if window <= 16 * 1024 {
+        (12, 90_000)
+    } else if window <= 32 * 1024 {
+        (16, 120_000)
+    } else {
+        (BUILD_PROGRESS_ROUNDS, BUILD_PROGRESS_LLM_MS)
+    }
 }
 
 fn record_failed_prompt(
@@ -190,9 +206,14 @@ pub(super) async fn run_agent_loop(
     let mut last_round_limit_nudge = false;
     let mut forced_plan_wrapup = false;
     let mut bash_timeouts = 0usize;
-    let mut plan_poll_commands = 0usize;
-    let mut context_budget =
-        prompt_budget(provider.context_window as usize, provider, tools.tokens());
+    let mut background_polls = 0usize;
+    let mut build_poll_guard = false;
+    let mut progress_step = step;
+    let mut progress_llm_ms = llm_ms;
+    let mut progress_nudged = false;
+    let mut forced_mutation = false;
+    let (progress_rounds, progress_llm_budget) = build_progress_limits(provider);
+    let mut context_budget = coder_prompt_budget(provider, tools.tokens());
     let mut token_drift = 1.0f64;
     let mut overflow_retries = 0usize;
     let cancel = handle.cancel_token();
@@ -221,7 +242,12 @@ pub(super) async fn run_agent_loop(
             last_round_limit_nudge = false;
             forced_plan_wrapup = false;
             bash_timeouts = 0;
-            plan_poll_commands = 0;
+            background_polls = 0;
+            build_poll_guard = false;
+            progress_step = step;
+            progress_llm_ms = llm_ms;
+            progress_nudged = false;
+            forced_mutation = false;
             set_checkpoint(
                 handle,
                 step,
@@ -447,8 +473,10 @@ pub(super) async fn run_agent_loop(
         ));
 
         let mut finish_summary: Option<String> = None;
+        let mut made_progress = false;
         let calls = result.tool_calls.clone();
         let parallel_ready = !limit_ask
+            && !forced_mutation
             && !calls.is_empty()
             && calls.iter().all(|call| {
                 is_parallel_read_tool(&call.name)
@@ -501,7 +529,7 @@ pub(super) async fn run_agent_loop(
                             text,
                             is_plan_mode,
                             &mut bash_timeouts,
-                            &mut plan_poll_commands,
+                            &mut background_polls,
                         );
                         text
                     }
@@ -551,6 +579,15 @@ pub(super) async fn run_agent_loop(
                 } else if call.name == "read_file" && (typo_reads as u32) >= limits.max_typo_reads {
                     "(read budget: too many failed reads; run list_files to find the exact path or call finish.)"
                     .to_owned()
+                } else if forced_mutation && !is_mutation_phase_tool(&call.name) {
+                    "(mutation phase: stop exploring; call edit_file or write_file to make the change, or finish.)"
+                    .to_owned()
+                } else if build_poll_guard
+                    && call.name == "bash"
+                    && is_background_poll_command(bash_command(call))
+                {
+                    "(build guard: background commands and log polling are blocked after repeated timeouts; run a bounded foreground command, make the change, or finish.)"
+                    .to_owned()
                 } else {
                     let context = AgentToolContext {
                         workspace,
@@ -580,8 +617,14 @@ pub(super) async fn run_agent_loop(
                                 text,
                                 is_plan_mode,
                                 &mut bash_timeouts,
-                                &mut plan_poll_commands,
+                                &mut background_polls,
                             );
+                            if is_progress_tool(&call.name)
+                                && !text.starts_with("error")
+                                && !text.starts_with("fatal")
+                            {
+                                made_progress = true;
+                            }
                             text
                         }
                         Ok(AgentToolOutcome::RebaseFinished {
@@ -592,6 +635,7 @@ pub(super) async fn run_agent_loop(
                             config.base_ref = base.clone();
                             handle.apply_rebased(&base, &commits, &diff);
                             last_commit = commits.last().cloned();
+                            made_progress = true;
                             format!(
                                 "rebase completed onto {base}; {} commit(s) on the scratch branch",
                                 commits.len()
@@ -724,8 +768,50 @@ pub(super) async fn run_agent_loop(
             }
         }
 
-        if is_plan_mode && !forced_plan_wrapup && (bash_timeouts >= 2 || plan_poll_commands >= 2) {
-            forced_plan_wrapup = true;
+        if made_progress {
+            bash_timeouts = 0;
+            background_polls = 0;
+            build_poll_guard = false;
+            progress_nudged = false;
+            forced_mutation = false;
+        }
+        if !forced_plan_wrapup && (bash_timeouts >= 2 || background_polls >= 2) {
+            if is_plan_mode {
+                forced_plan_wrapup = true;
+            } else if !build_poll_guard {
+                build_poll_guard = true;
+                messages.push(ChatMessage::user(BUILD_POLL_GUARD_NUDGE));
+            }
+        }
+        if !is_plan_mode && !limit_ask && finish_summary.is_none() && !build_poll_guard {
+            if made_progress {
+                progress_step = step;
+                progress_llm_ms = llm_ms;
+            } else {
+                let threshold_rounds = if progress_nudged {
+                    (progress_rounds / 2).max(1)
+                } else {
+                    progress_rounds
+                };
+                let threshold_llm_ms = if progress_nudged {
+                    progress_llm_budget / 2
+                } else {
+                    progress_llm_budget
+                };
+                if step.saturating_sub(progress_step) >= threshold_rounds
+                    || llm_ms.saturating_sub(progress_llm_ms) >= threshold_llm_ms
+                {
+                    if progress_nudged {
+                        forced_mutation = true;
+                        messages.push(ChatMessage::user(BUILD_MUTATION_NUDGE));
+                    } else {
+                        progress_nudged = true;
+                        messages.push(ChatMessage::user(BUILD_PROGRESS_NUDGE));
+                    }
+                    progress_step = step;
+                    progress_llm_ms = llm_ms;
+                }
+            }
         }
 
         set_messages(handle, &messages);
@@ -795,16 +881,12 @@ pub(super) fn adjust_bash_result(
     mut text: String,
     is_plan_mode: bool,
     bash_timeouts: &mut usize,
-    plan_poll_commands: &mut usize,
+    background_polls: &mut usize,
 ) -> String {
     if call.name != "bash" {
         return text;
     }
-    let command = call
-        .args
-        .get("command")
-        .and_then(serde_json::Value::as_str)
-        .unwrap_or_default();
+    let command = bash_command(call);
     if text.contains("command timed out after") {
         *bash_timeouts = bash_timeouts.saturating_add(1);
         if is_plan_mode {
@@ -813,17 +895,45 @@ pub(super) fn adjust_bash_result(
             );
         } else {
             text.push_str(
-                "\n(hint: do not background commands or poll logs after a timeout; run a shorter command or proceed with what you have.)",
+                "\n(hint: do not background commands or poll logs after a timeout; run a bounded foreground command or proceed with what you have.)",
             );
         }
     }
-    if is_plan_mode && is_background_poll_command(command) {
-        *plan_poll_commands = plan_poll_commands.saturating_add(1);
+    if is_background_poll_command(command) {
+        *background_polls = background_polls.saturating_add(1);
+        if is_plan_mode {
+            text.push_str(
+                "\n(Plan mode: do not background commands or poll logs; call finish with the plan instead.)",
+            );
+        } else {
+            text.push_str(
+                "\n(Build mode: do not background commands or poll logs; run a bounded foreground command, make the change, or finish.)",
+            );
+        }
+    } else if is_file_read_command(command) {
         text.push_str(
-            "\n(Plan mode: do not background commands or poll logs; call finish with the plan instead.)",
+            "\n(hint: use read_file/search_code for repository files; reserve bash for builds, tests, and git.)",
         );
     }
     text
+}
+
+fn bash_command(call: &crate::agent::tools::ToolCall) -> &str {
+    call.args
+        .get("command")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default()
+}
+
+fn is_progress_tool(name: &str) -> bool {
+    matches!(
+        name,
+        "write_file" | "edit_file" | "scratch_commit" | "rebase_continue"
+    )
+}
+
+fn is_mutation_phase_tool(name: &str) -> bool {
+    is_progress_tool(name) || matches!(name, "ask_user" | "finish")
 }
 
 fn is_parallel_read_tool(name: &str) -> bool {

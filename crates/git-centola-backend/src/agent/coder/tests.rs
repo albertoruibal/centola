@@ -1628,3 +1628,229 @@ fn repeated_timeouts_and_polling_are_flagged_for_plan_mode() {
     assert!(polled.contains("Plan mode: do not background"));
     assert!(polls >= 2, "repeated polling trips the plan wrap-up guard");
 }
+
+#[test]
+fn repeated_timeouts_and_polling_are_flagged_for_build_mode() {
+    let poll_call = crate::agent::tools::ToolCall {
+        id: "c1".to_owned(),
+        name: "bash".to_owned(),
+        args: json!({ "command": "sleep 3; tail -3 /tmp/check.log" }),
+    };
+    let mut timeouts = 0usize;
+    let mut polls = 0usize;
+    let timed_out = adjust_bash_result(
+        &poll_call,
+        "command timed out after 600s".to_owned(),
+        false,
+        &mut timeouts,
+        &mut polls,
+    );
+    assert_eq!((timeouts, polls), (1, 1));
+    assert!(timed_out.contains("bounded foreground command"));
+    assert!(timed_out.contains("Build mode: do not background"));
+}
+
+#[tokio::test]
+async fn build_mode_blocks_background_polling_after_repeated_timeouts() {
+    let responses = vec![
+        tool_response(vec![(
+            "bash",
+            json!({ "command": "nohup cargo check > /tmp/check.log 2>&1 &" }),
+        )]),
+        tool_response(vec![(
+            "bash",
+            json!({ "command": "sleep 3; tail -2 /tmp/check.log" }),
+        )]),
+        tool_response(vec![(
+            "bash",
+            json!({ "command": "sleep 3; tail -3 /tmp/check.log" }),
+        )]),
+        finish_response("done"),
+    ];
+    let (fixture, task) = setup(
+        responses,
+        "fix the bug",
+        AgentTaskMode::Build,
+        AgentLimits::default(),
+    )
+    .await;
+
+    let state = wait_done(task).await;
+    assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
+    assert!(
+        fixture
+            .handle
+            .messages()
+            .iter()
+            .any(|message| message.content == BUILD_POLL_GUARD_NUDGE),
+        "the build guard nudge must be sent"
+    );
+    let trace = fixture.handle.status().trace;
+    assert!(
+        trace.iter().any(|step| step.result.contains("build guard")),
+        "the poll command after the guard must be refused: {trace:?}"
+    );
+}
+
+#[tokio::test]
+async fn build_mode_nudges_after_prolonged_read_only_exploration() {
+    let mut responses: Vec<Value> = (0..BUILD_PROGRESS_ROUNDS)
+        .map(|index| {
+            tool_response(vec![(
+                "bash",
+                json!({ "command": format!("echo {index}") }),
+            )])
+        })
+        .collect();
+    responses.push(finish_response("done"));
+    let (fixture, task) = setup(
+        responses,
+        "fix the bug",
+        AgentTaskMode::Build,
+        AgentLimits::default(),
+    )
+    .await;
+
+    let state = wait_done(task).await;
+    assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
+    assert!(
+        fixture
+            .handle
+            .messages()
+            .iter()
+            .any(|message| message.content == BUILD_PROGRESS_NUDGE),
+        "the build progress nudge must be sent"
+    );
+}
+
+#[test]
+fn coder_prompt_budget_is_capped_for_large_context_windows() {
+    let large = StoredProvider {
+        context_window: 1_000_000,
+        ..StoredProvider::default()
+    };
+    assert_eq!(coder_prompt_budget(&large, 1_000), MAX_CODER_PROMPT_TOKENS);
+    let medium = StoredProvider {
+        context_window: 32_768,
+        ..StoredProvider::default()
+    };
+    assert_eq!(coder_prompt_budget(&medium, 1_000), MAX_CODER_PROMPT_TOKENS);
+    let small = StoredProvider {
+        context_window: 8_192,
+        ..StoredProvider::default()
+    };
+    let budget = coder_prompt_budget(&small, 300);
+    assert!(budget < MAX_CODER_PROMPT_TOKENS);
+    assert_eq!(budget, 8_192 - 2_048 - 300 - 512);
+}
+
+#[test]
+fn build_progress_limits_scale_with_context_window() {
+    let small = StoredProvider {
+        context_window: 8_192,
+        ..StoredProvider::default()
+    };
+    assert_eq!(build_progress_limits(&small), (12, 90_000));
+
+    let medium = StoredProvider {
+        context_window: 32_768,
+        ..StoredProvider::default()
+    };
+    assert_eq!(build_progress_limits(&medium), (16, 120_000));
+
+    let large = StoredProvider {
+        context_window: 65_536,
+        ..StoredProvider::default()
+    };
+    assert_eq!(
+        build_progress_limits(&large),
+        (BUILD_PROGRESS_ROUNDS, BUILD_PROGRESS_LLM_MS)
+    );
+}
+
+#[tokio::test]
+async fn exported_log_records_the_effective_shell_timeout() {
+    let responses = vec![finish_response("done")];
+    let (fixture, task) = setup(
+        responses,
+        "fix the bug",
+        AgentTaskMode::Build,
+        AgentLimits::default(),
+    )
+    .await;
+
+    wait_done(task).await;
+    assert_eq!(fixture.handle.export().exec_timeout_ms, 5_000);
+}
+
+#[test]
+fn build_tool_schema_stays_compact() {
+    let tools = tool_catalogue(AgentTaskMode::Build, &FunctionPlugins::default());
+    assert!(
+        tools.tokens() <= 1_400,
+        "build tool schema is {} tokens",
+        tools.tokens()
+    );
+}
+
+#[test]
+fn bash_file_reads_get_a_structured_tool_hint() {
+    let call = crate::agent::tools::ToolCall {
+        id: "c1".to_owned(),
+        name: "bash".to_owned(),
+        args: json!({ "command": "sed -n 1,80p src/lib.rs" }),
+    };
+    let mut timeouts = 0usize;
+    let mut polls = 0usize;
+    let result = adjust_bash_result(
+        &call,
+        "file contents".to_owned(),
+        false,
+        &mut timeouts,
+        &mut polls,
+    );
+    assert!(result.contains("use read_file/search_code"));
+    assert_eq!((timeouts, polls), (0, 0));
+}
+
+#[tokio::test]
+async fn build_mode_escalates_to_a_mutation_phase_after_second_nudge() {
+    let mut responses: Vec<Value> = (0..36)
+        .map(|index| {
+            tool_response(vec![(
+                "bash",
+                json!({ "command": format!("echo {index}") }),
+            )])
+        })
+        .collect();
+    responses.push(tool_response(vec![(
+        "read_file",
+        json!({ "path": "tracked.txt" }),
+    )]));
+    responses.push(finish_response("done"));
+    let (fixture, task) = setup(
+        responses,
+        "fix the bug",
+        AgentTaskMode::Build,
+        AgentLimits::default(),
+    )
+    .await;
+
+    let state = wait_done(task).await;
+    assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
+    assert!(
+        fixture
+            .handle
+            .messages()
+            .iter()
+            .any(|message| message.content == BUILD_MUTATION_NUDGE),
+        "the mutation-phase nudge must be sent"
+    );
+    let trace = fixture.handle.status().trace;
+    assert!(
+        trace
+            .iter()
+            .any(|step| step.tool == "read_file" && step.result.contains("mutation phase")),
+        "read-only tools must be refused in the mutation phase: {trace:?}"
+    );
+}

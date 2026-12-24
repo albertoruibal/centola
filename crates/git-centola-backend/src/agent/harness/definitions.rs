@@ -11,61 +11,61 @@ pub fn common_tool_definitions() -> Vec<ToolDefinition> {
     vec![
         tool(
             "list_files",
-            "List files in the scratch worktree (tracked and untracked, respecting .gitignore).",
+            "List worktree files.",
             json!({
                 "type": "object",
                 "properties": {
-                    "pattern": { "type": "string", "description": "Optional glob like \"src/**/*.rs\"." }
+                    "pattern": { "type": "string" }
                 },
                 "required": []
             }),
         ),
         tool(
             "read_file",
-            "Read a text file from the worktree, including uncommitted edits. Output is prefixed with 1-based line numbers; optionally pass startLine/endLine for a range. Long output ends with a continuation hint telling you which startLine to request next; strip line-number prefixes before using edit_file.",
+            "Read a worktree file with 1-based line numbers; pass startLine/endLine for a range. Strip prefixes before edit_file.",
             json!({
                 "type": "object",
                 "properties": {
-                    "path": { "type": "string", "description": "Worktree-relative path." },
-                    "startLine": { "type": "integer", "description": "First line to return (1-based)." },
-                    "endLine": { "type": "integer", "description": "Last line to return (inclusive)." }
+                    "path": { "type": "string" },
+                    "startLine": { "type": "integer" },
+                    "endLine": { "type": "integer" }
                 },
                 "required": ["path"]
             }),
         ),
         tool(
             "search_code",
-            "Search the worktree contents (including untracked files) with git grep.",
+            "Search worktree text.",
             json!({
                 "type": "object",
                 "properties": {
-                    "pattern": { "type": "string", "description": "Regular expression (or literal with fixedStrings)." },
-                    "glob": { "type": "string", "description": "Optional pathspec to limit the search." },
+                    "pattern": { "type": "string" },
+                    "glob": { "type": "string" },
                     "ignoreCase": { "type": "boolean" },
                     "fixedStrings": { "type": "boolean" },
                     "word": { "type": "boolean" },
-                    "context": { "type": "integer", "description": "Lines of context (0-10)." },
-                    "filesOnly": { "type": "boolean", "description": "Return only matching file names." },
-                    "maxResults": { "type": "integer", "description": "Maximum lines to return (default 200)." }
+                    "context": { "type": "integer" },
+                    "filesOnly": { "type": "boolean" },
+                    "maxResults": { "type": "integer" }
                 },
                 "required": ["pattern"]
             }),
         ),
         tool(
             "git_log",
-            "Recent commit history of the worktree, optionally limited to a path.",
+            "Recent worktree commits.",
             json!({
                 "type": "object",
                 "properties": {
                     "path": { "type": "string" },
-                    "max": { "type": "integer", "description": "Maximum commits (default 20)." }
+                    "max": { "type": "integer" }
                 },
                 "required": []
             }),
         ),
         tool(
             "show_commit",
-            "Show a commit message, metadata, and changed files.",
+            "Show a commit.",
             json!({
                 "type": "object",
                 "properties": { "sha": { "type": "string" } },
@@ -86,29 +86,21 @@ pub fn common_tool_definitions() -> Vec<ToolDefinition> {
         ),
         tool(
             "edit_file",
-            "Replace exact text in a worktree file. By default old_string must match exactly once; \
-             set replace_all to replace every occurrence.",
+            "Replace exact text in a worktree file. old_string must match once unless replace_all is true.",
             json!({
                 "type": "object",
                 "properties": {
                     "path": { "type": "string" },
                     "old_string": { "type": "string" },
                     "new_string": { "type": "string" },
-                    "replace_all": {
-                        "type": "boolean",
-                        "description": "Replace every exact occurrence instead of requiring a unique match."
-                    }
+                    "replace_all": { "type": "boolean" }
                 },
                 "required": ["path", "old_string", "new_string"]
             }),
         ),
         tool(
             "bash",
-            "Run a command inside this repository's persistent sandbox container. The current worktree is mounted; \
-             every command starts at its repository root, so use relative paths without prefixing cd. \
-             /tmp is scratch; changes elsewhere in the container filesystem persist across runs. \
-             git is available read-only (use the harness's commit tool, not git commit). \
-             Network is disabled unless the session granted it. Do not install anything unless asked.",
+            "Run a shell command in the persistent sandbox at the repo root. Use for builds, tests, and git, not file reading; git commit is unavailable. /tmp is scratch.",
             json!({
                 "type": "object",
                 "properties": { "command": { "type": "string" } },

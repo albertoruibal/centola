@@ -39,6 +39,12 @@ const ROUND_LIMIT_NUDGE: &str = "The run reached its round or time limit. Explor
 const PLAN_MAX_ROUNDS: u32 = 24;
 const PLAN_MAX_LLM_MS: u64 = 5 * 60 * 1000;
 const PLAN_ROUND_LIMIT_NUDGE: &str = "The plan reached its round or time limit. Exploration is over: only finish is executable now. Call finish with the concrete implementation plan; do not run more commands.";
+const BUILD_PROGRESS_ROUNDS: usize = 24;
+const BUILD_PROGRESS_LLM_MS: u64 = 3 * 60 * 1000;
+const BUILD_PROGRESS_NUDGE: &str = "You have spent many inspection rounds without changing the worktree. Make the requested change now, or call finish if no change is needed; do not keep re-reading the same files.";
+const BUILD_MUTATION_NUDGE: &str = "Stop exploring: enough context has been gathered. Call edit_file or write_file to make the change now, or finish if no change is needed.";
+const BUILD_POLL_GUARD_NUDGE: &str = "Repeated shell timeouts or background log polling were detected. Stop backgrounding commands and polling logs; run bounded foreground commands, make the change, and finish.";
+pub(super) const MAX_CODER_PROMPT_TOKENS: usize = 16 * 1024;
 const TEXT_NUDGE: &str =
     "Continue by calling a tool (or finish when the task is complete). Do not answer in prose.";
 pub const REBASE_CONFLICT_PROMPT: &str = "The rebase of this scratch branch onto the repository's current HEAD stopped with merge conflicts. Resolve every conflict marker in the worktree while preserving both the repository's changes and the coder's intended changes. Run the checks you need, then call rebase_continue. If more conflicts appear, resolve them and call rebase_continue again until it reports the rebase completed, then call finish with a summary of the conflict resolution. Do not call finish before the rebase completes.";

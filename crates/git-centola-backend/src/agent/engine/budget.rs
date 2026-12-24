@@ -5,7 +5,7 @@ pub const BATCH_BUDGET_FRACTION: f64 = 0.5;
 pub const OUTPUT_RESERVE_FRACTION: f64 = 0.25;
 pub const SAFETY_MARGIN_TOKENS: usize = 512;
 pub const REQUEST_OVERHEAD_TOKENS: usize = 256;
-pub const TOOL_RESULT_CONTEXT_FRACTION: f64 = 0.25;
+pub const TOOL_RESULT_CONTEXT_FRACTION: f64 = 0.15;
 pub const CHARS_PER_TOKEN: f64 = 3.5;
 /// Context window assumed when a provider has none configured (matching the
 /// settings dialog default), so unset local models are not limited to the
@@ -16,7 +16,7 @@ pub const DEFAULT_CONTEXT_WINDOW: usize = 8192;
 pub const MIN_TOOL_RESULT_CHARS: usize = 1024;
 /// Ceiling for the automatic context-sized tool-result cap so one result does
 /// not dominate a large-context prompt.
-pub const MAX_AUTO_TOOL_RESULT_CHARS: usize = 32 * 1024;
+pub const MAX_AUTO_TOOL_RESULT_CHARS: usize = 16 * 1024;
 pub const MAX_NUDGES: u32 = 2;
 pub const MAX_CONTEXT_RETRIES: usize = 3;
 pub const MAX_STREAM_RETRIES: usize = 3;
@@ -193,6 +193,18 @@ mod tests {
 
         unlimited.context_window = 128;
         assert_eq!(tool_result_chars_for(&unlimited), MIN_TOOL_RESULT_CHARS);
+
+        unlimited.context_window = 16_384;
+        assert_eq!(
+            tool_result_chars_for(&unlimited),
+            (16_384.0 * TOOL_RESULT_CONTEXT_FRACTION * CHARS_PER_TOKEN) as usize
+        );
+
+        unlimited.context_window = 32_768;
+        assert_eq!(
+            tool_result_chars_for(&unlimited),
+            MAX_AUTO_TOOL_RESULT_CHARS
+        );
 
         unlimited.context_window = 1_000_000;
         assert_eq!(

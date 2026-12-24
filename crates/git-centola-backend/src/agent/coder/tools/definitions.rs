@@ -14,15 +14,14 @@ pub fn tool_definitions(mode: AgentTaskMode) -> Vec<ToolDefinition> {
     if mode == AgentTaskMode::Plan
         && let Some(bash) = tools.iter_mut().find(|tool| tool.name == "bash")
     {
-        bash.description = "Inspect the repository in Plan mode. Read-only shell inspection is allowed; \
-             builds, tests, installs, and dependency fetches are refused. Every command starts at the \
-             repository root; /tmp is scratch. Do not background commands or poll logs."
-            .to_owned();
+        bash.description =
+            "Inspect only in Plan mode: builds, tests, installs, and fetches are refused; do not background or poll. Commands start at the repo root."
+                .to_owned();
     }
     tools.extend([
         tool(
             "scratch_commit",
-            "Commit all worktree changes on the scratch branch. The artifact is only visible to the human after a commit.",
+            "Commit worktree changes on the scratch branch.",
             json!({
                 "type": "object",
                 "properties": { "message": { "type": "string" } },
@@ -31,7 +30,7 @@ pub fn tool_definitions(mode: AgentTaskMode) -> Vec<ToolDefinition> {
         ),
         tool(
             "todo_write",
-            "Replace the visible todo list (1-20 items). Use it to plan and track multi-step work.",
+            "Replace the todo list (1-20 items).",
             json!({
                 "type": "object",
                 "properties": {
@@ -54,9 +53,7 @@ pub fn tool_definitions(mode: AgentTaskMode) -> Vec<ToolDefinition> {
         ),
         tool(
             "ask_user",
-            "Ask the human a single-choice question with options. Ask only when genuinely blocked \
-             (ambiguous requirement, a destructive/irreversible choice, missing credential); never ask for \
-             permission when the task is already clear. Put the safest/recommended option first.",
+            "Ask the user a single-choice question only when blocked.",
             json!({
                 "type": "object",
                 "properties": {
@@ -74,24 +71,24 @@ pub fn tool_definitions(mode: AgentTaskMode) -> Vec<ToolDefinition> {
                             "required": ["label"]
                         }
                     },
-                    "allow_free_text": { "type": "boolean", "description": "Allow a typed answer (default true)." }
+                    "allow_free_text": { "type": "boolean" }
                 },
                 "required": ["question", "options"]
             }),
         ),
         tool(
             "rebase_continue",
-            "Continue an in-progress rebase after resolving and staging the current conflict. Returns the next conflict paths, or reports that the rebase completed.",
+            "Continue an interrupted rebase after resolving conflicts.",
             json!({ "type": "object", "properties": {} }),
         ),
         tool(
             "finish",
             match mode {
                 AgentTaskMode::Plan => {
-                    "Finish the plan. Pass a concrete implementation plan: affected files and symbols, intended approach, risks, and the checks to run later. Plan mode does not implement or commit."
+                    "Finish with a concrete implementation plan: affected files, approach, risks, and checks. Does not implement or commit."
                 }
                 AgentTaskMode::Build => {
-                    "Finish the run. State what was implemented, which tests/checks were run and their result, and any remaining risk."
+                    "Finish with what was implemented, checks run, and remaining risk."
                 }
             },
             json!({
