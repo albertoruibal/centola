@@ -10,6 +10,7 @@ const AUDITOR_COLOR: egui::Color32 = egui::Color32::from_rgb(245, 166, 35);
 const AGENT_LOGO_SIZE: f32 = 56.0;
 const ABOUT_WIDTH: f32 = 960.0;
 const GITHUB_URL: &str = "https://github.com/albertoruibal/centola";
+const ISSUES_URL: &str = "https://github.com/albertoruibal/centola/issues";
 const EGUI_URL: &str = "https://github.com/emilk/egui";
 const ALACRITTY_URL: &str = "https://github.com/alacritty/alacritty";
 const INTER_URL: &str = "https://github.com/rsms/inter";
@@ -78,7 +79,12 @@ impl AboutDialog {
         }
 
         ui.add_space(10.0);
-        section_heading(ui, &palette, "Features", "");
+        section_heading(
+            ui,
+            &palette,
+            "Features",
+            "A native Rust UI over your own git CLI — no webview, no JavaScript, no wrapper.",
+        );
         ui.add_space(2.0);
         features(ui, &palette);
 
@@ -87,13 +93,18 @@ impl AboutDialog {
             ui,
             &palette,
             "Agents",
-            "All three agents are optimized for small local models, run entirely on your machine, and share one sandbox container image",
+            "All three agents share one sandbox container image and work with any OpenAI-compatible endpoint, local or hosted",
         );
         ui.add_space(2.0);
         agents(ui, &palette);
 
         ui.add_space(14.0);
-        section_heading(ui, &palette, "Keyboard shortcuts", "");
+        section_heading(
+            ui,
+            &palette,
+            "Keyboard shortcuts",
+            "Graph and diff keys apply while the pointer is over them; editor keys apply to the open file.",
+        );
         ui.add_space(2.0);
         shortcuts(ui, &palette);
 
@@ -212,27 +223,27 @@ fn features(ui: &mut egui::Ui, palette: &Palette) {
         (
             Icon::History,
             "Commit graph",
-            "Commit, rebase, cherry-pick, revert, and reset from an interactive graph.",
+            "Commit, cherry-pick, revert, reset, and check out commits from the graph.",
         ),
         (
             Icon::Branch,
             "Branches & stashes",
-            "Run branch, tag, and stash actions from the graph and detail pane.",
+            "Create, rename, merge, compare, and delete branches and tags; apply, pop, or drop stashes.",
         ),
         (
-            Icon::Compare,
-            "Diffs & search",
-            "Use a unified or split diff viewer and search commits quickly.",
+            Icon::Replace,
+            "Interactive rebase",
+            "Edit a rebase plan: keep, reword, squash, or drop commits.",
         ),
         (
             Icon::Detail,
             "Conflict resolution",
-            "Resolve file-level conflicts as current or incoming, line by line.",
+            "Resolve per file, block, or line as current or incoming, or let AI merge it.",
         ),
         (
-            Icon::Folder,
-            "Submodules",
-            "See submodule status and history, then update, sync, or deinit.",
+            Icon::Compare,
+            "Diffs & search",
+            "Unified or split diffs with syntax highlighting, change jumping, and commit search.",
         ),
         (
             Icon::Document,
@@ -240,44 +251,66 @@ fn features(ui: &mut egui::Ui, palette: &Palette) {
             "Keep multiple repositories open, each in its own tab.",
         ),
         (
-            Icon::Commit,
-            "AI commit messages",
-            "Draft commit messages with a local AI model.",
-        ),
-        (
-            Icon::Review,
-            "AI conflict fixes",
-            "Propose and apply fixes for merge conflicts with AI.",
-        ),
-        (
-            Icon::Save,
-            "Edit files in commits",
-            "Edit files and commit messages in previous commits.",
-        ),
-        (
             Icon::Blame,
             "Tabbed file editor",
             "Open files in tabs with search, replace, and git blame.",
         ),
         (
-            Icon::Globe,
-            "Remotes",
-            "Add, edit, and remove remotes from the sidebar.",
+            Icon::Terminal,
+            "Embedded terminal",
+            "Run commands in a terminal docked under the graph, one per repository.",
         ),
         (
-            Icon::Review,
-            "Review suggestions",
-            "Preview suggested changes with line numbers and apply multi-line suggestions.",
+            Icon::Open,
+            "Worktrees & submodules",
+            "Track submodule status and history; add, lock, move, or prune worktrees.",
+        ),
+        (
+            Icon::Globe,
+            "Remotes",
+            "Add, edit, test, and remove remotes, and check their reachability.",
+        ),
+        (
+            Icon::Commit,
+            "AI commit messages",
+            "Draft commit messages with a configured local or hosted model.",
+        ),
+        (
+            Icon::Theme,
+            "Themes",
+            "Pick from 17 light and dark palettes, or follow the system setting.",
         ),
     ];
 
     let gap = 8.0;
     let card_width = (ui.available_width() - gap * 3.0) / 4.0;
+    let text_width = (card_width - 18.0).max(0.0);
     for row in items.chunks(4) {
+        // Measure every description in the row so the cards stay aligned when
+        // some of them wrap to a second line.
+        let description_height = row
+            .iter()
+            .map(|(_, _, description)| {
+                text_height(
+                    ui,
+                    description,
+                    egui::FontId::proportional(11.5),
+                    text_width,
+                )
+            })
+            .fold(0.0, f32::max);
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = gap;
             for (icon, title, description) in row {
-                feature_card(ui, palette, card_width, *icon, title, description);
+                feature_card(
+                    ui,
+                    palette,
+                    card_width,
+                    *icon,
+                    title,
+                    description,
+                    description_height,
+                );
             }
         });
         ui.add_space(2.0);
@@ -291,6 +324,7 @@ fn feature_card(
     icon: Icon,
     title: &str,
     description: &str,
+    description_height: f32,
 ) {
     egui::Frame::new()
         .fill(palette.panel)
@@ -299,7 +333,8 @@ fn feature_card(
         .inner_margin(egui::Margin::symmetric(8, 6))
         .show(ui, |ui| {
             ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
-                ui.set_width((width - 18.0).max(0.0));
+                let text_width = (width - 18.0).max(0.0);
+                ui.set_width(text_width);
                 ui.spacing_mut().item_spacing = egui::vec2(7.0, 2.0);
                 ui.horizontal(|ui| {
                     let (icon_rect, _) =
@@ -307,16 +342,40 @@ fn feature_card(
                     ui.painter()
                         .rect_filled(icon_rect, 6.0, palette.accent_soft());
                     icons::paint(ui.painter(), icon_rect.shrink(4.5), icon, palette.accent);
-                    let label = ui.add(
-                        egui::Label::new(
-                            egui::RichText::new(title)
-                                .font(egui::FontId::new(12.0, medium_family()))
-                                .color(palette.text),
-                        )
-                        .truncate(),
+                    let title_text = egui::WidgetText::from(
+                        egui::RichText::new(title)
+                            .font(egui::FontId::new(12.0, medium_family()))
+                            .color(palette.text),
                     );
-                    label.on_hover_text(description);
+                    let elided = title_text
+                        .clone()
+                        .into_galley(
+                            ui,
+                            Some(egui::TextWrapMode::Truncate),
+                            ui.available_width(),
+                            egui::FontSelection::Default,
+                        )
+                        .elided;
+                    let label = ui.add(
+                        egui::Label::new(title_text)
+                            .truncate()
+                            .show_tooltip_when_elided(false),
+                    );
+                    if elided {
+                        label.on_hover_text(title);
+                    }
                 });
+                ui.allocate_ui_with_layout(
+                    egui::vec2(text_width, description_height),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        ui.label(
+                            egui::RichText::new(description)
+                                .size(11.5)
+                                .color(palette.text_muted),
+                        );
+                    },
+                );
             });
         });
 }
@@ -335,11 +394,11 @@ fn agents(ui: &mut egui::Ui, palette: &Palette) {
             summary: "Edits code and runs commands in a worktree",
             paint: icons::paint_coder_logo,
             items: &[
-                "Write code in a scratch worktree",
-                "Execute commands in a Docker container",
+                "Edit code in a scratch worktree",
                 "Work in Plan or Build task modes",
-                "Run in the shared sandbox container image",
-                "Track todos per job",
+                "Run commands in a sandbox container (Docker, Apple, or WSL)",
+                "Track todos and answer questions mid-run",
+                "Merge, rebase, or discard the result",
             ],
         },
         AgentCard {
@@ -351,9 +410,9 @@ fn agents(ui: &mut egui::Ui, palette: &Palette) {
             items: &[
                 "Review GitLab MRs and GitHub PRs",
                 "Review commits and branch diffs",
-                "Browse diffs and comments panels",
-                "Run in the shared sandbox container image",
                 "Post inline and file-level comments",
+                "Suggest code changes as GitLab suggestions or GitHub suggested changes",
+                "Approve, check out, or hand a comment to the Coder",
             ],
         },
         AgentCard {
@@ -363,10 +422,10 @@ fn agents(ui: &mut egui::Ui, palette: &Palette) {
             summary: "Audits code for security findings",
             paint: icons::paint_auditor_logo,
             items: &[
-                "Audit whole repositories or diffs",
-                "Report structured findings with evidence",
-                "Run static scanners in a sandbox",
-                "Run in the shared sandbox container image",
+                "Audit a repository, commit, or diff",
+                "Report findings with severity, CWE, and evidence",
+                "Run static secret and security scanners",
+                "Pause, resume, or re-run from a step",
                 "Export JSON, Markdown, or SARIF",
             ],
         },
@@ -482,10 +541,13 @@ fn agent_card(
                             2.2,
                             card.color,
                         );
-                        ui.label(
-                            egui::RichText::new(*item)
-                                .size(12.0)
-                                .color(palette.text_muted),
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(*item)
+                                    .size(12.0)
+                                    .color(palette.text_muted),
+                            )
+                            .wrap(),
                         );
                     });
                 }
@@ -500,12 +562,18 @@ fn shortcuts(ui: &mut egui::Ui, palette: &Palette) {
         "Ctrl"
     };
     let left = [
-        (format!("{modifier}+F"), "Focus commit search"),
-        (format!("{modifier}+K"), "Open commit dialog"),
-        ("↑ / ↓".to_owned(), "Select previous / next commit"),
+        (
+            format!("{modifier}+F"),
+            "Search commits or find in the file",
+        ),
+        (format!("{modifier}+K"), "Open the commit dialog"),
+        (format!("{modifier}+S"), "Save the file being edited"),
+        (format!("{modifier}+H"), "Replace in the file being edited"),
+        ("↑ / ↓".to_owned(), "Select the previous or next commit"),
     ];
     let right = [
         ("N / P".to_owned(), "Next / previous diff change"),
+        ("Ctrl+Shift+C".to_owned(), "Copy the terminal selection"),
         ("F5".to_owned(), "Refresh repository"),
         ("Esc".to_owned(), "Clear search or close dialog"),
     ];
@@ -560,6 +628,8 @@ fn footer(ui: &mut egui::Ui, palette: &Palette, close: &mut bool, show_close: bo
         ui.hyperlink_to(egui::RichText::new("GitHub").size(11.5), GITHUB_URL)
             .on_hover_text(GITHUB_URL);
         ui.label(egui::RichText::new("·").size(11.5).color(faint));
+        link(ui, "Issues", ISSUES_URL);
+        ui.label(egui::RichText::new("·").size(11.5).color(faint));
         ui.label(egui::RichText::new("Built with").size(11.0).color(faint));
         link(ui, "egui/eframe", EGUI_URL);
         ui.label(egui::RichText::new("and").size(11.0).color(faint));
@@ -570,6 +640,11 @@ fn footer(ui: &mut egui::Ui, palette: &Palette, close: &mut bool, show_close: bo
         link(ui, "JetBrains Mono", JETBRAINS_MONO_URL);
         ui.label(egui::RichText::new("(SIL OFL)").size(11.0).color(faint));
     });
+    ui.label(
+        egui::RichText::new("centola-cli runs the same backend headlessly for automation.")
+            .size(11.0)
+            .color(palette.text_faint),
+    );
     if show_close {
         ui.add_space(4.0);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

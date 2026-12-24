@@ -1,6 +1,5 @@
 ---
 source: crates/git-centola-ui/tests/key_screens/about_confirm.rs
-assertion_line: 57
 expression: tree
 ---
 {
@@ -119,6 +118,16 @@ expression: tree
                 {
                   "children": [
                     {
+                      "role": "TextRun",
+                      "value": "A native Rust UI over your own git CLI — no webview, no JavaScript, no wrapper."
+                    }
+                  ],
+                  "role": "Label",
+                  "value": "A native Rust UI over your own git CLI — no webview, no JavaScript, no wrapper."
+                },
+                {
+                  "children": [
+                    {
                       "children": [
                         {
                           "children": [
@@ -133,6 +142,25 @@ expression: tree
                                   ],
                                   "role": "Label",
                                   "value": "Commit graph"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Commit, cherry-pick, revert, reset, and "
+                                    },
+                                    {
+                                      "role": "TextRun",
+                                      "value": "check out commits from the graph."
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Commit, cherry-pick, revert, reset, and check out commits from the graph."
                                 }
                               ],
                               "role": "GenericContainer"
@@ -161,6 +189,29 @@ expression: tree
                                 }
                               ],
                               "role": "GenericContainer"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Create, rename, merge, compare, and "
+                                    },
+                                    {
+                                      "role": "TextRun",
+                                      "value": "delete branches and tags; apply, pop, or "
+                                    },
+                                    {
+                                      "role": "TextRun",
+                                      "value": "drop stashes."
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Create, rename, merge, compare, and delete branches and tags; apply, pop, or drop stashes."
+                                }
+                              ],
+                              "role": "GenericContainer"
                             }
                           ],
                           "role": "GenericContainer"
@@ -178,11 +229,30 @@ expression: tree
                                   "children": [
                                     {
                                       "role": "TextRun",
-                                      "value": "Diffs & search"
+                                      "value": "Interactive rebase"
                                     }
                                   ],
                                   "role": "Label",
-                                  "value": "Diffs & search"
+                                  "value": "Interactive rebase"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Edit a rebase plan: keep, reword, squash, "
+                                    },
+                                    {
+                                      "role": "TextRun",
+                                      "value": "or drop commits."
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Edit a rebase plan: keep, reword, squash, or drop commits."
                                 }
                               ],
                               "role": "GenericContainer"
@@ -211,6 +281,25 @@ expression: tree
                                 }
                               ],
                               "role": "GenericContainer"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Resolve per file, block, or line as current "
+                                    },
+                                    {
+                                      "role": "TextRun",
+                                      "value": "or incoming, or let AI merge it."
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Resolve per file, block, or line as current or incoming, or let AI merge it."
+                                }
+                              ],
+                              "role": "GenericContainer"
                             }
                           ],
                           "role": "GenericContainer"
@@ -233,11 +322,34 @@ expression: tree
                                   "children": [
                                     {
                                       "role": "TextRun",
-                                      "value": "Submodules"
+                                      "value": "Diffs & search"
                                     }
                                   ],
                                   "role": "Label",
-                                  "value": "Submodules"
+                                  "value": "Diffs & search"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Unified or split diffs with syntax "
+                                    },
+                                    {
+                                      "role": "TextRun",
+                                      "value": "highlighting, change jumping, and "
+                                    },
+                                    {
+                                      "role": "TextRun",
+                                      "value": "commit search."
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Unified or split diffs with syntax highlighting, change jumping, and commit search."
                                 }
                               ],
                               "role": "GenericContainer"
@@ -266,83 +378,22 @@ expression: tree
                                 }
                               ],
                               "role": "GenericContainer"
-                            }
-                          ],
-                          "role": "GenericContainer"
-                        }
-                      ],
-                      "role": "GenericContainer"
-                    },
-                    {
-                      "children": [
-                        {
-                          "children": [
+                            },
                             {
                               "children": [
                                 {
                                   "children": [
                                     {
                                       "role": "TextRun",
-                                      "value": "AI commit messages"
-                                    }
-                                  ],
-                                  "role": "Label",
-                                  "value": "AI commit messages"
-                                }
-                              ],
-                              "role": "GenericContainer"
-                            }
-                          ],
-                          "role": "GenericContainer"
-                        }
-                      ],
-                      "role": "GenericContainer"
-                    },
-                    {
-                      "children": [
-                        {
-                          "children": [
-                            {
-                              "children": [
-                                {
-                                  "children": [
+                                      "value": "Keep multiple repositories open, each in "
+                                    },
                                     {
                                       "role": "TextRun",
-                                      "value": "AI conflict fixes"
+                                      "value": "its own tab."
                                     }
                                   ],
                                   "role": "Label",
-                                  "value": "AI conflict fixes"
-                                }
-                              ],
-                              "role": "GenericContainer"
-                            }
-                          ],
-                          "role": "GenericContainer"
-                        }
-                      ],
-                      "role": "GenericContainer"
-                    }
-                  ],
-                  "role": "GenericContainer"
-                },
-                {
-                  "children": [
-                    {
-                      "children": [
-                        {
-                          "children": [
-                            {
-                              "children": [
-                                {
-                                  "children": [
-                                    {
-                                      "role": "TextRun",
-                                      "value": "Edit files in commits"
-                                    }
-                                  ],
-                                  "role": "Label",
-                                  "value": "Edit files in commits"
+                                  "value": "Keep multiple repositories open, each in its own tab."
                                 }
                               ],
                               "role": "GenericContainer"
@@ -371,6 +422,118 @@ expression: tree
                                 }
                               ],
                               "role": "GenericContainer"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Open files in tabs with search, replace, "
+                                    },
+                                    {
+                                      "role": "TextRun",
+                                      "value": "and git blame."
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Open files in tabs with search, replace, and git blame."
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            }
+                          ],
+                          "role": "GenericContainer"
+                        }
+                      ],
+                      "role": "GenericContainer"
+                    },
+                    {
+                      "children": [
+                        {
+                          "children": [
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Embedded terminal"
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Embedded terminal"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Run commands in a terminal docked "
+                                    },
+                                    {
+                                      "role": "TextRun",
+                                      "value": "under the graph, one per repository."
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Run commands in a terminal docked under the graph, one per repository."
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            }
+                          ],
+                          "role": "GenericContainer"
+                        }
+                      ],
+                      "role": "GenericContainer"
+                    }
+                  ],
+                  "role": "GenericContainer"
+                },
+                {
+                  "children": [
+                    {
+                      "children": [
+                        {
+                          "children": [
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Worktrees & submodules"
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Worktrees & submodules"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Track submodule status and history; add, "
+                                    },
+                                    {
+                                      "role": "TextRun",
+                                      "value": "lock, move, or prune worktrees."
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Track submodule status and history; add, lock, move, or prune worktrees."
+                                }
+                              ],
+                              "role": "GenericContainer"
                             }
                           ],
                           "role": "GenericContainer"
@@ -396,6 +559,25 @@ expression: tree
                                 }
                               ],
                               "role": "GenericContainer"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Add, edit, test, and remove remotes, and "
+                                    },
+                                    {
+                                      "role": "TextRun",
+                                      "value": "check their reachability."
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Add, edit, test, and remove remotes, and check their reachability."
+                                }
+                              ],
+                              "role": "GenericContainer"
                             }
                           ],
                           "role": "GenericContainer"
@@ -413,11 +595,74 @@ expression: tree
                                   "children": [
                                     {
                                       "role": "TextRun",
-                                      "value": "Review suggestions"
+                                      "value": "AI commit messages"
                                     }
                                   ],
                                   "role": "Label",
-                                  "value": "Review suggestions"
+                                  "value": "AI commit messages"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Draft commit messages with a configured "
+                                    },
+                                    {
+                                      "role": "TextRun",
+                                      "value": "local or hosted model."
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Draft commit messages with a configured local or hosted model."
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            }
+                          ],
+                          "role": "GenericContainer"
+                        }
+                      ],
+                      "role": "GenericContainer"
+                    },
+                    {
+                      "children": [
+                        {
+                          "children": [
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Themes"
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Themes"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Pick from 17 light and dark palettes, or "
+                                    },
+                                    {
+                                      "role": "TextRun",
+                                      "value": "follow the system setting."
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Pick from 17 light and dark palettes, or follow the system setting."
                                 }
                               ],
                               "role": "GenericContainer"
@@ -450,11 +695,11 @@ expression: tree
                   "children": [
                     {
                       "role": "TextRun",
-                      "value": "All three agents are optimized for small local models, run entirely on your machine, and share one sandbox container image"
+                      "value": "All three agents share one sandbox container image and work with any OpenAI-compatible endpoint, local or hosted"
                     }
                   ],
                   "role": "Label",
-                  "value": "All three agents are optimized for small local models, run entirely on your machine, and share one sandbox container image"
+                  "value": "All three agents share one sandbox container image and work with any OpenAI-compatible endpoint, local or hosted"
                 },
                 {
                   "children": [
@@ -522,26 +767,11 @@ expression: tree
                                   "children": [
                                     {
                                       "role": "TextRun",
-                                      "value": "Write code in a scratch worktree"
+                                      "value": "Edit code in a scratch worktree"
                                     }
                                   ],
                                   "role": "Label",
-                                  "value": "Write code in a scratch worktree"
-                                }
-                              ],
-                              "role": "GenericContainer"
-                            },
-                            {
-                              "children": [
-                                {
-                                  "children": [
-                                    {
-                                      "role": "TextRun",
-                                      "value": "Execute commands in a Docker container"
-                                    }
-                                  ],
-                                  "role": "Label",
-                                  "value": "Execute commands in a Docker container"
+                                  "value": "Edit code in a scratch worktree"
                                 }
                               ],
                               "role": "GenericContainer"
@@ -567,11 +797,15 @@ expression: tree
                                   "children": [
                                     {
                                       "role": "TextRun",
-                                      "value": "Run in the shared sandbox container image"
+                                      "value": "Run commands in a sandbox container (Docker, "
+                                    },
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Apple, or WSL)"
                                     }
                                   ],
                                   "role": "Label",
-                                  "value": "Run in the shared sandbox container image"
+                                  "value": "Run commands in a sandbox container (Docker, Apple, or WSL)"
                                 }
                               ],
                               "role": "GenericContainer"
@@ -582,11 +816,26 @@ expression: tree
                                   "children": [
                                     {
                                       "role": "TextRun",
-                                      "value": "Track todos per job"
+                                      "value": "Track todos and answer questions mid-run"
                                     }
                                   ],
                                   "role": "Label",
-                                  "value": "Track todos per job"
+                                  "value": "Track todos and answer questions mid-run"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Merge, rebase, or discard the result"
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Merge, rebase, or discard the result"
                                 }
                               ],
                               "role": "GenericContainer"
@@ -687,41 +936,49 @@ expression: tree
                                   "children": [
                                     {
                                       "role": "TextRun",
-                                      "value": "Browse diffs and comments panels"
-                                    }
-                                  ],
-                                  "role": "Label",
-                                  "value": "Browse diffs and comments panels"
-                                }
-                              ],
-                              "role": "GenericContainer"
-                            },
-                            {
-                              "children": [
-                                {
-                                  "children": [
-                                    {
-                                      "role": "TextRun",
-                                      "value": "Run in the shared sandbox container image"
-                                    }
-                                  ],
-                                  "role": "Label",
-                                  "value": "Run in the shared sandbox container image"
-                                }
-                              ],
-                              "role": "GenericContainer"
-                            },
-                            {
-                              "children": [
-                                {
-                                  "children": [
-                                    {
-                                      "role": "TextRun",
                                       "value": "Post inline and file-level comments"
                                     }
                                   ],
                                   "role": "Label",
                                   "value": "Post inline and file-level comments"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Suggest code changes as GitLab suggestions or "
+                                    },
+                                    {
+                                      "role": "TextRun",
+                                      "value": "GitHub suggested changes"
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Suggest code changes as GitLab suggestions or GitHub suggested changes"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Approve, check out, or hand a comment to the "
+                                    },
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Coder"
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Approve, check out, or hand a comment to the Coder"
                                 }
                               ],
                               "role": "GenericContainer"
@@ -792,11 +1049,11 @@ expression: tree
                                   "children": [
                                     {
                                       "role": "TextRun",
-                                      "value": "Audit whole repositories or diffs"
+                                      "value": "Audit a repository, commit, or diff"
                                     }
                                   ],
                                   "role": "Label",
-                                  "value": "Audit whole repositories or diffs"
+                                  "value": "Audit a repository, commit, or diff"
                                 }
                               ],
                               "role": "GenericContainer"
@@ -807,11 +1064,11 @@ expression: tree
                                   "children": [
                                     {
                                       "role": "TextRun",
-                                      "value": "Report structured findings with evidence"
+                                      "value": "Report findings with severity, CWE, and evidence"
                                     }
                                   ],
                                   "role": "Label",
-                                  "value": "Report structured findings with evidence"
+                                  "value": "Report findings with severity, CWE, and evidence"
                                 }
                               ],
                               "role": "GenericContainer"
@@ -822,11 +1079,11 @@ expression: tree
                                   "children": [
                                     {
                                       "role": "TextRun",
-                                      "value": "Run static scanners in a sandbox"
+                                      "value": "Run static secret and security scanners"
                                     }
                                   ],
                                   "role": "Label",
-                                  "value": "Run static scanners in a sandbox"
+                                  "value": "Run static secret and security scanners"
                                 }
                               ],
                               "role": "GenericContainer"
@@ -837,11 +1094,11 @@ expression: tree
                                   "children": [
                                     {
                                       "role": "TextRun",
-                                      "value": "Run in the shared sandbox container image"
+                                      "value": "Pause, resume, or re-run from a step"
                                     }
                                   ],
                                   "role": "Label",
-                                  "value": "Run in the shared sandbox container image"
+                                  "value": "Pause, resume, or re-run from a step"
                                 }
                               ],
                               "role": "GenericContainer"
@@ -888,6 +1145,16 @@ expression: tree
                 {
                   "children": [
                     {
+                      "role": "TextRun",
+                      "value": "Graph and diff keys apply while the pointer is over them; editor keys apply to the open file."
+                    }
+                  ],
+                  "role": "Label",
+                  "value": "Graph and diff keys apply while the pointer is over them; editor keys apply to the open file."
+                },
+                {
+                  "children": [
+                    {
                       "children": [
                         {
                           "children": [
@@ -910,11 +1177,11 @@ expression: tree
                               "children": [
                                 {
                                   "role": "TextRun",
-                                  "value": "Focus commit search"
+                                  "value": "Search commits or find in the file"
                                 }
                               ],
                               "role": "Label",
-                              "value": "Focus commit search"
+                              "value": "Search commits or find in the file"
                             },
                             {
                               "children": [
@@ -935,11 +1202,61 @@ expression: tree
                               "children": [
                                 {
                                   "role": "TextRun",
-                                  "value": "Open commit dialog"
+                                  "value": "Open the commit dialog"
                                 }
                               ],
                               "role": "Label",
-                              "value": "Open commit dialog"
+                              "value": "Open the commit dialog"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Ctrl+S"
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Ctrl+S"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "role": "TextRun",
+                                  "value": "Save the file being edited"
+                                }
+                              ],
+                              "role": "Label",
+                              "value": "Save the file being edited"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Ctrl+H"
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Ctrl+H"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "role": "TextRun",
+                                  "value": "Replace in the file being edited"
+                                }
+                              ],
+                              "role": "Label",
+                              "value": "Replace in the file being edited"
                             },
                             {
                               "children": [
@@ -960,11 +1277,11 @@ expression: tree
                               "children": [
                                 {
                                   "role": "TextRun",
-                                  "value": "Select previous / next commit"
+                                  "value": "Select the previous or next commit"
                                 }
                               ],
                               "role": "Label",
-                              "value": "Select previous / next commit"
+                              "value": "Select the previous or next commit"
                             }
                           ],
                           "role": "GenericContainer"
@@ -1005,6 +1322,31 @@ expression: tree
                               ],
                               "role": "Label",
                               "value": "Next / previous diff change"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Ctrl+Shift+C"
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Ctrl+Shift+C"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "role": "TextRun",
+                                  "value": "Copy the terminal selection"
+                                }
+                              ],
+                              "role": "Label",
+                              "value": "Copy the terminal selection"
                             },
                             {
                               "children": [
@@ -1111,6 +1453,26 @@ expression: tree
                       "children": [
                         {
                           "role": "TextRun",
+                          "value": "Issues"
+                        }
+                      ],
+                      "label": "Issues",
+                      "role": "Link"
+                    },
+                    {
+                      "children": [
+                        {
+                          "role": "TextRun",
+                          "value": "·"
+                        }
+                      ],
+                      "role": "Label",
+                      "value": "·"
+                    },
+                    {
+                      "children": [
+                        {
+                          "role": "TextRun",
                           "value": "Built with"
                         }
                       ],
@@ -1199,6 +1561,16 @@ expression: tree
                     }
                   ],
                   "role": "GenericContainer"
+                },
+                {
+                  "children": [
+                    {
+                      "role": "TextRun",
+                      "value": "centola-cli runs the same backend headlessly for automation."
+                    }
+                  ],
+                  "role": "Label",
+                  "value": "centola-cli runs the same backend headlessly for automation."
                 },
                 {
                   "children": [

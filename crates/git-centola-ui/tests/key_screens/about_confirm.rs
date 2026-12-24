@@ -114,3 +114,76 @@ fn about_page_renders_inline_without_a_close_dialog_button() {
     assert!(harness.query_by_label("Keyboard shortcuts").is_some());
     assert!(harness.query_by_label("Close").is_none());
 }
+
+/// The workspace uses tabs again, so the About page must describe the tabbed
+/// layout and keep review suggestions in the Reviewer card instead of the
+/// feature grid.
+#[test]
+fn about_page_describes_the_tabbed_workspace() {
+    let dialog = AboutDialog::default();
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 800.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, dialog: &mut AboutDialog| {
+                dialog.show_page(ui);
+            },
+            dialog,
+        );
+    harness.run();
+
+    for stale in [
+        "Sidebar workspace",
+        "File editor",
+        "Repositories, panels, files, and agent sessions in one collapsible sidebar.",
+        "Review suggestions",
+    ] {
+        assert!(
+            harness.query_by_label(stale).is_none(),
+            "About still lists {stale}"
+        );
+    }
+    for current in [
+        "Multi-repo tabs",
+        "Tabbed file editor",
+        "Keep multiple repositories open, each in its own tab.",
+        "Open files in tabs with search, replace, and git blame.",
+        "Suggest code changes as GitLab suggestions or GitHub suggested changes",
+    ] {
+        assert!(
+            harness.query_by_label(current).is_some(),
+            "About is missing {current}"
+        );
+    }
+}
+
+/// Feature cards describe themselves in the card body; the description used to
+/// be reachable only through a hover tooltip.
+#[test]
+fn feature_cards_show_their_description() {
+    let dialog = AboutDialog::default();
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 800.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, dialog: &mut AboutDialog| {
+                dialog.show_page(ui);
+            },
+            dialog,
+        );
+    harness.run();
+
+    for description in [
+        "Commit, cherry-pick, revert, reset, and check out commits from the graph.",
+        "Edit a rebase plan: keep, reword, squash, or drop commits.",
+        "Run commands in a terminal docked under the graph, one per repository.",
+        "Pick from 17 light and dark palettes, or follow the system setting.",
+    ] {
+        assert!(
+            harness.query_by_label(description).is_some(),
+            "feature card does not show: {description}"
+        );
+    }
+}
