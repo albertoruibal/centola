@@ -45,6 +45,106 @@ impl PollState {
     }
 }
 
+/// Maximum width of a conversation column. Chat transcripts read better when
+/// the text does not span an entire wide dock, so both the coder and the
+/// reviewer center their transcript in a column this wide.
+pub(super) const CONVERSATION_MAX_WIDTH: f32 = 880.0;
+
+/// Width of the centered conversation column for the available space, plus the
+/// left inset that centers it.
+pub(super) fn conversation_column_width(available_width: f32) -> (f32, f32) {
+    let width = available_width.min(CONVERSATION_MAX_WIDTH);
+    let inset = ((available_width - width) * 0.5).max(0.0);
+    (width, inset)
+}
+
+/// Lay out `add_contents` in a centered column no wider than
+/// [`CONVERSATION_MAX_WIDTH`]. The height is whatever the content needs, so
+/// this can wrap a `ScrollArea` body as well as a panel's content.
+pub(super) fn conversation_column(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui)) {
+    let (width, inset) = conversation_column_width(ui.available_width());
+    // The outer row only positions the column: zero horizontal spacing keeps
+    // egui from adding its default gap before the inset. The content inside the
+    // column keeps the normal spacing.
+    let item_spacing = ui.spacing().item_spacing;
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        ui.horizontal(|ui| {
+            if inset > 0.0 {
+                ui.add_space(inset);
+            }
+            ui.allocate_ui_with_layout(
+                egui::vec2(width, 0.0),
+                egui::Layout::top_down(egui::Align::LEFT),
+                |ui| {
+                    ui.spacing_mut().item_spacing = item_spacing;
+                    ui.set_width(width);
+                    add_contents(ui);
+                },
+            );
+        });
+    });
+}
+
+/// Size of the compact text used for role labels, tool-call rows, todos and
+/// other conversation furniture. The transcript body keeps the regular style so
+/// it stays comfortable to read; everything around it shrinks.
+pub(super) fn conversation_label_font() -> egui::FontId {
+    egui::FontId::proportional(11.0)
+}
+
+/// Muted, small caption used to label a section of the conversation.
+pub(super) fn show_caption(ui: &mut egui::Ui, text: &str) {
+    ui.add(
+        egui::Label::new(
+            egui::RichText::new(text)
+                .font(conversation_label_font())
+                .strong()
+                .color(ui.visuals().weak_text_color()),
+        )
+        .truncate(),
+    );
+}
+
+/// Small, tight role label ("You", "Agent", …) above a turn's text.
+pub(super) fn show_role_label(ui: &mut egui::Ui, label: &str, color: egui::Color32) {
+    ui.add(
+        egui::Label::new(
+            egui::RichText::new(label)
+                .font(conversation_label_font())
+                .strong()
+                .color(color),
+        )
+        .truncate(),
+    );
+}
+
+/// Run `add_contents` with the tight spacing used by compact conversation
+/// lists, restoring the surrounding style afterwards.
+pub(super) fn show_compact_rows(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui)) {
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.y = 1.0;
+        add_contents(ui);
+    });
+}
+
+/// A user/answer turn, framed so it stands apart from the agent's prose.
+pub(super) fn show_user_turn(ui: &mut egui::Ui, text: &str) {
+    let palette = crate::theme::active_palette(ui);
+    egui::Frame::new()
+        .fill(palette.panel)
+        .stroke(egui::Stroke::new(1.0, palette.border))
+        .corner_radius(egui::CornerRadius::same(6))
+        .inner_margin(egui::Margin::symmetric(8, 5))
+        .show(ui, |ui| {
+            ui.add(egui::Label::new(text).wrap());
+        });
+}
+
+pub(super) fn show_assistant_turn(ui: &mut egui::Ui, text: &str) {
+    crate::widgets::markdown::show(ui, text);
+}
+
 /// Framed content surface for agent sessions, keeping the session body
 /// visually separate from the metadata and tabs above it.
 pub(super) fn session_content(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui)) {

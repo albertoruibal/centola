@@ -232,7 +232,11 @@ impl CoderState {
                         .fill(background),
                 )
                 .show(ui, |ui| {
-                    self.show_composer(ui, ai_available, ai, repo, repos)
+                    let mut inner = Vec::new();
+                    super::controls::conversation_column(ui, |ui| {
+                        inner = self.show_composer(ui, ai_available, ai, repo, repos);
+                    });
+                    inner
                 })
                 .inner;
             actions.extend(composer_actions);
@@ -240,7 +244,9 @@ impl CoderState {
                 .id_salt(ui.scope_id().with("agent-draft-body"))
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
-                    ui.weak("No agent jobs yet.");
+                    super::controls::conversation_column(ui, |ui| {
+                        ui.weak("No agent jobs yet.");
+                    });
                 });
             return actions;
         }
@@ -291,7 +297,13 @@ impl CoderState {
                                 .inner_margin(egui::Margin::symmetric(0, 2))
                                 .fill(background),
                         )
-                        .show(ui, |ui| self.show_follow_up_composer(ui, ai_available))
+                        .show(ui, |ui| {
+                            let mut inner = Vec::new();
+                            super::controls::conversation_column(ui, |ui| {
+                                inner = self.show_follow_up_composer(ui, ai_available);
+                            });
+                            inner
+                        })
                         .inner;
                 actions.extend(composer_actions);
                 let scroll_output = egui::ScrollArea::vertical()
@@ -299,10 +311,12 @@ impl CoderState {
                     .auto_shrink([false, false])
                     .stick_to_bottom(true)
                     .show(ui, |ui| {
-                        self.show_conversation(ui, &job, &mut actions);
-                        if self.scroll_to_bottom {
-                            ui.scroll_to_cursor(Some(egui::Align::BOTTOM));
-                        }
+                        super::controls::conversation_column(ui, |ui| {
+                            self.show_conversation(ui, &job, &mut actions);
+                            if self.scroll_to_bottom {
+                                ui.scroll_to_cursor(Some(egui::Align::BOTTOM));
+                            }
+                        });
                     });
                 let max_scroll =
                     (scroll_output.content_size.y - scroll_output.inner_rect.height()).max(0.0);
@@ -313,11 +327,15 @@ impl CoderState {
                 }
                 if !at_bottom && !self.scroll_to_bottom {
                     let context = ui.ctx().clone();
+                    let (_, inset) = super::controls::conversation_column_width(
+                        scroll_output.inner_rect.width(),
+                    );
                     let clicked = egui::Area::new(ui.scope_id().with("agent-jump-to-bottom"))
                         .order(egui::Order::Foreground)
                         .pivot(egui::Align2::RIGHT_BOTTOM)
                         .fixed_pos(
-                            scroll_output.inner_rect.right_bottom() + egui::vec2(-16.0, -12.0),
+                            scroll_output.inner_rect.right_bottom()
+                                + egui::vec2(-(inset + 16.0), -12.0),
                         )
                         .show(&context, |ui| {
                             crate::widgets::controls::compact_secondary_icon_button(
@@ -438,11 +456,11 @@ impl CoderState {
                 AgentTurnRole::Assistant => ("Agent", ui.visuals().weak_text_color()),
                 AgentTurnRole::Question => ("Agent question", ui.visuals().weak_text_color()),
             };
-            ui.label(egui::RichText::new(label).strong().color(color));
-            if turn.role == AgentTurnRole::Assistant {
-                crate::widgets::markdown::show(ui, &turn.text);
+            super::controls::show_role_label(ui, label, color);
+            if matches!(turn.role, AgentTurnRole::User | AgentTurnRole::Answer) {
+                super::controls::show_user_turn(ui, &turn.text);
             } else {
-                ui.add(egui::Label::new(&turn.text).wrap());
+                super::controls::show_assistant_turn(ui, &turn.text);
             }
 
             // Hold a step's tool calls until the last turn of that step, so a
@@ -462,16 +480,26 @@ impl CoderState {
             show_tool_calls(ui, &job.trace[trace_index..]);
         }
         if !job.todos.is_empty() {
+            ui.add_space(2.0);
             ui.separator();
-            ui.label("Todo");
-            for todo in &job.todos {
-                let mark = match todo.status {
-                    AgentTodoStatus::Pending => "○",
-                    AgentTodoStatus::InProgress => "◐",
-                    AgentTodoStatus::Done => "✓",
-                };
-                ui.label(format!("{mark} {}", todo.text));
-            }
+            super::controls::show_caption(ui, "Todo");
+            super::controls::show_compact_rows(ui, |ui| {
+                for todo in &job.todos {
+                    let mark = match todo.status {
+                        AgentTodoStatus::Pending => "○",
+                        AgentTodoStatus::InProgress => "◐",
+                        AgentTodoStatus::Done => "✓",
+                    };
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(format!("{mark} {}", todo.text))
+                                .font(super::controls::conversation_label_font())
+                                .color(ui.visuals().weak_text_color()),
+                        )
+                        .truncate(),
+                    );
+                }
+            });
         }
     }
 
@@ -494,30 +522,28 @@ impl CoderState {
     /// metadata row (task title and model-log/status button) stays above the
     /// tabs.
     fn show_finish_status(&self, ui: &mut egui::Ui, job: &AgentJob) {
-        match &job.state {
-            AgentJobState::Done { commits } => {
-                ui.label(egui::RichText::new("Finished").strong());
-                if !commits.is_empty() {
-                    ui.weak(format!("{} commit(s)", commits.len()));
-                }
-                ui.add_space(4.0);
-            }
+        let (commits, note) = match &job.state {
+            AgentJobState::Done { commits } => (Some(commits.len()), None),
             AgentJobState::Cancelled { commits } => {
-                ui.label(egui::RichText::new("Finished").strong());
-                ui.weak("The run was cancelled.");
-                if !commits.is_empty() {
-                    ui.weak(format!("{} commit(s)", commits.len()));
-                }
-                ui.add_space(4.0);
+                (Some(commits.len()), Some("The run was cancelled."))
             }
-            AgentJobState::Failed { .. } => {
-                ui.label(egui::RichText::new("Finished").strong());
-                ui.add_space(4.0);
-            }
+            AgentJobState::Failed { .. } => (None, None),
             AgentJobState::Running
             | AgentJobState::AwaitingInput { .. }
-            | AgentJobState::Paused { .. } => {}
-        }
+            | AgentJobState::Paused { .. } => return,
+        };
+        // Keep the "Finished" label separate from its details so the state is
+        // still announced as its own element.
+        ui.horizontal(|ui| {
+            super::controls::show_caption(ui, "Finished");
+            if let Some(note) = note {
+                super::controls::show_caption(ui, note);
+            }
+            if let Some(commits) = commits.filter(|commits| *commits > 0) {
+                super::controls::show_caption(ui, &format!("{commits} commit(s)"));
+            }
+        });
+        ui.add_space(2.0);
     }
 
     fn show_diff(&mut self, ui: &mut egui::Ui, job: &AgentJob, actions: &mut Vec<CoderAction>) {
@@ -878,6 +904,9 @@ impl CoderState {
     }
 }
 
+/// Compact tool-call row height: a single line of small text.
+pub(super) const TOOL_CALL_ROW_HEIGHT: f32 = 16.0;
+
 /// List a step's tool calls in the conversation, including calls whose
 /// assistant turn had no text and therefore is not part of the transcript. The
 /// call's result stays out of the chat; open the model log to read it.
@@ -885,23 +914,51 @@ fn show_tool_calls(ui: &mut egui::Ui, traces: &[ReviewTraceStep]) {
     if traces.is_empty() {
         return;
     }
+    ui.add_space(2.0);
     ui.separator();
-    ui.label(egui::RichText::new("Tool calls").strong());
-    let spacing = ui.spacing().item_spacing;
-    ui.spacing_mut().item_spacing.y = 2.0;
-    for trace in traces {
-        ui.horizontal(|ui| {
+    egui::CollapsingHeader::new(
+        egui::RichText::new("Tool calls")
+            .font(super::controls::conversation_label_font())
+            .strong()
+            .color(ui.visuals().weak_text_color()),
+    )
+    .id_salt(("tool-calls", traces[0].step, traces[0].batch_index))
+    .default_open(true)
+    .show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 1.0;
+        for trace in traces {
+            show_tool_call_row(ui, trace);
+        }
+    });
+}
+
+fn show_tool_call_row(ui: &mut egui::Ui, trace: &ReviewTraceStep) {
+    let palette = crate::theme::active_palette(ui);
+    let tool_font = egui::FontId::new(10.5, egui::FontFamily::Monospace);
+    ui.horizontal(|ui| {
+        ui.set_height(TOOL_CALL_ROW_HEIGHT);
+        ui.spacing_mut().item_spacing.x = 4.0;
+        ui.add(
+            egui::Label::new(
+                egui::RichText::new(&trace.tool)
+                    .font(tool_font)
+                    .color(palette.text),
+            )
+            .truncate(),
+        );
+        if let Some(argument) =
+            crate::dialogs::review_log::trace_argument_value(&trace.tool, &trace.args)
+        {
             ui.add(
-                egui::Label::new(egui::RichText::new(&trace.tool).monospace().small()).truncate(),
+                egui::Label::new(
+                    egui::RichText::new(argument)
+                        .font(super::controls::conversation_label_font())
+                        .color(palette.text_muted),
+                )
+                .truncate(),
             );
-            if let Some(argument) =
-                crate::dialogs::review_log::trace_argument_value(&trace.tool, &trace.args)
-            {
-                ui.add(egui::Label::new(egui::RichText::new(argument).small().weak()).truncate());
-            }
-        });
-    }
-    ui.spacing_mut().item_spacing = spacing;
+        }
+    });
 }
 
 /// Split a unified patch into one entry per file so the diff tab can show the

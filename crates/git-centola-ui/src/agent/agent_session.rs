@@ -845,7 +845,9 @@ impl AgentSession {
             let panel_height = ui.available_height().max(160.0);
             match self.panel {
                 ReviewerPanelTab::Conversation => {
-                    actions.extend(self.show_conversation(ui, pending_review.is_some(), ai));
+                    super::controls::conversation_column(ui, |ui| {
+                        actions.extend(self.show_conversation(ui, pending_review.is_some(), ai));
+                    });
                 }
                 ReviewerPanelTab::Diff => {
                     if pending_review.is_some() {
@@ -974,12 +976,12 @@ impl AgentSession {
             self.review_prompt.clone()
         };
         if !prompt.trim().is_empty() {
-            ui.label(egui::RichText::new("You").strong());
-            ui.add(egui::Label::new(&prompt).wrap());
+            super::controls::show_role_label(ui, "You", ui.visuals().strong_text_color());
+            super::controls::show_user_turn(ui, &prompt);
             ui.add_space(6.0);
         }
         if let Some(job) = &self.job {
-            ui.label(egui::RichText::new("Reviewer").strong());
+            super::controls::show_role_label(ui, "Reviewer", ui.visuals().weak_text_color());
             let message = match &job.state {
                 ReviewJobState::Running => "Reviewing the changes…".to_owned(),
                 ReviewJobState::Paused => "Review paused.".to_owned(),

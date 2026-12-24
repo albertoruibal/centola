@@ -2651,3 +2651,45 @@ fn empty_state_messages_are_centered_together() {
         );
     }
 }
+
+#[test]
+fn implementation_conversation_uses_a_centered_limited_column() {
+    let job = agent_job(
+        "agent-1",
+        AgentJobState::Done {
+            commits: Vec::new(),
+        },
+    );
+    let mut window = AgentWindowState::default();
+    window.open = true;
+    window.add_coder_session(RepoId(1), Some(job));
+    let mut harness = Harness::builder()
+        .with_size([1600.0, 900.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (AgentWindowState, DiffViewer)| {
+                let _ = state.0.show(
+                    ui.ctx(),
+                    &mut state.1,
+                    Some(RepoId(1)),
+                    &git_centola_types::PublicAiSettings::default(),
+                );
+            },
+            (window, DiffViewer::default()),
+        );
+    harness.run_steps(2);
+
+    let input = harness
+        .get_by_role(egui::accesskit::Role::MultilineTextInput)
+        .rect();
+    assert!(
+        input.width() <= 880.0,
+        "conversation column should be limited: {input:?}"
+    );
+    // The conversation column should not hug the left edge of a wide dock.
+    assert!(
+        input.left() > 100.0,
+        "conversation column should be centered in a wide dock: {input:?}"
+    );
+}
