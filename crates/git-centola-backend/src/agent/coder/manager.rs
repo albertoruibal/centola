@@ -732,6 +732,7 @@ pub(super) async fn start_agent_sandbox(
         dockerfile: config.dockerfile.clone(),
         runtime: config.runtime,
         network_allowed: config.network_allowed,
+        memory_mb: config.memory_mb,
         exec_timeout_ms: config.exec_timeout_ms,
         worktree_root: config.worktree_root.clone(),
     };

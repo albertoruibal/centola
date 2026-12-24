@@ -7,10 +7,10 @@ use serde::{Deserialize, Serialize};
 pub use git_centola_types::Theme;
 
 use git_centola_types::{
-    AgentSettings, AuditRule, CommitRule, DEFAULT_DOCKERFILE, DEFAULT_FIRECRAWL_URL, DiffView,
-    ForgePreference, ModelRef, ProviderModel, PublicAiSettings, PublicFirecrawlSettings,
-    PublicFunctionPlugins, PublicGitHub, PublicGitLab, PublicProvider, PublicSettings,
-    PublicUiSettings, ReviewRule, SandboxBackend, SettingsPatch,
+    AgentSettings, AuditRule, CommitRule, DEFAULT_DOCKERFILE, DEFAULT_FIRECRAWL_URL,
+    DEFAULT_SANDBOX_MEMORY_MB, DiffView, ForgePreference, ModelRef, ProviderModel,
+    PublicAiSettings, PublicFirecrawlSettings, PublicFunctionPlugins, PublicGitHub, PublicGitLab,
+    PublicProvider, PublicSettings, PublicUiSettings, ReviewRule, SandboxBackend, SettingsPatch,
 };
 
 use crate::paths::AppPaths;
@@ -22,6 +22,7 @@ pub struct Settings {
     pub sandbox_backend: SandboxBackend,
     pub docker_network: bool,
     pub dockerfile: String,
+    pub sandbox_memory_mb: u64,
     pub exec_timeout_ms: u64,
     pub worktree_root: Option<PathBuf>,
     pub function_plugins: FunctionPluginsSettings,
@@ -44,6 +45,7 @@ impl Default for Settings {
             sandbox_backend: SandboxBackend::Auto,
             docker_network: false,
             dockerfile: DEFAULT_DOCKERFILE.to_owned(),
+            sandbox_memory_mb: DEFAULT_SANDBOX_MEMORY_MB,
             exec_timeout_ms: 120_000,
             worktree_root: None,
             function_plugins: FunctionPluginsSettings::default(),
@@ -328,6 +330,9 @@ impl Settings {
         if let Some(dockerfile) = patch.dockerfile {
             self.dockerfile = dockerfile;
         }
+        if let Some(sandbox_memory_mb) = patch.sandbox_memory_mb {
+            self.sandbox_memory_mb = sandbox_memory_mb;
+        }
         if let Some(exec_timeout_ms) = patch.exec_timeout_ms {
             self.exec_timeout_ms = exec_timeout_ms;
         }
@@ -540,6 +545,7 @@ impl Settings {
             sandbox_backend: self.sandbox_backend,
             docker_network: self.docker_network,
             dockerfile: self.dockerfile.clone(),
+            sandbox_memory_mb: self.sandbox_memory_mb,
             exec_timeout_ms: self.exec_timeout_ms,
             worktree_root: self.worktree_root.clone(),
             function_plugins: PublicFunctionPlugins {
@@ -826,12 +832,14 @@ mod tests {
         let path = directory.path().join("config.json");
         let mut settings = Settings::default();
         assert_eq!(settings.sandbox_backend, SandboxBackend::Auto);
+        assert_eq!(settings.sandbox_memory_mb, DEFAULT_SANDBOX_MEMORY_MB);
 
         assert!(settings.dockerfile.contains("shellcheck"));
         settings.apply_patch(SettingsPatch {
             sandbox_backend: Some(SandboxBackend::WslContainer),
             docker_network: Some(true),
             dockerfile: Some("FROM custom-image".to_owned()),
+            sandbox_memory_mb: Some(8192),
             ..SettingsPatch::default()
         });
         settings.save_to(&path).expect("save");
@@ -840,6 +848,7 @@ mod tests {
         assert_eq!(loaded.sandbox_backend, SandboxBackend::WslContainer);
         assert!(loaded.docker_network);
         assert_eq!(loaded.dockerfile, "FROM custom-image");
+        assert_eq!(loaded.sandbox_memory_mb, 8192);
     }
 
     #[test]

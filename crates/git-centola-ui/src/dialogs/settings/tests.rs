@@ -335,7 +335,7 @@ fn loading_and_saving_shell_timeout_preserves_milliseconds() {
 
 #[test]
 fn rendering_sandbox_settings_does_not_clamp_the_shell_timeout() {
-    use egui_kittest::Harness;
+    use egui_kittest::{Harness, kittest::Queryable};
 
     let mut settings = git_centola_backend::Settings::default();
     settings.exec_timeout_ms = 120_000;
@@ -354,4 +354,29 @@ fn rendering_sandbox_settings_does_not_clamp_the_shell_timeout() {
     harness.run_steps(1);
     assert_eq!(harness.state().0.exec_timeout_ms, 120_000);
     assert_eq!(harness.state().0.patch().exec_timeout_ms, Some(120_000));
+    assert_eq!(
+        harness.state().0.sandbox_memory_mb,
+        git_centola_types::DEFAULT_SANDBOX_MEMORY_MB
+    );
+    assert_eq!(
+        harness.state().0.patch().sandbox_memory_mb,
+        Some(git_centola_types::DEFAULT_SANDBOX_MEMORY_MB)
+    );
+    assert!(
+        harness.query_by_label("Memory limit (MB)").is_some(),
+        "sandbox memory field must be visible"
+    );
+}
+
+#[test]
+fn loads_and_patches_the_sandbox_memory_setting() {
+    let mut settings = git_centola_backend::Settings::default();
+    settings.sandbox_memory_mb = 8192;
+    let mut dialog = SettingsDialog::default();
+    dialog.load(settings.public());
+    assert_eq!(dialog.sandbox_memory_mb, 8192);
+    assert_eq!(dialog.patch().sandbox_memory_mb, Some(8192));
+
+    dialog.sandbox_memory_mb = 6144;
+    assert_eq!(dialog.patch().sandbox_memory_mb, Some(6144));
 }

@@ -78,8 +78,10 @@ Settings → Sandbox Containerfile, using the shared shell timeout. Bash calls r
 the container, preserving exported environment state between calls; every
 command starts in the current run's worktree under `/workspaces`, and a timed-out
 command restarts the shell while keeping the container.
-CPU and memory caps default to 2 CPUs and 4 GB (`CENTOLA_SANDBOX_CPUS` and
-`CENTOLA_SANDBOX_MEMORY` override them, for example `CENTOLA_SANDBOX_MEMORY=8g`).
+CPU and memory caps default to 2 CPUs and 4 GB. The memory limit is configurable
+from Settings → Sandbox ("Memory limit (MB)"), and `CENTOLA_SANDBOX_CPUS` /
+`CENTOLA_SANDBOX_MEMORY` override the defaults when set (for example
+`CENTOLA_SANDBOX_MEMORY=8g`).
 Plan mode is inspection-only: builds, tests, installs, and dependency fetches
 are refused so planning does not get stuck compiling or polling OOM builds. The repository container is created on first use and stopped—not removed—when
 the sandbox ends, so its writable filesystem layer persists across later runs.

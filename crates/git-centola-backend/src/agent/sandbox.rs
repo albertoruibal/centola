@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio_util::sync::CancellationToken;
 
-use git_centola_types::SandboxBackend;
+use git_centola_types::{DEFAULT_SANDBOX_MEMORY_MB, SandboxBackend};
 
 use crate::agent::tools::truncate_head_tail;
 use crate::agent::workspace::{path_arg, repo_key, repo_worktree_parent, validate_run_id};
@@ -19,8 +19,6 @@ use crate::error::BackendError;
 use crate::exec::{GitOutput, run_program, run_program_streaming};
 
 const CONTAINER_PREFIX: &str = "centola-sandbox-";
-const MEMORY_LIMIT: &str = "4g";
-const MEMORY_LIMIT_UPPER: &str = "4G";
 const CPU_LIMIT: &str = "2";
 const PIDS_LIMIT: &str = "512";
 const TMPFS_SIZE: &str = "512m";
@@ -361,15 +359,10 @@ fn container_config_fingerprint(
     image: &str,
     network_allowed: bool,
     user: Option<(u32, u32)>,
+    memory_limit: &str,
 ) -> Result<String, BackendError> {
     let limits = [
-        sandbox_limit(
-            "CENTOLA_SANDBOX_MEMORY",
-            match runtime {
-                SandboxRuntime::Docker => MEMORY_LIMIT,
-                SandboxRuntime::Apple | SandboxRuntime::Wsl => MEMORY_LIMIT_UPPER,
-            },
-        ),
+        memory_limit.to_owned(),
         sandbox_limit("CENTOLA_SANDBOX_CPUS", CPU_LIMIT),
         PIDS_LIMIT.to_owned(),
         TMPFS_SIZE.to_owned(),
@@ -697,12 +690,14 @@ pub struct Sandbox {
     pub git_dir: PathBuf,
     pub image: String,
     pub network_allowed: bool,
+    pub memory_limit: String,
     dead: AtomicBool,
     released: AtomicBool,
     shell: ShellSlot,
 }
 
 impl Sandbox {
+    #[allow(clippy::too_many_arguments)]
     pub async fn start(
         runtime: SandboxRuntime,
         run_id: &str,
@@ -711,6 +706,30 @@ impl Sandbox {
         image: &str,
         network_allowed: bool,
         reset_container: bool,
+    ) -> Result<Self, BackendError> {
+        Self::start_with_memory(
+            runtime,
+            run_id,
+            worktree_root,
+            git_dir,
+            image,
+            network_allowed,
+            reset_container,
+            DEFAULT_SANDBOX_MEMORY_MB,
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn start_with_memory(
+        runtime: SandboxRuntime,
+        run_id: &str,
+        worktree_root: &Path,
+        git_dir: &Path,
+        image: &str,
+        network_allowed: bool,
+        reset_container: bool,
+        memory_mb: u64,
     ) -> Result<Self, BackendError> {
         validate_run_id(run_id)?;
         if image.trim().is_empty() {
@@ -749,6 +768,7 @@ impl Sandbox {
                 ))
             })?;
         let user = container_user()?;
+        let memory_limit = memory_limit_for(runtime, memory_mb);
         let config_hash = container_config_fingerprint(
             runtime,
             mount_parent,
@@ -756,6 +776,7 @@ impl Sandbox {
             image,
             network_allowed,
             user,
+            &memory_limit,
         )?;
         let container = sandbox_container_name(repo_path, mount_parent, &config_hash);
         let sandbox = Self {
@@ -766,6 +787,7 @@ impl Sandbox {
             git_dir: git_dir.to_path_buf(),
             image: image.to_owned(),
             network_allowed,
+            memory_limit,
             dead: AtomicBool::new(false),
             released: AtomicBool::new(false),
             shell: ShellSlot::default(),
@@ -1109,20 +1131,7 @@ impl Sandbox {
         if self.runtime == SandboxRuntime::Docker {
             args.push("--init".to_owned());
         }
-        match self.runtime {
-            SandboxRuntime::Docker => {
-                args.extend([
-                    "--memory".to_owned(),
-                    sandbox_limit("CENTOLA_SANDBOX_MEMORY", MEMORY_LIMIT),
-                ]);
-            }
-            SandboxRuntime::Apple | SandboxRuntime::Wsl => {
-                args.extend([
-                    "--memory".to_owned(),
-                    sandbox_limit("CENTOLA_SANDBOX_MEMORY", MEMORY_LIMIT_UPPER),
-                ]);
-            }
-        }
+        args.extend(["--memory".to_owned(), self.memory_limit.clone()]);
         args.extend([
             "--cpus".to_owned(),
             sandbox_limit("CENTOLA_SANDBOX_CPUS", CPU_LIMIT),
@@ -1297,6 +1306,30 @@ fn sandbox_limit(key: &str, default: &str) -> String {
         .unwrap_or_else(|| default.to_owned())
 }
 
+fn format_memory_limit(runtime: SandboxRuntime, memory_mb: u64) -> String {
+    let memory_mb = if memory_mb == 0 {
+        DEFAULT_SANDBOX_MEMORY_MB
+    } else {
+        memory_mb.max(128)
+    };
+    let (gigabyte, megabyte) = match runtime {
+        SandboxRuntime::Docker => ("g", "m"),
+        SandboxRuntime::Apple | SandboxRuntime::Wsl => ("G", "M"),
+    };
+    if memory_mb.is_multiple_of(1024) {
+        format!("{}{gigabyte}", memory_mb / 1024)
+    } else {
+        format!("{memory_mb}{megabyte}")
+    }
+}
+
+fn memory_limit_for(runtime: SandboxRuntime, memory_mb: u64) -> String {
+    sandbox_limit(
+        "CENTOLA_SANDBOX_MEMORY",
+        &format_memory_limit(runtime, memory_mb),
+    )
+}
+
 fn remove_args(runtime: SandboxRuntime, container: &str) -> Vec<String> {
     match runtime {
         SandboxRuntime::Docker => vec!["rm".to_owned(), "-f".to_owned(), container.to_owned()],
@@ -1385,6 +1418,7 @@ mod tests {
             git_dir: PathBuf::from("/tmp/work tree/.git"),
             image: "debian:stable-slim".to_owned(),
             network_allowed: false,
+            memory_limit: memory_limit_for(runtime, DEFAULT_SANDBOX_MEMORY_MB),
             dead: AtomicBool::new(false),
             released: AtomicBool::new(false),
             shell: ShellSlot::default(),
@@ -2159,6 +2193,7 @@ mod tests {
             "image:a",
             false,
             None,
+            "4g",
         )
         .expect("fingerprint");
         let network = container_config_fingerprint(
@@ -2168,6 +2203,7 @@ mod tests {
             "image:a",
             true,
             None,
+            "4g",
         )
         .expect("fingerprint");
         let image = container_config_fingerprint(
@@ -2177,6 +2213,7 @@ mod tests {
             "image:b",
             false,
             None,
+            "4g",
         )
         .expect("fingerprint");
         let same = container_config_fingerprint(
@@ -2186,11 +2223,25 @@ mod tests {
             "image:a",
             false,
             None,
+            "4g",
         )
         .expect("fingerprint");
         assert_eq!(base, same);
         assert_ne!(base, network);
         assert_ne!(base, image);
+    }
+
+    #[test]
+    fn memory_limit_formats_gigabytes_and_megabytes_per_runtime() {
+        assert_eq!(format_memory_limit(SandboxRuntime::Docker, 4096), "4g");
+        assert_eq!(format_memory_limit(SandboxRuntime::Apple, 4096), "4G");
+        assert_eq!(format_memory_limit(SandboxRuntime::Wsl, 4096), "4G");
+        assert_eq!(format_memory_limit(SandboxRuntime::Docker, 1536), "1536m");
+        assert_eq!(format_memory_limit(SandboxRuntime::Apple, 1536), "1536M");
+        assert_eq!(
+            format_memory_limit(SandboxRuntime::Docker, 0),
+            format_memory_limit(SandboxRuntime::Docker, DEFAULT_SANDBOX_MEMORY_MB)
+        );
     }
 
     #[test]

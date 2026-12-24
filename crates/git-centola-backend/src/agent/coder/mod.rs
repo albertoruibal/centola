@@ -83,6 +83,8 @@ pub struct AgentRunConfig {
     pub use_docker: bool,
     #[serde(default)]
     pub runtime: SandboxRuntime,
+    #[serde(default)]
+    pub memory_mb: u64,
     pub exec_timeout_ms: u64,
     pub tool_result_chars: usize,
     pub test_command: Option<String>,

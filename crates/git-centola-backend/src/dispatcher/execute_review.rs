@@ -108,6 +108,7 @@ impl Backend {
                     &self.settings.dockerfile,
                     self.settings.sandbox_backend,
                     self.settings.docker_network,
+                    self.settings.sandbox_memory_mb,
                     self.settings.exec_timeout_ms,
                     self.settings.worktree_root.as_deref(),
                     self.review_sandbox_enabled,
@@ -151,6 +152,7 @@ impl Backend {
                     &self.settings.dockerfile,
                     self.settings.sandbox_backend,
                     self.settings.docker_network,
+                    self.settings.sandbox_memory_mb,
                     self.settings.exec_timeout_ms,
                     self.settings.worktree_root.as_deref(),
                     self.review_sandbox_enabled,
@@ -195,6 +197,7 @@ impl Backend {
                     &self.settings.dockerfile,
                     self.settings.sandbox_backend,
                     self.settings.docker_network,
+                    self.settings.sandbox_memory_mb,
                     self.settings.exec_timeout_ms,
                     self.settings.worktree_root.as_deref(),
                     self.review_sandbox_enabled,
@@ -253,6 +256,7 @@ impl Backend {
                     network_allowed,
                     use_docker: true,
                     runtime,
+                    memory_mb: self.settings.sandbox_memory_mb,
                     exec_timeout_ms: self.settings.exec_timeout_ms,
                     tool_result_chars: tool_result_chars_for(&provider),
                     test_command,
@@ -358,6 +362,7 @@ impl Backend {
                     &self.settings.dockerfile,
                     self.settings.sandbox_backend,
                     self.settings.docker_network,
+                    self.settings.sandbox_memory_mb,
                     self.settings.exec_timeout_ms,
                     self.settings.worktree_root.as_deref(),
                     self.review_sandbox_enabled,
@@ -389,6 +394,7 @@ impl Backend {
                     &self.settings.dockerfile,
                     self.settings.sandbox_backend,
                     self.settings.docker_network,
+                    self.settings.sandbox_memory_mb,
                     self.settings.exec_timeout_ms,
                     self.settings.worktree_root.as_deref(),
                     self.review_sandbox_enabled,
@@ -641,6 +647,7 @@ impl Backend {
                     &self.settings.dockerfile,
                     self.settings.sandbox_backend,
                     self.settings.docker_network,
+                    self.settings.sandbox_memory_mb,
                     self.settings.exec_timeout_ms,
                     self.settings.worktree_root.as_deref(),
                     self.review_sandbox_enabled,
@@ -734,6 +741,7 @@ impl Backend {
                     &self.settings.dockerfile,
                     self.settings.sandbox_backend,
                     self.settings.docker_network,
+                    self.settings.sandbox_memory_mb,
                     self.settings.exec_timeout_ms,
                     self.settings.worktree_root.as_deref(),
                     self.review_sandbox_enabled,
@@ -763,6 +771,7 @@ impl Backend {
                     &self.settings.dockerfile,
                     self.settings.sandbox_backend,
                     self.settings.docker_network,
+                    self.settings.sandbox_memory_mb,
                     self.settings.exec_timeout_ms,
                     self.settings.worktree_root.as_deref(),
                     self.review_sandbox_enabled,
@@ -1109,18 +1118,25 @@ impl Backend {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn harness_sandbox_config(
     settings: &git_centola_types::AgentSettings,
     dockerfile: &str,
     sandbox_backend: SandboxBackend,
     docker_network: bool,
+    memory_mb: u64,
     exec_timeout_ms: u64,
     worktree_root: Option<&std::path::Path>,
     enabled: bool,
 ) -> ReviewSandboxConfig {
     let runtime = resolve_runtime(sandbox_backend).await;
-    let mut config =
-        ReviewSandboxConfig::from_settings(settings, dockerfile, runtime, docker_network);
+    let mut config = ReviewSandboxConfig::from_settings(
+        settings,
+        dockerfile,
+        runtime,
+        docker_network,
+        memory_mb,
+    );
     config.exec_timeout_ms = exec_timeout_ms;
     if let Some(root) = worktree_root {
         config.worktree_root = Some(root.to_path_buf());

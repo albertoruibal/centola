@@ -105,6 +105,15 @@ impl SettingsDialog {
             }
         }
         ui.add_space(10.0);
+        field_row(ui, "Memory limit (MB)", |ui| {
+            ui.add(egui::DragValue::new(&mut self.sandbox_memory_mb).range(128..=65_536));
+        });
+        hint(
+            ui,
+            "Memory limit for each sandbox container, shared by the coder, reviewer, and auditor. \
+             The default is 4096 MB (4 GB); CENTOLA_SANDBOX_MEMORY overrides this when set.",
+        );
+        ui.add_space(10.0);
         field_row(ui, "Shell timeout (seconds)", |ui| {
             let mut seconds = timeout_seconds_from_ms(self.exec_timeout_ms);
             if ui

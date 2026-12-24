@@ -66,6 +66,7 @@ pub struct SettingsDialog {
     pub sandbox_backend: SandboxBackend,
     pub docker_network: bool,
     pub dockerfile: String,
+    pub sandbox_memory_mb: u64,
     pub exec_timeout_ms: u64,
     pub worktree_root: String,
     pub firecrawl_enabled: bool,

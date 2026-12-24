@@ -15,6 +15,8 @@ pub struct RunSandboxConfig {
     pub dockerfile: String,
     pub runtime: SandboxRuntime,
     pub network_allowed: bool,
+    #[serde(default)]
+    pub memory_mb: u64,
     pub exec_timeout_ms: u64,
     pub worktree_root: Option<PathBuf>,
 }
@@ -25,12 +27,14 @@ impl RunSandboxConfig {
         dockerfile: &str,
         runtime: SandboxRuntime,
         network_allowed: bool,
+        memory_mb: u64,
     ) -> Self {
         Self {
             enabled: true,
             dockerfile: dockerfile.to_owned(),
             runtime,
             network_allowed,
+            memory_mb,
             exec_timeout_ms: settings.exec_timeout_ms,
             worktree_root: settings.worktree_root.clone(),
         }
@@ -43,6 +47,7 @@ impl RunSandboxConfig {
             dockerfile: String::new(),
             runtime: SandboxRuntime::Docker,
             network_allowed: false,
+            memory_mb: git_centola_types::DEFAULT_SANDBOX_MEMORY_MB,
             exec_timeout_ms: 120_000,
             worktree_root: root,
         }
@@ -70,7 +75,7 @@ pub(crate) async fn start_run_sandbox(
     )
     .await?;
     let git_dir = repo_path.join(".git");
-    Sandbox::start(
+    Sandbox::start_with_memory(
         config.runtime,
         id,
         &worktree.root,
@@ -78,6 +83,7 @@ pub(crate) async fn start_run_sandbox(
         &image.tag,
         config.network_allowed,
         image.rebuilt,
+        config.memory_mb,
     )
     .await
     .map(Some)

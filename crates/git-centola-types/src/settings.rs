@@ -108,6 +108,8 @@ impl Default for AuditRule {
 /// `yamllint`). Commented Rust, Java, and Node toolchain examples are included
 /// for customizing the image. Dependency/CVE databases are not baked in; use
 /// an explicit network-enabled run or a custom image with an offline database.
+pub const DEFAULT_SANDBOX_MEMORY_MB: u64 = 4096;
+
 pub const DEFAULT_DOCKERFILE: &str = r#"FROM debian:stable-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -428,6 +430,7 @@ pub struct PublicSettings {
     pub sandbox_backend: SandboxBackend,
     pub docker_network: bool,
     pub dockerfile: String,
+    pub sandbox_memory_mb: u64,
     pub exec_timeout_ms: u64,
     pub worktree_root: Option<PathBuf>,
     pub function_plugins: PublicFunctionPlugins,
@@ -495,6 +498,8 @@ pub struct SettingsPatch {
     pub docker_network: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dockerfile: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sandbox_memory_mb: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub exec_timeout_ms: Option<u64>,
     #[serde(
