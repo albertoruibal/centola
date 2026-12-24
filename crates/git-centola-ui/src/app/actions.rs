@@ -191,6 +191,9 @@ impl CentolaApp {
                 UiAction::UnstagePaths(paths) => {
                     self.send(Command::UnstagePaths { repo, paths });
                 }
+                UiAction::RevertPaths(paths) => {
+                    self.send(Command::RevertPaths { repo, paths });
+                }
                 UiAction::StashApply(selector) => {
                     self.send(Command::StashApply { repo, selector });
                 }

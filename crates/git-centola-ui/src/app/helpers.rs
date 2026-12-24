@@ -83,6 +83,8 @@ pub(super) fn pending_action_label(command: &Command) -> Option<String> {
 
 #[derive(Debug)]
 pub(super) enum UiAction {
+    /// Discard all changes to the given paths, after confirmation.
+    RevertPaths(Vec<String>),
     ContinueOperation,
     SkipOperation,
     AbortOperation,

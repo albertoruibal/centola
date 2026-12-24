@@ -70,6 +70,13 @@ impl CentolaApp {
                     if ui.small_button("edit").clicked() {
                         actions.push(UiAction::OpenWorktreeFile(file.path.clone()));
                     }
+                    if ui
+                        .small_button("revert")
+                        .on_hover_text("Discard all changes to this file")
+                        .clicked()
+                    {
+                        actions.push(UiAction::RevertPaths(vec![file.path.clone()]));
+                    }
                 },
             );
         }
