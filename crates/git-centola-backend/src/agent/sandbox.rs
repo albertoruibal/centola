@@ -16,7 +16,7 @@ use git_centola_types::SandboxBackend;
 use crate::agent::tools::truncate_head_tail;
 use crate::agent::workspace::{path_arg, repo_key, repo_worktree_parent, validate_run_id};
 use crate::error::BackendError;
-use crate::exec::{GitOutput, run_program};
+use crate::exec::{GitOutput, run_program, run_program_streaming};
 
 const CONTAINER_PREFIX: &str = "centola-sandbox-";
 const MEMORY_LIMIT: &str = "2g";
@@ -25,7 +25,6 @@ const CPU_LIMIT: &str = "2";
 const PIDS_LIMIT: &str = "512";
 const TMPFS_SIZE: &str = "512m";
 const TMPFS_SIZE_UPPER: &str = "512M";
-const REPO_IMAGE_PREFIX: &str = "centola-coder-repo";
 const BACKSTOP_SLACK_MS: u64 = 5_000;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 const INSPECT_TIMEOUT: Duration = Duration::from_secs(30);
@@ -136,43 +135,55 @@ async fn program_succeeds(program: &str, args: &[&str]) -> bool {
     )
 }
 
-/// Ensure the shared base sandbox image exists, building it on first use or
-/// when the Containerfile changed. `rebuild` forces a cache-bypassing build.
-pub async fn ensure_image(
-    runtime: SandboxRuntime,
-    dockerfile: &str,
-    rebuild: bool,
-) -> Result<String, BackendError> {
-    let tag = format!("{BUILT_IMAGE_PREFIX}:{}", dockerfile_tag(dockerfile));
-    let (tag, _) = ensure_image_with_tag(runtime, dockerfile, tag, rebuild).await?;
-    Ok(tag)
+/// Receives each non-empty line emitted by a sandbox image build.
+pub type BuildLogSink = Arc<dyn Fn(&str) + Send + Sync>;
+
+/// How the shared sandbox image should be ensured or rebuilt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImageBuildPolicy {
+    /// Reuse an existing image, building only when it is missing.
+    IfMissing,
+    /// Always run the build, reusing cached layers where possible.
+    Refresh,
+    /// Always run the build without reusing cached layers.
+    Clean,
 }
 
-/// Per-repository sandbox image and whether this call (re)built it.
+/// Shared sandbox image and whether this call (re)built it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RepoImage {
+pub struct BuiltImage {
     pub tag: String,
     pub rebuilt: bool,
 }
 
-/// Ensure the base sandbox image for one repository exists. Container state is
-/// kept in the reusable per-repository container, not committed into the image.
-pub async fn ensure_repo_image(
+/// Ensure the shared sandbox image exists, building it on first use or when the
+/// Containerfile changed.
+pub async fn ensure_image(
     runtime: SandboxRuntime,
     dockerfile: &str,
-    repo_path: &Path,
-    rebuild: bool,
-) -> Result<RepoImage, BackendError> {
-    let tag = repo_image_tag(dockerfile, repo_path);
-    let (tag, rebuilt) = ensure_image_with_tag(runtime, dockerfile, tag, rebuild).await?;
-    Ok(RepoImage { tag, rebuilt })
+    policy: ImageBuildPolicy,
+) -> Result<BuiltImage, BackendError> {
+    ensure_image_with_log(runtime, dockerfile, policy, None).await
+}
+
+/// Like [`ensure_image`], forwarding build output lines to `log`.
+pub async fn ensure_image_with_log(
+    runtime: SandboxRuntime,
+    dockerfile: &str,
+    policy: ImageBuildPolicy,
+    log: Option<&BuildLogSink>,
+) -> Result<BuiltImage, BackendError> {
+    let tag = format!("{BUILT_IMAGE_PREFIX}:{}", dockerfile_tag(dockerfile));
+    let (tag, rebuilt) = ensure_image_with_tag(runtime, dockerfile, tag, policy, log).await?;
+    Ok(BuiltImage { tag, rebuilt })
 }
 
 async fn ensure_image_with_tag(
     runtime: SandboxRuntime,
     dockerfile: &str,
     tag: String,
-    rebuild: bool,
+    policy: ImageBuildPolicy,
+    log: Option<&BuildLogSink>,
 ) -> Result<(String, bool), BackendError> {
     if dockerfile.trim().is_empty() {
         return Err(BackendError::InvalidInput(
@@ -184,10 +195,10 @@ async fn ensure_image_with_tag(
     let lock = BUILD_LOCK.get_or_init(|| tokio::sync::Mutex::new(()));
     let _guard = lock.lock().await;
 
-    if !rebuild && image_exists(runtime, &tag).await {
+    if policy == ImageBuildPolicy::IfMissing && image_exists(runtime, &tag).await {
         return Ok((tag, false));
     }
-    build_image(runtime, dockerfile, &tag, rebuild).await?;
+    build_image(runtime, dockerfile, &tag, policy, log).await?;
     Ok((tag, true))
 }
 
@@ -213,7 +224,8 @@ async fn build_image(
     runtime: SandboxRuntime,
     dockerfile: &str,
     tag: &str,
-    rebuild: bool,
+    policy: ImageBuildPolicy,
+    log: Option<&BuildLogSink>,
 ) -> Result<(), BackendError> {
     let dir = tempfile::tempdir().map_err(|error| {
         BackendError::InvalidInput(format!(
@@ -225,9 +237,21 @@ async fn build_image(
     std::fs::create_dir(&context)?;
     std::fs::write(&dockerfile_path, dockerfile)?;
 
-    let args = build_args(runtime, tag, &dockerfile_path, &context, rebuild)?;
+    let args = build_args(runtime, tag, &dockerfile_path, &context, policy)?;
     let cancel = CancellationToken::new();
-    let output = run_container(runtime, &args, &cancel).await?;
+    let output = match log {
+        Some(log) => {
+            run_program_streaming(
+                &runtime.program(),
+                &args,
+                Path::new("."),
+                &cancel,
+                Arc::clone(log),
+            )
+            .await?
+        }
+        None => run_container(runtime, &args, &cancel).await?,
+    };
     if !output.status.success() {
         return Err(BackendError::Upstream(format!(
             "failed to build the coder image from the Dockerfile: {}",
@@ -242,7 +266,7 @@ fn build_args(
     tag: &str,
     dockerfile_path: &Path,
     context: &Path,
-    rebuild: bool,
+    policy: ImageBuildPolicy,
 ) -> Result<Vec<String>, BackendError> {
     let dockerfile_arg = runtime_path(runtime, dockerfile_path)?;
     let context_arg = runtime_path(runtime, context)?;
@@ -264,8 +288,17 @@ fn build_args(
             context_arg,
         ],
     };
-    if rebuild {
-        args.insert(1, "--no-cache".to_owned());
+    let mut flags = Vec::new();
+    if matches!(policy, ImageBuildPolicy::Refresh | ImageBuildPolicy::Clean)
+        && runtime == SandboxRuntime::Docker
+    {
+        flags.push("--pull");
+    }
+    if policy == ImageBuildPolicy::Clean {
+        flags.push("--no-cache");
+    }
+    for flag in flags.into_iter().rev() {
+        args.insert(1, flag.to_owned());
     }
     Ok(args)
 }
@@ -277,14 +310,6 @@ fn dockerfile_tag(dockerfile: &str) -> String {
         .take(BUILT_IMAGE_HASH_BYTES)
         .map(|byte| format!("{byte:02x}"))
         .collect()
-}
-
-fn repo_image_tag(dockerfile: &str, repo_path: &Path) -> String {
-    format!(
-        "{REPO_IMAGE_PREFIX}:{}-{}",
-        repo_key(repo_path),
-        dockerfile_tag(dockerfile)
-    )
 }
 
 fn repo_path_from_git_dir(git_dir: &Path) -> &Path {
@@ -450,18 +475,67 @@ async fn stop_or_remove_released_container(runtime: SandboxRuntime, container: &
     }
 }
 
+fn sandbox_cleanup_targets(
+    repo_paths: &[PathBuf],
+    configured_roots: &[Option<PathBuf>],
+) -> (Vec<String>, Vec<String>) {
+    let mut prefixes = Vec::new();
+    let mut legacy = Vec::new();
+    for repo_path in repo_paths {
+        for configured_root in configured_roots {
+            let mount_parent = repo_worktree_parent(repo_path, configured_root.as_deref());
+            let prefix = container_base_prefix(repo_path, &mount_parent);
+            if !prefixes.contains(&prefix) {
+                prefixes.push(prefix);
+            }
+            let legacy_name = legacy_sandbox_container_name(repo_path, &mount_parent);
+            if !legacy.contains(&legacy_name) {
+                legacy.push(legacy_name);
+            }
+        }
+    }
+    (prefixes, legacy)
+}
+
 pub(crate) async fn remove_sandbox_containers(
     runtime: SandboxRuntime,
-    repo_path: &Path,
-    configured_root: Option<&Path>,
+    repo_paths: &[PathBuf],
+    configured_roots: &[Option<PathBuf>],
 ) {
-    let mount_parent = repo_worktree_parent(repo_path, configured_root);
-    let prefix = container_base_prefix(repo_path, &mount_parent);
-    let legacy = legacy_sandbox_container_name(repo_path, &mount_parent);
     let _guard = container_start_lock().lock().await;
-    cleanup_stale_containers(runtime, &prefix, None, true).await;
-    if container_in_use(&legacy) == 0 {
-        remove_container(runtime, &legacy).await;
+    let (prefixes, legacy) = sandbox_cleanup_targets(repo_paths, configured_roots);
+    let mut names = Vec::new();
+    for prefix in &prefixes {
+        for name in stale_container_names(prefix) {
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+    }
+    for name in legacy {
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    let mut removals = Vec::new();
+    for name in names {
+        if container_in_use(&name) > 0 {
+            remove_container_marker(&name);
+        } else {
+            removals.push(name);
+        }
+    }
+    const CONCURRENT_REMOVALS: usize = 4;
+    for chunk in removals.chunks(CONCURRENT_REMOVALS) {
+        let mut tasks = tokio::task::JoinSet::new();
+        for name in chunk {
+            let name = name.clone();
+            tasks.spawn(async move {
+                remove_container(runtime, &name).await;
+                remove_container_marker(&name);
+            });
+        }
+        while tasks.join_next().await.is_some() {}
     }
 }
 
@@ -1865,7 +1939,7 @@ mod tests {
     }
 
     #[test]
-    fn rebuild_build_args_bypass_the_layer_cache() {
+    fn build_policy_controls_cache_and_pull_flags() {
         let dockerfile = Path::new("/tmp/Dockerfile");
         let context = Path::new("/tmp/context");
         let normal = build_args(
@@ -1873,35 +1947,78 @@ mod tests {
             "centola-coder-build:abc",
             dockerfile,
             context,
-            false,
+            ImageBuildPolicy::IfMissing,
         )
         .expect("args");
         assert!(!normal.contains(&"--no-cache".to_owned()));
-        let rebuild = build_args(
+        assert!(!normal.contains(&"--pull".to_owned()));
+
+        let refresh = build_args(
             SandboxRuntime::Docker,
             "centola-coder-build:abc",
             dockerfile,
             context,
-            true,
+            ImageBuildPolicy::Refresh,
         )
         .expect("args");
-        assert!(rebuild.contains(&"--no-cache".to_owned()));
-        assert_eq!(rebuild[0], "build");
-        assert!(rebuild.contains(&"centola-coder-build:abc".to_owned()));
-        let wsl_rebuild = build_args(
+        assert!(!refresh.contains(&"--no-cache".to_owned()));
+        assert!(refresh.contains(&"--pull".to_owned()));
+        assert_eq!(refresh[0], "build");
+        assert!(refresh.contains(&"centola-coder-build:abc".to_owned()));
+
+        let clean = build_args(
+            SandboxRuntime::Docker,
+            "centola-coder-build:abc",
+            dockerfile,
+            context,
+            ImageBuildPolicy::Clean,
+        )
+        .expect("args");
+        assert!(clean.contains(&"--no-cache".to_owned()));
+        assert!(clean.contains(&"--pull".to_owned()));
+
+        let wsl_refresh = build_args(
             SandboxRuntime::Wsl,
             "centola-coder-build:abc",
             dockerfile,
             context,
-            true,
+            ImageBuildPolicy::Refresh,
         )
         .expect("args");
-        assert!(wsl_rebuild.contains(&"--no-cache".to_owned()));
+        assert!(!wsl_refresh.contains(&"--no-cache".to_owned()));
+        assert!(!wsl_refresh.contains(&"--pull".to_owned()));
+
+        let wsl_clean = build_args(
+            SandboxRuntime::Wsl,
+            "centola-coder-build:abc",
+            dockerfile,
+            context,
+            ImageBuildPolicy::Clean,
+        )
+        .expect("args");
+        assert!(wsl_clean.contains(&"--no-cache".to_owned()));
+        assert!(!wsl_clean.contains(&"--pull".to_owned()));
+    }
+
+    #[test]
+    fn cleanup_targets_are_deduplicated() {
+        let repo = PathBuf::from("/tmp/repo-a");
+        let root = Some(PathBuf::from("/tmp/root"));
+        let (prefixes, legacy) = sandbox_cleanup_targets(
+            &[repo.clone(), repo.clone()],
+            &[root.clone(), root.clone(), None],
+        );
+        assert_eq!(prefixes.len(), 2);
+        assert_eq!(legacy.len(), 2);
+        let mut unique = prefixes.clone();
+        unique.sort();
+        unique.dedup();
+        assert_eq!(unique.len(), prefixes.len());
     }
 
     #[tokio::test]
     async fn empty_dockerfile_is_rejected() {
-        let error = ensure_image(SandboxRuntime::Docker, "  \n", false)
+        let error = ensure_image(SandboxRuntime::Docker, "  \n", ImageBuildPolicy::IfMissing)
             .await
             .expect_err("empty Dockerfile");
         assert!(error.to_string().contains("Dockerfile is empty"));
@@ -1968,25 +2085,6 @@ mod tests {
             args.iter()
                 .any(|arg| arg == "/tmp/work tree/.git:/tmp/work tree/.git:ro"),
             "{args:?}"
-        );
-    }
-
-    #[test]
-    fn repo_images_are_stable_per_repo_and_distinct_across_repos() {
-        let dockerfile = "FROM debian:stable-slim\n";
-        let first = repo_image_tag(dockerfile, Path::new("/tmp/repo-a"));
-        let again = repo_image_tag(dockerfile, Path::new("/tmp/repo-a"));
-        let other = repo_image_tag(dockerfile, Path::new("/tmp/repo-b"));
-
-        assert_eq!(first, again);
-        assert_ne!(first, other);
-        assert!(first.starts_with("centola-coder-repo:"));
-        assert_ne!(
-            first,
-            repo_image_tag(
-                "FROM debian:stable-slim\nRUN true\n",
-                Path::new("/tmp/repo-a")
-            )
         );
     }
 

@@ -2,9 +2,9 @@ use std::collections::HashMap;
 
 use crate::status::StatusMessage;
 use git_centola_types::{
-    ActivitySnapshot, Commit, CommitDetails, ConflictEntry, ConflictSides, Event, OperationKind,
-    RefInfo, RemoteInfo, RemoteStatus, RepoInfo, RepoStatus, RequestId, ResetMode, StashEntry,
-    SubmoduleInfo, WorktreeInfo,
+    ActivitySnapshot, Commit, CommitDetails, ConflictEntry, ConflictSides, Event, LogLevel,
+    OperationKind, RefInfo, RemoteInfo, RemoteStatus, RepoInfo, RepoStatus, RequestId, ResetMode,
+    StashEntry, SubmoduleInfo, WorktreeInfo,
 };
 
 #[derive(Default)]
@@ -514,8 +514,10 @@ impl AppState {
             Event::Progress { message, .. } => {
                 self.notice = Some(message);
             }
-            Event::Log { message, .. } => {
-                self.notice = Some(message);
+            Event::Log { level, message } => {
+                if matches!(level, LogLevel::Warn | LogLevel::Error) {
+                    self.notice = Some(message);
+                }
             }
             Event::ActivityChanged { activity } => {
                 self.activity = Some(activity);

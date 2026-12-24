@@ -121,12 +121,12 @@ impl SettingsDialog {
 
     pub fn set_sandbox_rebuilt(&mut self, image: String) {
         self.rebuilding_sandbox = false;
-        self.status = format!("Sandbox image rebuilt: {image}");
+        self.status = format!("Sandboxes rebuilt: {image}");
     }
 
     pub fn fail_sandbox_rebuild(&mut self, error: String) {
         self.rebuilding_sandbox = false;
-        self.status = format!("Sandbox image rebuild failed: {error}");
+        self.status = format!("Sandbox rebuild failed: {error}");
     }
 
     pub(in crate::dialogs::settings) fn patch(&self) -> Box<SettingsPatch> {

@@ -70,8 +70,10 @@ Centola uses XDG-style paths on every platform.
   (Windows 11 with WSL 2.9.3+); it can be pinned in Settings → Sandbox. Docker
   is preferred on Windows and WSL is used only when Docker is unavailable. The
   default image includes the Auditor's static scanners. The image is built on
-  first use and reused across runs and restarts; use Rebuild sandbox image in
-  Settings → Sandbox to refresh it. Function plugins can be enabled in
+  first use and reused across runs and restarts; use Rebuild sandboxes in
+  Settings → Sandbox to refresh it (reusing cached layers) or Clean rebuild to
+  bypass the cache; the rebuild's progress and build output appear in a dialog
+  with a log. Function plugins can be enabled in
   Settings → Sandbox; the Firecrawl plugin adds host-side web search, scrape,
   and extract tools to all three agents, requires container network access, and
   can expose sensitive information to the configured Firecrawl service. The

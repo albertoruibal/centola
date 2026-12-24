@@ -41,6 +41,27 @@ pub struct Backend {
     review_sandbox_enabled: bool,
 }
 
+/// Per-command event sink for progress and log lines.
+#[derive(Clone)]
+pub(crate) struct CommandProgress {
+    events: EventChannel,
+    request_id: RequestId,
+}
+
+impl CommandProgress {
+    pub(crate) fn new(events: EventChannel, request_id: RequestId) -> Self {
+        Self { events, request_id }
+    }
+
+    pub(crate) fn channel(&self) -> EventChannel {
+        self.events.clone()
+    }
+
+    pub(crate) fn request_id(&self) -> RequestId {
+        self.request_id
+    }
+}
+
 impl Backend {
     pub fn new(paths: AppPaths) -> Result<Self, BackendError> {
         paths.ensure()?;
@@ -107,6 +128,15 @@ impl Backend {
         &mut self,
         command: Command,
         cancel: &CancellationToken,
+    ) -> Result<CommandResult, BackendError> {
+        self.execute_with_progress(command, cancel, None).await
+    }
+
+    pub(crate) async fn execute_with_progress(
+        &mut self,
+        command: Command,
+        cancel: &CancellationToken,
+        progress: Option<&CommandProgress>,
     ) -> Result<CommandResult, BackendError> {
         match &command {
             Command::ApplyConflictFix { .. }
@@ -190,13 +220,15 @@ impl Backend {
             | Command::GenerateCommitMessage { .. }
             | Command::GetSettings
             | Command::ListAiModels { .. }
-            | Command::RebuildSandboxImage
+            | Command::RebuildSandboxImage { .. }
             | Command::ListSessions { .. }
             | Command::ReadSession { .. }
             | Command::ResolveForge { .. }
             | Command::SaveSession { .. }
             | Command::TestAi { .. }
-            | Command::UpdateSettings { .. } => self.execute_settings(command, cancel).await,
+            | Command::UpdateSettings { .. } => {
+                self.execute_settings(command, cancel, progress).await
+            }
             Command::StartAudit { .. }
             | Command::AuditStatus { .. }
             | Command::AuditLog { .. }
@@ -267,6 +299,15 @@ impl Backend {
     }
 
     pub async fn handle(&mut self, envelope: CommandEnvelope, cancel: &CancellationToken) -> Event {
+        self.handle_with_progress(envelope, cancel, None).await
+    }
+
+    pub(crate) async fn handle_with_progress(
+        &mut self,
+        envelope: CommandEnvelope,
+        cancel: &CancellationToken,
+        progress: Option<CommandProgress>,
+    ) -> Event {
         #[cfg(test)]
         if envelope.request_id == RequestId(u64::MAX) {
             panic!("deliberate dispatcher test panic");
@@ -276,7 +317,10 @@ impl Backend {
         let guard = (!matches!(&envelope.command, Command::Activity))
             .then(|| self.activity.begin(kind.as_str(), kind.is_user_initiated()));
 
-        match self.execute(envelope.command, cancel).await {
+        match self
+            .execute_with_progress(envelope.command, cancel, progress.as_ref())
+            .await
+        {
             Ok(result) => {
                 if let Some(guard) = guard {
                     guard.complete(true);
@@ -339,7 +383,12 @@ pub async fn run_dispatcher(
         let kind = envelope.command.kind();
         let shutdown = matches!(&envelope.command, Command::Shutdown);
         let command_cancel = cancel.child_token();
-        let mut future = CatchUnwind::new(backend.handle(envelope, &command_cancel));
+        let progress = CommandProgress::new(events.clone(), request_id);
+        let mut future = CatchUnwind::new(backend.handle_with_progress(
+            envelope,
+            &command_cancel,
+            Some(progress),
+        ));
 
         let result = loop {
             if commands_closed {

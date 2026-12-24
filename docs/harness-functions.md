@@ -73,16 +73,16 @@ a 32 KB ceiling (`engine/budget.rs::tool_result_chars_for`).
 ### Sandbox
 
 The coder starts or reuses a persistent per-repository sandbox container (Docker,
-Apple container, or WSL container) created from the repository's image built
-from the Settings → Sandbox Containerfile, using the shared shell timeout. Bash calls reuse one persistent shell process in
+Apple container, or WSL container) created from the shared image built from the
+Settings → Sandbox Containerfile, using the shared shell timeout. Bash calls reuse one persistent shell process in
 the container, preserving exported environment state between calls; every
 command starts in the current run's worktree under `/workspaces`, and a timed-out
 command restarts the shell while keeping the container.
 CPU and memory caps default to 2 CPUs and 2 GB (`CENTOLA_SANDBOX_CPUS` and
 `CENTOLA_SANDBOX_MEMORY` override them). The repository container is created on first use and stopped—not removed—when
 the sandbox ends, so its writable filesystem layer persists across later runs.
-Rebuild it explicitly from Settings → Sandbox to reset it or after changing the
-base image or package versions. If the auto-selected container runtime cannot
+Rebuild sandboxes from Settings → Sandbox to reset them or after changing the
+base image or package versions; Clean rebuild bypasses the build cache. If the auto-selected container runtime cannot
 start, the coder may fall back to a structured-tools-only run. The reviewer
 requires the sandbox: if image build or sandbox startup fails, review startup
 fails with an actionable error and the scratch worktree is discarded. The

@@ -265,8 +265,9 @@ impl CentolaApp {
                     }
                     self.send(Command::UpdateSettings { patch });
                 }
-                DialogAction::RebuildSandboxImage => {
-                    self.send(Command::RebuildSandboxImage);
+                DialogAction::RebuildSandboxImage { clean } => {
+                    self.dialogs.sandbox_rebuild.start(clean);
+                    self.send(Command::RebuildSandboxImage { clean });
                 }
                 DialogAction::LoadAiModels { provider_id } => {
                     self.send(Command::ListAiModels { provider_id });

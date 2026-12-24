@@ -375,7 +375,7 @@ impl CommandKind {
             Self::WriteFile => "write file",
             Self::GetSettings => "get settings",
             Self::UpdateSettings => "update settings",
-            Self::RebuildSandboxImage => "rebuild sandbox image",
+            Self::RebuildSandboxImage => "rebuild sandboxes",
             Self::ResolveForge => "resolve forge",
             Self::ListAiModels => "list AI models",
             Self::TestAi => "test AI",

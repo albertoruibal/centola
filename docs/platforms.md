@@ -37,8 +37,10 @@ derived from the Containerfile; stopping leaves the container in place, so its
 writable filesystem layer keeps installed tools and dependency caches across
 runs without any `commit` step. The default Containerfile includes
 `build-essential` for linking. The container is created on first use and reused
-across runs and restarts; Rebuild sandbox image in Settings → Sandbox removes it
-and forces a fresh image build. The sandbox runtime is selected automatically unless pinned in
+across runs and restarts; Rebuild sandboxes in Settings → Sandbox refreshes the
+image and resets the containers, reusing cached layers where possible, while
+Clean rebuild bypasses the build cache. Progress and build output appear in a
+dialog. The sandbox runtime is selected automatically unless pinned in
 Settings → Sandbox:
 
 - **Docker** on Linux, macOS, and Windows when a working daemon is available.

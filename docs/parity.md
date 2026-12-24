@@ -89,7 +89,7 @@ command cannot land without an entry here.
 | `write file` | WriteFile |
 | `get settings` | GetSettings |
 | `update settings` | UpdateSettings |
-| `rebuild sandbox image` | RebuildSandboxImage |
+| `rebuild sandboxes` | RebuildSandboxImage |
 | `resolve forge` | ResolveForge |
 | `list AI models` | ListAiModels |
 | `test AI` | TestAi |
@@ -185,6 +185,7 @@ The dialogs below have native widgets in
 | AI conflict | `AiConflictDialog` |
 | Submodule log | `SubmoduleLogDialog` |
 | Review log | `ReviewLogDialog` |
+| Sandbox rebuild | `SandboxRebuildDialog` |
 | Text prompt | `PromptDialog` |
 
 `crates/git-centola-ui/tests/key_screens.rs` records `egui_kittest`

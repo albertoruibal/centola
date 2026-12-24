@@ -1,10 +1,84 @@
+use std::sync::Arc;
+
+use git_centola_types::{Event, LogLevel};
+use tokio::sync::mpsc;
+
 use super::*;
+
+const REBUILD_SANDBOX_OPERATION: &str = "rebuild sandboxes";
+
+enum RebuildEvent {
+    Progress(String),
+    Log(String),
+}
+
+struct RebuildProgress {
+    sender: Option<mpsc::UnboundedSender<RebuildEvent>>,
+    forwarder: Option<tokio::task::JoinHandle<()>>,
+}
+
+impl RebuildProgress {
+    fn start(progress: Option<&CommandProgress>) -> Self {
+        let Some(progress) = progress else {
+            return Self {
+                sender: None,
+                forwarder: None,
+            };
+        };
+        let (sender, mut receiver) = mpsc::unbounded_channel::<RebuildEvent>();
+        let events = progress.channel();
+        let request_id = progress.request_id();
+        let forwarder = tokio::spawn(async move {
+            while let Some(item) = receiver.recv().await {
+                let event = match item {
+                    RebuildEvent::Progress(message) => Event::Progress {
+                        request_id: Some(request_id),
+                        operation: REBUILD_SANDBOX_OPERATION.to_owned(),
+                        message,
+                    },
+                    RebuildEvent::Log(message) => Event::Log {
+                        level: LogLevel::Info,
+                        message,
+                    },
+                };
+                if events.send(event).await.is_err() {
+                    break;
+                }
+            }
+        });
+        Self {
+            sender: Some(sender),
+            forwarder: Some(forwarder),
+        }
+    }
+
+    fn stage(&self, message: impl Into<String>) {
+        if let Some(sender) = &self.sender {
+            let _ = sender.send(RebuildEvent::Progress(message.into()));
+        }
+    }
+
+    fn log_sink(&self) -> Option<crate::agent::sandbox::BuildLogSink> {
+        let sender = self.sender.clone()?;
+        Some(Arc::new(move |line: &str| {
+            let _ = sender.send(RebuildEvent::Log(line.to_owned()));
+        }))
+    }
+
+    async fn finish(mut self) {
+        drop(self.sender.take());
+        if let Some(forwarder) = self.forwarder.take() {
+            let _ = forwarder.await;
+        }
+    }
+}
 
 impl Backend {
     pub(super) async fn execute_settings(
         &mut self,
         command: Command,
         cancel: &CancellationToken,
+        progress: Option<&CommandProgress>,
     ) -> Result<CommandResult, BackendError> {
         match command {
             Command::GetSettings => Ok(CommandResult::SettingsLoaded {
@@ -29,42 +103,60 @@ impl Backend {
                     settings: self.settings.public(),
                 })
             }
-            Command::RebuildSandboxImage => {
-                let runtime =
-                    crate::agent::sandbox::resolve_runtime(self.settings.sandbox_backend).await;
-                let mut image =
-                    crate::agent::sandbox::ensure_image(runtime, &self.settings.dockerfile, true)
-                        .await?;
-                let worktree_roots = [
-                    self.settings.worktree_root.clone(),
-                    self.settings.agent.worktree_root.clone(),
-                    self.settings.reviewer.worktree_root.clone(),
-                    self.settings.auditor.worktree_root.clone(),
-                ];
-                let mut configured_roots: Vec<Option<std::path::PathBuf>> = Vec::new();
-                for root in worktree_roots {
-                    if !configured_roots.contains(&root) {
-                        configured_roots.push(root);
-                    }
-                }
-                for repo in self.registry.list() {
-                    let repo_image = crate::agent::sandbox::ensure_repo_image(
+            Command::RebuildSandboxImage { clean } => {
+                let reporter = RebuildProgress::start(progress);
+                let outcome: Result<String, BackendError> = async {
+                    reporter.stage("Resolving sandbox runtime…");
+                    let runtime =
+                        crate::agent::sandbox::resolve_runtime(self.settings.sandbox_backend).await;
+                    let log_sink = reporter.log_sink();
+                    reporter.stage(if clean {
+                        "Rebuilding sandboxes (clean)…"
+                    } else {
+                        "Rebuilding sandboxes…"
+                    });
+                    let policy = if clean {
+                        crate::agent::sandbox::ImageBuildPolicy::Clean
+                    } else {
+                        crate::agent::sandbox::ImageBuildPolicy::Refresh
+                    };
+                    let image = crate::agent::sandbox::ensure_image_with_log(
                         runtime,
                         &self.settings.dockerfile,
-                        &repo.path,
-                        true,
+                        policy,
+                        log_sink.as_ref(),
                     )
                     .await?;
-                    image = repo_image.tag;
-                    for root in &configured_roots {
-                        crate::agent::sandbox::remove_sandbox_containers(
-                            runtime,
-                            &repo.path,
-                            root.as_deref(),
-                        )
-                        .await;
+                    let worktree_roots = [
+                        self.settings.worktree_root.clone(),
+                        self.settings.agent.worktree_root.clone(),
+                        self.settings.reviewer.worktree_root.clone(),
+                        self.settings.auditor.worktree_root.clone(),
+                    ];
+                    let mut configured_roots: Vec<Option<std::path::PathBuf>> = Vec::new();
+                    for root in worktree_roots {
+                        if !configured_roots.contains(&root) {
+                            configured_roots.push(root);
+                        }
                     }
+                    reporter.stage("Removing sandbox containers…");
+                    let repo_paths: Vec<std::path::PathBuf> = self
+                        .registry
+                        .list()
+                        .into_iter()
+                        .map(|repo| repo.path)
+                        .collect();
+                    crate::agent::sandbox::remove_sandbox_containers(
+                        runtime,
+                        &repo_paths,
+                        &configured_roots,
+                    )
+                    .await;
+                    Ok(image.tag)
                 }
+                .await;
+                reporter.finish().await;
+                let image = outcome?;
                 Ok(CommandResult::SandboxImageRebuilt { image })
             }
             Command::ResolveForge { repo } => {

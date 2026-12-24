@@ -72,12 +72,35 @@ pub async fn run_program(
     run_program_with_env(program, args, cwd, &[], cancel).await
 }
 
+pub type LineSink = Arc<dyn Fn(&str) + Send + Sync>;
+
+pub async fn run_program_streaming(
+    program: &str,
+    args: &[String],
+    cwd: &Path,
+    cancel: &CancellationToken,
+    on_line: LineSink,
+) -> Result<GitOutput, BackendError> {
+    run_program_inner(program, args, cwd, &[], cancel, Some(on_line)).await
+}
+
 pub async fn run_program_with_env(
     program: &str,
     args: &[String],
     cwd: &Path,
     envs: &[(&str, &str)],
     cancel: &CancellationToken,
+) -> Result<GitOutput, BackendError> {
+    run_program_inner(program, args, cwd, envs, cancel, None).await
+}
+
+async fn run_program_inner(
+    program: &str,
+    args: &[String],
+    cwd: &Path,
+    envs: &[(&str, &str)],
+    cancel: &CancellationToken,
+    on_line: Option<LineSink>,
 ) -> Result<GitOutput, BackendError> {
     if cancel.is_cancelled() {
         return Err(BackendError::Cancelled);
@@ -125,8 +148,8 @@ pub async fn run_program_with_env(
         .take()
         .ok_or_else(|| std::io::Error::other("git stderr was not captured"))?;
 
-    let (mut stdout_task, stdout_buffer) = spawn_reader(stdout);
-    let (mut stderr_task, stderr_buffer) = spawn_reader(stderr);
+    let (mut stdout_task, stdout_buffer) = spawn_reader(stdout, on_line.clone());
+    let (mut stderr_task, stderr_buffer) = spawn_reader(stderr, on_line);
 
     let status = tokio::select! {
         status = child.wait() => status?,
@@ -160,12 +183,16 @@ pub async fn run_program_with_env(
 }
 
 const MAX_CAPTURE_BYTES: usize = 64 * 1024 * 1024;
+const MAX_STREAM_LINE_BYTES: usize = 64 * 1024;
 #[cfg(not(test))]
 const DRAIN_GRACE: Duration = Duration::from_secs(5);
 #[cfg(test)]
 const DRAIN_GRACE: Duration = Duration::from_millis(200);
 
-fn spawn_reader<R>(mut reader: R) -> (JoinHandle<()>, Arc<Mutex<Vec<u8>>>)
+fn spawn_reader<R>(
+    mut reader: R,
+    on_line: Option<LineSink>,
+) -> (JoinHandle<()>, Arc<Mutex<Vec<u8>>>)
 where
     R: AsyncRead + Unpin + Send + 'static,
 {
@@ -173,19 +200,43 @@ where
     let sink = Arc::clone(&buffer);
     let handle = tokio::spawn(async move {
         let mut chunk = [0u8; 8192];
+        let mut line = Vec::new();
         loop {
             match reader.read(&mut chunk).await {
                 Ok(0) | Err(_) => break,
                 Ok(read) => {
-                    let mut guard = sink.lock_or_recover();
-                    if guard.len() < MAX_CAPTURE_BYTES {
-                        guard.extend_from_slice(&chunk[..read]);
+                    {
+                        let mut guard = sink.lock_or_recover();
+                        if guard.len() < MAX_CAPTURE_BYTES {
+                            guard.extend_from_slice(&chunk[..read]);
+                        }
+                    }
+                    if let Some(on_line) = &on_line {
+                        for &byte in &chunk[..read] {
+                            if byte == b'\n' {
+                                emit_stream_line(on_line, &line);
+                                line.clear();
+                            } else if line.len() < MAX_STREAM_LINE_BYTES {
+                                line.push(byte);
+                            }
+                        }
                     }
                 }
             }
         }
+        if let Some(on_line) = &on_line {
+            emit_stream_line(on_line, &line);
+        }
     });
     (handle, buffer)
+}
+
+fn emit_stream_line(on_line: &LineSink, bytes: &[u8]) {
+    let text = String::from_utf8_lossy(bytes);
+    let line = text.trim_end_matches('\r');
+    if !line.trim().is_empty() {
+        on_line(line);
+    }
 }
 
 fn take_buffer(buffer: &Arc<Mutex<Vec<u8>>>) -> Vec<u8> {
@@ -270,6 +321,33 @@ mod tests {
         let error = failed.ensure_success().expect_err("must fail");
         assert!(matches!(error, BackendError::Git(_)));
     }
+    #[tokio::test]
+    async fn streaming_reports_complete_lines_and_keeps_the_output() {
+        let lines = Arc::new(Mutex::new(Vec::new()));
+        let sink_lines = Arc::clone(&lines);
+        let sink: LineSink = Arc::new(move |line: &str| {
+            sink_lines.lock().expect("lines").push(line.to_owned());
+        });
+        let output = run_program_streaming(
+            "sh",
+            &[
+                "-c".to_owned(),
+                "printf 'one\\r\\ntwo\\n\\nthree'".to_owned(),
+            ],
+            std::env::temp_dir().as_path(),
+            &CancellationToken::new(),
+            sink,
+        )
+        .await
+        .expect("run");
+        assert!(output.status.success());
+        assert!(output.stdout.contains("one"));
+        assert_eq!(
+            *lines.lock().expect("lines"),
+            vec!["one".to_owned(), "two".to_owned(), "three".to_owned()]
+        );
+    }
+
     #[tokio::test]
     async fn bounds_a_grandchild_that_holds_the_pipes() {
         let started = std::time::Instant::now();

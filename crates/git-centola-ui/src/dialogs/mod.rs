@@ -17,6 +17,7 @@ pub mod remote;
 pub mod reset;
 pub mod review_log;
 pub mod review_step;
+pub mod sandbox_rebuild;
 pub mod settings;
 pub mod stash;
 pub mod submodule_log;
@@ -48,6 +49,7 @@ pub use rebase::RebaseDialog;
 pub use remote::RemoteDialog;
 pub use reset::ResetDialog;
 pub use review_log::ReviewLogDialog;
+pub use sandbox_rebuild::SandboxRebuildDialog;
 pub use settings::SettingsDialog;
 pub use stash::StashDialog;
 pub use submodule_log::SubmoduleLogDialog;
@@ -126,7 +128,9 @@ pub enum DialogAction {
     UpdateSettings {
         patch: Box<SettingsPatch>,
     },
-    RebuildSandboxImage,
+    RebuildSandboxImage {
+        clean: bool,
+    },
     LoadAiModels {
         provider_id: Option<String>,
     },
@@ -629,6 +633,7 @@ pub struct Dialogs {
     pub ai_conflict: AiConflictDialog,
     pub submodule_log: SubmoduleLogDialog,
     pub review_log: ReviewLogDialog,
+    pub sandbox_rebuild: SandboxRebuildDialog,
     pub prompt: PromptDialog,
 }
 
@@ -656,11 +661,25 @@ impl Dialogs {
             || self.ai_conflict.open
             || self.submodule_log.open
             || self.review_log.open
+            || self.sandbox_rebuild.open
             || self.prompt.open
     }
 
     /// Feed backend results into the dialogs that consume them.
     pub fn handle_event(&mut self, event: &Event) {
+        match event {
+            Event::Progress {
+                operation, message, ..
+            } if operation == "rebuild sandboxes" => {
+                self.sandbox_rebuild.progress(message.clone());
+                return;
+            }
+            Event::Log { message, .. } if self.sandbox_rebuild.accepts_log() => {
+                self.sandbox_rebuild.log(message.clone());
+                return;
+            }
+            _ => {}
+        }
         if let Event::CommandFailed { command, error, .. } = event {
             if *command == git_centola_types::CommandKind::ReviewLog {
                 self.review_log
@@ -690,6 +709,7 @@ impl Dialogs {
                 self.commit.fail(error.message.clone());
             } else if *command == git_centola_types::CommandKind::RebuildSandboxImage {
                 self.settings.fail_sandbox_rebuild(error.message.clone());
+                self.sandbox_rebuild.fail(error.message.clone());
             }
             return;
         }
@@ -741,6 +761,10 @@ impl Dialogs {
             }
             R::SettingsLoaded { settings } | R::SettingsUpdated { settings } => {
                 self.settings.load(settings.clone())
+            }
+            R::SandboxImageRebuilt { image } => {
+                self.settings.set_sandbox_rebuilt(image.clone());
+                self.sandbox_rebuild.finish(image.clone());
             }
             R::AiModels { models } => self.settings.set_models(models.clone()),
             R::AiTested { reply } => self.settings.set_status(reply.clone()),
@@ -807,6 +831,7 @@ impl Dialogs {
         }
         actions.extend(self.submodule_log.show(ctx));
         actions.extend(self.review_log.show(ctx));
+        actions.extend(self.sandbox_rebuild.show(ctx));
         actions.extend(self.prompt.show(ctx));
         actions
     }
@@ -825,5 +850,65 @@ mod tests {
         dialogs.commit.open = false;
         dialogs.confirm.open = true;
         assert!(dialogs.any_open());
+        dialogs.confirm.open = false;
+        dialogs.sandbox_rebuild.open = true;
+        assert!(dialogs.any_open());
+    }
+
+    #[test]
+    fn sandbox_rebuild_progress_and_output_reach_the_dialog() {
+        use git_centola_types::{CommandResult, LogLevel, RequestId};
+
+        let mut dialogs = Dialogs::default();
+        dialogs.sandbox_rebuild.start(false);
+        dialogs.handle_event(&Event::Progress {
+            request_id: Some(RequestId(4)),
+            operation: "rebuild sandboxes".to_owned(),
+            message: "Building base sandbox image…".to_owned(),
+        });
+        assert_eq!(
+            dialogs.sandbox_rebuild.status,
+            "Building base sandbox image…"
+        );
+        dialogs.handle_event(&Event::Log {
+            level: LogLevel::Info,
+            message: "STEP 1/2: FROM debian:stable-slim".to_owned(),
+        });
+        assert_eq!(
+            dialogs.sandbox_rebuild.log,
+            vec!["STEP 1/2: FROM debian:stable-slim"]
+        );
+
+        dialogs.handle_event(&Event::CommandCompleted {
+            request_id: RequestId(4),
+            result: CommandResult::SandboxImageRebuilt {
+                image: "centola-coder-build:abc".to_owned(),
+            },
+        });
+        assert!(!dialogs.sandbox_rebuild.running);
+        assert_eq!(
+            dialogs.sandbox_rebuild.image.as_deref(),
+            Some("centola-coder-build:abc")
+        );
+        assert!(dialogs.settings.status.contains("centola-coder-build:abc"));
+    }
+
+    #[test]
+    fn sandbox_rebuild_failure_is_shown_in_the_dialog() {
+        use git_centola_types::{CommandKind, ErrorPayload, RequestId};
+
+        let mut dialogs = Dialogs::default();
+        dialogs.sandbox_rebuild.start(false);
+        dialogs.handle_event(&Event::CommandFailed {
+            request_id: RequestId(5),
+            command: CommandKind::RebuildSandboxImage,
+            error: ErrorPayload::new("upstream", "failed to build", "detail"),
+        });
+        assert!(!dialogs.sandbox_rebuild.running);
+        assert_eq!(
+            dialogs.sandbox_rebuild.error.as_deref(),
+            Some("failed to build")
+        );
+        assert!(dialogs.settings.status.contains("failed to build"));
     }
 }

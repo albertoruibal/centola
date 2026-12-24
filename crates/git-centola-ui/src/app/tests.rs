@@ -6064,3 +6064,19 @@ fn remote_results_refresh_and_keep_the_selection_in_sync() {
     assert_eq!(app.state.notice.as_deref(), Some("removed remote upstream"));
     assert!(app.state.needs_refresh);
 }
+
+#[test]
+fn rebuild_sandbox_action_opens_the_progress_dialog_and_sends_the_command() {
+    let (mut app, mut commands) = app_with_workspace(Workspace::default());
+    app.handle_dialog_actions(
+        &egui::Context::default(),
+        vec![DialogAction::RebuildSandboxImage { clean: false }],
+    );
+
+    assert!(app.dialogs.sandbox_rebuild.open);
+    assert!(app.dialogs.sandbox_rebuild.running);
+    assert!(matches!(
+        commands.try_recv().expect("rebuild command").command,
+        Command::RebuildSandboxImage { clean: false }
+    ));
+}
