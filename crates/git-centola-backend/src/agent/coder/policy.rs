@@ -1,4 +1,7 @@
+use git_centola_types::AgentTaskMode;
+
 const PLAN_BASH_REFUSAL: &str = "(plan mode is inspection-only: builds, tests, installs, and dependency fetches are refused. Inspect the repository and list the checks to run later in your plan; call finish with the plan.)";
+const ASK_BASH_REFUSAL: &str = "(ask mode is inspection-only: builds, tests, installs, and dependency fetches are refused. Answer from the repository source; call finish with the answer.)";
 
 const HEAVY_PLAN_PROGRAMS: &[&str] = &[
     "cargo", "rustc", "make", "cmake", "ninja", "npm", "pnpm", "yarn", "npx", "bun", "pip", "pip3",
@@ -7,8 +10,15 @@ const HEAVY_PLAN_PROGRAMS: &[&str] = &[
     "brew", "docker", "podman",
 ];
 
-pub(super) fn plan_mode_bash_refusal(command: &str) -> Option<String> {
-    invokes_heavy_command(command).then(|| PLAN_BASH_REFUSAL.to_owned())
+pub(super) fn read_only_bash_refusal(mode: AgentTaskMode, command: &str) -> Option<String> {
+    if !mode.is_read_only() || !invokes_heavy_command(command) {
+        return None;
+    }
+    let refusal = match mode {
+        AgentTaskMode::Ask => ASK_BASH_REFUSAL,
+        AgentTaskMode::Plan | AgentTaskMode::Build => PLAN_BASH_REFUSAL,
+    };
+    Some(refusal.to_owned())
 }
 
 pub(super) fn is_background_poll_command(command: &str) -> bool {
@@ -252,6 +262,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn ask_mode_refusal_wording_asks_for_an_answer() {
+        let refusal = read_only_bash_refusal(AgentTaskMode::Ask, "cargo build")
+            .expect("heavy command refused in ask mode");
+        assert!(refusal.contains("ask mode is inspection-only"), "{refusal}");
+        assert!(refusal.contains("call finish with the answer"), "{refusal}");
+    }
+
+    #[test]
     fn plan_mode_refuses_heavy_build_commands() {
         for command in [
             "cargo check",
@@ -266,8 +284,16 @@ mod tests {
             "echo $(cargo build)",
         ] {
             assert!(
-                plan_mode_bash_refusal(command).is_some(),
+                read_only_bash_refusal(AgentTaskMode::Plan, command).is_some(),
                 "should refuse: {command}"
+            );
+            assert!(
+                read_only_bash_refusal(AgentTaskMode::Ask, command).is_some(),
+                "should refuse: {command}"
+            );
+            assert!(
+                read_only_bash_refusal(AgentTaskMode::Build, command).is_none(),
+                "build mode should allow: {command}"
             );
         }
     }
@@ -283,7 +309,11 @@ mod tests {
             "echo \"cargo test\"",
         ] {
             assert!(
-                plan_mode_bash_refusal(command).is_none(),
+                read_only_bash_refusal(AgentTaskMode::Plan, command).is_none(),
+                "should allow: {command}"
+            );
+            assert!(
+                read_only_bash_refusal(AgentTaskMode::Ask, command).is_none(),
                 "should allow: {command}"
             );
         }

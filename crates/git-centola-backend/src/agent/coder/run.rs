@@ -89,21 +89,22 @@ pub(super) async fn run_agent_loop(
     plugins: &FunctionPlugins,
 ) -> AgentJobState {
     let limits = &config.limits;
-    let is_plan_mode = config.mode == AgentTaskMode::Plan;
-    let max_rounds = if is_plan_mode {
-        limits.max_rounds.min(PLAN_MAX_ROUNDS)
-    } else {
-        limits.max_rounds
+    let mode = config.mode;
+    let read_only = mode.is_read_only();
+    let max_rounds = match mode {
+        AgentTaskMode::Plan => limits.max_rounds.min(PLAN_MAX_ROUNDS),
+        AgentTaskMode::Ask => limits.max_rounds.min(ASK_MAX_ROUNDS),
+        AgentTaskMode::Build => limits.max_rounds,
     };
-    let max_llm_ms = if is_plan_mode {
-        limits.max_llm_ms.min(PLAN_MAX_LLM_MS)
-    } else {
-        limits.max_llm_ms
+    let max_llm_ms = match mode {
+        AgentTaskMode::Plan => limits.max_llm_ms.min(PLAN_MAX_LLM_MS),
+        AgentTaskMode::Ask => limits.max_llm_ms.min(ASK_MAX_LLM_MS),
+        AgentTaskMode::Build => limits.max_llm_ms,
     };
-    let round_limit_nudge = if is_plan_mode {
-        PLAN_ROUND_LIMIT_NUDGE
-    } else {
-        ROUND_LIMIT_NUDGE
+    let round_limit_nudge = match mode {
+        AgentTaskMode::Plan => PLAN_ROUND_LIMIT_NUDGE,
+        AgentTaskMode::Ask => ASK_ROUND_LIMIT_NUDGE,
+        AgentTaskMode::Build => ROUND_LIMIT_NUDGE,
     };
     let mut messages = checkpoint
         .as_ref()
@@ -208,7 +209,7 @@ pub(super) async fn run_agent_loop(
     let mut typo_reads = 0usize;
     let mut nudges = 0u32;
     let mut last_round_limit_nudge = false;
-    let mut forced_plan_wrapup = false;
+    let mut forced_wrapup = false;
     let mut bash_timeouts = 0usize;
     let mut background_polls = 0usize;
     let mut build_poll_guard = false;
@@ -244,7 +245,7 @@ pub(super) async fn run_agent_loop(
             typo_reads = 0;
             nudges = 0;
             last_round_limit_nudge = false;
-            forced_plan_wrapup = false;
+            forced_wrapup = false;
             bash_timeouts = 0;
             background_polls = 0;
             build_poll_guard = false;
@@ -269,7 +270,7 @@ pub(super) async fn run_agent_loop(
 
         let turn_step = step.saturating_sub(turn_start_step) as u32;
         let turn_llm_ms = llm_ms.saturating_sub(turn_start_llm_ms);
-        let limit_ask = forced_plan_wrapup || turn_step >= max_rounds || turn_llm_ms >= max_llm_ms;
+        let limit_ask = forced_wrapup || turn_step >= max_rounds || turn_llm_ms >= max_llm_ms;
         if limit_ask && capped_rounds >= limits.max_capped_rounds {
             return paused_state(handle, workspace, &config.base_ref, "round limit reached").await;
         }
@@ -531,7 +532,7 @@ pub(super) async fn run_agent_loop(
                         text = adjust_bash_result(
                             call,
                             text,
-                            is_plan_mode,
+                            mode,
                             &mut bash_timeouts,
                             &mut background_polls,
                         );
@@ -566,14 +567,27 @@ pub(super) async fn run_agent_loop(
                 let duplicate = !seen_calls.insert(call_key(call));
                 let tool_started = Instant::now();
                 let text = if limit_ask && call.name != "finish" {
-                    if is_plan_mode {
-                        "(round limit: only finish is executable — call finish with the implementation plan.)"
-                    } else {
-                        "(round limit: only finish is executable — call finish with a summary of the work.)"
+                    match mode {
+                        AgentTaskMode::Plan => {
+                            "(round limit: only finish is executable — call finish with the implementation plan.)"
+                        }
+                        AgentTaskMode::Ask => {
+                            "(round limit: only finish is executable — call finish with the answer.)"
+                        }
+                        AgentTaskMode::Build => {
+                            "(round limit: only finish is executable — call finish with a summary of the work.)"
+                        }
                     }
                     .to_owned()
                 } else if !tool_allowed_in_mode(config.mode, &call.name, plugins) {
-                    "(this run does not allow file writes or commits; inspect the repository, use bash or the structured tools, and call finish with a plan.)"
+                    match mode {
+                        AgentTaskMode::Ask => {
+                            "(this run does not allow file writes or commits; inspect the repository and call finish with the answer.)"
+                        }
+                        AgentTaskMode::Plan | AgentTaskMode::Build => {
+                            "(this run does not allow file writes or commits; inspect the repository, use bash or the structured tools, and call finish with a plan.)"
+                        }
+                    }
                     .to_owned()
                 } else if call.name == "search_code"
                     && (empty_searches as u32) >= limits.max_empty_searches
@@ -619,7 +633,7 @@ pub(super) async fn run_agent_loop(
                             text = adjust_bash_result(
                                 call,
                                 text,
-                                is_plan_mode,
+                                mode,
                                 &mut bash_timeouts,
                                 &mut background_polls,
                             );
@@ -779,15 +793,15 @@ pub(super) async fn run_agent_loop(
             progress_nudged = false;
             forced_mutation = false;
         }
-        if !forced_plan_wrapup && (bash_timeouts >= 2 || background_polls >= 2) {
-            if is_plan_mode {
-                forced_plan_wrapup = true;
+        if !forced_wrapup && (bash_timeouts >= 2 || background_polls >= 2) {
+            if read_only {
+                forced_wrapup = true;
             } else if !build_poll_guard {
                 build_poll_guard = true;
                 messages.push(ChatMessage::user(BUILD_POLL_GUARD_NUDGE));
             }
         }
-        if !is_plan_mode && !limit_ask && finish_summary.is_none() && !build_poll_guard {
+        if !read_only && !limit_ask && finish_summary.is_none() && !build_poll_guard {
             if made_progress {
                 progress_step = step;
                 progress_llm_ms = llm_ms;
@@ -883,7 +897,7 @@ pub(super) async fn run_agent_loop(
 pub(super) fn adjust_bash_result(
     call: &crate::agent::tools::ToolCall,
     mut text: String,
-    is_plan_mode: bool,
+    mode: AgentTaskMode,
     bash_timeouts: &mut usize,
     background_polls: &mut usize,
 ) -> String {
@@ -893,10 +907,15 @@ pub(super) fn adjust_bash_result(
     let command = bash_command(call);
     if text.contains("command timed out after") {
         *bash_timeouts = bash_timeouts.saturating_add(1);
-        if is_plan_mode {
-            text.push_str(
-                "\n(do not background commands or poll logs after a timeout; use what you have or call finish with the plan.)",
-            );
+        if mode.is_read_only() {
+            text.push_str(match mode {
+                AgentTaskMode::Ask => {
+                    "\n(do not background commands or poll logs after a timeout; answer from what you have or call finish with the answer.)"
+                }
+                AgentTaskMode::Plan | AgentTaskMode::Build => {
+                    "\n(do not background commands or poll logs after a timeout; use what you have or call finish with the plan.)"
+                }
+            });
         } else {
             text.push_str(
                 "\n(hint: do not background commands or poll logs after a timeout; run a bounded foreground command or proceed with what you have.)",
@@ -905,10 +924,15 @@ pub(super) fn adjust_bash_result(
     }
     if is_background_poll_command(command) {
         *background_polls = background_polls.saturating_add(1);
-        if is_plan_mode {
-            text.push_str(
-                "\n(Plan mode: do not background commands or poll logs; call finish with the plan instead.)",
-            );
+        if mode.is_read_only() {
+            text.push_str(match mode {
+                AgentTaskMode::Ask => {
+                    "\n(Ask mode: do not background commands or poll logs; answer from what you have or call finish with the answer instead.)"
+                }
+                AgentTaskMode::Plan | AgentTaskMode::Build => {
+                    "\n(Plan mode: do not background commands or poll logs; call finish with the plan instead.)"
+                }
+            });
         } else {
             text.push_str(
                 "\n(Build mode: do not background commands or poll logs; run a bounded foreground command, make the change, or finish.)",

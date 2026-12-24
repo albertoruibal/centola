@@ -680,6 +680,137 @@ async fn plan_mode_finish_leaves_dirty_worktree_uncommitted() {
     assert!(fixture.workspace.root.join("dirty.txt").exists());
 }
 
+#[test]
+fn ask_mode_exposes_inspection_and_shell_tools() {
+    let names = |mode| {
+        native_tools(mode, &FunctionPlugins::default())
+            .into_iter()
+            .filter_map(|tool| tool["function"]["name"].as_str().map(ToOwned::to_owned))
+            .collect::<Vec<_>>()
+    };
+    let ask = names(AgentTaskMode::Ask);
+    for expected in [
+        "list_files",
+        "read_file",
+        "search_code",
+        "git_log",
+        "show_commit",
+        "bash",
+        "todo_write",
+        "ask_user",
+        "finish",
+    ] {
+        assert!(ask.iter().any(|name| name == expected), "{ask:?}");
+    }
+    for forbidden in ["write_file", "edit_file", "scratch_commit"] {
+        assert!(!ask.iter().any(|name| name == forbidden), "{ask:?}");
+    }
+}
+
+#[tokio::test]
+async fn ask_mode_refuses_writes_and_answers() {
+    let responses = vec![
+        tool_response(vec![
+            (
+                "write_file",
+                json!({ "path": "answer.txt", "content": "should not exist" }),
+            ),
+            ("bash", json!({ "command": "touch answer.txt" })),
+            ("bash", json!({ "command": "cargo test --offline" })),
+        ]),
+        finish_response("the answer is 42"),
+    ];
+    let (fixture, task) = setup(
+        responses,
+        "where is the answer defined?",
+        AgentTaskMode::Ask,
+        AgentLimits::default(),
+    )
+    .await;
+    let state = wait_done(task).await;
+    assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
+    assert!(!fixture.workspace.root.join("answer.txt").exists());
+    let trace = fixture.handle.status().trace;
+    let write = trace
+        .iter()
+        .find(|step| step.tool == "write_file")
+        .expect("write_file trace");
+    assert!(
+        write.result_summary.contains("call finish with the answer"),
+        "{trace:?}"
+    );
+    let heavy = trace
+        .iter()
+        .find(|step| step.result.contains("ask mode is inspection-only"))
+        .expect("heavy bash refusal");
+    assert!(
+        heavy.result.contains("call finish with the answer"),
+        "{heavy:?}"
+    );
+    let diff = fixture.workspace.diff().await.expect("diff");
+    assert!(diff.is_empty(), "{diff}");
+    let history = fixture.handle.history();
+    assert_eq!(history.last().expect("history").text, "the answer is 42");
+}
+
+#[tokio::test]
+async fn ask_mode_finish_leaves_dirty_worktree_uncommitted() {
+    let responses = vec![finish_response("an answer")];
+    let (fixture, task) = setup_seeded(
+        responses,
+        "why is dirty.txt here?",
+        AgentTaskMode::Ask,
+        AgentLimits::default(),
+        |workspace| {
+            fs::write(workspace.root.join("dirty.txt"), "dirty\n").expect("dirty file");
+        },
+    )
+    .await;
+    let state = wait_done(task).await;
+    assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
+    assert_eq!(fixture.handle.status().commits, Vec::<String>::new());
+    assert!(
+        fixture
+            .workspace
+            .commits()
+            .await
+            .expect("commits")
+            .is_empty()
+    );
+    assert!(fixture.workspace.root.join("dirty.txt").exists());
+}
+
+#[tokio::test]
+async fn ask_mode_wraps_up_at_its_own_round_limit() {
+    let mut responses: Vec<Value> = (0..24)
+        .map(|index| {
+            tool_response(vec![(
+                "bash",
+                json!({ "command": format!("echo {index}") }),
+            )])
+        })
+        .collect();
+    responses.push(finish_response("the answer"));
+    let (fixture, task) = setup(
+        responses,
+        "answer a question",
+        AgentTaskMode::Ask,
+        AgentLimits::default(),
+    )
+    .await;
+
+    let state = wait_done(task).await;
+    assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
+    assert!(
+        fixture.handle.messages().iter().any(|message| message
+            .content
+            .contains("answer reached its round or time limit")),
+        "ask-specific wrap-up nudge must be sent"
+    );
+    let history = fixture.handle.history();
+    assert_eq!(history.last().expect("history").text, "the answer");
+}
+
 #[tokio::test]
 async fn ask_user_pauses_and_resumes() {
     let responses = vec![
@@ -1555,6 +1686,11 @@ fn plan_mode_tool_descriptions_reflect_plan_behavior() {
     assert!(find(&plan, "finish").contains("implementation plan"));
     assert!(find(&plan, "bash").contains("refused"));
 
+    let ask = native_tools(AgentTaskMode::Ask, &FunctionPlugins::default());
+    assert!(find(&ask, "finish").contains("answer to the question"));
+    assert!(find(&ask, "bash").contains("Ask mode"));
+    assert!(find(&ask, "bash").contains("refused"));
+
     let build = native_tools(AgentTaskMode::Build, &FunctionPlugins::default());
     assert!(find(&build, "finish").contains("implemented"));
 }
@@ -1614,7 +1750,7 @@ fn repeated_timeouts_and_polling_are_flagged_for_plan_mode() {
     let timed_out = adjust_bash_result(
         &timeout_call,
         "command timed out after 120s".to_owned(),
-        true,
+        AgentTaskMode::Plan,
         &mut timeouts,
         &mut polls,
     );
@@ -1625,7 +1761,7 @@ fn repeated_timeouts_and_polling_are_flagged_for_plan_mode() {
     let polled = adjust_bash_result(
         &poll_call,
         "still compiling".to_owned(),
-        true,
+        AgentTaskMode::Plan,
         &mut timeouts,
         &mut polls,
     );
@@ -1646,7 +1782,7 @@ fn repeated_timeouts_and_polling_are_flagged_for_build_mode() {
     let timed_out = adjust_bash_result(
         &poll_call,
         "command timed out after 600s".to_owned(),
-        false,
+        AgentTaskMode::Build,
         &mut timeouts,
         &mut polls,
     );
@@ -1813,7 +1949,7 @@ fn bash_file_reads_get_a_structured_tool_hint() {
     let result = adjust_bash_result(
         &call,
         "file contents".to_owned(),
-        false,
+        AgentTaskMode::Build,
         &mut timeouts,
         &mut polls,
     );

@@ -395,7 +395,7 @@ fn agents(ui: &mut egui::Ui, palette: &Palette) {
             paint: icons::paint_coder_logo,
             items: &[
                 "Edit code in a scratch worktree",
-                "Work in Plan or Build task modes",
+                "Work in Plan, Ask, or Build task modes",
                 "Run commands in a sandbox container (Docker, Apple, or WSL)",
                 "Track todos and answer questions mid-run",
                 "Merge, rebase, or discard the result",

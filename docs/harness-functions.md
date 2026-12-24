@@ -82,8 +82,8 @@ CPU and memory caps default to 2 CPUs and 4 GB. The memory limit is configurable
 from Settings → Sandbox ("Memory limit (MB)"), and `CENTOLA_SANDBOX_CPUS` /
 `CENTOLA_SANDBOX_MEMORY` override the defaults when set (for example
 `CENTOLA_SANDBOX_MEMORY=8g`).
-Plan mode is inspection-only: builds, tests, installs, and dependency fetches
-are refused so planning does not get stuck compiling or polling OOM builds. The repository container is created on first use and stopped—not removed—when
+Plan and Ask modes are inspection-only: builds, tests, installs, and dependency
+fetches are refused so planning or answering does not get stuck compiling or polling OOM builds. The repository container is created on first use and stopped—not removed—when
 the sandbox ends, so its writable filesystem layer persists across later runs.
 Rebuild sandboxes from Settings → Sandbox to reset them or after changing the
 base image or package versions; Clean rebuild bypasses the build cache. If the auto-selected container runtime cannot
@@ -160,7 +160,7 @@ also carries commented Rust, Java, and Node toolchain examples.
 
 ### Task modes
 
-The prompt text selects between two task modes (`crates/git-centola-ui/src/agent/coder/mod.rs`): start the prompt with `/plan` for Plan mode; otherwise it runs in Build mode. The `/plan` prefix is stripped before the prompt reaches the agent.
+The prompt text selects between three task modes (`crates/git-centola-ui/src/agent/coder/mod.rs`): start the prompt with `/plan` for Plan mode, `/ask` for Ask mode, or use no command for Build mode. The `/plan` or `/ask` prefix is stripped before the prompt reaches the agent. Plan and Ask are read-only (`AgentTaskMode::is_read_only`): they share the inspection tool allowlist and refuse heavy bash commands; Plan produces an implementation plan while Ask answers a question about the project.
 
 | Mode | Focus |
 | --- | --- |

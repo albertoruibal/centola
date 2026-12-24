@@ -11,12 +11,13 @@ pub fn tool_definitions(mode: AgentTaskMode) -> Vec<ToolDefinition> {
         parameters,
     };
     let mut tools = common_tool_definitions();
-    if mode == AgentTaskMode::Plan
+    if mode.is_read_only()
         && let Some(bash) = tools.iter_mut().find(|tool| tool.name == "bash")
     {
-        bash.description =
-            "Inspect only in Plan mode: builds, tests, installs, and fetches are refused; do not background or poll. Commands start at the repo root."
-                .to_owned();
+        bash.description = format!(
+            "Inspect only in {} mode: builds, tests, installs, and fetches are refused; do not background or poll. Commands start at the repo root.",
+            mode.label()
+        );
     }
     tools.extend([
         tool(
@@ -86,6 +87,9 @@ pub fn tool_definitions(mode: AgentTaskMode) -> Vec<ToolDefinition> {
             match mode {
                 AgentTaskMode::Plan => {
                     "Finish with a concrete implementation plan: affected files, approach, risks, and checks. Does not implement or commit."
+                }
+                AgentTaskMode::Ask => {
+                    "Finish with the answer to the question, citing the files and symbols you relied on. Does not edit or commit."
                 }
                 AgentTaskMode::Build => {
                     "Finish with what was implemented, checks run, and remaining risk."

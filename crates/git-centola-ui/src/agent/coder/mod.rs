@@ -569,7 +569,7 @@ impl CoderState {
                 .desired_rows(3)
                 .desired_width(f32::INFINITY)
                 .hint_text(
-                    "Describe the task (fix a bug, add a feature, write tests…). Start with /plan for Plan mode.",
+                    "Describe the task (fix a bug, add a feature, write tests…). Start with /plan for Plan mode or /ask to answer questions about the project.",
                 )
                 .return_key(egui::KeyboardShortcut::new(
                     egui::Modifiers::SHIFT,
@@ -651,16 +651,18 @@ impl CoderState {
             job.state,
             AgentJobState::Paused { .. } | AgentJobState::Done { .. }
         );
-        let plan_requested = plan_command_body(&self.follow_up_text).is_some();
         let (parsed_mode, prompt) = parse_prompt(&self.follow_up_text);
-        let mode_conflict = !can_change_mode && plan_requested && job.mode != AgentTaskMode::Plan;
+        let mode_requested = leading_mode_command(&self.follow_up_text).is_some();
+        let mode_conflict = !can_change_mode && mode_requested && job.mode != parsed_mode;
         let can_submit = !self.starting && !prompt.is_empty() && !mode_conflict;
         let response = ui.add(
             egui::TextEdit::multiline(&mut self.follow_up_text)
                 .id_salt(("coding-agent-follow-up", job.id.as_str()))
                 .desired_rows(2)
                 .desired_width(f32::INFINITY)
-                .hint_text("Add another prompt to this session… (/plan for Plan mode)")
+                .hint_text(
+                    "Add another prompt to this session… (/plan for Plan mode, /ask for Ask mode)",
+                )
                 .return_key(egui::KeyboardShortcut::new(
                     egui::Modifiers::SHIFT,
                     egui::Key::Enter,
@@ -675,10 +677,12 @@ impl CoderState {
                 ui.weak("Pause or finish the session to switch modes.");
             }
             let label = if can_change_mode {
-                if job.mode == AgentTaskMode::Plan && parsed_mode != AgentTaskMode::Plan {
-                    "Implement plan"
-                } else {
-                    "Send and continue"
+                match (job.mode, parsed_mode) {
+                    (AgentTaskMode::Plan, AgentTaskMode::Build) => "Implement plan",
+                    (AgentTaskMode::Ask, AgentTaskMode::Build) => "Implement answer",
+                    (_, AgentTaskMode::Ask) if job.mode != AgentTaskMode::Ask => "Ask question",
+                    (_, AgentTaskMode::Plan) if job.mode != AgentTaskMode::Plan => "Switch to Plan",
+                    _ => "Send and continue",
                 }
             } else {
                 "Queue prompt"
@@ -1009,15 +1013,26 @@ fn repo_label(
         .unwrap_or_else(|| format!("Repository {}", repo.0))
 }
 
-fn plan_command_body(text: &str) -> Option<&str> {
+fn mode_command_body<'a>(text: &'a str, command: &str) -> Option<&'a str> {
     let trimmed = text.trim();
-    let rest = trimmed.strip_prefix("/plan")?;
+    let rest = trimmed.strip_prefix(command)?;
     (rest.is_empty() || rest.starts_with(char::is_whitespace)).then_some(rest.trim_start())
 }
 
+/// Recognises a leading `/plan` or `/ask` command.
+fn leading_mode_command(text: &str) -> Option<(AgentTaskMode, &str)> {
+    if let Some(rest) = mode_command_body(text, "/plan") {
+        return Some((AgentTaskMode::Plan, rest));
+    }
+    if let Some(rest) = mode_command_body(text, "/ask") {
+        return Some((AgentTaskMode::Ask, rest));
+    }
+    None
+}
+
 fn parse_prompt(text: &str) -> (AgentTaskMode, String) {
-    if let Some(rest) = plan_command_body(text) {
-        return (AgentTaskMode::Plan, rest.to_owned());
+    if let Some((mode, rest)) = leading_mode_command(text) {
+        return (mode, rest.to_owned());
     }
     (AgentTaskMode::Build, text.trim().to_owned())
 }
@@ -1089,6 +1104,18 @@ mod tests {
     }
 
     #[test]
+    fn ask_command_selects_ask_mode_and_is_stripped() {
+        assert_eq!(
+            parse_prompt("  /ask where is the agent loop implemented?\nwith detail  "),
+            (
+                AgentTaskMode::Ask,
+                "where is the agent loop implemented?\nwith detail".to_owned()
+            )
+        );
+        assert_eq!(parse_prompt("/ask"), (AgentTaskMode::Ask, String::new()));
+    }
+
+    #[test]
     fn regular_prompt_uses_build_mode() {
         assert_eq!(
             parse_prompt("  fix the test  "),
@@ -1101,6 +1128,14 @@ mod tests {
         assert_eq!(
             parse_prompt("please /plan this"),
             (AgentTaskMode::Build, "please /plan this".to_owned())
+        );
+        assert_eq!(
+            parse_prompt("/asking the work"),
+            (AgentTaskMode::Build, "/asking the work".to_owned())
+        );
+        assert_eq!(
+            parse_prompt("please /ask this"),
+            (AgentTaskMode::Build, "please /ask this".to_owned())
         );
     }
 

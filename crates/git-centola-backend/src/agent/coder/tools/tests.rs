@@ -422,3 +422,32 @@ async fn plan_mode_refuses_build_commands_before_the_sandbox() {
 
     workspace.discard().await.expect("discard");
 }
+
+#[tokio::test]
+async fn ask_mode_refuses_build_commands_before_the_sandbox() {
+    let (_repo, _parent, workspace) = fixture().await;
+    let context = AgentToolContext {
+        workspace: &workspace,
+        sandbox: None,
+        plugins: no_plugins(),
+        exec_timeout_ms: 120_000,
+        tool_result_chars: 10_000,
+        mode: Some(git_centola_types::AgentTaskMode::Ask),
+    };
+
+    let outcome = run(
+        &context,
+        "bash",
+        json!({ "command": "timeout 180 cargo test --offline" }),
+    )
+    .await
+    .expect("bash refusal");
+    let AgentToolOutcome::Result(text) = outcome else {
+        panic!("expected refusal result");
+    };
+    assert!(text.contains("ask mode is inspection-only"), "{text}");
+    assert!(text.contains("call finish with the answer"), "{text}");
+    assert!(!text.contains("unavailable in this run"), "{text}");
+
+    workspace.discard().await.expect("discard");
+}

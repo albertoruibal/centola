@@ -1,10 +1,9 @@
 use std::collections::HashSet;
 
-use git_centola_types::AgentTaskMode;
 use serde_json::Value;
 
 use super::*;
-use crate::agent::coder::policy::plan_mode_bash_refusal;
+use crate::agent::coder::policy::read_only_bash_refusal;
 use crate::agent::harness::{self, non_empty_string};
 use crate::agent::tools::{ToolCall, truncate_head_tail};
 use crate::error::BackendError;
@@ -38,9 +37,10 @@ pub async fn execute(
     }
 
     if call.name == "bash"
-        && context.mode == Some(AgentTaskMode::Plan)
+        && let Some(mode) = context.mode
+        && mode.is_read_only()
         && let Some(command) = call.args.get("command").and_then(Value::as_str)
-        && let Some(refusal) = plan_mode_bash_refusal(command)
+        && let Some(refusal) = read_only_bash_refusal(mode, command)
     {
         return Ok(AgentToolOutcome::Result(refusal));
     }

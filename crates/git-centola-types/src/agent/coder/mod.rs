@@ -8,8 +8,25 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "snake_case")]
 pub enum AgentTaskMode {
     Plan,
+    Ask,
     #[default]
     Build,
+}
+
+impl AgentTaskMode {
+    /// Plan and Ask only inspect the repository: no file writes, no commits,
+    /// no builds/tests/installs/fetches, and `finish` leaves the worktree alone.
+    pub fn is_read_only(self) -> bool {
+        matches!(self, Self::Plan | Self::Ask)
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Plan => "Plan",
+            Self::Ask => "Ask",
+            Self::Build => "Build",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

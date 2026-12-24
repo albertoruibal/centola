@@ -269,6 +269,127 @@ fn coder_enter_starts_the_task_and_shift_enter_adds_a_line() {
 }
 
 #[test]
+fn coder_enter_starts_an_ask_task() {
+    let state = CoderState::default();
+    let mut harness = Harness::builder()
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, (state, actions): &mut (CoderState, Vec<CoderAction>)| {
+                actions.extend(state.show_in_session(ui, true));
+            },
+            (state, Vec::new()),
+        );
+    harness.run_steps(2);
+
+    harness
+        .get_by_role(egui::accesskit::Role::MultilineTextInput)
+        .focus();
+    harness.run();
+    harness
+        .get_by_role(egui::accesskit::Role::MultilineTextInput)
+        .type_text("/ask where is the agent loop implemented?");
+    harness.run();
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(2);
+    assert!(harness.state().1.iter().any(|action| matches!(
+        action,
+        CoderAction::Start { mode, task, .. }
+            if *mode == AgentTaskMode::Ask
+                && task == "where is the agent loop implemented?"
+    )));
+}
+
+#[test]
+fn coder_live_build_follow_up_rejects_ask_command() {
+    let mut state = CoderState::default();
+    state.jobs = vec![agent_job("agent-live-ask", AgentJobState::Running)];
+    state.selected = Some("agent-live-ask".to_owned());
+    state.follow_up_text = "/ask why does this fail?".to_owned();
+
+    let mut harness = Harness::builder().allow_missing_glyphs().build_ui_state(
+        |ui, (state, actions): &mut (CoderState, Vec<CoderAction>)| {
+            actions.extend(state.show_follow_up_composer(ui, true));
+        },
+        (state, Vec::new()),
+    );
+    harness.run();
+    assert!(
+        harness
+            .query_by_label("Pause or finish the session to switch modes.")
+            .is_some()
+    );
+    harness.get_by_label("Queue prompt").click();
+    harness.run_steps(2);
+    assert!(harness.state().1.is_empty());
+}
+
+#[test]
+fn coder_ask_command_selects_ask_follow_up() {
+    let mut job = agent_job(
+        "agent-ask-command",
+        AgentJobState::Done {
+            commits: Vec::new(),
+        },
+    );
+    job.mode = AgentTaskMode::Ask;
+    let mut state = CoderState::default();
+    state.jobs = vec![job];
+    state.selected = Some("agent-ask-command".to_owned());
+    state.follow_up_text = "/ask where is the loop?".to_owned();
+
+    let mut harness = Harness::builder().allow_missing_glyphs().build_ui_state(
+        |ui, (state, actions): &mut (CoderState, Vec<CoderAction>)| {
+            actions.extend(state.show_follow_up_composer(ui, true));
+        },
+        (state, Vec::new()),
+    );
+    harness.run();
+    harness.get_by_label("Send and continue").click();
+    harness.run_steps(2);
+    assert!(harness.state().1.iter().any(|action| matches!(
+        action,
+        CoderAction::SendPrompt { job_id, text, mode }
+            if job_id == "agent-ask-command"
+                && text == "where is the loop?"
+                && *mode == Some(AgentTaskMode::Ask)
+    )));
+}
+
+#[test]
+fn coder_ask_follow_up_defaults_to_implement() {
+    let mut job = agent_job(
+        "agent-ask",
+        AgentJobState::Done {
+            commits: Vec::new(),
+        },
+    );
+    job.mode = AgentTaskMode::Ask;
+    let mut state = CoderState::default();
+    state.jobs = vec![job];
+    state.selected = Some("agent-ask".to_owned());
+    state.follow_up_text = "implement it".to_owned();
+
+    let mut harness = Harness::builder().allow_missing_glyphs().build_ui_state(
+        |ui, (state, actions): &mut (CoderState, Vec<CoderAction>)| {
+            actions.extend(state.show_follow_up_composer(ui, true));
+        },
+        (state, Vec::new()),
+    );
+    harness.run();
+    assert!(harness.query_by_label("Implement answer").is_some());
+    harness.get_by_label("Implement answer").click();
+    harness.run_steps(2);
+    assert!(harness.state().1.iter().any(|action| matches!(
+        action,
+        CoderAction::SendPrompt { job_id, text, mode }
+            if job_id == "agent-ask"
+                && text == "implement it"
+                && *mode == Some(AgentTaskMode::Build)
+    )));
+}
+
+#[test]
 fn coder_enter_sends_a_follow_up() {
     let mut state = CoderState::default();
     state.jobs = vec![agent_job(

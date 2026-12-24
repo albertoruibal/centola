@@ -14,6 +14,9 @@ pub(super) fn system_prompt(config: &AgentRunConfig) -> String {
         AgentTaskMode::Plan => {
             "Plan mode: inspect only and produce an implementation plan with affected files/symbols, approach, risks, and checks. No edits, builds, tests, installs, or fetches; heavy bash is refused; no background commands or log polling; finish does not commit."
         }
+        AgentTaskMode::Ask => {
+            "Ask mode: answer the question about the project from the repository source. Inspect with read_file/search_code/list_files (and read-only bash); cite the files and symbols you relied on. No edits, builds, tests, installs, or fetches; heavy bash is refused; no background commands or log polling; finish does not commit."
+        }
         AgentTaskMode::Build => {
             "Build mode: diagnose or implement the change following repo patterns; add tests when useful and commit completed work with scratch_commit."
         }
@@ -26,6 +29,9 @@ pub(super) fn system_prompt(config: &AgentRunConfig) -> String {
             AgentTaskMode::Plan => {
                 format!("Test command: `{command}` (list it in the plan, do not run it). ")
             }
+            AgentTaskMode::Ask => {
+                format!("Test command: `{command}` (do not run it). ")
+            }
             AgentTaskMode::Build => {
                 format!("Test command: `{command}` (run it when relevant). ")
             }
@@ -33,6 +39,7 @@ pub(super) fn system_prompt(config: &AgentRunConfig) -> String {
         .unwrap_or_default();
     let closing = match config.mode {
         AgentTaskMode::Plan => "Call finish with the implementation plan when ready.",
+        AgentTaskMode::Ask => "Call finish with the answer when ready.",
         AgentTaskMode::Build => {
             "Call finish with what changed, checks run, and remaining risk when complete."
         }
@@ -95,7 +102,7 @@ pub(super) fn tool_allowed_in_mode(
     plugins: &FunctionPlugins,
 ) -> bool {
     match mode {
-        AgentTaskMode::Plan => {
+        AgentTaskMode::Plan | AgentTaskMode::Ask => {
             matches!(
                 name,
                 "list_files"
@@ -109,7 +116,7 @@ pub(super) fn tool_allowed_in_mode(
                     | "finish"
             ) || plugins.provides(name)
         }
-        _ => true,
+        AgentTaskMode::Build => true,
     }
 }
 
@@ -218,7 +225,7 @@ async fn terminal_artifact(
     base: &str,
     message: &str,
 ) -> (Vec<String>, String) {
-    if handle.mode() == AgentTaskMode::Plan {
+    if handle.mode().is_read_only() {
         (Vec::new(), String::new())
     } else if workspace.rebase_in_progress().await.unwrap_or(false) {
         (handle.status().commits, String::new())

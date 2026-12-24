@@ -782,11 +782,11 @@ expression: tree
                                   "children": [
                                     {
                                       "role": "TextRun",
-                                      "value": "Work in Plan or Build task modes"
+                                      "value": "Work in Plan, Ask, or Build task modes"
                                     }
                                   ],
                                   "role": "Label",
-                                  "value": "Work in Plan or Build task modes"
+                                  "value": "Work in Plan, Ask, or Build task modes"
                                 }
                               ],
                               "role": "GenericContainer"
