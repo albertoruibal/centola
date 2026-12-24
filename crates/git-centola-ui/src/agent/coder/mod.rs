@@ -1134,8 +1134,10 @@ mod tests {
 
     #[test]
     fn starting_status_clears_instead_of_duplicating_job_state() {
-        let mut state = CoderState::default();
-        state.starting = true;
+        let mut state = CoderState {
+            starting: true,
+            ..CoderState::default()
+        };
         state.status.set_info("Starting…");
         let running = job("agent-1", "Fix the flaky test", AgentJobState::Running);
 

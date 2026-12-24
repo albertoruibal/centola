@@ -696,8 +696,7 @@ impl CentolaApp {
 
         if let R::AgentSessions { sessions } = result {
             if let Some(PendingTarget::CoderRestore { repo }) = target.as_ref() {
-                let sessions: Vec<_> = sessions.iter().cloned().collect();
-                self.restore_coder_jobs(*repo, &sessions);
+                self.restore_coder_jobs(*repo, sessions);
                 return;
             }
             let sessions: Vec<_> = sessions
