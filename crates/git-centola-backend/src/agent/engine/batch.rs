@@ -1,6 +1,8 @@
 use std::collections::HashSet;
 
-use git_centola_types::{ReviewOutputKind, ReviewOutputSegment, ReviewTraceStep};
+use git_centola_types::{
+    DEFAULT_EXEC_TIMEOUT_MS, ReviewOutputKind, ReviewOutputSegment, ReviewTraceStep,
+};
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
@@ -120,7 +122,7 @@ where
     });
     let exec_timeout_ms = session
         .sandbox_config()
-        .map_or(120_000, |config| config.exec_timeout_ms);
+        .map_or(DEFAULT_EXEC_TIMEOUT_MS, |config| config.exec_timeout_ms);
     let context = HarnessToolContext {
         workspace: harness.worktree(),
         sandbox,

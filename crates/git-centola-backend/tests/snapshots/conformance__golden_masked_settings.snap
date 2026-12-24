@@ -14,7 +14,7 @@ expression: settings
     "docker_network": false,
     "dockerfile": "FROM debian:stable-slim\n\nRUN apt-get update && apt-get install -y --no-install-recommends \\\n    bash build-essential ca-certificates curl diffutils file git jq patch \\\n    procps python3 ripgrep sed \\\n && rm -rf /var/lib/apt/lists/*\n\n# Security audit tools (static, secret, and configuration scanners)\nRUN apt-get update && apt-get install -y --no-install-recommends \\\n    bandit checksec cppcheck flawfinder git-secrets gitleaks graudit lua-check \\\n    shellcheck yamllint \\\n && rm -rf /var/lib/apt/lists/*\n\n# Rust toolchain (uncomment to install via rustup)\n# ENV RUSTUP_HOME=/usr/local/rustup \\\n#     CARGO_HOME=/usr/local/cargo \\\n#     PATH=/usr/local/cargo/bin:$PATH\n# RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \\\n#       | sh -s -- -y --no-modify-path \\\n#  && chmod -R a+rwX /usr/local/cargo /usr/local/rustup\n\n# Java (uncomment to install)\n# RUN apt-get update && apt-get install -y --no-install-recommends \\\n#       default-jdk-headless \\\n#  && rm -rf /var/lib/apt/lists/*\n\n# Node.js (uncomment to install)\n# RUN curl -fsSL https://deb.nodesource.com/setup_lts.x | bash - \\\n#  && apt-get install -y --no-install-recommends nodejs \\\n#  && rm -rf /var/lib/apt/lists/*\n",
     "sandbox_memory_mb": 4096,
-    "exec_timeout_ms": 120000,
+    "exec_timeout_ms": 600000,
     "worktree_root": null,
     "function_plugins": {
       "firecrawl": {
@@ -55,17 +55,17 @@ expression: settings
       "max_diff_chars": 12000
     },
     "agent": {
-      "exec_timeout_ms": 120000,
+      "exec_timeout_ms": 600000,
       "question_timeout_ms": 0,
       "worktree_root": null
     },
     "reviewer": {
-      "exec_timeout_ms": 120000,
+      "exec_timeout_ms": 600000,
       "question_timeout_ms": 0,
       "worktree_root": null
     },
     "auditor": {
-      "exec_timeout_ms": 120000,
+      "exec_timeout_ms": 600000,
       "question_timeout_ms": 0,
       "worktree_root": null
     },

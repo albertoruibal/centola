@@ -7,10 +7,11 @@ use serde::{Deserialize, Serialize};
 pub use git_centola_types::Theme;
 
 use git_centola_types::{
-    AgentSettings, AuditRule, CommitRule, DEFAULT_DOCKERFILE, DEFAULT_FIRECRAWL_URL,
-    DEFAULT_SANDBOX_MEMORY_MB, DiffView, ForgePreference, ModelRef, ProviderModel,
-    PublicAiSettings, PublicFirecrawlSettings, PublicFunctionPlugins, PublicGitHub, PublicGitLab,
-    PublicProvider, PublicSettings, PublicUiSettings, ReviewRule, SandboxBackend, SettingsPatch,
+    AgentSettings, AuditRule, CommitRule, DEFAULT_DOCKERFILE, DEFAULT_EXEC_TIMEOUT_MS,
+    DEFAULT_FIRECRAWL_URL, DEFAULT_SANDBOX_MEMORY_MB, DiffView, ForgePreference, ModelRef,
+    ProviderModel, PublicAiSettings, PublicFirecrawlSettings, PublicFunctionPlugins, PublicGitHub,
+    PublicGitLab, PublicProvider, PublicSettings, PublicUiSettings, ReviewRule, SandboxBackend,
+    SettingsPatch,
 };
 
 use crate::paths::AppPaths;
@@ -46,7 +47,7 @@ impl Default for Settings {
             docker_network: false,
             dockerfile: DEFAULT_DOCKERFILE.to_owned(),
             sandbox_memory_mb: DEFAULT_SANDBOX_MEMORY_MB,
-            exec_timeout_ms: 120_000,
+            exec_timeout_ms: DEFAULT_EXEC_TIMEOUT_MS,
             worktree_root: None,
             function_plugins: FunctionPluginsSettings::default(),
             ai: AiSettings::default(),
@@ -802,6 +803,15 @@ mod tests {
         let directory = tempfile::tempdir().expect("tempdir");
         let settings = Settings::load_from(directory.path().join("missing.json")).expect("load");
         assert_eq!(settings, Settings::default());
+    }
+
+    #[test]
+    fn default_shell_timeout_is_ten_minutes() {
+        let settings = Settings::default();
+        assert_eq!(settings.exec_timeout_ms, 600_000);
+        assert_eq!(settings.agent.exec_timeout_ms, 600_000);
+        assert_eq!(settings.reviewer.exec_timeout_ms, 600_000);
+        assert_eq!(settings.auditor.exec_timeout_ms, 600_000);
     }
 
     #[test]

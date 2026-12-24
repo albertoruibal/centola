@@ -128,6 +128,12 @@ impl SettingsDialog {
             "Maximum time each sandbox shell command may run, shared by the coder, reviewer, and \
              auditor.",
         );
+        if self.exec_timeout_ms < 10_000 {
+            ui.colored_label(
+                egui::Color32::from_rgb(220, 120, 40),
+                "Very short shell timeouts can kill builds and tests. Consider at least 60 seconds.",
+            );
+        }
         ui.add_space(10.0);
         field_row(ui, "Worktree root", |ui| {
             ui.add(

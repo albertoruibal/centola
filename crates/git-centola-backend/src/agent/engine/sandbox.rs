@@ -48,7 +48,7 @@ impl RunSandboxConfig {
             runtime: SandboxRuntime::Docker,
             network_allowed: false,
             memory_mb: git_centola_types::DEFAULT_SANDBOX_MEMORY_MB,
-            exec_timeout_ms: 120_000,
+            exec_timeout_ms: git_centola_types::DEFAULT_EXEC_TIMEOUT_MS,
             worktree_root: root,
         }
     }

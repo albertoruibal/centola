@@ -334,6 +334,32 @@ fn loading_and_saving_shell_timeout_preserves_milliseconds() {
 }
 
 #[test]
+fn very_short_shell_timeout_shows_a_warning() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut settings = git_centola_backend::Settings::default();
+    settings.exec_timeout_ms = 4_000;
+    let mut dialog = SettingsDialog::default();
+    dialog.load(settings.public());
+    let mut harness = Harness::builder()
+        .with_size([600.0, 1400.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (SettingsDialog, Vec<crate::dialogs::DialogAction>)| {
+                state.0.show_sandbox(ui, &mut state.1);
+            },
+            (dialog, Vec::new()),
+        );
+    harness.run_steps(1);
+    assert!(
+        harness
+            .query_by_label_contains("Very short shell timeouts")
+            .is_some()
+    );
+}
+
+#[test]
 fn rendering_sandbox_settings_does_not_clamp_the_shell_timeout() {
     use egui_kittest::{Harness, kittest::Queryable};
 

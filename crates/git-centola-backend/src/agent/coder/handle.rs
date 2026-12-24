@@ -91,6 +91,7 @@ impl AgentHandle {
             job,
             prompts: record.prompts.clone(),
             history: record.history.clone(),
+            exec_timeout_ms: record.config.exec_timeout_ms,
         }
     }
 

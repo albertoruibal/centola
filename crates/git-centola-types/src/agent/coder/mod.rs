@@ -165,6 +165,9 @@ pub struct AgentLogExport {
     pub prompts: Vec<AgentPromptStep>,
     #[serde(default)]
     pub history: Vec<AgentTurn>,
+    /// Effective sandbox shell timeout when the job started.
+    #[serde(default)]
+    pub exec_timeout_ms: u64,
 }
 
 #[cfg(test)]
