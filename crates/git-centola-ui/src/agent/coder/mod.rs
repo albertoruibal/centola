@@ -1114,12 +1114,16 @@ fn plain_enter_pressed(ui: &egui::Ui) -> bool {
     })
 }
 
+/// Longest caption shown on a coder session tab, in characters. Long titles
+/// are ellipsized so a single tab never crowds the title bar.
+const TAB_TITLE_MAX_CHARS: usize = 24;
+
 fn tab_title(text: &str) -> String {
     let text = text.trim();
-    if text.chars().count() <= 120 {
+    if text.chars().count() <= TAB_TITLE_MAX_CHARS {
         return text.to_owned();
     }
-    let mut title: String = text.chars().take(119).collect();
+    let mut title: String = text.chars().take(TAB_TITLE_MAX_CHARS - 1).collect();
     title.push('…');
     title
 }
@@ -1207,14 +1211,36 @@ mod tests {
     }
 
     #[test]
-    fn tab_label_allows_long_titles() {
+    fn tab_label_ellipsizes_long_titles_at_24_characters() {
         let title = "a".repeat(100);
         let state = CoderState {
             jobs: vec![job("agent-1", &title, AgentJobState::Running)],
             selected: Some("agent-1".to_owned()),
             ..CoderState::default()
         };
+        let label = state.tab_label();
+        assert_eq!(label, format!("{}…", "a".repeat(23)));
+        assert_eq!(label.chars().count(), 24);
+    }
+
+    #[test]
+    fn tab_label_keeps_titles_of_up_to_24_characters() {
+        let title = "a".repeat(24);
+        let state = CoderState {
+            jobs: vec![job("agent-1", &title, AgentJobState::Running)],
+            selected: Some("agent-1".to_owned()),
+            ..CoderState::default()
+        };
         assert_eq!(state.tab_label(), title);
+    }
+
+    #[test]
+    fn tab_label_ellipsizes_long_draft_tasks() {
+        let state = CoderState {
+            task: "Add a settings page with every option".to_owned(),
+            ..CoderState::default()
+        };
+        assert_eq!(state.tab_label(), "Add a settings page wit…");
     }
 
     #[test]
