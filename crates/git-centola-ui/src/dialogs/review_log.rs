@@ -838,6 +838,7 @@ fn preferred_arguments(tool: &str) -> &'static [&'static str] {
         "show_commit" => &["sha"],
         "firecrawl_search" => &["query"],
         "firecrawl_scrape" => &["url"],
+        "firecrawl_extract" => &["url", "urls", "prompt"],
         "add_comment" => &["filePath", "body"],
         "finish" | "finish_batch" => &[],
         _ => &[],
@@ -1296,6 +1297,30 @@ mod tests {
                 })
             ),
             Some("https://example.com/docs".to_owned())
+        );
+        assert_eq!(
+            trace_argument_value(
+                "firecrawl_extract",
+                &serde_json::json!({ "prompt": "pricing", "url": "https://example.com/pricing" })
+            ),
+            Some("https://example.com/pricing".to_owned())
+        );
+        assert_eq!(
+            trace_argument_value(
+                "firecrawl_extract",
+                &serde_json::json!({
+                    "prompt": "pricing",
+                    "urls": ["https://example.com/a", "https://example.com/b"]
+                })
+            ),
+            Some(r#"["https://example.com/a","https://example.com/b"]"#.to_owned())
+        );
+        assert_eq!(
+            trace_argument_value(
+                "firecrawl_extract",
+                &serde_json::json!({ "prompt": "pricing details" })
+            ),
+            Some("pricing details".to_owned())
         );
         assert_eq!(
             trace_argument_value("finish_batch", &serde_json::json!({})),

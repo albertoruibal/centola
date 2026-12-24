@@ -2498,6 +2498,18 @@ fn implementation_conversation_lists_tool_calls_without_results() {
         git_centola_types::ReviewTraceStep {
             batch_index: 0,
             step: 5,
+            tool: "firecrawl_extract".to_owned(),
+            args: serde_json::json!({
+                "url": "https://example.com/pricing",
+                "prompt": "extract pricing table"
+            }),
+            result_summary: "pricing".to_owned(),
+            result: "pricing".to_owned(),
+            duration_ms: 8,
+        },
+        git_centola_types::ReviewTraceStep {
+            batch_index: 0,
+            step: 6,
             tool: "finish".to_owned(),
             args: serde_json::json!({ "summary": "truncated finish plan text" }),
             result_summary: "truncated finish plan text".to_owned(),
@@ -2563,6 +2575,26 @@ fn implementation_conversation_lists_tool_calls_without_results() {
             .next()
             .is_none(),
         "firecrawl_scrape should not show its formats instead of the URL"
+    );
+    assert!(
+        harness
+            .query_all_by_label_contains("firecrawl_extract")
+            .next()
+            .is_some()
+    );
+    assert!(
+        harness
+            .query_all_by_label_contains("https://example.com/pricing")
+            .next()
+            .is_some(),
+        "firecrawl_extract should show the URL it extracts from"
+    );
+    assert!(
+        harness
+            .query_all_by_label_contains("extract pricing table")
+            .next()
+            .is_none(),
+        "firecrawl_extract should prefer the URL over its prompt"
     );
     assert!(
         harness
