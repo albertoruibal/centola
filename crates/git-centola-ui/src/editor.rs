@@ -21,13 +21,6 @@ impl EditorSource {
             EditorSource::Commit { id, .. } => Some(id),
         }
     }
-
-    pub fn label(&self) -> String {
-        match self {
-            EditorSource::Worktree => "worktree".to_owned(),
-            EditorSource::Commit { short_id, .. } => format!("commit {short_id}"),
-        }
-    }
 }
 
 #[derive(Debug, Clone)]
@@ -233,6 +226,23 @@ impl EditorState {
         if let Some(index) = self.index_of_key(key) {
             self.active = Some(index);
         }
+    }
+
+    pub fn move_tab_to(&mut self, key: EditorKey, target_position: usize) -> bool {
+        let Some(from) = self.index_of_key(key) else {
+            return false;
+        };
+        let target = target_position.min(self.tabs.len().saturating_sub(1));
+        if from == target {
+            return false;
+        }
+        let active_key = self.active_tab().map(|tab| tab.key);
+        let tab = self.tabs.remove(from);
+        self.tabs.insert(target, tab);
+        if let Some(active_key) = active_key {
+            self.active = self.index_of_key(active_key);
+        }
+        true
     }
 
     pub fn close(&mut self, key: EditorKey) {

@@ -435,6 +435,32 @@ fn loads_a_workspace_without_agent_state() {
 }
 
 #[test]
+fn persists_resized_sidebar_width() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let path = directory.path().join("ui-state.json");
+    let mut workspace = Workspace::default();
+    assert_eq!(workspace.sidebar_width(), DEFAULT_SIDEBAR_WIDTH);
+    workspace.set_sidebar_width(312.0);
+    workspace.save(&path).expect("save");
+
+    let loaded = Workspace::load(&path);
+    assert_eq!(loaded.sidebar_width(), 312.0);
+}
+
+#[test]
+fn clamps_restored_sidebar_width() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let path = directory.path().join("ui-state.json");
+    let mut workspace = Workspace::default();
+    workspace.set_sidebar_width(10_000.0);
+    assert_eq!(workspace.sidebar_width(), MAX_SIDEBAR_WIDTH);
+    workspace.save(&path).expect("save");
+
+    let loaded = Workspace::load(&path);
+    assert_eq!(loaded.sidebar_width(), MAX_SIDEBAR_WIDTH);
+}
+
+#[test]
 fn persists_collapsed_sidebar() {
     let directory = tempfile::tempdir().expect("tempdir");
     let path = directory.path().join("ui-state.json");

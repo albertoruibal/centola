@@ -98,29 +98,45 @@ pub(crate) fn tab_button(
 const TAB_CLOSE_SLOT: f32 = 24.0;
 const TAB_CLOSE_X_SIZE: f32 = 9.0;
 const TAB_HORIZONTAL_PADDING: f32 = 8.0;
+const TAB_BUSY_SLOT: f32 = 10.0;
+pub(crate) const TITLE_TAB_HEIGHT: f32 = 30.0;
 
-/// A closable tab using the same visuals as the Git dock tabs.
+pub(crate) fn title_tab_width(ui: &egui::Ui, label: &str, busy: bool, closable: bool) -> f32 {
+    let galley = tab_label_galley(ui, label);
+    let content_width = TAB_ICON_SIZE + TAB_ICON_GAP + galley.size().x;
+    let busy_slot = if busy { TAB_BUSY_SLOT } else { 0.0 };
+    let close_slot = if closable { TAB_CLOSE_SLOT } else { 0.0 };
+    TAB_HORIZONTAL_PADDING * 2.0 + content_width + busy_slot + close_slot
+}
+
+/// A draggable, closable tab sized for the window title bar.
 ///
 /// Returns the tab response and whether its close affordance was clicked.
-pub(crate) fn closable_tab_button(
+pub(crate) fn title_tab_button(
     ui: &mut egui::Ui,
     icon: TabIcon,
     label: &str,
     selected: bool,
+    busy: bool,
+    closable: bool,
+    draggable: bool,
 ) -> (egui::Response, bool) {
     let palette = *theme::active_palette(ui);
     let galley = tab_label_galley(ui, label);
-    let content_width = TAB_ICON_SIZE + TAB_ICON_GAP + galley.size().x;
-    let width = TAB_HORIZONTAL_PADDING * 2.0 + content_width + TAB_CLOSE_SLOT;
-    let (rect, response) =
-        ui.allocate_exact_size(egui::vec2(width, TAB_HEIGHT), egui::Sense::click());
+    let width = title_tab_width(ui, label, busy, closable);
+    let sense = if draggable {
+        egui::Sense::click_and_drag()
+    } else {
+        egui::Sense::click()
+    };
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, TITLE_TAB_HEIGHT), sense);
     let hovered = response.hovered();
     let pointer = ui.input(|input| input.pointer.hover_pos());
     let close_rect = egui::Rect::from_center_size(
         egui::pos2(rect.right() - TAB_CLOSE_SLOT / 2.0, rect.center().y),
         egui::Vec2::splat(TAB_CLOSE_SLOT),
     );
-    let close_hovered = hovered && pointer.is_some_and(|pos| close_rect.contains(pos));
+    let close_hovered = closable && hovered && pointer.is_some_and(|pos| close_rect.contains(pos));
     let (bg_fill, text_color) = tab_colors(&palette, palette.canvas, selected, hovered);
     let painter = ui.painter();
     painter.rect_filled(rect, egui::CornerRadius::same(TAB_CORNER_RADIUS), bg_fill);
@@ -135,37 +151,87 @@ pub(crate) fn closable_tab_button(
         rect.center().y - galley.size().y / 2.0,
     );
     painter.galley(pos, galley, text_color);
-    if close_hovered {
-        painter.rect_filled(
-            close_rect,
-            egui::CornerRadius {
-                nw: 0,
-                sw: 0,
-                ne: TAB_CORNER_RADIUS,
-                se: TAB_CORNER_RADIUS,
-            },
-            palette.tab_close_hover(),
+    if busy {
+        let right = if closable {
+            rect.right() - TAB_CLOSE_SLOT
+        } else {
+            rect.right() - TAB_HORIZONTAL_PADDING
+        };
+        painter.circle_filled(
+            egui::pos2(right - TAB_BUSY_SLOT / 2.0, rect.center().y),
+            3.0,
+            palette.accent,
         );
     }
-    let close_color = if close_hovered {
-        palette.text
-    } else {
-        palette.text_faint
-    };
-    let x_rect =
-        egui::Rect::from_center_size(close_rect.center(), egui::Vec2::splat(TAB_CLOSE_X_SIZE));
-    painter.line_segment(
-        [x_rect.left_top(), x_rect.right_bottom()],
-        Stroke::new(1.0, close_color),
-    );
-    painter.line_segment(
-        [x_rect.right_top(), x_rect.left_bottom()],
-        Stroke::new(1.0, close_color),
-    );
-    let close_clicked = response.clicked() && close_hovered;
+    if closable {
+        if close_hovered {
+            painter.rect_filled(
+                close_rect,
+                egui::CornerRadius {
+                    nw: 0,
+                    sw: 0,
+                    ne: TAB_CORNER_RADIUS,
+                    se: TAB_CORNER_RADIUS,
+                },
+                palette.tab_close_hover(),
+            );
+        }
+        let close_color = if close_hovered {
+            palette.text
+        } else {
+            palette.text_faint
+        };
+        let x_rect =
+            egui::Rect::from_center_size(close_rect.center(), egui::Vec2::splat(TAB_CLOSE_X_SIZE));
+        painter.line_segment(
+            [x_rect.left_top(), x_rect.right_bottom()],
+            Stroke::new(1.0, close_color),
+        );
+        painter.line_segment(
+            [x_rect.right_top(), x_rect.left_bottom()],
+            Stroke::new(1.0, close_color),
+        );
+    }
+    let close_clicked = closable && response.clicked() && close_hovered;
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, label));
     let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
     (response, close_clicked)
+}
+
+/// Paint a floating copy of a title-bar tab while it is being dragged.
+pub(crate) fn paint_title_tab_ghost(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    icon: TabIcon,
+    label: &str,
+    palette: &theme::Palette,
+) {
+    painter.rect_filled(
+        rect,
+        egui::CornerRadius::same(TAB_CORNER_RADIUS),
+        palette.elevated,
+    );
+    painter.rect_stroke(
+        rect,
+        egui::CornerRadius::same(TAB_CORNER_RADIUS),
+        Stroke::new(1.0, palette.accent),
+        egui::StrokeKind::Inside,
+    );
+    let content_left = rect.left() + TAB_HORIZONTAL_PADDING;
+    let icon_rect = egui::Rect::from_center_size(
+        egui::pos2(content_left + TAB_ICON_SIZE / 2.0, rect.center().y),
+        egui::Vec2::splat(TAB_ICON_SIZE),
+    );
+    icon.paint(painter, icon_rect, palette.text);
+    let galley = painter.layout_no_wrap(label.to_owned(), tab_font(), palette.text);
+    painter.galley(
+        egui::pos2(
+            content_left + TAB_ICON_SIZE + TAB_ICON_GAP,
+            rect.center().y - galley.size().y / 2.0,
+        ),
+        galley,
+        palette.text,
+    );
 }
 
 pub(crate) const DOCK_AREA_PADDING: i8 = 6;

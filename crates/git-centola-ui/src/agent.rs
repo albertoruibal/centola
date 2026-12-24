@@ -18,42 +18,6 @@ use crate::widgets::diff::{
     diff_line_counts, excerpt_lines, show_code_excerpt,
 };
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum SessionAction {
-    NewSession,
-    RestorePrevious,
-}
-
-pub(super) const AGENT_ACTION_BUTTON_SIZE: f32 = 24.0;
-pub(super) const AGENT_ACTION_GAP: f32 = 4.0;
-pub(super) const AGENT_ACTION_EDGE_PADDING: f32 = 4.0;
-
-pub(super) fn agent_action_bar_width(kind: AgentWindowKind) -> f32 {
-    let count = if kind.allows_new_session() { 2.0 } else { 1.0 };
-    count * AGENT_ACTION_BUTTON_SIZE + (count - 1.0) * AGENT_ACTION_GAP
-}
-
-/// Shared session action icon buttons with hover text.
-fn session_icon_buttons(ui: &mut egui::Ui, kind: AgentWindowKind) -> Option<SessionAction> {
-    let mut action = None;
-    if kind.allows_new_session()
-        && crate::icons::compact_button(ui, crate::icons::Icon::Plus, "New session", true).clicked()
-    {
-        action = Some(SessionAction::NewSession);
-    }
-    if crate::icons::compact_button(
-        ui,
-        crate::icons::Icon::History,
-        "Restore previous session",
-        true,
-    )
-    .clicked()
-    {
-        action = Some(SessionAction::RestorePrevious);
-    }
-    action
-}
-
 /// Inert changes for sessions that do not render a review (implementation
 /// sessions). The fields are never shown, but keep `AgentSession` uniform.
 fn placeholder_changes() -> ReviewChanges {

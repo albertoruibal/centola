@@ -82,8 +82,8 @@ impl CentolaApp {
             history_layout: None,
             history_layout_revision: 0,
             pending: HashMap::new(),
-            repo_dock_suspended: false,
-            pending_persist: false,
+            sidebar_resized: false,
+            title_tab_drag: None,
             reviewer_restore,
             reviewer_restore_active,
         };

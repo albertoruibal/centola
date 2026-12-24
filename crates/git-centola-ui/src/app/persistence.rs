@@ -23,10 +23,6 @@ impl CentolaApp {
     }
 
     pub(in crate::app) fn persist_workspace(&mut self) {
-        if self.repo_dock_suspended {
-            self.pending_persist = true;
-            return;
-        }
         self.persist_active_selection();
         let mut agent_state = self.reviewer.persisted();
         for entry in self.reviewer_restore.iter().flatten() {

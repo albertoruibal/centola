@@ -8,7 +8,7 @@ use git_centola_types::{
 };
 use git_centola_ui::agent::coder::CoderAction;
 use git_centola_ui::agent::{
-    AgentKey, AgentSession, AgentWindowKind, AgentWindowResponse, AgentWindowState, AuditorAction,
+    AgentKey, AgentSession, AgentWindowResponse, AgentWindowState, AuditorAction,
     ReviewStartTarget, ReviewerAction, ReviewerPanelTab,
 };
 use git_centola_ui::widgets::diff::DiffViewer;
@@ -184,15 +184,11 @@ fn status_button_opens_the_model_log() {
     harness.run_steps(2);
 
     let status = harness.get_by_label_contains("Review Done");
-    let tab = harness
-        .query_all_by_role(egui::accesskit::Role::Tab)
-        .next()
-        .expect("session tab")
-        .rect();
+    let status_rect = status.rect();
+    let content = harness.ctx.content_rect();
     assert!(
-        status.rect().top() >= tab.bottom(),
-        "status should sit in the header: status={:?} tab={tab:?}",
-        status.rect()
+        status_rect.bottom() <= content.bottom() && status_rect.bottom() > content.bottom() - 48.0,
+        "status should sit in the bottom status bar: status={status_rect:?} content={content:?}"
     );
 
     status.click();
@@ -228,93 +224,19 @@ fn top_bar_actions_follow_the_requested_order() {
         );
     harness.run_steps(2);
 
-    let tab = harness
-        .query_all_by_role(egui::accesskit::Role::Tab)
-        .next()
-        .expect("session tab")
-        .rect();
     let order = ["Checkout", "Open in browser", "Pause", "Approve"];
     let rects: Vec<egui::Rect> = order
         .iter()
         .map(|label| harness.get_by_label(label).rect())
         .collect();
     assert!(
-        rects
-            .iter()
-            .all(|rect| rect.bottom() <= tab.top() && rect.top() < tab.top()),
-        "actions should sit in the top bar above the tabs: tab={tab:?} actions={rects:?}"
+        rects.iter().all(|rect| rect.top() < 60.0),
+        "actions should sit in the top bar: actions={rects:?}"
     );
     let lefts: Vec<f32> = rects.iter().map(|rect| rect.left()).collect();
     assert!(
         lefts.windows(2).all(|pair| pair[0] < pair[1]),
         "unexpected top bar order: {lefts:?}"
-    );
-}
-
-fn tab_spinner_count(state: ReviewJobState) -> usize {
-    let mut window = AgentWindowState::default();
-    window.add_session(AgentSession::with_job(RepoId(1), changes(), job(state)));
-    let mut harness = Harness::builder()
-        .with_size([1000.0, 700.0])
-        .allow_missing_glyphs()
-        .with_accessibility_check(false)
-        .build_ui_state(
-            |ui, state: &mut (AgentWindowState, DiffViewer)| {
-                let _ = state.0.show(
-                    ui.ctx(),
-                    &mut state.1,
-                    Some(RepoId(1)),
-                    &git_centola_types::PublicAiSettings::default(),
-                );
-            },
-            (window, DiffViewer::default()),
-        );
-    harness.run_steps(3);
-    harness
-        .query_all_by_role(egui::accesskit::Role::ProgressIndicator)
-        .count()
-}
-
-#[test]
-fn running_session_tab_shows_a_spinner() {
-    assert_eq!(tab_spinner_count(ReviewJobState::Paused), 0);
-    assert_eq!(tab_spinner_count(ReviewJobState::Done), 0);
-
-    let mut window = AgentWindowState::default();
-    window.add_session(AgentSession::with_job(
-        RepoId(1),
-        changes(),
-        job(ReviewJobState::Running),
-    ));
-    let mut harness = Harness::builder()
-        .with_size([1000.0, 700.0])
-        .allow_missing_glyphs()
-        .with_accessibility_check(false)
-        .build_ui_state(
-            |ui, state: &mut (AgentWindowState, DiffViewer)| {
-                let _ = state.0.show(
-                    ui.ctx(),
-                    &mut state.1,
-                    Some(RepoId(1)),
-                    &git_centola_types::PublicAiSettings::default(),
-                );
-            },
-            (window, DiffViewer::default()),
-        );
-    harness.run_steps(3);
-    let spinner = harness
-        .query_all_by_role(egui::accesskit::Role::ProgressIndicator)
-        .next()
-        .expect("busy spinner in the running session tab")
-        .rect();
-    let tab = harness
-        .query_all_by_role(egui::accesskit::Role::Tab)
-        .next()
-        .expect("session tab")
-        .rect();
-    assert!(
-        spinner.left() >= tab.left() && spinner.right() <= tab.center().x,
-        "spinner should sit in the leading slot: spinner={spinner:?} tab={tab:?}"
     );
 }
 
@@ -478,15 +400,11 @@ fn review_status_appears_in_the_header() {
         );
     harness.run_steps(2);
     let status = harness.get_by_label_contains("Review Done · 1m05s");
-    let tab = harness
-        .query_all_by_role(egui::accesskit::Role::Tab)
-        .next()
-        .expect("session tab")
-        .rect();
+    let status_rect = status.rect();
+    let content = harness.ctx.content_rect();
     assert!(
-        status.rect().top() >= tab.bottom(),
-        "status should sit in the header: status={:?} tab={tab:?}",
-        status.rect()
+        status_rect.bottom() <= content.bottom() && status_rect.bottom() > content.bottom() - 48.0,
+        "status should sit in the bottom status bar: status={status_rect:?} content={content:?}"
     );
     assert!(
         harness.query_by_label("Model log").is_none(),
@@ -534,15 +452,11 @@ fn auditor_status_button_opens_the_model_log_from_the_header() {
     harness.run_steps(2);
 
     let status = harness.get_by_label_contains("Audit Done · 1 prompts");
-    let tab = harness
-        .query_all_by_role(egui::accesskit::Role::Tab)
-        .next()
-        .expect("session tab")
-        .rect();
+    let status_rect = status.rect();
+    let content = harness.ctx.content_rect();
     assert!(
-        status.rect().top() >= tab.bottom(),
-        "status should sit in the header: status={:?} tab={tab:?}",
-        status.rect()
+        status_rect.bottom() <= content.bottom() && status_rect.bottom() > content.bottom() - 48.0,
+        "status should sit in the bottom status bar: status={status_rect:?} content={content:?}"
     );
 
     status.click();
@@ -578,15 +492,11 @@ fn agent_status_appears_in_the_header() {
         );
     harness.run_steps(2);
     let status = harness.get_by_label_contains("Agent Running · 2 prompts · 1m05s");
-    let tab = harness
-        .query_all_by_role(egui::accesskit::Role::Tab)
-        .next()
-        .expect("session tab")
-        .rect();
+    let status_rect = status.rect();
+    let content = harness.ctx.content_rect();
     assert!(
-        status.rect().top() >= tab.bottom(),
-        "status should sit in the header: status={:?} tab={tab:?}",
-        status.rect()
+        status_rect.bottom() <= content.bottom() && status_rect.bottom() > content.bottom() - 48.0,
+        "status should sit in the bottom status bar: status={status_rect:?} content={content:?}"
     );
 }
 
@@ -646,10 +556,10 @@ fn history_icon_opens_the_saved_sessions_dialog() {
     harness.run_steps(2);
     assert!(!harness.state().0.saved_open);
     assert!(harness.query_by_label("New session").is_none());
+    assert!(harness.query_by_label("Restore previous session").is_none());
 
-    harness.get_by_label("Restore previous session").click();
+    harness.state_mut().0.saved_open = true;
     harness.run_steps(2);
-    assert!(harness.state().0.saved_open);
     assert!(harness.query_by_label("session-1").is_some());
 }
 
@@ -680,110 +590,12 @@ fn dock_history_icon_opens_the_saved_sessions_dialog() {
         );
     harness.run_steps(2);
     assert!(!harness.state().0.saved_open);
+    assert!(harness.query_by_label("Restore previous session").is_none());
+    assert!(harness.query_by_label("New session").is_none());
 
-    harness.get_by_label("Restore previous session").click();
+    harness.state_mut().0.saved_open = true;
     harness.run_steps(2);
-    assert!(harness.state().0.saved_open);
     assert!(harness.query_by_label("session-1").is_some());
-}
-
-#[test]
-fn dock_new_session_icon_adds_an_implementation_session() {
-    let mut window = AgentWindowState::coder();
-    window.add_session(AgentSession::with_job(
-        RepoId(1),
-        changes(),
-        job(ReviewJobState::Done),
-    ));
-    let mut harness = Harness::builder()
-        .with_size([1000.0, 700.0])
-        .allow_missing_glyphs()
-        .with_accessibility_check(false)
-        .build_ui_state(
-            |ui, state: &mut (AgentWindowState, DiffViewer)| {
-                let _ = state.0.show(
-                    ui.ctx(),
-                    &mut state.1,
-                    Some(RepoId(1)),
-                    &git_centola_types::PublicAiSettings::default(),
-                );
-            },
-            (window, DiffViewer::default()),
-        );
-    harness.run_steps(2);
-
-    let new_session = harness.get_by_label("New session").rect();
-    let tab = harness
-        .query_all_by_role(egui::accesskit::Role::Tab)
-        .next()
-        .expect("session tab")
-        .rect();
-    assert!(
-        new_session.left() >= tab.right(),
-        "new session icon should sit to the right of the tabs: icon={new_session:?} tab={tab:?}"
-    );
-    harness.get_by_label("New session").click();
-    harness.run_steps(2);
-    let window = &harness.state().0;
-    assert_eq!(window.sessions.len(), 2);
-    assert!(window.sessions[1].is_implementation());
-    assert_eq!(window.active, Some(1));
-}
-
-#[test]
-fn session_action_icons_match_the_window_kind() {
-    for (kind, has_new_session) in [
-        (AgentWindowKind::Coder, true),
-        (AgentWindowKind::Auditor, true),
-        (AgentWindowKind::Reviewer, false),
-    ] {
-        let mut window = match kind {
-            AgentWindowKind::Coder => AgentWindowState::coder(),
-            AgentWindowKind::Auditor => AgentWindowState::auditor(),
-            AgentWindowKind::Reviewer => AgentWindowState::reviewer(),
-        };
-        window.add_session(AgentSession::with_job(
-            RepoId(1),
-            changes(),
-            job(ReviewJobState::Done),
-        ));
-        let mut harness = Harness::builder()
-            .with_size([1000.0, 700.0])
-            .allow_missing_glyphs()
-            .with_accessibility_check(false)
-            .build_ui_state(
-                |ui, state: &mut (AgentWindowState, DiffViewer)| {
-                    let _ = state.0.show(
-                        ui.ctx(),
-                        &mut state.1,
-                        Some(RepoId(1)),
-                        &git_centola_types::PublicAiSettings::default(),
-                    );
-                },
-                (window, DiffViewer::default()),
-            );
-        harness.run_steps(2);
-
-        let tab = harness
-            .query_all_by_role(egui::accesskit::Role::Tab)
-            .next()
-            .expect("session tab")
-            .rect();
-        let restore = harness.get_by_label("Restore previous session").rect();
-        assert!(
-            restore.left() >= tab.right(),
-            "{kind:?} restore icon should sit to the right of the tabs: icon={restore:?} tab={tab:?}"
-        );
-        let new_session = harness.query_by_label("New session");
-        assert_eq!(new_session.is_some(), has_new_session, "{kind:?}");
-        if let Some(new_session) = new_session {
-            let new_session = new_session.rect();
-            assert!(
-                new_session.right() <= restore.left(),
-                "{kind:?} icons should be ordered new session then restore: new={new_session:?} restore={restore:?}"
-            );
-        }
-    }
 }
 
 fn audit_job(id: &str, state: AuditJobState) -> AuditJob {
@@ -864,8 +676,8 @@ fn new_session_icon_adds_an_implementation_session() {
             (window, DiffViewer::default()),
         );
     harness.run_steps(2);
-
-    harness.get_by_label("New session").click();
+    assert!(harness.query_by_label("New session").is_none());
+    harness.state_mut().0.add_coder_session(RepoId(1), None);
     harness.run_steps(2);
 
     let window = &harness.state().0;
@@ -886,15 +698,6 @@ fn new_session_icon_adds_an_implementation_session() {
     assert!(start.top() < mode.bottom() && mode.top() < start.bottom());
 
     let empty = harness.get_by_label("No agent jobs yet.").rect();
-    let tab = harness
-        .query_all_by_role(egui::accesskit::Role::Tab)
-        .next()
-        .expect("session tab")
-        .rect();
-    assert!(
-        empty.top() - tab.bottom() >= 4.0,
-        "the empty state should be inset from the tab bar: tab={tab:?} empty={empty:?}"
-    );
     let task_input = harness
         .get_by_role(egui::accesskit::Role::MultilineTextInput)
         .rect();
@@ -930,7 +733,7 @@ fn implementation_session_start_emits_a_coder_action() {
         );
     harness.run_steps(2);
 
-    harness.get_by_label("New session").click();
+    harness.state_mut().0.add_coder_session(RepoId(1), None);
     harness.run_steps(2);
 
     harness.state_mut().0.sessions[0]
@@ -1257,8 +1060,8 @@ fn restored_auditor_job_shows_its_commit_scope_message() {
 
     assert_eq!(
         harness.query_all_by_label("Commit abcdef12").count(),
-        2,
-        "the scope message and the session tab should both show the commit"
+        1,
+        "the scope message should show the commit"
     );
     assert!(harness.query_by_label("Repo").is_none());
     assert_eq!(
@@ -2430,15 +2233,6 @@ fn implementation_session_metadata_stays_outside_the_conversation_tab() {
 
     let conversation = harness.get_by_label("Conversation").rect();
     let log = harness.get_by_label_contains("Agent Paused").rect();
-    let tab = harness
-        .query_all_by_role(egui::accesskit::Role::Tab)
-        .next()
-        .expect("session tab")
-        .rect();
-    assert!(
-        log.top() - tab.bottom() >= 4.0,
-        "the session body should be inset from the tab bar: tab={tab:?} log={log:?}"
-    );
     assert!(
         log.top() > conversation.bottom(),
         "the model log should sit in the bottom status bar: conversation={conversation:?} log={log:?}"
@@ -2539,16 +2333,11 @@ fn implementation_top_bar_holds_the_job_actions() {
         );
     harness.run_steps(2);
     let content = harness.ctx.content_rect();
-    let tab = harness
-        .query_all_by_role(egui::accesskit::Role::Tab)
-        .next()
-        .expect("session tab")
-        .rect();
     for label in ["Merge…", "Discard"] {
         let rect = harness.get_by_label(label).rect();
         assert!(
-            rect.bottom() <= tab.top() && rect.right() > content.center().x,
-            "{label} should be in the top bar: tab={tab:?} content={content:?} button={rect:?}"
+            rect.top() < 60.0 && rect.right() > content.center().x,
+            "{label} should be in the top bar: content={content:?} button={rect:?}"
         );
     }
 }
@@ -2630,7 +2419,7 @@ fn implementation_conversation_lists_tool_calls_without_results() {
 }
 
 #[test]
-fn empty_state_messages_sit_below_the_session_tab_bar() {
+fn empty_state_messages_are_centered_together() {
     for window in [
         AgentWindowState::coder(),
         AgentWindowState::reviewer(),
@@ -2657,12 +2446,8 @@ fn empty_state_messages_sit_below_the_session_tab_bar() {
 
         let title_rect = harness.get_by_label(title).rect();
         let body_rect = harness.get_by_label(body).rect();
-        let restore = harness.get_by_label("Restore previous session").rect();
-        assert!(
-            title_rect.top() >= restore.bottom(),
-            "{:?} empty title should sit below the tab bar: restore={restore:?} title={title_rect:?}",
-            harness.state().0.kind
-        );
+        assert!(harness.query_by_label("New session").is_none());
+        assert!(harness.query_by_label("Restore previous session").is_none());
         assert!(
             body_rect.top() >= title_rect.bottom(),
             "{:?} empty body should sit below the title: title={title_rect:?} body={body_rect:?}",

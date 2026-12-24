@@ -407,67 +407,6 @@ impl CentolaApp {
             .ctx()
             .input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
 
-        let mut select_tab = None;
-        let mut close_key = None;
-        egui::Frame::new()
-            .fill(palette.canvas)
-            .inner_margin(egui::Margin {
-                left: 8,
-                right: 8,
-                top: 2,
-                bottom: 2,
-            })
-            .show(ui, |ui| {
-                egui::ScrollArea::horizontal()
-                    .id_salt("editor-tabs")
-                    .auto_shrink([false, true])
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = crate::workspace::REPO_TAB_SPACING;
-                            for (index, tab) in self.editor.tabs.iter().enumerate() {
-                                let selected = self.editor.active == Some(index);
-                                let name = tab
-                                    .path
-                                    .rsplit('/')
-                                    .next()
-                                    .filter(|name| !name.is_empty())
-                                    .unwrap_or(tab.path.as_str());
-                                let dirty = if tab.dirty() { " •" } else { "" };
-                                let label = format!("{name}{dirty} ({})", tab.source.label());
-                                let icon = match &tab.source {
-                                    EditorSource::Worktree => {
-                                        crate::workspace::TabIcon::Icon(Icon::Document)
-                                    }
-                                    EditorSource::Commit { .. } => {
-                                        crate::workspace::TabIcon::Icon(Icon::Commit)
-                                    }
-                                };
-                                let (response, close_clicked) =
-                                    crate::workspace::closable_tab_button(
-                                        ui, icon, &label, selected,
-                                    );
-                                let response = response.on_hover_text(format!(
-                                    "{}\n{}",
-                                    tab.path,
-                                    tab.source.label()
-                                ));
-                                if close_clicked {
-                                    close_key = Some(tab.key);
-                                } else if response.clicked() {
-                                    select_tab = Some(index);
-                                }
-                            }
-                        });
-                    });
-            });
-
-        if let Some(index) = select_tab {
-            self.editor.active = Some(index);
-        }
-        if let Some(key) = close_key {
-            self.request_close_editor_tab(key);
-        }
-
         if self.editor.active_tab().is_none() {
             controls::centered_empty_state(
                 ui,

@@ -1,23 +1,34 @@
 use super::*;
 
 pub fn button(ui: &mut egui::Ui, icon: Icon, tooltip: &str, enabled: bool) -> Response {
-    button_sized(ui, icon, tooltip, enabled, vec2(30.0, 28.0))
+    button_sized_visible(ui, icon, tooltip, enabled, vec2(30.0, 28.0), true)
 }
 
 pub fn small_button(ui: &mut egui::Ui, icon: Icon, tooltip: &str, enabled: bool) -> Response {
-    button_sized(ui, icon, tooltip, enabled, vec2(16.0, 16.0))
+    button_sized_visible(ui, icon, tooltip, enabled, vec2(16.0, 16.0), true)
+}
+
+pub fn small_button_visible(
+    ui: &mut egui::Ui,
+    icon: Icon,
+    tooltip: &str,
+    enabled: bool,
+    visible: bool,
+) -> Response {
+    button_sized_visible(ui, icon, tooltip, enabled, vec2(16.0, 16.0), visible)
 }
 
 pub fn compact_button(ui: &mut egui::Ui, icon: Icon, tooltip: &str, enabled: bool) -> Response {
-    button_sized(ui, icon, tooltip, enabled, vec2(24.0, 24.0))
+    button_sized_visible(ui, icon, tooltip, enabled, vec2(24.0, 24.0), true)
 }
 
-pub(super) fn button_sized(
+pub(super) fn button_sized_visible(
     ui: &mut egui::Ui,
     icon: Icon,
     tooltip: &str,
     enabled: bool,
     size: Vec2,
+    visible: bool,
 ) -> Response {
     let sense = if enabled {
         Sense::click()
@@ -26,16 +37,18 @@ pub(super) fn button_sized(
     };
     let (rect, response) = ui.allocate_exact_size(size, sense);
     let visuals = ui.style().interact(&response);
-    if enabled && (response.hovered() || response.has_focus()) {
-        ui.painter()
-            .rect_filled(rect.shrink(2.0), 4.0, visuals.bg_fill);
+    if visible {
+        if enabled && (response.hovered() || response.has_focus()) {
+            ui.painter()
+                .rect_filled(rect.shrink(2.0), 4.0, visuals.bg_fill);
+        }
+        let color = if enabled {
+            visuals.fg_stroke.color
+        } else {
+            ui.visuals().weak_text_color()
+        };
+        paint(ui.painter(), rect, icon, color);
     }
-    let color = if enabled {
-        visuals.fg_stroke.color
-    } else {
-        ui.visuals().weak_text_color()
-    };
-    paint(ui.painter(), rect, icon, color);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, tooltip));
     response.on_hover_text(tooltip)
 }

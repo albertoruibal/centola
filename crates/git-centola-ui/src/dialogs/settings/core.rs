@@ -235,8 +235,8 @@ impl SettingsDialog {
         })
     }
 
-    fn show_tabs(&mut self, ui: &mut egui::Ui) {
-        let tabs: Vec<_> = [
+    pub(crate) fn visible_tabs(&self) -> Vec<(SettingsTab, TabIcon, &'static str)> {
+        [
             (
                 SettingsTab::General,
                 TabIcon::Icon(Icon::Settings),
@@ -292,7 +292,11 @@ impl SettingsDialog {
                         | SettingsTab::Commit
                 )
         })
-        .collect();
+        .collect()
+    }
+
+    fn show_tabs(&mut self, ui: &mut egui::Ui) {
+        let tabs = self.visible_tabs();
         let spacing = crate::workspace::REPO_TAB_SPACING;
         let total_width = tabs
             .iter()
@@ -363,14 +367,6 @@ impl SettingsDialog {
             return Vec::new();
         }
         let mut actions = Vec::new();
-        egui::Frame::new()
-            .inner_margin(egui::Margin {
-                left: 0,
-                right: 0,
-                top: 2,
-                bottom: 0,
-            })
-            .show(ui, |ui| self.show_tabs(ui));
         let width = ui.available_width().min(DIALOG_WIDTH);
         let height = ui.available_height();
         ui.vertical_centered(|ui| {

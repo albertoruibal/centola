@@ -12,72 +12,95 @@ impl CentolaApp {
         } else {
             8.0
         };
-        let title_font = egui::FontId::new(theme::CONTROL_FONT_SIZE, theme::semibold_family());
-        let title_width = ui
-            .painter()
-            .layout_no_wrap(
-                self.page_title().to_owned(),
-                title_font.clone(),
-                palette.text,
-            )
-            .size()
-            .x;
-        let left_compact_width = inset + title_width + 24.0;
+        let window_controls_width = if cfg!(target_os = "macos") {
+            0.0
+        } else {
+            3.0 * 36.0 + 6.0
+        };
+        let management_width = self.title_management_width(ui);
+        let left_compact_width = inset + self.title_tabs_width(ui) + management_width;
         let bar_rect = ui.max_rect();
         let compact_right =
-            self.section_top_bar_width(ui, false) + left_compact_width > total_width;
+            self.section_top_bar_width(ui, false) + left_compact_width + window_controls_width
+                > total_width;
         let drag_response = ui.interact(
             bar_rect,
             egui::Id::unique("centola-title-bar-drag"),
             egui::Sense::click_and_drag(),
         );
 
-        ui.horizontal(|ui| {
-            ui.set_min_height(TITLE_BAR_CONTENT_HEIGHT);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if !cfg!(target_os = "macos") {
-                    let button_spacing = ui.spacing().item_spacing.x;
-                    ui.spacing_mut().item_spacing.x = 0.0;
-                    if controls::window_control(ui, Icon::Close, "Close", true).clicked() {
-                        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+        let row_rect = egui::Rect::from_min_size(
+            bar_rect.min,
+            egui::vec2(total_width, TITLE_BAR_CONTENT_HEIGHT),
+        );
+        ui.scope_builder(
+            egui::UiBuilder::new()
+                .max_rect(row_rect)
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+            |ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if !cfg!(target_os = "macos") {
+                        let button_spacing = ui.spacing().item_spacing.x;
+                        ui.spacing_mut().item_spacing.x = 0.0;
+                        if controls::window_control(ui, Icon::Close, "Close", true).clicked() {
+                            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                        }
+                        let (maximize_icon, maximize_tooltip) = if maximized {
+                            (Icon::WindowRestore, "Restore")
+                        } else {
+                            (Icon::WindowMaximize, "Maximize")
+                        };
+                        if controls::window_control(ui, maximize_icon, maximize_tooltip, false)
+                            .clicked()
+                        {
+                            ui.ctx()
+                                .send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
+                        }
+                        if controls::window_control(ui, Icon::WindowMinimize, "Minimize", false)
+                            .clicked()
+                        {
+                            ui.ctx()
+                                .send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+                        }
+                        ui.spacing_mut().item_spacing.x = button_spacing;
+                        ui.add_space(6.0);
                     }
-                    let (maximize_icon, maximize_tooltip) = if maximized {
-                        (Icon::WindowRestore, "Restore")
-                    } else {
-                        (Icon::WindowMaximize, "Maximize")
-                    };
-                    if controls::window_control(ui, maximize_icon, maximize_tooltip, false)
-                        .clicked()
-                    {
-                        ui.ctx()
-                            .send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
-                    }
-                    if controls::window_control(ui, Icon::WindowMinimize, "Minimize", false)
-                        .clicked()
-                    {
-                        ui.ctx()
-                            .send_viewport_cmd(egui::ViewportCommand::Minimized(true));
-                    }
-                    ui.spacing_mut().item_spacing.x = button_spacing;
-                    ui.add_space(6.0);
-                }
 
-                let mut bar = TopBar::new(ui, *palette, compact_right, bar_rect);
-                self.section_top_bar(&mut bar);
+                    let mut bar = TopBar::new(ui, *palette, compact_right, bar_rect);
+                    self.section_top_bar(&mut bar);
 
-                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    ui.add_space(inset);
-                    ui.label(
-                        egui::RichText::new(self.page_title())
-                            .font(title_font)
-                            .color(palette.text),
+                    let available = ui.available_rect_before_wrap();
+                    let title_rect = egui::Rect::from_min_max(
+                        egui::pos2(
+                            available.left(),
+                            row_rect.center().y - TITLE_BAR_CONTENT_HEIGHT / 2.0,
+                        ),
+                        egui::pos2(
+                            available.right(),
+                            row_rect.center().y + TITLE_BAR_CONTENT_HEIGHT / 2.0,
+                        ),
+                    );
+                    ui.scope_builder(
+                        egui::UiBuilder::new()
+                            .max_rect(title_rect)
+                            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                        |ui| {
+                            ui.add_space(inset);
+                            let available = ui.available_width();
+                            let management = self.title_management_width(ui);
+                            let tabs_max = (available - management).max(0.0);
+                            self.title_tabs(ui, tabs_max);
+                            self.title_management(ui);
+                        },
                     );
                 });
-            });
-        });
+            },
+        );
 
         if !fullscreen {
-            if drag_response.drag_started_by(egui::PointerButton::Primary) {
+            if drag_response.drag_started_by(egui::PointerButton::Primary)
+                && self.title_tab_drag.is_none()
+            {
                 ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
             }
             if drag_response.double_clicked_by(egui::PointerButton::Primary)
@@ -99,9 +122,10 @@ impl CentolaApp {
                     AppPage::Auditor => &self.auditor,
                     _ => unreachable!(),
                 };
+                let spacing = ui.spacing().item_spacing.x;
                 let width = window.top_bar_actions_width(ui, compact);
                 if width > 0.0 {
-                    width + 8.0 + 2.0 * ui.spacing().item_spacing.x
+                    width + 8.0 + 2.0 * spacing
                 } else {
                     0.0
                 }
@@ -326,6 +350,105 @@ impl CentolaApp {
         }
     }
 
+    fn title_management_count(&self) -> usize {
+        match self.page {
+            AppPage::History | AppPage::Coder | AppPage::Reviewer | AppPage::Auditor => 1,
+            AppPage::Editor | AppPage::Settings | AppPage::About => 0,
+        }
+    }
+
+    fn title_management_width(&self, _ui: &egui::Ui) -> f32 {
+        let count = self.title_management_count();
+        if count == 0 {
+            0.0
+        } else {
+            let gap = 4.0;
+            let button = 16.0;
+            let spacing = 4.0;
+            gap + count as f32 * button + (count - 1) as f32 * spacing
+        }
+    }
+
+    fn title_management(&mut self, ui: &mut egui::Ui) {
+        let count = self.title_management_count();
+        if count == 0 {
+            return;
+        }
+        ui.add_space(4.0);
+        let spacing = ui.spacing().item_spacing.x;
+        ui.spacing_mut().item_spacing.x = 4.0;
+        match self.page {
+            AppPage::History => {
+                let response = icons::small_button(ui, Icon::Plus, "Open repository", true);
+                let mut open_repo = false;
+                let mut init_repo = false;
+                egui::Popup::from_toggle_button_response(&response)
+                    .kind(egui::PopupKind::Menu)
+                    .style(theme::menu_style)
+                    .show(|ui| {
+                        ui.set_min_width(theme::MENU_WIDTH);
+                        if ui.button("Open repository…").clicked() {
+                            open_repo = true;
+                            ui.close();
+                        }
+                        if ui.button("Initialize repository…").clicked() {
+                            init_repo = true;
+                            ui.close();
+                        }
+                    });
+                ui.spacing_mut().item_spacing.x = spacing;
+                if open_repo && let Some(path) = host::pick_repository_folder() {
+                    self.state.repo_path = path.display().to_string();
+                    self.send(Command::OpenRepo {
+                        path: self.state.repo_path.clone().into(),
+                    });
+                }
+                if init_repo && let Some(path) = host::pick_initialize_folder() {
+                    self.state.repo_path = path.display().to_string();
+                    self.send(Command::InitRepo {
+                        path: self.state.repo_path.clone().into(),
+                    });
+                }
+            }
+            AppPage::Coder | AppPage::Reviewer | AppPage::Auditor => {
+                let kind = match self.page {
+                    AppPage::Coder => AgentWindowKind::Coder,
+                    AppPage::Reviewer => AgentWindowKind::Reviewer,
+                    AppPage::Auditor => AgentWindowKind::Auditor,
+                    _ => unreachable!(),
+                };
+                let allows_new = matches!(kind, AgentWindowKind::Coder | AgentWindowKind::Auditor);
+                let response = icons::small_button(ui, Icon::Plus, "Session actions", true);
+                let mut new_session = false;
+                let mut restore = false;
+                egui::Popup::from_toggle_button_response(&response)
+                    .kind(egui::PopupKind::Menu)
+                    .style(theme::menu_style)
+                    .show(|ui| {
+                        ui.set_min_width(theme::MENU_WIDTH);
+                        if allows_new && ui.button("New session").clicked() {
+                            new_session = true;
+                            ui.close();
+                        }
+                        if ui.button("Restore previous session").clicked() {
+                            restore = true;
+                            ui.close();
+                        }
+                    });
+                ui.spacing_mut().item_spacing.x = spacing;
+                if new_session && self.new_sidebar_agent_session(kind) {
+                    self.persist_workspace();
+                }
+                if restore {
+                    self.restore_sidebar_agent_sessions(kind);
+                }
+            }
+            AppPage::Editor | AppPage::Settings | AppPage::About => {
+                ui.spacing_mut().item_spacing.x = spacing;
+            }
+        }
+    }
+
     fn history_top_bar_width(&self, ui: &egui::Ui, compact: bool) -> f32 {
         let spacing = ui.spacing().item_spacing.x;
         let search_width = 16.0
@@ -530,8 +653,8 @@ impl CentolaApp {
             .inner_margin(egui::Margin {
                 left: 8,
                 right: 8,
-                top: 3,
-                bottom: 3,
+                top: 2,
+                bottom: 2,
             })
             .show(ui, |ui| {
                 ui.horizontal(|ui| {

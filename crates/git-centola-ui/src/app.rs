@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use eframe::egui;
-use egui_dock::{AllowedSplits, DockArea, DockState, TabViewer};
+use egui_dock::{DockArea, DockState, TabViewer};
 use git_centola_backend::{
     AppPaths, Backend, EventChannel, RepoWatcher, Settings, Theme, run_dispatcher,
 };
@@ -42,7 +42,7 @@ use crate::widgets::diff::{
 use crate::widgets::terminal::TerminalSession;
 use crate::workspace::{
     CachedHistoryLayout, HistorySnapshot, PanelKind, PersistedEditor, PersistedEditorSource,
-    PersistedEditorTab, RepoKey, Workspace, default_dock, repo_dock_style,
+    PersistedEditorTab, RepoKey, Workspace, default_dock,
 };
 
 mod actions;
@@ -57,6 +57,7 @@ use navigation::*;
 use refs::*;
 use tab_viewers::*;
 use tables::*;
+use title_tabs::*;
 use top_bar::*;
 use window::*;
 mod core;
@@ -82,6 +83,7 @@ mod terminal;
 mod terminal_panel;
 #[cfg(test)]
 mod tests;
+mod title_tabs;
 mod toolbar;
 mod top_bar;
 mod worktree_panels;
@@ -129,8 +131,8 @@ pub struct CentolaApp {
     history_layout: Option<CachedHistoryLayout>,
     history_layout_revision: u64,
     pending: HashMap<RequestId, PendingRequest>,
-    repo_dock_suspended: bool,
-    pending_persist: bool,
+    sidebar_resized: bool,
+    title_tab_drag: Option<TitleTabKey>,
     reviewer_restore: Vec<Option<PersistedAgentSession>>,
     reviewer_restore_active: Option<usize>,
 }
@@ -155,9 +157,21 @@ impl eframe::App for CentolaApp {
         self.graph.ai_available = self.ai_available;
 
         let palette = theme::active_palette(ui);
-        egui::Panel::left("app-sidebar")
-            .resizable(false)
-            .exact_size(self.sidebar_width())
+        let collapsed = self.workspace.sidebar_collapsed();
+        let panel_id = if collapsed {
+            "app-sidebar-collapsed"
+        } else {
+            "app-sidebar"
+        };
+        let size_range = if collapsed {
+            egui::Rangef::new(SIDEBAR_COLLAPSED_WIDTH, SIDEBAR_COLLAPSED_WIDTH)
+        } else {
+            egui::Rangef::new(SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH)
+        };
+        let sidebar = egui::Panel::left(panel_id)
+            .resizable(!collapsed)
+            .default_size(self.sidebar_width())
+            .size_range(size_range)
             .frame(
                 egui::Frame::new()
                     .fill(palette.panel)
@@ -165,6 +179,21 @@ impl eframe::App for CentolaApp {
                     .stroke(egui::Stroke::new(SIDEBAR_BORDER_WIDTH, palette.border)),
             )
             .show(ui, |ui| self.sidebar(ui));
+        if collapsed {
+            self.sidebar_resized = false;
+        } else {
+            let width = sidebar.response.rect.width();
+            let width_in_range = (SIDEBAR_MIN_WIDTH..=SIDEBAR_MAX_WIDTH).contains(&width);
+            if width_in_range && (width - self.workspace.sidebar_width()).abs() > 0.5 {
+                self.workspace.set_sidebar_width(width);
+                self.sidebar_resized = true;
+            }
+            let dragging = ui.ctx().input(|input| input.pointer.any_down());
+            if self.sidebar_resized && !dragging {
+                self.persist_workspace();
+                self.sidebar_resized = false;
+            }
+        }
 
         let _title_bar = egui::Panel::top("toolbar")
             .exact_size(TITLE_BAR_CONTENT_HEIGHT + 2.0 * TITLE_BAR_VERTICAL_MARGIN as f32)
@@ -218,11 +247,7 @@ impl eframe::App for CentolaApp {
             .frame(egui::Frame::new().fill(palette.canvas))
             .show(ui, |ui| {
                 if self.page == AppPage::History {
-                    if self.workspace.tabs().is_empty() {
-                        self.repo_content(ui);
-                    } else {
-                        self.repo_tab_dock(ui);
-                    }
+                    self.repo_content(ui);
                 } else {
                     self.page_content(ui);
                 }

@@ -52,10 +52,6 @@ impl AgentWindowKind {
             }
         }
     }
-
-    pub(super) fn allows_new_session(self) -> bool {
-        matches!(self, AgentWindowKind::Coder | AgentWindowKind::Auditor)
-    }
 }
 
 pub struct AgentWindowState {
@@ -338,6 +334,22 @@ impl AgentWindowState {
             .position(|session| session.job_id() == Some(job_id))
     }
 
+    pub fn move_session_to(&mut self, key: AgentKey, target_position: usize) -> bool {
+        let mut order = self.session_order();
+        let Some(from) = order.iter().position(|candidate| *candidate == key) else {
+            return false;
+        };
+        let target = target_position.min(order.len().saturating_sub(1));
+        if from == target {
+            return false;
+        }
+        let key = order.remove(from);
+        order.insert(target, key);
+        self.dock = DockState::new(order);
+        self.sync_dock_active();
+        true
+    }
+
     pub fn set_active_index(&mut self, index: usize) {
         if index < self.sessions.len() {
             self.active = Some(index);
@@ -445,18 +457,13 @@ impl AgentWindowState {
         diff: &mut DiffViewer,
         response: &mut AgentWindowResponse,
         ai: &PublicAiSettings,
-    ) -> Option<SessionAction> {
+    ) {
         let kind = self.kind;
-        let action_bar_width = agent_action_bar_width(kind);
-        let reserve = agent_wants_arrows(
-            ui,
-            &self.dock,
-            &self.sessions,
-            AGENT_TAB_SPACING,
-            AGENT_TAB_GUTTER,
-            action_bar_width,
-        )
-        .unwrap_or(false);
+        for node in self.dock.main_surface_mut().iter_mut() {
+            if let egui_dock::Node::Leaf(leaf) = node {
+                leaf.tab_bar_hidden = true;
+            }
+        }
         let mut dock = std::mem::replace(&mut self.dock, DockState::new(Vec::new()));
         let order_before: Vec<AgentKey> = dock.main_surface().tabs().copied().collect();
         let active_before = self.active;
@@ -477,14 +484,14 @@ impl AgentWindowState {
             };
             DockArea::new(&mut dock)
                 .id(egui::Id::unique(("agent-session-dock", kind.id_prefix())))
-                .style(agent_dock_style(ui, reserve, kind))
+                .style(agent_dock_style(ui, kind))
                 .allowed_splits(AllowedSplits::None)
                 .show_add_buttons(false)
                 .show_add_popup(false)
-                .show_close_buttons(true)
+                .show_close_buttons(false)
                 .show_leaf_close_all_buttons(false)
                 .show_leaf_collapse_buttons(false)
-                .hidable_tab_bars(false)
+                .hidable_tab_bars(true)
                 .tab_context_menus(false)
                 .show_inside(ui, &mut viewer);
             (
@@ -494,15 +501,6 @@ impl AgentWindowState {
             )
         };
         self.dock = dock;
-        agent_tab_arrows(
-            ui,
-            &mut self.dock,
-            &self.sessions,
-            reserve,
-            kind,
-            action_bar_width,
-        );
-        let action = agent_action_buttons(ui, &self.dock, kind, reserve);
         let order_after = self.session_order();
         let removed: Vec<AgentKey> = order_before
             .iter()
@@ -516,7 +514,6 @@ impl AgentWindowState {
         response.session_actions.extend(actions);
         response.coding_actions.extend(coding_actions);
         response.auditor_actions.extend(auditor_actions);
-        action
     }
 
     pub fn top_bar_actions_width(&self, ui: &egui::Ui, compact: bool) -> f32 {
@@ -669,89 +666,15 @@ impl AgentWindowState {
                 }
             }
         }
-        let menu_action = if self.sessions.is_empty() {
-            let style = agent_dock_style(ui, false, kind);
-            let bar_height = style.tab_bar.height.max(0.0);
-            let bar = ui.allocate_exact_size(
-                egui::vec2(ui.available_width(), bar_height),
-                egui::Sense::hover(),
-            );
-            ui.painter()
-                .rect_filled(bar.0, style.tab_bar.corner_radius, style.tab_bar.bg_fill);
-            let width = agent_action_bar_width(kind);
-            let bar_top = style.tab_bar.inner_margin.top as f32;
-            let bar_content_height = (bar_height
-                - style.tab_bar.inner_margin.top as f32
-                - style.tab_bar.inner_margin.bottom as f32)
-                .max(0.0);
-            let actions_rect = egui::Rect::from_min_max(
-                egui::pos2(
-                    bar.0.max.x - AGENT_ACTION_EDGE_PADDING - width,
-                    bar.0.min.y + bar_top,
-                ),
-                egui::pos2(
-                    bar.0.max.x - AGENT_ACTION_EDGE_PADDING,
-                    bar.0.min.y + bar_top + bar_content_height,
-                ),
-            );
-            let mut child = ui.new_child(
-                egui::UiBuilder::new()
-                    .max_rect(actions_rect)
-                    .layout(egui::Layout::left_to_right(egui::Align::Center))
-                    .id_salt(("agent-session-empty-actions", kind.id_prefix())),
-            );
-            child.spacing_mut().item_spacing = egui::vec2(AGENT_ACTION_GAP, 0.0);
-            let action = session_icon_buttons(&mut child, kind);
+        if self.sessions.is_empty() {
             crate::widgets::controls::centered_empty_state(
                 ui,
                 ("agent-session-empty-message", kind.id_prefix()),
                 kind.empty_title(),
                 kind.empty_body(),
             );
-            action
         } else {
-            self.show_session_dock(ui, diff, &mut response, ai)
-        };
-        match menu_action {
-            Some(SessionAction::NewSession) if kind.allows_new_session() => {
-                let repo = active_repo
-                    .or(self.saved_repo)
-                    .or_else(|| self.open_repos.first().map(|repo| repo.id));
-                if let Some(repo) = repo {
-                    match kind {
-                        AgentWindowKind::Auditor => {
-                            let key = self.add_auditor_session(repo, None);
-                            if let Some(index) = self.index_of_key(key)
-                                && let Some(auditor) = self.sessions[index].auditor.as_mut()
-                            {
-                                auditor.instructions = self.audit_instructions.clone();
-                            }
-                        }
-                        _ => {
-                            self.add_coder_session(repo, None);
-                        }
-                    }
-                } else {
-                    self.notice.set_error("Open a repository first.");
-                }
-            }
-            Some(SessionAction::NewSession) => {}
-            Some(SessionAction::RestorePrevious) => {
-                self.saved_open = true;
-                self.saved_generation = self.saved_generation.wrapping_add(1);
-                if let Some(repo) = active_repo {
-                    if self.saved_repo != Some(repo) {
-                        self.saved_repo = Some(repo);
-                        self.saved_sessions.clear();
-                        self.pending_delete = None;
-                    }
-                    response.sessions_repo = Some(repo);
-                } else if let Some(repo) = self.saved_repo {
-                    response.sessions_repo = Some(repo);
-                }
-                response.refresh_sessions = true;
-            }
-            None => {}
+            self.show_session_dock(ui, diff, &mut response, ai);
         }
         if self.saved_open {
             show_saved_sessions_dialog(ui.ctx(), self, &mut response);
@@ -760,11 +683,6 @@ impl AgentWindowState {
     }
 }
 
-/// Width of the reserved strips at both ends of a session tab bar when the
-/// session tabs overflow. Arrows are drawn inside these strips, so they never
-/// cover a tab.
-pub(super) const AGENT_TAB_GUTTER: f32 = crate::workspace::SIDEBAR_TAB_GUTTER as f32;
-pub(super) const AGENT_TAB_SPACING: f32 = 4.0;
 /// Blank lead-in reserved for the busy spinner so the tab title never shifts
 /// when a review starts or stops.
 pub(super) const AGENT_TAB_SPINNER_SLOT: &str = "      ";
@@ -782,131 +700,13 @@ pub(super) fn agent_tab_label(session: &AgentSession) -> String {
     }
 }
 
-/// Whether the agent session tabs overflow and can fit the reserved arrow
-/// gutters. Returns `None` until the dock has been laid out at least once.
-pub(super) fn agent_wants_arrows(
-    ui: &egui::Ui,
-    dock: &DockState<AgentKey>,
-    sessions: &[AgentSession],
-    spacing: f32,
-    gutter: f32,
-    right_inset: f32,
-) -> Option<bool> {
-    crate::widgets::controls::tab_wants_arrows(
-        ui,
-        dock,
-        spacing,
-        gutter,
-        right_inset,
-        |_| true,
-        |ui, tabs, spacing| agent_content_width(ui, sessions, tabs, spacing),
-    )
-}
-
-pub(super) fn agent_content_width(
-    ui: &egui::Ui,
-    sessions: &[AgentSession],
-    tabs: &[AgentKey],
-    spacing: f32,
-) -> f32 {
-    let mut width = 0.0;
-    for (index, key) in tabs.iter().enumerate() {
-        if index > 0 {
-            width += spacing;
-        }
-        let label = sessions
-            .iter()
-            .find(|session| session.id == *key)
-            .map(agent_tab_label)
-            .unwrap_or_default();
-        let galley = egui::WidgetText::from(label).into_galley(
-            ui,
-            None,
-            f32::INFINITY,
-            crate::workspace::tab_font(),
-        );
-        width += galley.size().x + 16.0 + 24.0;
-    }
-    width
-}
-
-/// Paint the left/right chevrons over the reserved gutters of the agent tab
-/// bar, mirroring the main window's sidebar arrows.
-pub(super) fn agent_tab_arrows(
-    ui: &mut egui::Ui,
-    dock: &mut DockState<AgentKey>,
-    sessions: &[AgentSession],
-    reserve: bool,
-    kind: AgentWindowKind,
-    right_inset: f32,
-) {
-    let style = agent_dock_style(ui, reserve, kind);
-    crate::widgets::controls::paint_tab_arrows(
-        ui,
-        dock,
-        &style,
-        reserve,
-        AGENT_TAB_GUTTER,
-        right_inset,
-        |position| egui::Id::unique(("agent-tabs", kind.id_prefix(), position)),
-        "Scroll agent tabs left",
-        "Scroll agent tabs right",
-        |_| true,
-        |ui, tabs, spacing| agent_content_width(ui, sessions, tabs, spacing),
-    );
-}
-
-fn agent_action_buttons(
-    ui: &mut egui::Ui,
-    dock: &DockState<AgentKey>,
-    kind: AgentWindowKind,
-    reserve: bool,
-) -> Option<SessionAction> {
-    let style = agent_dock_style(ui, reserve, kind);
-    let bar_top = style.tab_bar.inner_margin.top as f32;
-    let bar_height = (style.tab_bar.height
-        - style.tab_bar.inner_margin.top as f32
-        - style.tab_bar.inner_margin.bottom as f32)
-        .max(0.0);
-    let width = agent_action_bar_width(kind);
-    let mut action = None;
-    for (position, node) in dock.main_surface().iter().enumerate() {
-        let egui_dock::Node::Leaf(leaf) = node else {
-            continue;
-        };
-        if leaf.tab_bar_hidden || leaf.rect.width() <= 0.0 {
-            continue;
-        }
-        let top = leaf.rect.min.y + bar_top;
-        let rect = egui::Rect::from_min_max(
-            egui::pos2(leaf.rect.max.x - AGENT_ACTION_EDGE_PADDING - width, top),
-            egui::pos2(
-                leaf.rect.max.x - AGENT_ACTION_EDGE_PADDING,
-                top + bar_height,
-            ),
-        );
-        let mut child = ui.new_child(
-            egui::UiBuilder::new()
-                .max_rect(rect)
-                .layout(egui::Layout::left_to_right(egui::Align::Center))
-                .id_salt(("agent-session-actions", kind.id_prefix(), position)),
-        );
-        child.spacing_mut().item_spacing = egui::vec2(AGENT_ACTION_GAP, 0.0);
-        if let Some(clicked) = session_icon_buttons(&mut child, kind) {
-            action = Some(clicked);
-        }
-    }
-    action
-}
-
 /// Dock styling for agent session tabs, sharing the Git repository tab style.
-pub(super) fn agent_dock_style(
-    ui: &egui::Ui,
-    reserve_tab_arrows: bool,
-    kind: AgentWindowKind,
-) -> egui_dock::Style {
-    let mut style = crate::workspace::repo_dock_style(ui, reserve_tab_arrows);
-    style.tab_bar.inner_margin.right += agent_action_bar_width(kind).ceil() as i8;
+pub(super) fn agent_dock_style(ui: &egui::Ui, _kind: AgentWindowKind) -> egui_dock::Style {
+    let mut style = crate::workspace::repo_dock_style(ui, false);
+    style.buttons.show_tab_bar_size = 0.0;
+    style.buttons.show_tab_bar_color = egui::Color32::TRANSPARENT;
+    style.buttons.show_tab_bar_active_color = egui::Color32::TRANSPARENT;
+    style.tab.tab_body.hidden_tab_bar_drag_height = Some(0.0);
     style
 }
 

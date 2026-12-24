@@ -435,31 +435,37 @@ pub fn paint(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
             painter.add(star(right - 1.0, top + 2.0, area.width() * 0.15));
         }
         Icon::ChevronDown => {
+            let arm_x = area.width() * 0.46;
+            let arm_y = area.height() * 0.46;
             painter.add(Shape::line(
                 vec![
-                    pos2(left + 3.0, mid_y - 2.0),
-                    pos2(mid_x, mid_y + 3.0),
-                    pos2(right - 3.0, mid_y - 2.0),
+                    pos2(mid_x - arm_x, mid_y - arm_y),
+                    pos2(mid_x, mid_y + arm_y),
+                    pos2(mid_x + arm_x, mid_y - arm_y),
                 ],
                 stroke,
             ));
         }
         Icon::ChevronLeft => {
+            let arm_x = area.width() * 0.46;
+            let arm_y = area.height() * 0.46;
             painter.add(Shape::line(
                 vec![
-                    pos2(mid_x + 2.0, top + 3.0),
-                    pos2(mid_x - 3.0, mid_y),
-                    pos2(mid_x + 2.0, bottom - 3.0),
+                    pos2(mid_x + arm_x, mid_y - arm_y),
+                    pos2(mid_x - arm_x, mid_y),
+                    pos2(mid_x + arm_x, mid_y + arm_y),
                 ],
                 stroke,
             ));
         }
         Icon::ChevronRight => {
+            let arm_x = area.width() * 0.46;
+            let arm_y = area.height() * 0.46;
             painter.add(Shape::line(
                 vec![
-                    pos2(mid_x - 2.0, top + 3.0),
-                    pos2(mid_x + 3.0, mid_y),
-                    pos2(mid_x - 2.0, bottom - 3.0),
+                    pos2(mid_x - arm_x, mid_y - arm_y),
+                    pos2(mid_x + arm_x, mid_y),
+                    pos2(mid_x - arm_x, mid_y + arm_y),
                 ],
                 stroke,
             ));

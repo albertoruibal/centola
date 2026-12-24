@@ -64,7 +64,7 @@ pub use agent_button::{
     agent_button, auditor_button, coder_button, labeled_button_width, reviewer_button,
 };
 pub use avatar::{avatar_color, initials};
-pub use buttons::{button, compact_button, small_button};
+pub use buttons::{button, compact_button, small_button, small_button_visible};
 pub use icon_paint::paint;
 pub use logo::{
     agent_icon, auditor_icon, coder_icon, paint_agent_logo, paint_auditor_logo, paint_coder_logo,

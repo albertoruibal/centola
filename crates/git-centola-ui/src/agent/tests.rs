@@ -1,4 +1,4 @@
-use super::agent_window::{AGENT_TAB_GUTTER, agent_dock_style};
+use super::agent_window::agent_dock_style;
 use super::reviewer::review_state_label;
 use super::*;
 use git_centola_types::{
@@ -421,7 +421,8 @@ fn auditor_window_uses_the_shared_session_shell() {
         "the auditor is a full page, not a floating window"
     );
 
-    harness.get_by_label("New session").click();
+    assert!(harness.query_by_label("New session").is_none());
+    harness.state_mut().0.add_auditor_session(RepoId(1), None);
     harness.run_steps(2);
     let window = &harness.state().0;
     assert_eq!(window.sessions.len(), 1);
@@ -523,75 +524,15 @@ fn removing_a_session_also_removes_its_dock_tab() {
 fn the_agent_dock_uses_the_main_window_background() {
     egui::__run_test_ui(|ui| {
         let palette = crate::theme::active_palette(ui);
-        let style = agent_dock_style(ui, false, AgentWindowKind::Reviewer);
+        let style = agent_dock_style(ui, AgentWindowKind::Reviewer);
         assert_eq!(style.tab_bar.bg_fill, palette.canvas);
         assert_eq!(style.tab.tab_body.bg_fill, palette.canvas);
         assert_eq!(style.tab.inactive.bg_fill, palette.canvas);
         assert_eq!(style.tab_bar.inner_margin.left, 8);
-        assert_eq!(
-            style.tab_bar.inner_margin.right,
-            8 + agent_action_bar_width(AgentWindowKind::Reviewer) as i8
-        );
-        let coder = agent_dock_style(ui, false, AgentWindowKind::Coder);
-        assert_eq!(
-            coder.tab_bar.inner_margin.right,
-            8 + agent_action_bar_width(AgentWindowKind::Coder) as i8
-        );
-        let reserved = agent_dock_style(ui, true, AgentWindowKind::Reviewer);
-        assert_eq!(reserved.tab_bar.inner_margin.left, AGENT_TAB_GUTTER as i8);
-        assert_eq!(
-            reserved.tab_bar.inner_margin.right,
-            AGENT_TAB_GUTTER as i8 + agent_action_bar_width(AgentWindowKind::Reviewer) as i8
-        );
+        assert_eq!(style.tab_bar.inner_margin.right, 8);
+        let coder = agent_dock_style(ui, AgentWindowKind::Coder);
+        assert_eq!(coder.tab_bar.inner_margin.right, 8);
     });
-}
-
-#[test]
-fn agent_session_tabs_scroll_with_arrows_instead_of_a_scroll_bar() {
-    use egui_kittest::{Harness, kittest::Queryable};
-
-    let mut window = AgentWindowState::default();
-    for index in 0..12 {
-        window.add_session(AgentSession::with_job(
-            RepoId(1),
-            changes(7 + index),
-            job(&format!("session-{index}")),
-        ));
-    }
-    let mut harness = Harness::builder()
-        .with_size([1000.0, 700.0])
-        .allow_missing_glyphs()
-        .with_accessibility_check(false)
-        .build_ui_state(
-            |ui, state: &mut (AgentWindowState, DiffViewer)| {
-                let _ = state.0.show(
-                    ui.ctx(),
-                    &mut state.1,
-                    Some(RepoId(1)),
-                    &PublicAiSettings::default(),
-                );
-            },
-            (window, DiffViewer::default()),
-        );
-    harness.run_steps(2);
-
-    harness.get_by_label("Scroll agent tabs right").click();
-    harness.run_steps(2);
-
-    let scroll = harness
-        .state()
-        .0
-        .dock
-        .main_surface()
-        .iter()
-        .find_map(|node| match node {
-            egui_dock::Node::Leaf(leaf) => Some(leaf.scroll),
-            _ => None,
-        });
-    assert!(
-        scroll.is_some_and(|scroll| scroll < 0.0),
-        "the agent right arrow did not scroll the session tabs"
-    );
 }
 
 #[test]

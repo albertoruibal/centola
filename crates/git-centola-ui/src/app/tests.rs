@@ -91,8 +91,8 @@ fn app_with_workspace(workspace: Workspace) -> (CentolaApp, mpsc::Receiver<Comma
         history_layout: None,
         history_layout_revision: 0,
         pending: HashMap::new(),
-        repo_dock_suspended: false,
-        pending_persist: false,
+        sidebar_resized: false,
+        title_tab_drag: None,
         reviewer_restore: Vec::new(),
         reviewer_restore_active: None,
     };
@@ -859,7 +859,7 @@ fn toolbar_shows_logo_and_repo_controls_on_history() {
         .build_ui_state(|ui, app: &mut CentolaApp| app.toolbar(ui), app);
     harness.run();
 
-    assert!(harness.query_by_label("Git").is_some());
+    assert!(harness.query_by_label("repo").is_some());
     assert!(harness.query_by_label("Commit").is_some());
     assert!(harness.query_by_label("Terminal").is_some());
     assert!(harness.query_by_label("Coder").is_none());
@@ -869,32 +869,372 @@ fn toolbar_shows_logo_and_repo_controls_on_history() {
 }
 
 #[test]
-fn top_bar_title_matches_the_current_section() {
+fn title_bar_shows_open_repo_tabs_and_hides_page_title() {
     use egui_kittest::{Harness, kittest::Queryable};
 
-    for (page, title) in [
-        (AppPage::History, "Git"),
-        (AppPage::Editor, "Editor"),
-        (AppPage::Coder, "Coder"),
-        (AppPage::Reviewer, "Reviewer"),
-        (AppPage::Auditor, "Auditor"),
-        (AppPage::Settings, "Settings"),
-        (AppPage::About, "About"),
-    ] {
-        let (mut app, _commands) = app_with_workspace(Workspace::default());
-        app.page = page;
+    let mut workspace = Workspace::default();
+    workspace.open_repo(repo("/tmp/one", 1));
+    workspace.open_repo(repo("/tmp/two", 2));
+    workspace.set_active(1);
+    let (app, _commands) = app_with_workspace(workspace);
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 120.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.toolbar(ui), app);
+    harness.run();
+
+    assert!(harness.query_by_label("one").is_some());
+    assert!(harness.query_by_label("two").is_some());
+    assert!(
+        harness.query_by_label("Git").is_none(),
+        "the page title should be hidden by the tabs"
+    );
+    harness.get_by_label("one").click();
+    harness.run();
+    assert_eq!(harness.state().workspace.active_index(), Some(0));
+}
+
+#[test]
+fn title_bar_shows_settings_tabs() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut app = app_with_workspace(Workspace::default()).0;
+    app.page = AppPage::Settings;
+    app.dialogs.settings.open = true;
+    app.dialogs.settings.ai_enabled = true;
+    app.dialogs.settings.tab = Some(crate::dialogs::settings::SettingsTab::General);
+    let mut harness = Harness::builder()
+        .with_size([1100.0, 120.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.toolbar(ui), app);
+    harness.run();
+
+    assert!(harness.query_by_label("Settings").is_none());
+    for label in ["General", "Theme", "Git hosting", "AI providers"] {
+        assert!(harness.query_by_label(label).is_some(), "missing {label}");
+    }
+    harness.get_by_label("AI providers").click();
+    harness.run();
+    assert_eq!(
+        harness.state().dialogs.settings.tab,
+        Some(crate::dialogs::settings::SettingsTab::Ai)
+    );
+}
+
+#[test]
+fn title_bar_shows_editor_tabs() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut workspace = Workspace::default();
+    workspace.open_repo(repo("/tmp/one", 1));
+    let (mut app, _commands) = app_with_workspace(workspace);
+    app.page = AppPage::Editor;
+    for path in ["src/main.rs", "src/lib.rs"] {
+        let key = app.editor.alloc_key();
+        app.editor.open(
+            key,
+            RepoId(1),
+            PathBuf::from("/tmp/one"),
+            path.to_owned(),
+            crate::editor::EditorSource::Worktree,
+        );
+    }
+    app.editor.active = Some(0);
+    let mut harness = Harness::builder()
+        .with_size([1100.0, 120.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.toolbar(ui), app);
+    harness.run();
+
+    assert!(harness.query_by_label("main.rs").is_some());
+    assert!(harness.query_by_label("lib.rs").is_some());
+    assert!(harness.query_by_label("Editor").is_none());
+    harness.get_by_label("lib.rs").click();
+    harness.run();
+    assert_eq!(harness.state().editor.active, Some(1));
+}
+
+#[test]
+fn title_bar_shows_agent_session_tabs() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut workspace = Workspace::default();
+    workspace.open_repo(repo("/tmp/one", 1));
+    let (mut app, _commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/one", 1));
+    app.page = AppPage::Coder;
+    for task in ["implement one", "implement two"] {
+        let mut session = AgentSession::new_coder(RepoId(1));
+        session.coder.as_mut().expect("coder session").task = task.to_owned();
+        app.coder.add_session(session);
+    }
+    app.coder.set_active_index(1);
+    let mut harness = Harness::builder()
+        .with_size([1100.0, 120.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.toolbar(ui), app);
+    harness.run();
+
+    assert!(harness.query_by_label("implement one").is_some());
+    assert!(harness.query_by_label("implement two").is_some());
+    assert!(harness.query_by_label("Coder").is_none());
+    harness.get_by_label("implement one").click();
+    harness.run();
+    assert_eq!(harness.state().coder.active, Some(0));
+}
+
+#[test]
+fn title_bar_repo_tabs_can_be_dragged_to_reorder() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/one"));
+    workspace.open_path(PathBuf::from("/tmp/two"));
+    workspace.open_path(PathBuf::from("/tmp/three"));
+    let (app, _commands) = app_with_workspace(workspace);
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 120.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.toolbar(ui), app);
+    harness.run();
+
+    let start = harness.get_by_label("one").rect().center();
+    let third = harness.get_by_label("three").rect();
+    let end = egui::pos2(third.center().x, third.center().y);
+    harness.hover_at(start);
+    harness.step();
+    harness.drag_at(start);
+    harness.step();
+    harness.hover_at(start + egui::vec2(20.0, 0.0));
+    harness.step();
+    harness.hover_at(end);
+    harness.step();
+    harness.drop_at(end);
+    harness.run();
+
+    let state = harness.state();
+    let titles: Vec<&str> = state
+        .workspace
+        .repo_order()
+        .into_iter()
+        .filter_map(|key| state.workspace.title_of_key(key))
+        .collect();
+    assert_eq!(titles, ["two", "three", "one"]);
+}
+
+#[test]
+fn title_bar_editor_tabs_can_be_dragged_to_reorder() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut workspace = Workspace::default();
+    workspace.open_repo(repo("/tmp/one", 1));
+    let (mut app, _commands) = app_with_workspace(workspace);
+    app.page = AppPage::Editor;
+    for path in ["src/one.rs", "src/two.rs", "src/three.rs"] {
+        let key = app.editor.alloc_key();
+        app.editor.open(
+            key,
+            RepoId(1),
+            PathBuf::from("/tmp/one"),
+            path.to_owned(),
+            crate::editor::EditorSource::Worktree,
+        );
+    }
+    app.editor.active = Some(1);
+    let mut harness = Harness::builder()
+        .with_size([1100.0, 120.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.toolbar(ui), app);
+    harness.run();
+
+    let start = harness.get_by_label("one.rs").rect().center();
+    let third = harness.get_by_label("three.rs").rect();
+    let end = egui::pos2(third.center().x, third.center().y);
+    harness.hover_at(start);
+    harness.step();
+    harness.drag_at(start);
+    harness.step();
+    harness.hover_at(start + egui::vec2(20.0, 0.0));
+    harness.step();
+    harness.hover_at(end);
+    harness.step();
+    harness.drop_at(end);
+    harness.run();
+
+    let state = harness.state();
+    let labels: Vec<String> = state
+        .editor
+        .tabs
+        .iter()
+        .map(|tab| {
+            tab.path
+                .rsplit('/')
+                .next()
+                .unwrap_or(tab.path.as_str())
+                .to_owned()
+        })
+        .collect();
+    assert_eq!(labels, ["two.rs", "three.rs", "one.rs"]);
+    assert_eq!(state.editor.active, Some(0));
+}
+
+#[test]
+fn title_bar_buttons_switch_to_icons_when_tabs_need_room() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    fn commit_width(width: f32) -> f32 {
+        let mut workspace = Workspace::default();
+        workspace.open_repo(repo("/tmp/one", 1));
+        let (mut app, _commands) = app_with_workspace(workspace);
+        app.state.repo = Some(repo("/tmp/one", 1));
         let mut harness = Harness::builder()
-            .with_size([900.0, 120.0])
+            .with_size([width, 120.0])
             .allow_missing_glyphs()
             .with_accessibility_check(false)
             .build_ui_state(|ui, app: &mut CentolaApp| app.toolbar(ui), app);
         harness.run();
-
-        assert!(
-            harness.query_by_label(title).is_some(),
-            "missing title {title}"
-        );
+        assert!(harness.query_by_label("one").is_some());
+        harness.get_by_label("Commit").rect().width()
     }
+
+    let wide = commit_width(1400.0);
+    let narrow = commit_width(640.0);
+    assert!(
+        narrow < wide - 8.0,
+        "title bar buttons should become icon-only when tabs need room: wide={wide} narrow={narrow}"
+    );
+}
+
+#[test]
+fn title_bar_tabs_scroll_when_they_do_not_fit() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut workspace = Workspace::default();
+    for index in 0..8 {
+        workspace.open_path(PathBuf::from(format!("/tmp/repository-{index:02}")));
+    }
+    let (mut app, _commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repository-00", 1));
+    let mut harness = Harness::builder()
+        .with_size([800.0, 120.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.toolbar(ui), app);
+    harness.run_steps(2);
+
+    assert!(harness.query_by_label("Scroll tabs right").is_some());
+    let before = harness.get_by_label("repository-04").rect();
+    harness.get_by_label("Scroll tabs right").click();
+    harness.run_steps(2);
+    let after = harness.get_by_label("repository-04").rect();
+    assert!(
+        after.left() < before.left() - 1.0,
+        "tab strip did not scroll: before={before:?} after={after:?}"
+    );
+}
+
+#[test]
+fn title_bar_agent_tabs_can_be_dragged_to_reorder() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut workspace = Workspace::default();
+    workspace.open_repo(repo("/tmp/one", 1));
+    let (mut app, _commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/one", 1));
+    app.page = AppPage::Coder;
+    for task in ["implement one", "implement two", "implement three"] {
+        let mut session = AgentSession::new_coder(RepoId(1));
+        session.coder.as_mut().expect("coder session").task = task.to_owned();
+        app.coder.add_session(session);
+    }
+    app.coder.set_active_index(1);
+    let mut harness = Harness::builder()
+        .with_size([1100.0, 120.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.toolbar(ui), app);
+    harness.run();
+
+    let start = harness.get_by_label("implement one").rect().center();
+    let third = harness.get_by_label("implement three").rect();
+    let end = egui::pos2(third.center().x, third.center().y);
+    harness.hover_at(start);
+    harness.step();
+    harness.drag_at(start);
+    harness.step();
+    harness.hover_at(start + egui::vec2(20.0, 0.0));
+    harness.step();
+    harness.hover_at(end);
+    harness.step();
+    harness.drop_at(end);
+    harness.run();
+
+    let state = harness.state();
+    let labels: Vec<String> = state
+        .coder
+        .session_order()
+        .into_iter()
+        .filter_map(|key| {
+            let index = state.coder.index_of_key(key)?;
+            Some(state.coder.sessions[index].tab_label())
+        })
+        .collect();
+    assert_eq!(
+        labels,
+        ["implement two", "implement three", "implement one"]
+    );
+    assert_eq!(
+        state
+            .coder
+            .active
+            .and_then(|index| state.coder.sessions.get(index))
+            .map(|session| session.tab_label()),
+        Some("implement two".to_owned())
+    );
+}
+
+#[test]
+fn double_clicking_the_top_bar_title_maximizes_the_window() {
+    use egui_kittest::Harness;
+
+    let (app, _commands) = app_with_workspace(Workspace::default());
+    let mut harness = Harness::builder()
+        .with_size([900.0, 120.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.toolbar(ui), app);
+    harness.run();
+
+    let title = egui::pos2(40.0, 15.0);
+    for _ in 0..2 {
+        harness
+            .input_mut()
+            .events
+            .push(egui::Event::PointerMoved(title));
+        for pressed in [true, false] {
+            harness.input_mut().events.push(egui::Event::PointerButton {
+                pos: title,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::default(),
+            });
+        }
+    }
+    harness.step();
+
+    let commands = &harness.output().viewport_output[&egui::ViewportId::ROOT].commands;
+    assert!(
+        commands
+            .iter()
+            .any(|command| matches!(command, egui::ViewportCommand::Maximized(true))),
+        "expected maximize command, got {commands:?}"
+    );
 }
 
 #[test]
@@ -982,7 +1322,7 @@ fn agent_actions_render_and_dispatch_from_the_top_bar() {
 }
 
 #[test]
-fn sidebar_switches_pages_and_has_about_and_settings() {
+fn sidebar_switches_pages_and_opens_about_from_footer() {
     use egui_kittest::{Harness, kittest::Queryable};
 
     let (app, _commands) = app_with_workspace(Workspace::default());
@@ -1001,15 +1341,31 @@ fn sidebar_switches_pages_and_has_about_and_settings() {
     harness.run();
 
     for label in [
-        "Git", "Editor", "Coder", "Reviewer", "Auditor", "Settings", "About",
+        "Centola", "Editor", "Coder", "Reviewer", "Auditor", "Settings", "About",
     ] {
         assert!(harness.query_by_label(label).is_some(), "missing {label}");
     }
+    assert!(
+        harness.query_by_label("Git").is_none(),
+        "the Centola brand should replace the Git item"
+    );
+    let settings = harness.get_by_label("Settings").rect();
+    let about = harness.get_by_label("About").rect();
+    assert!(
+        about.top() > settings.top(),
+        "About should sit in the bottom footer below Settings: {about:?} vs {settings:?}"
+    );
 
     harness.get_by_label("Coder").click();
     harness.run();
     assert_eq!(harness.state().page, AppPage::Coder);
 
+    harness.get_by_label("Centola").click();
+    harness.run();
+    assert_eq!(harness.state().page, AppPage::History);
+
+    harness.get_by_label("Coder").click();
+    harness.run();
     harness.get_by_label("About").click();
     harness.run();
     assert_eq!(harness.state().page, AppPage::About);
@@ -1019,10 +1375,312 @@ fn sidebar_switches_pages_and_has_about_and_settings() {
     assert_eq!(harness.state().page, AppPage::Settings);
     assert!(harness.state().dialogs.settings.open);
 
-    harness.get_by_label("Git").click();
+    harness.get_by_label("Centola").click();
     harness.run();
     assert_eq!(harness.state().page, AppPage::History);
     assert!(!harness.state().dialogs.settings.open);
+}
+
+#[test]
+fn sidebar_navigates_modes_without_open_item_tabs() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut workspace = Workspace::default();
+    workspace.open_repo(repo("/tmp/one", 1));
+    workspace.open_repo(repo("/tmp/two", 2));
+    let (mut app, _commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/one", 1));
+    app.page = AppPage::About;
+    let key = app.editor.alloc_key();
+    app.editor.open(
+        key,
+        RepoId(1),
+        PathBuf::from("/tmp/one"),
+        "src/main.rs".to_owned(),
+        crate::editor::EditorSource::Worktree,
+    );
+    let mut session = AgentSession::new_coder(RepoId(1));
+    session.coder.as_mut().expect("coder session").task = "implement one".to_owned();
+    app.coder.add_session(session);
+    let mut review = AgentSession::with_job(RepoId(1), sample_changes(7), sample_job("review-1"));
+    review.repo_path = PathBuf::from("/tmp/one");
+    app.reviewer.add_session(review);
+    let mut harness = Harness::builder()
+        .with_size([SIDEBAR_WIDTH + 16.0, 640.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, app: &mut CentolaApp| {
+                let margin = app.sidebar_margin();
+                egui::Frame::new()
+                    .inner_margin(margin)
+                    .show(ui, |ui| app.sidebar(ui));
+            },
+            app,
+        );
+    harness.run();
+
+    for label in ["Centola", "Editor", "Coder", "Reviewer", "Auditor"] {
+        assert!(harness.query_by_label(label).is_some(), "missing {label}");
+    }
+    for hidden in [
+        "one",
+        "two",
+        "main.rs",
+        "implement one",
+        "Fix the thing",
+        "New session",
+        "Restore previous session",
+        "Open repository",
+    ] {
+        assert!(
+            harness.query_by_label(hidden).is_none(),
+            "open items and session actions should live in the title bar, not the sidebar: {hidden}"
+        );
+    }
+
+    harness.get_by_label("Editor").click();
+    harness.run();
+    assert_eq!(harness.state().page, AppPage::Editor);
+    harness.get_by_label("Centola").click();
+    harness.run();
+    assert_eq!(harness.state().page, AppPage::History);
+}
+
+#[test]
+fn title_bar_git_add_button_opens_repository_menu() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut workspace = Workspace::default();
+    workspace.open_repo(repo("/tmp/one", 1));
+    let (app, _commands) = app_with_workspace(workspace);
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 120.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.toolbar(ui), app);
+    harness.run();
+
+    let tab = harness.get_by_label("one").rect();
+    let add = harness.get_by_label("Open repository").rect();
+    assert!(
+        add.left() >= tab.right() - 0.5,
+        "add button should sit just after the tab: tab={tab:?} add={add:?}"
+    );
+    harness.get_by_label("Open repository").click();
+    harness.run();
+    assert!(harness.query_by_label("Open repository…").is_some());
+    assert!(harness.query_by_label("Initialize repository…").is_some());
+}
+
+#[test]
+fn title_bar_agent_actions_manage_sessions() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut workspace = Workspace::default();
+    workspace.open_repo(repo("/tmp/one", 1));
+    let (mut app, mut commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/one", 1));
+    app.page = AppPage::Coder;
+    let mut first = AgentSession::new_coder(RepoId(1));
+    first.coder.as_mut().expect("coder session").task = "implement one".to_owned();
+    app.coder.add_session(first);
+    let mut harness = Harness::builder()
+        .with_size([1100.0, 120.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.toolbar(ui), app);
+    harness.run();
+
+    harness.get_by_label("Session actions").click();
+    harness.run();
+    harness.get_by_label("New session").click();
+    harness.run();
+    assert_eq!(harness.state().coder.sessions.len(), 2);
+    assert_eq!(harness.state().page, AppPage::Coder);
+
+    harness.get_by_label("Session actions").click();
+    harness.run();
+    harness.get_by_label("Restore previous session").click();
+    harness.run();
+    assert!(harness.state().coder.saved_open);
+    assert!(matches!(
+        commands.try_recv().map(|envelope| envelope.command),
+        Ok(Command::ListSavedSessions { repo }) if repo == RepoId(1)
+    ));
+}
+
+#[test]
+fn collapsed_sidebar_hides_nested_tabs_and_actions() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut workspace = Workspace::default();
+    workspace.open_repo(repo("/tmp/one", 1));
+    workspace.set_sidebar_collapsed(true);
+    let (mut app, _commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/one", 1));
+    app.page = AppPage::Coder;
+    app.coder.add_session(AgentSession::new_coder(RepoId(1)));
+    let mut harness = Harness::builder()
+        .with_size([SIDEBAR_COLLAPSED_WIDTH + 16.0, 640.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, app: &mut CentolaApp| {
+                let margin = app.sidebar_margin();
+                egui::Frame::new()
+                    .inner_margin(margin)
+                    .show(ui, |ui| app.sidebar(ui));
+            },
+            app,
+        );
+    harness.run();
+
+    assert!(harness.query_by_label("one").is_none());
+    assert!(harness.query_by_label("Open repository").is_none());
+    assert!(harness.query_by_label("New session").is_none());
+    assert!(harness.query_by_label("Restore previous session").is_none());
+
+    let centola = harness.get_by_label("Centola").rect();
+    let editor = harness.get_by_label("Editor").rect();
+    assert!(
+        centola.bottom() <= editor.top(),
+        "collapsed brand logo should sit above the navigation: {centola:?} vs {editor:?}"
+    );
+    assert!(
+        (centola.width() - editor.width()).abs() < 1.0,
+        "collapsed brand logo should span the same compact row as the navigation: {centola:?} vs {editor:?}"
+    );
+    assert!(
+        (centola.center().x - editor.center().x).abs() < 1.0,
+        "collapsed brand logo should be centered above the navigation: {centola:?} vs {editor:?}"
+    );
+
+    harness.get_by_label("Centola").click();
+    harness.run();
+    assert_eq!(harness.state().page, AppPage::History);
+
+    harness.get_by_label("About").click();
+    harness.run();
+    assert_eq!(harness.state().page, AppPage::About);
+}
+
+#[test]
+fn title_bar_repo_tabs_stay_visible_when_sidebar_is_collapsed() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/one"));
+    workspace.open_path(PathBuf::from("/tmp/two"));
+    workspace.set_active(0);
+    workspace.set_sidebar_collapsed(true);
+    let (mut app, _commands) = app_with_workspace(workspace);
+    app.page = AppPage::History;
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 120.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.toolbar(ui), app);
+    harness.run_steps(2);
+
+    harness.get_by_label("two").click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().workspace.active_index(), Some(1));
+}
+
+#[test]
+fn title_bar_editor_tabs_stay_visible_when_sidebar_is_collapsed() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut workspace = Workspace::default();
+    workspace.open_repo(repo("/tmp/one", 1));
+    workspace.set_sidebar_collapsed(true);
+    let (mut app, _commands) = app_with_workspace(workspace);
+    app.page = AppPage::Editor;
+    for path in ["src/main.rs", "src/lib.rs"] {
+        let key = app.editor.alloc_key();
+        app.editor.open(
+            key,
+            RepoId(1),
+            PathBuf::from("/tmp/one"),
+            path.to_owned(),
+            crate::editor::EditorSource::Worktree,
+        );
+    }
+    app.editor.active = Some(0);
+    let mut harness = Harness::builder()
+        .with_size([1100.0, 120.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.toolbar(ui), app);
+    harness.run_steps(2);
+
+    harness.get_by_label("lib.rs").click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().editor.active, Some(1));
+}
+
+#[test]
+fn collapsed_agent_page_shows_session_tabs_and_actions() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut workspace = Workspace::default();
+    workspace.open_repo(repo("/tmp/one", 1));
+    workspace.set_sidebar_collapsed(true);
+    let (mut app, mut commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/one", 1));
+    app.page = AppPage::Coder;
+    for task in ["implement one", "implement two"] {
+        let mut session = AgentSession::new_coder(RepoId(1));
+        session.coder.as_mut().expect("coder session").task = task.to_owned();
+        app.coder.add_session(session);
+    }
+    app.coder.set_active_index(1);
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, app: &mut CentolaApp| {
+                let palette = *theme::active_palette(ui);
+                egui::Panel::top("test-toolbar")
+                    .exact_size(40.0)
+                    .show(ui, |ui| app.toolbar(ui));
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::new().fill(palette.canvas))
+                    .show(ui, |ui| app.page_content(ui));
+            },
+            app,
+        );
+    harness.run_steps(2);
+
+    harness.get_by_label("implement one").click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().coder.active, Some(0));
+
+    harness.get_by_label("Session actions").click();
+    harness.run_steps(2);
+    harness.get_by_label("New session").click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().coder.sessions.len(), 3);
+
+    harness.get_by_label("Session actions").click();
+    harness.run_steps(2);
+    harness.get_by_label("Restore previous session").click();
+    harness.run_steps(2);
+    assert!(harness.state().coder.saved_open);
+    let mut requested = false;
+    while let Ok(envelope) = commands.try_recv() {
+        if matches!(envelope.command, Command::ListSavedSessions { repo } if repo == RepoId(1)) {
+            requested = true;
+        }
+    }
+    assert!(requested);
+}
+
+#[test]
+fn expanded_sidebar_is_wide_enough_for_tab_items() {
+    assert_eq!(SIDEBAR_WIDTH, 200.0);
 }
 
 #[test]
@@ -1161,7 +1819,7 @@ fn sidebar_toggle_collapses_and_expands_the_navigation() {
     assert_eq!(harness.state().sidebar_width(), SIDEBAR_COLLAPSED_WIDTH);
     assert!(harness.query_by_label("Collapse sidebar").is_none());
     assert!(harness.query_by_label("Expand sidebar").is_some());
-    assert!(harness.query_by_label("Git").is_some());
+    assert!(harness.query_by_label("Centola").is_some());
 
     harness.get_by_label("Coder").click();
     harness.run();
@@ -1208,7 +1866,7 @@ fn sidebar_icons_stay_in_place_when_collapsed() {
     status.behind = 2;
     harness.state_mut().state.status = Some(status);
     harness.run();
-    let labels = ["Git", "Coder", "Reviewer", "Auditor", "Settings", "About"];
+    let labels = ["Editor", "Coder", "Reviewer", "Auditor", "Settings", "About"];
     let expanded: Vec<egui::Rect> = labels
         .iter()
         .map(|label| harness.get_by_label(label).rect())
@@ -1223,10 +1881,6 @@ fn sidebar_icons_stay_in_place_when_collapsed() {
         assert!(
             (after.left() - before.left()).abs() < 0.5,
             "{label} moved horizontally when collapsed: {before:?} -> {after:?}"
-        );
-        assert!(
-            (after.top() - before.top()).abs() < 0.5,
-            "{label} moved vertically when collapsed: {before:?} -> {after:?}"
         );
     }
     let expand = harness.get_by_label("Expand sidebar").rect();
@@ -1259,19 +1913,22 @@ fn compact_sidebar_centers_icons_and_keeps_labels_accessible() {
         );
     harness.run();
 
-    let history = harness.get_by_label("Git").rect();
+    let editor = harness.get_by_label("Editor").rect();
     let settings = harness.get_by_label("Settings").rect();
+    let about = harness.get_by_label("About").rect();
     let toggle = harness.get_by_label("Expand sidebar").rect();
     let margin = harness.state().sidebar_margin();
     let content_width = harness.state().sidebar_width()
         - f32::from(margin.left + margin.right)
         - 2.0 * SIDEBAR_BORDER_WIDTH;
     assert_eq!(content_width, NAV_ROW_HEIGHT);
-    assert!((history.width() - NAV_ROW_HEIGHT).abs() < 1.0);
-    assert!((history.height() - NAV_ROW_HEIGHT).abs() < 0.5);
+    assert!((editor.width() - NAV_ROW_HEIGHT).abs() < 1.0);
+    assert!((editor.height() - NAV_ROW_HEIGHT).abs() < 0.5);
     assert!((settings.width() - NAV_ROW_HEIGHT).abs() < 1.0);
-    assert!((history.center().x - toggle.center().x).abs() < 1.0);
+    assert!((about.width() - NAV_ROW_HEIGHT).abs() < 1.0);
+    assert!((editor.center().x - toggle.center().x).abs() < 1.0);
     assert!((settings.center().x - toggle.center().x).abs() < 1.0);
+    assert!((about.center().x - toggle.center().x).abs() < 1.0);
     assert!(harness.query_by_label("Agents").is_none());
 }
 
@@ -3678,77 +4335,6 @@ fn sidebar_arrows_sit_outside_the_tab_area() {
 }
 
 #[test]
-fn repo_tabs_scroll_with_arrows_instead_of_a_scroll_bar() {
-    use egui_kittest::{Harness, kittest::Queryable};
-
-    let mut workspace = Workspace::default();
-    for index in 0..8 {
-        workspace.open_path(PathBuf::from(format!(
-            "/tmp/repository-with-a-long-name-{index}"
-        )));
-    }
-    let (app, _commands) = app_with_workspace(workspace);
-    let mut harness = Harness::builder()
-        .with_size([360.0, 400.0])
-        .allow_missing_glyphs()
-        .with_accessibility_check(false)
-        .build_ui_state(|ui, app: &mut CentolaApp| app.repo_tab_dock(ui), app);
-    harness.run();
-
-    harness.get_by_label("Scroll repo tabs right").click();
-    harness.run();
-
-    assert!(
-        harness
-            .state()
-            .workspace
-            .repo_scroll()
-            .is_some_and(|scroll| scroll < 0.0),
-        "the repo right arrow did not scroll the repo tabs"
-    );
-}
-
-#[test]
-fn repo_tabs_can_be_dragged_to_reorder() {
-    use egui_kittest::{Harness, kittest::Queryable};
-
-    let mut workspace = Workspace::default();
-    workspace.open_path(PathBuf::from("/tmp/one"));
-    workspace.open_path(PathBuf::from("/tmp/two"));
-    workspace.open_path(PathBuf::from("/tmp/three"));
-    let (app, _commands) = app_with_workspace(workspace);
-    let mut harness = Harness::builder()
-        .with_size([700.0, 400.0])
-        .allow_missing_glyphs()
-        .with_accessibility_check(false)
-        .build_ui_state(|ui, app: &mut CentolaApp| app.repo_tab_dock(ui), app);
-    harness.run();
-
-    let start = harness.get_by_label_contains("one").rect().center();
-    let third = harness.get_by_label_contains("three").rect();
-    let end = egui::pos2(third.right() - 2.0, third.center().y);
-    harness.hover_at(start);
-    harness.step();
-    harness.drag_at(start);
-    harness.step();
-    harness.hover_at(start + egui::vec2(20.0, 0.0));
-    harness.step();
-    harness.hover_at(end);
-    harness.step();
-    harness.drop_at(end);
-    harness.run();
-
-    let state = harness.state();
-    let titles: Vec<&str> = state
-        .workspace
-        .repo_order()
-        .into_iter()
-        .filter_map(|key| state.workspace.title_of_key(key))
-        .collect();
-    assert_eq!(titles, ["two", "three", "one"]);
-}
-
-#[test]
 fn sidebar_tabs_scroll_with_arrows_instead_of_a_scroll_bar() {
     use egui_kittest::{Harness, kittest::Queryable};
 
@@ -4348,7 +4934,14 @@ fn editor_page_renders_open_tabs_and_source_status() {
             app,
         );
     harness.run_steps(2);
-    assert!(harness.query_by_label("main.rs (worktree)").is_some());
+    assert_eq!(
+        harness
+            .state()
+            .editor
+            .active_tab()
+            .map(|tab| tab.path.as_str()),
+        Some("src/main.rs")
+    );
     let source = harness.get_by_label("/tmp/repo").rect();
     assert!(
         source.right() > 850.0,
@@ -4391,10 +4984,13 @@ fn editor_page_shows_commit_source_status() {
             app,
         );
     harness.run_steps(2);
-    assert!(
+    assert_eq!(
         harness
-            .query_by_label("README.md (commit abc12345)")
-            .is_some()
+            .state()
+            .editor
+            .active_tab()
+            .map(|tab| tab.path.as_str()),
+        Some("README.md")
     );
     let source = harness.get_by_label("commit abc12345").rect();
     assert!(
@@ -5217,7 +5813,7 @@ fn chosen_model_is_sent_with_coder_and_reviewer_starts() {
 }
 
 #[test]
-fn git_and_agent_tabs_and_status_bars_share_the_same_geometry() {
+fn agent_and_git_status_bars_share_the_same_geometry() {
     use egui_kittest::{Harness, kittest::Queryable};
 
     fn render(ui: &mut egui::Ui, app: &mut CentolaApp) {
@@ -5239,14 +5835,14 @@ fn git_and_agent_tabs_and_status_bars_share_the_same_geometry() {
             .frame(egui::Frame::new().fill(palette.canvas))
             .show(ui, |ui| {
                 if app.page == AppPage::History {
-                    app.repo_tab_dock(ui);
+                    app.repo_content(ui);
                 } else {
                     app.page_content(ui);
                 }
             });
     }
 
-    fn render_page(page: AppPage) -> (egui::Rect, egui::Rect, egui::Rect) {
+    fn render_page(page: AppPage) -> (egui::Rect, egui::Rect) {
         let mut workspace = Workspace::default();
         workspace.open_path(PathBuf::from("/tmp/one"));
         workspace.set_active(0);
@@ -5269,50 +5865,25 @@ fn git_and_agent_tabs_and_status_bars_share_the_same_geometry() {
             .with_accessibility_check(false)
             .build_ui_state(render, app);
         harness.run_steps(2);
-        let tab = harness
-            .query_all_by_role(egui::accesskit::Role::Tab)
-            .map(|node| node.rect())
-            .min_by(|a, b| {
-                a.top()
-                    .total_cmp(&b.top())
-                    .then_with(|| a.left().total_cmp(&b.left()))
-            })
-            .expect("first tab");
         let status_left = if page == AppPage::History {
             harness.get_by_label("detached").rect()
         } else {
             harness.get_by_label("Ready").rect()
         };
         let status_text = harness.get_by_label("Ready").rect();
-        (tab, status_left, status_text)
+        (status_left, status_text)
     }
 
-    let (git_tab, git_status_left, git_status_text) = render_page(AppPage::History);
-    let (coder_tab, coder_status_left, coder_status_text) = render_page(AppPage::Coder);
-    let (reviewer_tab, reviewer_status_left, reviewer_status_text) = render_page(AppPage::Reviewer);
-    let (auditor_tab, auditor_status_left, auditor_status_text) = render_page(AppPage::Auditor);
+    let (git_status_left, git_status_text) = render_page(AppPage::History);
+    let (coder_status_left, coder_status_text) = render_page(AppPage::Coder);
+    let (reviewer_status_left, reviewer_status_text) = render_page(AppPage::Reviewer);
+    let (auditor_status_left, auditor_status_text) = render_page(AppPage::Auditor);
 
-    for (name, tab, status_left, status_text) in [
-        ("coder", coder_tab, coder_status_left, coder_status_text),
-        (
-            "reviewer",
-            reviewer_tab,
-            reviewer_status_left,
-            reviewer_status_text,
-        ),
-        (
-            "auditor",
-            auditor_tab,
-            auditor_status_left,
-            auditor_status_text,
-        ),
+    for (name, status_left, status_text) in [
+        ("coder", coder_status_left, coder_status_text),
+        ("reviewer", reviewer_status_left, reviewer_status_text),
+        ("auditor", auditor_status_left, auditor_status_text),
     ] {
-        assert!(
-            (tab.left() - git_tab.left()).abs() < 0.5
-                && (tab.top() - git_tab.top()).abs() < 0.5
-                && (tab.height() - git_tab.height()).abs() < 0.5,
-            "{name} tab is misaligned: git={git_tab:?} {name}={tab:?}"
-        );
         assert!(
             (status_left.left() - git_status_left.left()).abs() < 0.5,
             "{name} status bar left edge is misaligned: git={git_status_left:?} {name}={status_left:?}"

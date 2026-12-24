@@ -42,6 +42,9 @@ impl Workspace {
             agent: persisted.agent,
             closed_coder_jobs: persisted.closed_coder_jobs.into_iter().collect(),
             sidebar_collapsed: persisted.sidebar_collapsed,
+            sidebar_width: persisted
+                .sidebar_width
+                .clamp(MIN_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH),
             editor: persisted.editor,
         };
         workspace.sync_dock_active();
@@ -65,6 +68,15 @@ impl Workspace {
 
     pub fn set_sidebar_collapsed(&mut self, collapsed: bool) {
         self.sidebar_collapsed = collapsed;
+    }
+
+    pub fn sidebar_width(&self) -> f32 {
+        self.sidebar_width
+            .clamp(MIN_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH)
+    }
+
+    pub fn set_sidebar_width(&mut self, width: f32) {
+        self.sidebar_width = width.clamp(MIN_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH);
     }
 
     pub fn take_editor_restore(&mut self) -> PersistedEditor {
@@ -116,6 +128,7 @@ impl Workspace {
             agent: self.agent.clone(),
             closed_coder_jobs,
             sidebar_collapsed: self.sidebar_collapsed,
+            sidebar_width: self.sidebar_width(),
             editor: PersistedEditor {
                 tabs: self.editor.tabs.clone(),
                 active: self.editor.active,
@@ -169,28 +182,25 @@ impl Workspace {
             .map(|tab| tab.title.as_str())
     }
 
-    /// Display order of repository tabs, from left to right.
+    /// Display order of repository tabs.
     pub fn repo_order(&self) -> Vec<RepoKey> {
         self.repo_dock.main_surface().tabs().copied().collect()
     }
 
-    pub fn take_repo_dock(&mut self) -> DockState<RepoKey> {
-        std::mem::replace(&mut self.repo_dock, DockState::new(Vec::new()))
-    }
-
-    pub fn put_repo_dock(&mut self, dock: DockState<RepoKey>) {
-        self.repo_dock = dock;
-    }
-
-    #[cfg(test)]
-    pub fn repo_scroll(&self) -> Option<f32> {
-        self.repo_dock
-            .main_surface()
-            .iter()
-            .find_map(|node| match node {
-                egui_dock::Node::Leaf(leaf) => Some(leaf.scroll),
-                _ => None,
-            })
+    pub fn move_repo_to(&mut self, key: RepoKey, target_position: usize) -> bool {
+        let mut order = self.repo_order();
+        let Some(from) = order.iter().position(|candidate| *candidate == key) else {
+            return false;
+        };
+        let target = target_position.min(order.len().saturating_sub(1));
+        if from == target {
+            return false;
+        }
+        let key = order.remove(from);
+        order.insert(target, key);
+        self.repo_dock = DockState::new(order);
+        self.sync_dock_active();
+        true
     }
 
     pub fn set_active(&mut self, index: usize) {

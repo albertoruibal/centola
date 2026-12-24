@@ -270,9 +270,6 @@ impl CoderState {
             actions.push(CoderAction::Poll(job.id.clone()));
         }
 
-        self.show_job_status(ui, &job);
-        ui.add_space(4.0);
-
         ui.horizontal(|ui| {
             ui.selectable_value(&mut self.panel, CoderPanel::Conversation, "Conversation");
             ui.selectable_value(&mut self.panel, CoderPanel::Diff, "Diff");
@@ -472,18 +469,6 @@ impl CoderState {
                 ui.label(format!("{mark} {}", todo.text));
             }
         }
-    }
-
-    fn show_job_status(&self, ui: &mut egui::Ui, job: &AgentJob) {
-        let task = self.task.trim();
-        let title = if !task.is_empty() {
-            task
-        } else if !job.title.trim().is_empty() {
-            job.title.trim()
-        } else {
-            "Agent session"
-        };
-        ui.add(egui::Label::new(egui::RichText::new(title).weak()).truncate());
     }
 
     pub(super) fn model_log_status(&self) -> Option<String> {
@@ -1019,10 +1004,10 @@ fn mode_label(mode: AgentTaskMode) -> &'static str {
 
 fn tab_title(text: &str) -> String {
     let text = text.trim();
-    if text.chars().count() <= 48 {
+    if text.chars().count() <= 120 {
         return text.to_owned();
     }
-    let mut title: String = text.chars().take(47).collect();
+    let mut title: String = text.chars().take(119).collect();
     title.push('…');
     title
 }
@@ -1069,6 +1054,17 @@ mod tests {
             ..CoderState::default()
         };
         assert_eq!(state.tab_label(), "Fix the flaky test");
+    }
+
+    #[test]
+    fn tab_label_allows_long_titles() {
+        let title = "a".repeat(100);
+        let state = CoderState {
+            jobs: vec![job("agent-1", &title, AgentJobState::Running)],
+            selected: Some("agent-1".to_owned()),
+            ..CoderState::default()
+        };
+        assert_eq!(state.tab_label(), title);
     }
 
     #[test]

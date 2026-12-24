@@ -16,6 +16,10 @@ use crate::widgets::terminal::TerminalSession;
 
 const STATE_VERSION: u32 = 6;
 
+pub const DEFAULT_SIDEBAR_WIDTH: f32 = 200.0;
+pub const MIN_SIDEBAR_WIDTH: f32 = 160.0;
+pub const MAX_SIDEBAR_WIDTH: f32 = 480.0;
+
 /// Stable identity for a repository tab, independent of its display position.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct RepoKey(pub u64);
@@ -200,6 +204,7 @@ pub struct Workspace {
     /// or restarting the app does not bring them back.
     closed_coder_jobs: HashSet<String>,
     sidebar_collapsed: bool,
+    sidebar_width: f32,
     editor: PersistedEditor,
 }
 
@@ -213,6 +218,7 @@ impl Default for Workspace {
             agent: PersistedAgentWindow::default(),
             closed_coder_jobs: HashSet::new(),
             sidebar_collapsed: false,
+            sidebar_width: DEFAULT_SIDEBAR_WIDTH,
             editor: PersistedEditor::default(),
         }
     }
@@ -232,8 +238,14 @@ struct PersistedWorkspace {
     closed_coder_jobs: Vec<String>,
     #[serde(default)]
     sidebar_collapsed: bool,
+    #[serde(default = "default_sidebar_width")]
+    sidebar_width: f32,
     #[serde(default)]
     editor: PersistedEditor,
+}
+
+fn default_sidebar_width() -> f32 {
+    DEFAULT_SIDEBAR_WIDTH
 }
 
 #[derive(Serialize, Deserialize)]
@@ -278,7 +290,8 @@ mod tests;
 
 pub(crate) use persist::same_path;
 pub(crate) use style::{
-    DOCK_AREA_PADDING, TabIcon, closable_tab_button, tab_button, tab_button_width, tab_font,
+    DOCK_AREA_PADDING, TITLE_TAB_HEIGHT, TabIcon, paint_title_tab_ghost, tab_button,
+    tab_button_width, tab_font, title_tab_button, title_tab_width,
 };
 pub use style::{
     REPO_TAB_SPACING, SIDEBAR_TAB_GUTTER, SIDEBAR_TAB_SPACING, default_dock, dock_style,
