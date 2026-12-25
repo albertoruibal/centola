@@ -252,7 +252,65 @@ fn list_item(line: &str) -> Option<ListItem<'_>> {
     })
 }
 
+fn list_marker<'a>(item: &'a ListItem<'a>) -> &'a str {
+    match item {
+        ListItem::Unordered { .. } => "•",
+        ListItem::Ordered { marker, .. } => marker,
+    }
+}
+
+/// Width of the widest marker in the list starting at `start`, so every item's
+/// text begins at the same x regardless of whether its marker is a bullet or
+/// a multi-digit number.
+fn list_marker_gutter(
+    ui: &egui::Ui,
+    lines: &[&str],
+    start: usize,
+    font: &FontId,
+    color: Color32,
+) -> f32 {
+    let mut width: f32 = 0.0;
+    for line in &lines[start..] {
+        let Some(item) = list_item(line) else {
+            break;
+        };
+        let measured = ui
+            .painter()
+            .layout_no_wrap(list_marker(&item).to_owned(), font.clone(), color)
+            .size()
+            .x;
+        width = width.max(measured);
+    }
+    width.max(1.0)
+}
+
+/// One line box shared by the marker and the prose so the bullet/number sits on
+/// the same baseline as the first line of the item text.
+fn list_marker_job(
+    marker: &str,
+    font: &FontId,
+    color: Color32,
+    line_height: f32,
+) -> egui::text::LayoutJob {
+    let mut job = egui::text::LayoutJob::default();
+    job.append(
+        marker,
+        0.0,
+        egui::TextFormat {
+            font_id: font.clone(),
+            color,
+            line_height: Some(line_height),
+            ..Default::default()
+        },
+    );
+    job
+}
+
 fn show_list(ui: &mut egui::Ui, lines: &[&str], index: &mut usize) {
+    let font = TextStyle::Body.resolve(ui.style());
+    let color = ui.visuals().text_color();
+    let line_height = crate::theme::conversation_line_height(ui, &font);
+    let gutter = list_marker_gutter(ui, lines, *index, &font, color);
     let mut first = true;
     while *index < lines.len() {
         let Some(item) = list_item(lines[*index]) else {
@@ -262,28 +320,34 @@ fn show_list(ui: &mut egui::Ui, lines: &[&str], index: &mut usize) {
             ui.add_space(2.0);
         }
         first = false;
-        let (depth, marker, text) = match item {
-            ListItem::Unordered { depth, text } => (depth, "•", text),
-            ListItem::Ordered {
-                depth,
-                marker,
-                text,
-            } => (depth, marker, text),
+        let depth = match &item {
+            ListItem::Unordered { depth, .. } | ListItem::Ordered { depth, .. } => *depth,
         };
+        let marker = list_marker(&item);
+        let text = match &item {
+            ListItem::Unordered { text, .. } | ListItem::Ordered { text, .. } => *text,
+        };
+        let marker_job = list_marker_job(marker, &font, color, line_height);
         ui.horizontal_top(|ui| {
             if depth > 0 {
                 ui.add_space((depth as f32) * 12.0);
             }
-            ui.label(marker);
-            let width = ui.available_width().max(1.0);
-            show_inline_with_width(
-                ui,
-                text,
-                width,
-                TextStyle::Body.resolve(ui.style()),
-                ui.visuals().text_color(),
-                InlineStyle::default(),
+            // Reserve the same gutter for every item and top-align both cells:
+            // the marker's shared line box then puts its glyph on the text's
+            // first baseline instead of floating above it.
+            ui.allocate_ui_with_layout(
+                egui::vec2(gutter, 0.0),
+                egui::Layout::top_down(egui::Align::LEFT),
+                |ui| {
+                    ui.add(
+                        egui::Label::new(marker_job)
+                            .wrap_mode(egui::TextWrapMode::Extend)
+                            .halign(egui::Align::LEFT),
+                    );
+                },
             );
+            let width = ui.available_width().max(1.0);
+            show_inline_with_width(ui, text, width, font.clone(), color, InlineStyle::default());
         });
         *index += 1;
     }
@@ -551,10 +615,22 @@ fn show_inline_with_width(
     color: Color32,
     style: InlineStyle,
 ) {
+    let job = inline_job(ui, text, width, font, color, style);
+    ui.add(egui::Label::new(job).wrap());
+}
+
+fn inline_job(
+    ui: &egui::Ui,
+    text: &str,
+    width: f32,
+    font: FontId,
+    color: Color32,
+    style: InlineStyle,
+) -> egui::text::LayoutJob {
     let mut job = egui::text::LayoutJob::default();
     job.wrap.max_width = width;
     append_inline(&mut job, ui, text, &font, color, style);
-    ui.add(egui::Label::new(job).wrap());
+    job
 }
 
 fn append_inline(
@@ -978,5 +1054,69 @@ mod tests {
         for section in &job.sections {
             assert_eq!(section.format.line_height, Some(expected));
         }
+    }
+
+    #[test]
+    fn list_markers_share_a_gutter_wider_than_the_longest_marker() {
+        let lines = ["1. first", "2. second", "10. tenth"];
+        let mut widths = Vec::new();
+        egui::__run_test_ui(|ui| {
+            let font = TextStyle::Body.resolve(ui.style());
+            let color = ui.visuals().text_color();
+            let gutter = list_marker_gutter(ui, &lines, 0, &font, color);
+            for line in lines {
+                let item = list_item(line).expect("list item");
+                let width = ui
+                    .painter()
+                    .layout_no_wrap(list_marker(&item).to_owned(), font.clone(), color)
+                    .size()
+                    .x;
+                widths.push((width, gutter));
+            }
+        });
+        for (width, gutter) in widths {
+            assert!(
+                gutter >= width,
+                "gutter {gutter} narrower than marker {width}"
+            );
+        }
+    }
+
+    #[test]
+    fn list_markers_sit_on_the_item_text_baseline() {
+        // The bullet used to be laid out in its own row height, which dropped
+        // it above the first line of the wrapped prose.
+        let mut baselines = Vec::new();
+        egui::__run_test_ui(|ui| {
+            crate::theme::apply(ui.ctx(), git_centola_backend::Theme::Dark);
+            let body = crate::theme::conversation_body_font();
+            ui.style_mut()
+                .text_styles
+                .insert(TextStyle::Body, body.clone());
+            let color = ui.visuals().text_color();
+            let line_height = crate::theme::conversation_line_height(ui, &body);
+            let marker_job = list_marker_job("•", &body, color, line_height);
+            let text_job = inline_job(
+                ui,
+                "item text",
+                400.0,
+                body.clone(),
+                color,
+                InlineStyle::default(),
+            );
+            let first_glyph_y = |ui: &egui::Ui, job: egui::text::LayoutJob| {
+                ui.ctx().fonts_mut(|fonts| fonts.layout_job(job)).rows[0]
+                    .row
+                    .glyphs
+                    .iter()
+                    .next()
+                    .expect("glyph")
+                    .pos
+                    .y
+            };
+            baselines = vec![first_glyph_y(ui, marker_job), first_glyph_y(ui, text_job)];
+        });
+        let delta = (baselines[0] - baselines[1]).abs();
+        assert!(delta < 0.1, "bullet off the text baseline by {delta}");
     }
 }
