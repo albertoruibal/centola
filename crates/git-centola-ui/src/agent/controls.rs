@@ -162,7 +162,7 @@ pub(super) fn show_user_turn(ui: &mut egui::Ui, text: &str) {
             .inner_margin(egui::Margin::symmetric(10, 6))
             .show(ui, |ui| {
                 ui.set_max_width(max_bubble);
-                ui.add(egui::Label::new(text).wrap());
+                crate::widgets::markdown::selectable_label(ui, egui::Label::new(text).wrap());
             });
     });
 }

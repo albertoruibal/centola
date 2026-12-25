@@ -339,7 +339,8 @@ fn show_list(ui: &mut egui::Ui, lines: &[&str], index: &mut usize) {
                 egui::vec2(gutter, 0.0),
                 egui::Layout::top_down(egui::Align::LEFT),
                 |ui| {
-                    ui.add(
+                    selectable_label(
+                        ui,
                         egui::Label::new(marker_job)
                             .wrap_mode(egui::TextWrapMode::Extend)
                             .halign(egui::Align::LEFT),
@@ -378,7 +379,7 @@ fn show_quote(ui: &mut egui::Ui, text: &str) {
             ..Default::default()
         },
     );
-    ui.add(egui::Label::new(job).wrap());
+    selectable_label(ui, egui::Label::new(job).wrap());
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -547,7 +548,7 @@ fn show_table(ui: &mut egui::Ui, table: Table) -> usize {
                                     egui::vec2(width, 0.0),
                                     egui::Layout::top_down(align),
                                     |ui| {
-                                        ui.add(egui::Label::new(job).wrap());
+                                        selectable_label(ui, egui::Label::new(job).wrap());
                                     },
                                 );
                             }
@@ -616,7 +617,31 @@ fn show_inline_with_width(
     style: InlineStyle,
 ) {
     let job = inline_job(ui, text, width, font, color, style);
-    ui.add(egui::Label::new(job).wrap());
+    selectable_label(ui, egui::Label::new(job).wrap());
+}
+
+/// Add a selectable transcript label.
+///
+/// [`egui::Label`] only registers its text selection while its rect
+/// intersects the clip rect. Wheel-scrolling the conversation can move one
+/// end of a selection out of view, and egui then drops the whole selection.
+/// This always registers the label with egui's selection state; painting is
+/// still clipped by the enclosing scroll area.
+pub(crate) fn selectable_label(ui: &mut egui::Ui, label: egui::Label) -> egui::Response {
+    let (galley_pos, galley, response) = label.layout_in_ui(ui);
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Label, ui.is_enabled(), galley.text())
+    });
+    let color = ui.style().visuals.text_color();
+    let underline = if response.has_focus() || response.highlighted() {
+        egui::Stroke::new(1.0, color)
+    } else {
+        egui::Stroke::NONE
+    };
+    egui::text_selection::LabelSelectionState::label_text_selection(
+        ui, &response, galley_pos, galley, color, underline,
+    );
+    response
 }
 
 fn inline_job(
@@ -846,7 +871,7 @@ fn show_code_block(ui: &mut egui::Ui, code: &str, language: Language) {
                     }
                 }
             }
-            ui.add(egui::Label::new(job).wrap());
+            selectable_label(ui, egui::Label::new(job).wrap());
         });
 }
 
@@ -1117,5 +1142,90 @@ mod tests {
         });
         let delta = (baselines[0] - baselines[1]).abs();
         assert!(delta < 0.1, "bullet off the text baseline by {delta}");
+    }
+
+    #[test]
+    fn keeps_a_selection_when_scrolling_one_end_out_of_view() {
+        use egui_kittest::Harness;
+        use egui_kittest::kittest::Queryable as _;
+
+        let mut harness = Harness::builder()
+            .with_size([320.0, 120.0])
+            .allow_missing_glyphs()
+            .with_accessibility_check(false)
+            .build_ui(|ui| {
+                egui::ScrollArea::vertical()
+                    .id_salt("selection-scroll")
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        for index in 0..40 {
+                            selectable_label(ui, egui::Label::new(format!("line {index}")));
+                        }
+                    });
+            });
+        harness.run();
+
+        let top = harness.get_by_label("line 1").rect().left_center();
+        let bottom = harness.get_by_label("line 3").rect().left_center();
+        harness.hover_at(top);
+        harness.step();
+        harness.drag_at(top);
+        harness.step();
+        harness.hover_at(bottom);
+        harness.step();
+        harness.event(egui::Event::PointerButton {
+            pos: bottom,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.step();
+        harness.event(egui::Event::Copy);
+        harness.step();
+        let before = copied_text(&harness);
+        assert!(
+            before
+                .as_deref()
+                .is_some_and(|text| text.contains("line 2")),
+            "expected a selection before scrolling, got {before:?}"
+        );
+
+        // Wheel-scroll the selection's anchor out of the viewport.
+        harness.hover_at(egui::pos2(160.0, 60.0));
+        for _ in 0..12 {
+            harness.event(egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, -60.0),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Wheel,
+                modifiers: egui::Modifiers::NONE,
+            });
+            harness.step();
+        }
+        let anchor = harness.get_by_label("line 1").rect();
+        assert!(
+            anchor.bottom() <= 0.0,
+            "line 1 should have scrolled out of view, got {anchor:?}"
+        );
+
+        harness.event(egui::Event::Copy);
+        harness.step();
+        let after = copied_text(&harness);
+        assert_eq!(
+            after, before,
+            "wheel-scrolling must not drop the text selection"
+        );
+    }
+
+    fn copied_text(harness: &egui_kittest::Harness<'_>) -> Option<String> {
+        harness
+            .output()
+            .platform_output
+            .commands
+            .iter()
+            .find_map(|cmd| match cmd {
+                egui::OutputCommand::CopyText(text) => Some(text.clone()),
+                _ => None,
+            })
     }
 }
