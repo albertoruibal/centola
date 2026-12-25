@@ -1328,6 +1328,46 @@ fn agent_actions_render_and_dispatch_from_the_top_bar() {
 }
 
 #[test]
+fn sidebar_git_item_aligns_with_the_editor_row() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    for collapsed in [false, true] {
+        let mut workspace = Workspace::default();
+        workspace.set_sidebar_collapsed(collapsed);
+        let (app, _commands) = app_with_workspace(workspace);
+        let mut harness = Harness::builder()
+            .with_size([SIDEBAR_WIDTH + 16.0, 640.0])
+            .allow_missing_glyphs()
+            .with_accessibility_check(false)
+            .build_ui_state(
+                |ui, app: &mut CentolaApp| {
+                    let margin = app.sidebar_margin();
+                    egui::Frame::new()
+                        .inner_margin(margin)
+                        .show(ui, |ui| app.sidebar(ui));
+                },
+                app,
+            );
+        harness.run();
+
+        let git = harness.get_by_label("Git").rect();
+        let editor = harness.get_by_label("Editor").rect();
+        assert!(
+            git.bottom() <= editor.top(),
+            "the Git row should sit above the Editor row (collapsed={collapsed}): {git:?} vs {editor:?}"
+        );
+        assert!(
+            (git.height() - editor.height()).abs() < 0.5,
+            "the Git row should match the Editor row height (collapsed={collapsed}): {git:?} vs {editor:?}"
+        );
+        assert!(
+            (git.center().x - editor.center().x).abs() < 0.5,
+            "the Git row should be aligned with the Editor row (collapsed={collapsed}): {git:?} vs {editor:?}"
+        );
+    }
+}
+
+#[test]
 fn sidebar_switches_pages_and_opens_about_from_footer() {
     use egui_kittest::{Harness, kittest::Queryable};
 

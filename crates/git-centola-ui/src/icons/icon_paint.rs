@@ -194,7 +194,10 @@ pub fn paint(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
             let lower = pos2(left + area.width() * 0.34, bottom - area.height() * 0.28);
             let branch = pos2(right - area.width() * 0.3, mid_y);
             painter.add(Shape::line(vec![upper, lower], branch_stroke));
-            painter.add(Shape::line(vec![pos2(upper.x, mid_y), branch], branch_stroke));
+            painter.add(Shape::line(
+                vec![pos2(upper.x, mid_y), branch],
+                branch_stroke,
+            ));
             for node in [upper, lower, branch] {
                 painter.circle_filled(node, 1.2, color);
             }
