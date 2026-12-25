@@ -245,6 +245,7 @@ impl Backend {
                     ),
                     repo: info.path.clone(),
                     base_ref: base_ref.unwrap_or_else(|| "HEAD".to_owned()),
+                    base_ref_spec: None,
                     mode,
                     task,
                     worktree_root: self

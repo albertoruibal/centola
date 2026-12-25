@@ -112,6 +112,17 @@ async fn git(repo: &std::path::Path, args: &[&str]) {
         .expect("git command");
 }
 
+async fn git_out(repo: &std::path::Path, args: &[&str]) -> String {
+    let cancel = CancellationToken::new();
+    let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
+    crate::exec::run_git_checked(repo, &args, &cancel)
+        .await
+        .expect("git command")
+        .stdout
+        .trim()
+        .to_owned()
+}
+
 async fn setup(
     responses: Vec<Value>,
     task: &str,
@@ -155,6 +166,7 @@ async fn setup_seeded(
         job_id: "job".to_owned(),
         repo: repo.path().to_path_buf(),
         base_ref: workspace.base_ref.clone(),
+        base_ref_spec: Some("HEAD".to_owned()),
         mode,
         task: task.to_owned(),
         worktree_root: Some(parent.path().to_path_buf()),
@@ -1203,6 +1215,85 @@ async fn follow_up_after_done_continues_and_keeps_history() {
 }
 
 #[tokio::test]
+async fn follow_up_rebases_worktree_onto_the_advanced_base() {
+    let responses = vec![
+        tool_response(vec![(
+            "write_file",
+            json!({ "path": "coder.txt", "content": "coder\n" }),
+        )]),
+        tool_response(vec![("scratch_commit", json!({ "message": "coder work" }))]),
+        finish_response("first"),
+    ];
+    let (fixture, task) = setup(
+        responses,
+        "add coder.txt",
+        AgentTaskMode::Build,
+        AgentLimits::default(),
+    )
+    .await;
+    let state = wait_done(task).await;
+    assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
+
+    let repo = fixture._repo.path().to_path_buf();
+    fs::write(repo.join("host.txt"), "host\n").expect("host file");
+    git(&repo, &["add", "-A"]).await;
+    git(&repo, &["commit", "-qm", "host change"]).await;
+    let host_tip = git_out(&repo, &["rev-parse", "HEAD"]).await;
+
+    let manager = AgentManager::new(fixture._sessions.path().to_path_buf());
+    manager.restore().expect("restore");
+    let base_url = scripted_server(vec![tool_response(vec![(
+        "read_file",
+        json!({ "path": "host.txt" }),
+    )]), finish_response("second")])
+    .await;
+    let provider = StoredProvider {
+        base_url,
+        model: "test".to_owned(),
+        context_window: 65_536,
+        max_tokens: 1024,
+        tool_result_chars: 4096,
+        ..StoredProvider::default()
+    };
+    manager
+        .send_prompt(
+            "job",
+            "do more".to_owned(),
+            None,
+            provider,
+            String::new(),
+            FunctionPlugins::default(),
+        )
+        .await
+        .expect("send follow-up");
+
+    timeout(Duration::from_secs(10), async {
+        loop {
+            if let Some(job) = manager.status("job")
+                && matches!(job.state, AgentJobState::Done { .. })
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("follow-up timed out");
+
+    // The worktree carries the host tip before the session implements again,
+    // so the coder's own commit now sits on top of the host change.
+    let worktree_head = git_out(&fixture.workspace.root, &["rev-parse", "HEAD"]).await;
+    assert_ne!(worktree_head, host_tip, "the coder commit must stay on top");
+    let parent = git_out(&fixture.workspace.root, &["rev-parse", "HEAD^"]).await;
+    assert_eq!(parent, host_tip, "base must be the current host tip");
+    assert!(fixture.workspace.root.join("host.txt").is_file());
+    let diff = manager.diff("job").await.expect("diff");
+    assert!(diff.contains("+coder"), "{diff}");
+    assert!(!diff.contains("+host"), "{diff}");
+    manager.discard("job").await.expect("discard");
+}
+
+#[tokio::test]
 async fn follow_up_rejected_for_cancelled_job() {
     let responses = vec![tool_response(vec![(
         "read_file",
@@ -1452,6 +1543,7 @@ async fn live_agent_smoke() {
             job_id: "live".to_owned(),
             repo: repo.path().to_path_buf(),
             base_ref: "HEAD".to_owned(),
+            base_ref_spec: None,
             mode: AgentTaskMode::Build,
             task: "The test in this repository fails. Find the bug, fix it so `cargo test` passes, commit the change with a clear message, and call finish.".to_owned(),
             worktree_root: Some(shared_root.clone()),
@@ -1611,6 +1703,7 @@ async fn retries_after_context_overflow_with_the_reported_context() {
         job_id: "job".to_owned(),
         repo: repo.path().to_path_buf(),
         base_ref: workspace.base_ref.clone(),
+        base_ref_spec: Some("HEAD".to_owned()),
         mode: AgentTaskMode::Build,
         task: "finish".to_owned(),
         worktree_root: Some(parent.path().to_path_buf()),

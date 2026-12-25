@@ -153,8 +153,11 @@ impl AgentManager {
             config.worktree_root.as_deref(),
         )
         .await?;
-        // Freeze the resolved base commit, not a moving ref.
+        // Freeze the resolved base commit, not a moving ref, but remember the
+        // spec so a resume can re-resolve it and rebase the worktree forward.
+        let base_spec = config.base_ref.clone();
         config.base_ref = workspace.base_ref.clone();
+        config.base_ref_spec = Some(base_spec);
         let sandbox = match start_agent_sandbox(&config, &workspace).await {
             Ok(sandbox) => sandbox,
             Err(error) => {
@@ -230,6 +233,9 @@ impl AgentManager {
                 "the agent worktree is missing; start a new run".to_owned(),
             ));
         }
+        // Rebase before the session implements so it works on top of the
+        // current base branch rather than the commit frozen at start.
+        Self::sync_worktree_onto_base(&handle, true, &CancellationToken::new()).await?;
         let config = handle.config();
         let sandbox = start_agent_sandbox(&config, handle.workspace()).await?;
         handle.reset_for_resume();
@@ -258,7 +264,7 @@ impl AgentManager {
         api_key: String,
         plugins: FunctionPlugins,
     ) -> Result<AgentJob, BackendError> {
-        let prompt = prompt.trim().to_owned();
+        let mut prompt = prompt.trim().to_owned();
         if prompt.is_empty() {
             return Err(BackendError::InvalidInput(
                 "the prompt cannot be empty".to_owned(),
@@ -293,6 +299,24 @@ impl AgentManager {
                     return Err(BackendError::InvalidInput(
                         "the agent worktree is missing; start a new run".to_owned(),
                     ));
+                }
+                let was_rebasing = handle
+                    .workspace()
+                    .rebase_in_progress()
+                    .await
+                    .unwrap_or(false);
+                let _ = Self::sync_worktree_onto_base(&handle, false, &CancellationToken::new())
+                    .await?;
+                if !was_rebasing
+                    && handle
+                        .workspace()
+                        .rebase_in_progress()
+                        .await
+                        .unwrap_or(false)
+                {
+                    // Leave the worktree stopped at the conflict and tell the
+                    // session to resolve it before it implements.
+                    prompt = format!("{REBASE_BEFORE_START_PROMPT}\n\n{prompt}");
                 }
                 let config = handle.config();
                 let sandbox = start_agent_sandbox(&config, handle.workspace()).await?;
@@ -410,6 +434,50 @@ impl AgentManager {
             ));
         }
         Ok(handle)
+    }
+
+    /// Rebase the scratch branch onto whatever the base spec resolves to now,
+    /// so a session that is about to implement always works on top of the
+    /// current base branch. Returns `Ok(true)` when the worktree moved.
+    async fn sync_worktree_onto_base(
+        handle: &AgentHandle,
+        abort_on_conflict: bool,
+        cancel: &CancellationToken,
+    ) -> Result<bool, BackendError> {
+        let workspace = handle.workspace();
+        // A rebase already stopped on conflicts belongs to the conflict-fix
+        // session; do not restart it or throw the resolution away.
+        if workspace.rebase_in_progress().await? {
+            return Ok(false);
+        }
+        let config = handle.config();
+        let spec = config
+            .base_ref_spec
+            .filter(|spec| !spec.trim().is_empty() && !spec.starts_with('-'))
+            .unwrap_or_else(|| config.base_ref.clone());
+        let repo = workspace.repo.clone();
+        let target = crate::exec::run_git_checked(
+            &repo,
+            &[
+                "rev-parse".to_owned(),
+                "--verify".to_owned(),
+                format!("{spec}^{{commit}}"),
+            ],
+            cancel,
+        )
+        .await?
+        .stdout
+        .trim()
+        .to_owned();
+        if target == config.base_ref {
+            return Ok(false);
+        }
+        if !workspace.is_clean().await? {
+            return Err(BackendError::Conflict(
+                "commit or finish the agent work before rebasing its worktree".to_owned(),
+            ));
+        }
+        Self::rebase_handle_onto(handle, &target, abort_on_conflict, cancel).await
     }
 
     async fn current_head_commit(

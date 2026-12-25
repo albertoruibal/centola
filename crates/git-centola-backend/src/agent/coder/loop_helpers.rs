@@ -18,7 +18,7 @@ pub(super) fn system_prompt(config: &AgentRunConfig) -> String {
             "Ask mode: answer the question about the project from the repository source. Inspect with read_file/search_code/list_files (and read-only bash); cite the files and symbols you relied on. No edits, builds, tests, installs, or fetches; heavy bash is refused; no background commands or log polling; finish does not commit."
         }
         AgentTaskMode::Build => {
-            "Build mode: diagnose or implement the change following repo patterns; add tests when useful and commit completed work with scratch_commit."
+            "Build mode: the scratch branch is rebased onto the current base before you start, so implement on top of it; diagnose or implement the change following repo patterns; add tests when useful and commit completed work with scratch_commit."
         }
     };
     let test = config

@@ -63,6 +63,10 @@ pub(super) const LARGE_CODER_WINDOW: usize = 32 * 1024;
 const TEXT_NUDGE: &str =
     "Continue by calling a tool (or finish when the task is complete). Do not answer in prose.";
 pub const REBASE_CONFLICT_PROMPT: &str = "The rebase of this scratch branch onto the repository's current HEAD stopped with merge conflicts. Resolve every conflict marker in the worktree while preserving both the repository's changes and the coder's intended changes. Run the checks you need, then call rebase_continue. If more conflicts appear, resolve them and call rebase_continue again until it reports the rebase completed, then call finish with a summary of the conflict resolution. Do not call finish before the rebase completes.";
+/// Prompt used when the automatic pre-run rebase of the scratch branch onto
+/// the current base stopped on conflicts, so the session resolves them before
+/// implementing.
+pub const REBASE_BEFORE_START_PROMPT: &str = "Before implementing, rebase this scratch branch onto the repository's current base. The automatic rebase stopped with merge conflicts: resolve every conflict marker in the worktree while preserving both the repository's changes and the coder's intended changes, then call rebase_continue until it reports the rebase completed. Only then continue with the task and call finish when the implementation is complete.";
 const REBASE_NUDGE: &str = "The rebase is still in progress. Resolve the conflict markers, call rebase_continue, and only call finish after it reports the rebase completed.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -96,6 +100,11 @@ pub struct AgentRunConfig {
     pub job_id: String,
     pub repo: PathBuf,
     pub base_ref: String,
+    /// The moving ref the base was resolved from (e.g. `HEAD` or a branch).
+    /// Re-resolved before a paused/finished session starts implementing so the
+    /// worktree is rebased onto whatever the branch points at now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_ref_spec: Option<String>,
     pub mode: AgentTaskMode,
     pub task: String,
     pub worktree_root: Option<PathBuf>,
