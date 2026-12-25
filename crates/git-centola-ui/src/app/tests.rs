@@ -6965,6 +6965,7 @@ fn agent_and_git_status_bars_share_the_same_geometry() {
                 AppPage::Coder => app.coder.add_session(AgentSession::new_coder(RepoId(1))),
                 AppPage::Reviewer => app.reviewer.add_session(AgentSession::new_coder(RepoId(1))),
                 AppPage::Auditor => app.auditor.add_session(AgentSession::new_coder(RepoId(1))),
+                AppPage::Skills => app.skills.status = Some("Ready".to_owned()),
                 _ => {}
             };
         }
@@ -6987,11 +6988,13 @@ fn agent_and_git_status_bars_share_the_same_geometry() {
     let (coder_status_left, coder_status_text) = render_page(AppPage::Coder);
     let (reviewer_status_left, reviewer_status_text) = render_page(AppPage::Reviewer);
     let (auditor_status_left, auditor_status_text) = render_page(AppPage::Auditor);
+    let (skills_status_left, skills_status_text) = render_page(AppPage::Skills);
 
     for (name, status_left, status_text) in [
         ("coder", coder_status_left, coder_status_text),
         ("reviewer", reviewer_status_left, reviewer_status_text),
         ("auditor", auditor_status_left, auditor_status_text),
+        ("skills", skills_status_left, skills_status_text),
     ] {
         assert!(
             (status_left.left() - git_status_left.left()).abs() < 0.5,
@@ -7582,6 +7585,49 @@ fn removing_a_single_skill_asks_for_confirmation_instead_of_deleting_immediately
         })
     );
     assert!(commands.try_recv().is_err(), "no delete before confirming");
+}
+
+#[test]
+fn skills_page_shows_status_messages_in_its_status_bar() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut app = skills_app(vec![skill("one")]);
+    app.skills.status = Some("Removed \"one\"".to_owned());
+    let mut harness = Harness::builder()
+        .with_size([900.0, 600.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.skills_page(ui), app);
+    harness.run();
+
+    let message = harness.get_by_label("Removed \"one\"").rect();
+    let select_all = harness.get_by_label("Select all").rect();
+    assert!(
+        message.top() > select_all.bottom(),
+        "status message should sit in the bottom bar, below the page body: message={message:?} toolbar={select_all:?}"
+    );
+    assert!(
+        message.left() < select_all.left(),
+        "status message should align to the bar frame, not the page body margin: message={message:?} toolbar={select_all:?}"
+    );
+}
+
+#[test]
+fn skills_errors_win_over_the_last_status_message_in_the_bar() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut app = skills_app(vec![skill("one")]);
+    app.skills.status = Some("Removed \"one\"".to_owned());
+    app.skills.error = Some("could not remove skill".to_owned());
+    let mut harness = Harness::builder()
+        .with_size([900.0, 600.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.skills_page(ui), app);
+    harness.run();
+
+    assert!(harness.query_by_label("could not remove skill").is_some());
+    assert!(harness.query_by_label("Removed \"one\"").is_none());
 }
 
 #[test]

@@ -2,6 +2,8 @@ use std::collections::BTreeSet;
 
 use git_centola_types::{PublicSkill, SkillRepositoryInfo};
 
+use crate::status::StatusMessage;
+
 use super::*;
 
 /// State for the Skills page in the sidebar.
@@ -54,6 +56,18 @@ impl SkillsPageState {
             .filter(|skill| self.selected.contains(&skill.id))
             .map(|skill| skill.id.clone())
             .collect()
+    }
+
+    /// Message for the Skills status bar. Errors take precedence over the last
+    /// action notice, like the git status bar.
+    pub(in crate::app) fn status_message(&self) -> Option<StatusMessage> {
+        if let Some(error) = &self.error {
+            Some(StatusMessage::error(error.clone()))
+        } else {
+            self.status
+                .as_ref()
+                .map(|status| StatusMessage::info(status.clone()))
+        }
     }
 }
 
@@ -115,27 +129,41 @@ impl CentolaApp {
         let mut actions: Vec<DialogAction> = Vec::new();
         self.skills.retain_selection();
 
-        ui.label(
-            egui::RichText::new(
-                "Skills are instruction packs the agents can look up on demand. Enable skills \
-                 in Settings → Plugins to expose skill_search and skill_get to the models.",
-            )
-            .color(palette.text_muted),
-        );
-        ui.add_space(8.0);
+        egui::Panel::bottom(ui.scope_id().with("skills-status-bar"))
+            .resizable(false)
+            .frame(controls::status_bar_frame(&palette))
+            .show(ui, |ui| self.skills_status_bar(ui));
 
-        if let Some(error) = self.skills.error.clone() {
-            ui.colored_label(palette.danger, error);
-            ui.add_space(6.0);
-        }
-        if let Some(status) = self.skills.status.clone() {
-            ui.colored_label(palette.text_muted, status);
-            ui.add_space(6.0);
-        }
+        egui::Frame::new()
+            .inner_margin(egui::Margin::symmetric(18, 14))
+            .show(ui, |ui| {
+                ui.label(
+                    egui::RichText::new(
+                        "Skills are instruction packs the agents can look up on demand. Enable \
+                         skills in Settings → Plugins to expose skill_search and skill_get to the \
+                         models.",
+                    )
+                    .color(palette.text_muted),
+                );
+                ui.add_space(8.0);
 
-        self.skills_toolbar(ui, &palette, &mut actions);
-        self.skills_table(ui, &palette, &mut actions);
-        self.handle_dialog_actions(ui.ctx(), actions);
+                self.skills_toolbar(ui, &palette, &mut actions);
+                self.skills_table(ui, &palette, &mut actions);
+                self.handle_dialog_actions(ui.ctx(), actions);
+            });
+    }
+
+    /// Status bar for the Skills page: the same frame, height, font, and
+    /// message position as the git, agent, and editor status bars.
+    fn skills_status_bar(&mut self, ui: &mut egui::Ui) {
+        controls::status_bar_row(ui, |ui| {
+            if self.skills.installing.is_some() {
+                ui.add(egui::Spinner::new().size(theme::STATUS_FONT_SIZE));
+            }
+            if let Some(message) = self.skills.status_message() {
+                controls::status_message(ui, &message);
+            }
+        });
     }
 
     /// Selection summary plus the bulk remove button for ticked rows.

@@ -479,6 +479,7 @@ impl CentolaApp {
                 | AppPage::Reviewer
                 | AppPage::Auditor
                 | AppPage::Settings
+                | AppPage::Skills
         ) {
             egui::Margin::ZERO
         } else {
