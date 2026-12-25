@@ -612,6 +612,40 @@ fn coder_bare_mode_command_switches_without_sending() {
 }
 
 #[test]
+fn coder_bare_build_after_a_finished_plan_starts_the_implementation() {
+    let mut job = agent_job(
+        "agent-plan-done",
+        AgentJobState::Done {
+            commits: Vec::new(),
+        },
+    );
+    job.mode = AgentTaskMode::Plan;
+    let mut state = CoderState::default();
+    state.jobs = vec![job];
+    state.selected = Some("agent-plan-done".to_owned());
+    state.follow_up_text = "/build".to_owned();
+
+    let mut harness = Harness::builder().allow_missing_glyphs().build_ui_state(
+        |ui, (state, actions): &mut (CoderState, Vec<CoderAction>)| {
+            actions.extend(state.show_follow_up_composer(ui, true, None));
+        },
+        (state, Vec::new()),
+    );
+    harness.run();
+    assert!(harness.query_by_label("/build").is_some());
+    harness.get_by_label("Implement plan").click();
+    harness.run_steps(2);
+    assert!(harness.state().1.iter().any(|action| matches!(
+        action,
+        CoderAction::SendPrompt { job_id, text, mode }
+            if job_id == "agent-plan-done"
+                && text == "Implement the plan above."
+                && *mode == Some(AgentTaskMode::Build)
+    )));
+    assert!(harness.state().0.follow_up_text.is_empty());
+}
+
+#[test]
 fn coder_draft_composer_shows_the_sticky_mode() {
     let state = CoderState::default();
     let mut harness = Harness::builder()

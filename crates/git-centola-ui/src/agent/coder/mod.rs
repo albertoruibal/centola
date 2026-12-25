@@ -830,11 +830,15 @@ impl CoderState {
                     .truncate(),
                 );
             }
+            let starts_implementation =
+                bare && !live && mode != job.mode && bare_command_starts_implementation(&job, mode);
             let label = if live {
                 "Queue prompt"
             } else if bare {
                 if mode == job.mode {
                     "Mode unchanged"
+                } else if starts_implementation {
+                    "Implement plan"
                 } else {
                     "Switch mode"
                 }
@@ -853,6 +857,16 @@ impl CoderState {
                 if (clicked || enter_pressed) && can_submit {
                     self.starting = true;
                     self.scroll_to_bottom = true;
+                    if starts_implementation {
+                        self.status.set_info("Sending prompt…");
+                        self.follow_up_text.clear();
+                        actions.push(CoderAction::SendPrompt {
+                            job_id: job.id.clone(),
+                            text: IMPLEMENT_PLAN_PROMPT.to_owned(),
+                            mode: Some(mode),
+                        });
+                        return;
+                    }
                     if bare {
                         self.follow_up_text.clear();
                         if mode != job.mode {
@@ -1258,6 +1272,19 @@ fn resolve_prompt(text: &str, sticky: AgentTaskMode) -> (AgentTaskMode, String) 
     }
 }
 
+/// Prompt sent when a bare `/build` follows a finished Plan run, so one
+/// command both switches to Build mode and starts the implementation.
+pub(super) const IMPLEMENT_PLAN_PROMPT: &str = "Implement the plan above.";
+
+/// Whether a bare mode command should also send a prompt. After a finished
+/// Plan run, a single `/build` switches to Build and starts the
+/// implementation; every other bare command only switches the mode.
+fn bare_command_starts_implementation(job: &AgentJob, mode: AgentTaskMode) -> bool {
+    job.mode == AgentTaskMode::Plan
+        && mode == AgentTaskMode::Build
+        && matches!(job.state, AgentJobState::Done { .. })
+}
+
 /// Like [`resolve_prompt`], plus whether the text is a bare mode command with
 /// no prompt after it.
 fn parse_sticky_prompt(text: &str, sticky: AgentTaskMode) -> (AgentTaskMode, String, bool) {
@@ -1429,6 +1456,61 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn bare_build_after_a_finished_plan_starts_implementation() {
+        let plan_done = job(
+            "agent-plan",
+            "plan the change",
+            AgentJobState::Done { commits: vec![] },
+        );
+        let mut plan_done = plan_done;
+        plan_done.mode = AgentTaskMode::Plan;
+        assert!(bare_command_starts_implementation(
+            &plan_done,
+            AgentTaskMode::Build
+        ));
+        assert!(!bare_command_starts_implementation(
+            &plan_done,
+            AgentTaskMode::Ask
+        ));
+        assert!(!bare_command_starts_implementation(
+            &plan_done,
+            AgentTaskMode::Plan
+        ));
+
+        // Only a finished plan implements; live, paused, cancelled and failed
+        // runs just switch the mode.
+        for state in [
+            AgentJobState::Running,
+            AgentJobState::Paused {
+                reason: "paused by user".to_owned(),
+                commits: vec![],
+            },
+            AgentJobState::Cancelled { commits: vec![] },
+            AgentJobState::Failed {
+                error: "boom".to_owned(),
+            },
+        ] {
+            let mut other = job("agent-plan", "plan the change", state);
+            other.mode = AgentTaskMode::Plan;
+            assert!(!bare_command_starts_implementation(
+                &other,
+                AgentTaskMode::Build
+            ));
+        }
+
+        // A Build-mode session keeps a bare /build as "Mode unchanged".
+        let build_done = job(
+            "agent-build",
+            "fix it",
+            AgentJobState::Done { commits: vec![] },
+        );
+        assert!(!bare_command_starts_implementation(
+            &build_done,
+            AgentTaskMode::Build
+        ));
     }
 
     #[test]
