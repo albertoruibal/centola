@@ -6621,3 +6621,100 @@ fn watcher_is_not_started_without_an_active_repo_tab() {
     assert!(app.watcher.is_none());
     assert_eq!(app.watcher_repo, None);
 }
+
+#[test]
+fn sidebar_skills_item_opens_the_skills_page_and_stays_in_the_footer() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    for collapsed in [false, true] {
+        let mut workspace = Workspace::default();
+        workspace.set_sidebar_collapsed(collapsed);
+        let (app, _commands) = app_with_workspace(workspace);
+        let size = if collapsed {
+            [SIDEBAR_COLLAPSED_WIDTH, 640.0]
+        } else {
+            [240.0, 640.0]
+        };
+        let mut harness = Harness::builder()
+            .with_size(size)
+            .allow_missing_glyphs()
+            .with_accessibility_check(false)
+            .build_ui_state(
+                |ui, app: &mut CentolaApp| {
+                    let margin = app.sidebar_margin();
+                    egui::Frame::new()
+                        .inner_margin(margin)
+                        .show(ui, |ui| app.sidebar(ui));
+                },
+                app,
+            );
+        harness.run();
+
+        let skills = harness.get_by_label("Skills").rect();
+        let settings = harness.get_by_label("Settings").rect();
+        assert!(
+            skills.bottom() <= settings.top(),
+            "Skills nav item should sit above Settings (collapsed={collapsed})"
+        );
+
+        harness.get_by_label("Skills").click();
+        harness.run();
+        assert_eq!(harness.state().page, AppPage::Skills);
+
+        harness.get_by_label("Settings").click();
+        harness.run();
+        assert_eq!(harness.state().page, AppPage::Settings);
+        assert_eq!(
+            harness.get_by_label("Skills").rect().top(),
+            skills.top(),
+            "Skills moved after switching pages (collapsed={collapsed})"
+        );
+    }
+}
+
+#[test]
+fn toggling_a_skill_emits_set_skill_enabled() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let (mut app, mut commands) = app_with_workspace(Workspace::default());
+    app.skills.loaded = true;
+    app.skills.repositories_loaded = true;
+    app.skills.settings_loaded = true;
+    app.skills.skills_enabled = true;
+    app.skills.skills = vec![git_centola_types::PublicSkill {
+        id: "review".to_owned(),
+        name: "Code review".to_owned(),
+        description: "Review changes".to_owned(),
+        enabled: true,
+        source: "local".to_owned(),
+        bytes: 12,
+    }];
+    let mut harness = Harness::builder()
+        .with_size([800.0, 800.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.skills_page(ui), app);
+    harness.run();
+
+    let checkboxes: Vec<_> = harness
+        .query_all_by_role(egui::accesskit::Role::CheckBox)
+        .collect();
+    assert!(
+        checkboxes.len() >= 3,
+        "expected master and skill checkboxes"
+    );
+    checkboxes.last().expect("skill checkbox").click();
+    harness.run();
+
+    let mut toggled = false;
+    while let Ok(envelope) = commands.try_recv() {
+        if matches!(
+            envelope.command,
+            Command::SetSkillEnabled { id, enabled }
+                if id == "review" && !enabled
+        ) {
+            toggled = true;
+        }
+    }
+    assert!(toggled, "expected a SetSkillEnabled command");
+}

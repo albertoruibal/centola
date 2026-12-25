@@ -192,17 +192,6 @@ impl CentolaApp {
             if nav_item(
                 ui,
                 &palette,
-                "Skills",
-                NavIcon::Glyph(Icon::Book),
-                self.page == AppPage::Skills,
-                false,
-                collapsed,
-            ) {
-                selected = Some(AppPage::Skills);
-            }
-            if nav_item(
-                ui,
-                &palette,
                 "Settings",
                 NavIcon::Glyph(Icon::Settings),
                 self.page == AppPage::Settings,
@@ -210,6 +199,17 @@ impl CentolaApp {
                 collapsed,
             ) {
                 selected = Some(AppPage::Settings);
+            }
+            if nav_item(
+                ui,
+                &palette,
+                "Skills",
+                NavIcon::Glyph(Icon::Book),
+                self.page == AppPage::Skills,
+                false,
+                collapsed,
+            ) {
+                selected = Some(AppPage::Skills);
             }
             ui.add_space(4.0);
             ui.separator();

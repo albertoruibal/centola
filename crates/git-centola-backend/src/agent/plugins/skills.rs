@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
 use super::{FunctionPlugin, PluginFuture};
-use crate::agent::skills::{self, Skill};
+use crate::agent::skills::{self, Skill, SkillStore};
 use crate::agent::tools::ToolDefinition;
 use crate::config::Settings;
 use crate::error::BackendError;
@@ -16,15 +16,15 @@ const MAX_SEARCH_RESULTS: usize = 20;
 /// into the prompt: the model searches for a skill by name or description and
 /// then retrieves the body.
 pub struct SkillsPlugin {
-    root: PathBuf,
-    allow_editing: bool,
+    store: SkillStore,
+    allow_edit: bool,
 }
 
 impl std::fmt::Debug for SkillsPlugin {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("SkillsPlugin")
-            .field("root", &self.root)
-            .field("allow_editing", &self.allow_editing)
+            .field("store", &self.store)
+            .field("allow_edit", &self.allow_edit)
             .finish()
     }
 }
@@ -32,8 +32,8 @@ impl std::fmt::Debug for SkillsPlugin {
 impl SkillsPlugin {
     pub fn new(root: impl Into<PathBuf>, allow_editing: bool) -> Self {
         Self {
-            root: root.into(),
-            allow_editing,
+            store: SkillStore::new(root),
+            allow_edit: allow_editing,
         }
     }
 
@@ -47,7 +47,7 @@ impl SkillsPlugin {
 
     fn search(&self, args: &Value) -> Result<String, BackendError> {
         let query = args.get("query").and_then(Value::as_str).unwrap_or("");
-        let matches = skills::search(&self.root, query);
+        let matches = self.store.search(query);
         if matches.is_empty() {
             return Ok(if query.trim().is_empty() {
                 "No skills are available. The user can install skills from the Skills panel."
@@ -81,7 +81,7 @@ impl SkillsPlugin {
 
     fn get(&self, args: &Value) -> Result<String, BackendError> {
         let id = required_string(args, "id")?;
-        let Some(skill) = skills::get(&self.root, id) else {
+        let Some(skill) = self.store.get(id) else {
             return Ok(format!(
                 "No skill with id \"{id}\". Use skill_search to find available skills."
             ));
@@ -112,7 +112,7 @@ impl SkillsPlugin {
             Some(id) => skills::slugify(id),
             None => skills::slugify(name),
         };
-        let existing = skills::get(&self.root, &id);
+        let existing = self.store.get(&id);
         let skill = Skill {
             id: id.clone(),
             name: name.to_owned(),
@@ -125,7 +125,10 @@ impl SkillsPlugin {
                 .filter(|source| !source.is_empty())
                 .unwrap_or_else(|| "agent".to_owned()),
         };
-        let saved = skills::save(&self.root, &skill).map_err(BackendError::InvalidInput)?;
+        let saved = self
+            .store
+            .save(&skill)
+            .map_err(BackendError::InvalidInput)?;
         Ok(format!(
             "Saved skill \"{}\" (id: {}). It is available to the agents immediately.",
             saved.name, saved.id
@@ -167,7 +170,7 @@ impl FunctionPlugin for SkillsPlugin {
                 }),
             ),
         ];
-        if self.allow_editing {
+        if self.allow_edit {
             tools.push(tool(
                 "skill_save",
                 "Create or overwrite one of the user's skills. Saved skills persist across runs and are shared with every agent, so only save durable, reusable instructions that the user asked for.",
@@ -196,7 +199,7 @@ impl FunctionPlugin for SkillsPlugin {
             let result = match name {
                 "skill_search" => self.search(args),
                 "skill_get" => self.get(args),
-                "skill_save" if self.allow_editing => self.save(args),
+                "skill_save" if self.allow_edit => self.save(args),
                 _ => return Ok(None),
             };
             Ok(Some(result?))
@@ -251,7 +254,7 @@ mod tests {
         settings.skills.enabled = true;
         settings.skills.allow_editing = true;
         let plugin = SkillsPlugin::from_settings(&settings, "/tmp/skills").expect("plugin");
-        assert!(plugin.allow_editing);
+        assert!(plugin.allow_edit);
     }
 
     #[test]
@@ -259,18 +262,28 @@ mod tests {
         let root = temp_root();
         let enabled = skills::save(
             root.path(),
-            &Skill::draft("Rust reviewer", "Check Rust changes", "Read the diff carefully."),
+            &Skill::draft(
+                "Rust reviewer",
+                "Check Rust changes",
+                "Read the diff carefully.",
+            ),
         )
         .expect("save");
         let disabled = skills::save(
             root.path(),
-            &Skill::draft("Python release", "Ship Python packages", "Bump the version."),
+            &Skill::draft(
+                "Python release",
+                "Ship Python packages",
+                "Bump the version.",
+            ),
         )
         .expect("save");
         skills::set_enabled(root.path(), &disabled.id, false).expect("disable");
 
         let plugin = SkillsPlugin::new(root.path(), false);
-        let listed = plugin.search(&args(json!({ "query": "rust" }))).expect("search");
+        let listed = plugin
+            .search(&args(json!({ "query": "rust" })))
+            .expect("search");
         assert!(listed.contains(&enabled.id));
         assert!(!listed.contains(&disabled.id));
 
@@ -279,9 +292,7 @@ mod tests {
             .expect("search");
         assert!(missing.contains("No skills matched"));
 
-        let body = plugin
-            .get(&args(json!({ "id": enabled.id })))
-            .expect("get");
+        let body = plugin.get(&args(json!({ "id": enabled.id }))).expect("get");
         assert_eq!(body, "Read the diff carefully.");
 
         let refused = plugin
@@ -363,5 +374,26 @@ mod tests {
             .expect_err("rejected");
         assert!(error.to_string().contains("larger than"));
         assert!(skills::list(root.path()).is_empty());
+    }
+    #[test]
+    fn lenient_resolution_keeps_skills_when_firecrawl_is_broken() {
+        let root = temp_root();
+        let mut settings = Settings::default();
+        settings.function_plugins.firecrawl.enabled = true;
+        settings.function_plugins.firecrawl.url = "https://api.firecrawl.dev".to_owned();
+        settings.function_plugins.firecrawl.api_key.clear();
+        settings.skills.enabled = true;
+        settings.skills.allow_editing = true;
+
+        let plugins = super::super::FunctionPlugins::resolve_lenient(&settings, true, root.path());
+        let names: Vec<String> = plugins
+            .tool_definitions()
+            .into_iter()
+            .map(|tool| tool.name)
+            .collect();
+        assert!(names.iter().any(|name| name == "skill_search"), "{names:?}");
+        assert!(names.iter().any(|name| name == "skill_get"), "{names:?}");
+        assert!(names.iter().any(|name| name == "skill_save"), "{names:?}");
+        assert!(!names.iter().any(|name| name.starts_with("firecrawl")));
     }
 }

@@ -61,6 +61,15 @@ Centola uses XDG-style paths on every platform.
   repository, plus their shared prompt journals). Agent sessions also keep a
   prompt/response transcript and accept follow-up prompts while running or
   after they finish.
+- Skills: `~/.config/centola/skills/<id>/SKILL.md` (override with
+  `CENTOLA_SKILLS_DIR`), one directory per skill with simple front matter.
+  Skills are never injected into prompts. Settings → Plugins turns on the
+  `skill_search` and `skill_get` tools for the coder, reviewer, and auditor;
+  a second switch adds `skill_save` so models can create or overwrite skills
+  (off by default and global to the app). The Skills page in the sidebar lists,
+  enables, edits, and removes skills and can download skill sets from known
+  GitHub repositories (requires container network access in Settings →
+  Sandbox).
 - Logs: `$XDG_STATE_HOME/centola/log/` (default `~/.local/state/...`).
 - UI layout: `$XDG_STATE_HOME/centola/ui-state.json`.
 - Agent sandbox (coder, reviewer, and auditor bash): all agents share one
@@ -73,13 +82,13 @@ Centola uses XDG-style paths on every platform.
   first use and reused across runs and restarts; use Rebuild sandboxes in
   Settings → Sandbox to refresh it (reusing cached layers) or Clean rebuild to
   bypass the cache; the rebuild's progress and build output appear in a dialog
-  with a log. Function plugins can be enabled in
-  Settings → Sandbox; the Firecrawl plugin adds host-side web search, scrape,
-  and extract tools to all three agents, requires container network access, and
-  can expose sensitive information to the configured Firecrawl service. The
-  Firecrawl URL defaults to `https://api.firecrawl.dev`, and its API key is
-  stored locally and never echoed or logged. A self-hosted Firecrawl instance
-  on localhost does not require an API key.
+  with a log. Function plugins can be enabled in Settings → Plugins; the
+  Firecrawl plugin adds host-side web search, scrape, and extract tools to all
+  three agents, requires container network access, and can expose sensitive
+  information to the configured Firecrawl service. The Firecrawl URL defaults
+  to `https://api.firecrawl.dev`, and its API key is stored locally and never
+  echoed or logged. A self-hosted Firecrawl instance on localhost does not
+  require an API key.
 
 Secrets are never echoed or logged; settings only expose `hasKey` / `hasToken`.
 

@@ -367,9 +367,7 @@ impl CentolaApp {
             let spacing = 4.0;
             // The layout also advances by its item spacing before the leading
             // `add_space(gap)`, so the tab strip has to leave that much too.
-            gap + ui.spacing().item_spacing.x
-                + count as f32 * button
-                + (count - 1) as f32 * spacing
+            gap + ui.spacing().item_spacing.x + count as f32 * button + (count - 1) as f32 * spacing
         }
     }
 

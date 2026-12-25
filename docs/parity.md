@@ -90,6 +90,13 @@ command cannot land without an entry here.
 | `write file` | WriteFile |
 | `get settings` | GetSettings |
 | `update settings` | UpdateSettings |
+| `list skills` | ListSkills |
+| `get skill` | GetSkill |
+| `save skill` | SaveSkill |
+| `delete skill` | DeleteSkill |
+| `set skill enabled` | SetSkillEnabled |
+| `list skill repositories` | ListSkillRepositories |
+| `install skill repository` | InstallSkillRepository |
 | `rebuild sandboxes` | RebuildSandboxImage |
 | `resolve forge` | ResolveForge |
 | `list AI models` | ListAiModels |

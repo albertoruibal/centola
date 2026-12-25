@@ -9,6 +9,10 @@ pub(in crate::app) struct SkillsPageState {
     pub repositories: Vec<SkillRepositoryInfo>,
     pub loaded: bool,
     pub repositories_loaded: bool,
+    pub settings_loaded: bool,
+    pub skills_enabled: bool,
+    pub allow_editing: bool,
+    pub network_allowed: bool,
     /// Skill currently open in the editor, if any.
     pub editor: Option<SkillEditor>,
     pub status: Option<String>,
@@ -54,6 +58,9 @@ impl CentolaApp {
         if !self.skills.repositories_loaded {
             self.send(Command::ListSkillRepositories);
         }
+        if !self.skills.settings_loaded {
+            self.send(Command::GetSettings);
+        }
     }
 
     pub(in crate::app) fn open_skill_editor(&mut self, id: Option<String>) {
@@ -83,11 +90,58 @@ impl CentolaApp {
             if ui.button("New skill").clicked() {
                 actions.push(DialogAction::OpenSkillEditor { id: None });
             }
+            if ui.button("Download skill sets").clicked() {
+                send_commands.push(Command::ListSkillRepositories);
+                self.skills.status = Some("Choose a repository below to install.".to_owned());
+            }
             if ui.button("Reload").clicked() {
                 send_commands.push(Command::ListSkills);
                 send_commands.push(Command::ListSkillRepositories);
+                send_commands.push(Command::GetSettings);
             }
         });
+        ui.add_space(8.0);
+        let mut skills_enabled = self.skills.skills_enabled;
+        let mut allow_editing = self.skills.allow_editing;
+        let mut settings_changed = false;
+        ui.horizontal(|ui| {
+            if ui
+                .checkbox(&mut skills_enabled, "Enable skills for the agents")
+                .changed()
+            {
+                if !skills_enabled {
+                    allow_editing = false;
+                }
+                settings_changed = true;
+            }
+            ui.add_enabled_ui(skills_enabled, |ui| {
+                if ui
+                    .checkbox(&mut allow_editing, "Allow agents to edit skills")
+                    .changed()
+                {
+                    settings_changed = true;
+                }
+            });
+        });
+        if settings_changed {
+            self.skills.skills_enabled = skills_enabled;
+            self.skills.allow_editing = allow_editing;
+            send_commands.push(Command::UpdateSettings {
+                patch: Box::new(SettingsPatch {
+                    skills: Some(SkillsPatch {
+                        enabled: Some(skills_enabled),
+                        allow_editing: Some(allow_editing),
+                    }),
+                    ..SettingsPatch::default()
+                }),
+            });
+        }
+        if skills_enabled && allow_editing {
+            ui.colored_label(
+                palette.warning,
+                "Warning: models can save instructions that affect later runs and other agents.",
+            );
+        }
         ui.add_space(4.0);
         ui.label(
             egui::RichText::new(
@@ -138,7 +192,17 @@ impl CentolaApp {
                                 });
                             }
                             ui.vertical(|ui| {
-                                ui.label(egui::RichText::new(&skill.name).strong());
+                                if ui
+                                    .add(
+                                        egui::Label::new(egui::RichText::new(&skill.name).strong())
+                                            .sense(egui::Sense::click()),
+                                    )
+                                    .clicked()
+                                {
+                                    actions.push(DialogAction::OpenSkillEditor {
+                                        id: Some(id.clone()),
+                                    });
+                                }
                                 if !skill.description.is_empty() {
                                     ui.colored_label(palette.text_muted, &skill.description);
                                 }
@@ -147,23 +211,27 @@ impl CentolaApp {
                                     format!("{} · {}", skill.id, skill.source),
                                 );
                             });
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if self.skills.pending_delete.as_deref() == Some(id.as_str()) {
-                                    if ui.button("Confirm remove").clicked() {
-                                        actions.push(DialogAction::DeleteSkill { id: id.clone() });
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if self.skills.pending_delete.as_deref() == Some(id.as_str()) {
+                                        if ui.button("Confirm remove").clicked() {
+                                            actions
+                                                .push(DialogAction::DeleteSkill { id: id.clone() });
+                                        }
+                                        if ui.button("Cancel").clicked() {
+                                            self.skills.pending_delete = None;
+                                        }
+                                    } else if ui.button("Remove").clicked() {
+                                        self.skills.pending_delete = Some(id.clone());
                                     }
-                                    if ui.button("Cancel").clicked() {
-                                        self.skills.pending_delete = None;
+                                    if ui.button("View / Edit").clicked() {
+                                        actions.push(DialogAction::OpenSkillEditor {
+                                            id: Some(id.clone()),
+                                        });
                                     }
-                                } else if ui.button("Remove").clicked() {
-                                    self.skills.pending_delete = Some(id.clone());
-                                }
-                                if ui.button("View / Edit").clicked() {
-                                    actions.push(DialogAction::OpenSkillEditor {
-                                        id: Some(id.clone()),
-                                    });
-                                }
-                            });
+                                },
+                            );
                         });
                         ui.add_space(4.0);
                     }
@@ -221,10 +289,7 @@ impl CentolaApp {
                     } else {
                         "Install"
                     };
-                    if ui
-                        .add_enabled(!busy, egui::Button::new(label))
-                        .clicked()
-                    {
+                    if ui.add_enabled(!busy, egui::Button::new(label)).clicked() {
                         send_commands.push(Command::InstallSkillRepository {
                             repo: repo.id.clone(),
                         });

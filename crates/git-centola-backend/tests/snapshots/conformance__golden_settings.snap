@@ -29,6 +29,11 @@ expression: settings
         "has_api_key": false
       }
     },
+    "skills": {
+      "enabled": false,
+      "allow_editing": false,
+      "skills": []
+    },
     "ai": {
       "enabled": true,
       "providers": [],

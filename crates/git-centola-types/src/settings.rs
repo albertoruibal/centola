@@ -481,6 +481,7 @@ pub struct PublicSkillDocument {
 pub struct PublicSkillsSettings {
     pub enabled: bool,
     pub allow_editing: bool,
+    pub skills: Vec<PublicSkill>,
 }
 
 /// A skill set that can be downloaded from a known repository.
@@ -800,6 +801,20 @@ mod tests {
         assert_eq!(encoded, "{}");
         let decoded: SettingsPatch = serde_json::from_str(&encoded).expect("deserialize");
         assert_eq!(decoded, SettingsPatch::default());
+    }
+
+    #[test]
+    fn skills_patch_leaves_omitted_fields_untouched() {
+        let decoded: SkillsPatch =
+            serde_json::from_str(r#"{"enabled":true}"#).expect("deserialize");
+        assert_eq!(decoded.enabled, Some(true));
+        assert_eq!(decoded.allow_editing, None);
+
+        let encoded = serde_json::to_string(&decoded).expect("serialize");
+        assert_eq!(encoded, r#"{"enabled":true}"#);
+        let default = SkillsPatch::default();
+        assert_eq!(default.enabled, None);
+        assert_eq!(default.allow_editing, None);
     }
 
     #[test]

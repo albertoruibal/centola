@@ -86,6 +86,10 @@ fn settings_toggle_hides_ai_tabs_and_disables_ai() {
     assert!(harness.query_by_label("AI providers").is_none());
     assert!(harness.query_by_label("AI reviewer").is_none());
     assert!(harness.query_by_label("AI commit").is_none());
+    assert!(
+        harness.query_by_label("Plugins").is_some(),
+        "Plugins tab stays available when AI is disabled"
+    );
 
     harness.get_by_label("Save").click();
     harness.run();
@@ -270,4 +274,59 @@ fn settings_page_renders_inline_and_close_leaves_the_page() {
     assert!(harness.query_by_label("Save").is_some());
     assert!(harness.query_by_label("Close").is_none());
     assert!(harness.state().open);
+}
+
+#[test]
+fn settings_plugins_tab_exposes_skills_and_firecrawl_from_one_place() {
+    let mut dialog = SettingsDialog::default();
+    dialog.start(Theme::Dark);
+    dialog.loaded = true;
+    dialog.firecrawl_has_api_key = true;
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 900.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (SettingsDialog, Vec<DialogAction>)| {
+                state.1.extend(state.0.show(ui.ctx()));
+            },
+            (dialog, Vec::new()),
+        );
+    harness.run();
+    harness.get_by_label("Plugins").click();
+    harness.run();
+    assert!(
+        harness
+            .query_by_label("Enable Firecrawl LLM functions")
+            .is_some()
+    );
+    assert!(
+        harness
+            .query_by_label("Enable skills for the agents")
+            .is_some()
+    );
+
+    harness
+        .get_by_label("Enable Firecrawl LLM functions")
+        .click();
+    harness.run();
+    assert!(harness.state().0.firecrawl_enabled);
+    harness.get_by_label("Save").click();
+    harness.run();
+    let patch = harness
+        .state()
+        .1
+        .iter()
+        .find_map(|action| match action {
+            DialogAction::UpdateSettings { patch } => Some(patch.clone()),
+            _ => None,
+        })
+        .expect("settings patch");
+    let firecrawl = patch
+        .function_plugins
+        .as_ref()
+        .and_then(|plugins| plugins.firecrawl.as_ref())
+        .expect("firecrawl patch");
+    assert_eq!(firecrawl.enabled, Some(true));
+    assert!(firecrawl.api_key.is_none());
 }

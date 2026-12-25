@@ -446,3 +446,118 @@ fn loads_and_patches_the_sandbox_memory_setting() {
     dialog.sandbox_memory_mb = 6144;
     assert_eq!(dialog.patch().sandbox_memory_mb, Some(6144));
 }
+
+#[test]
+fn plugins_tab_shows_skills_and_firecrawl_controls() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut dialog = SettingsDialog::default();
+    dialog.start(Theme::Dark);
+    dialog.loaded = true;
+    dialog.tab = Some(SettingsTab::Plugins);
+    dialog.skills_enabled = true;
+    dialog.skills = vec![PublicSkill {
+        id: "review".to_owned(),
+        name: "Code review".to_owned(),
+        description: "Review changes".to_owned(),
+        enabled: true,
+        source: "local".to_owned(),
+        bytes: 12,
+    }];
+    let mut harness = Harness::builder()
+        .with_size([900.0, 1200.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (SettingsDialog, Vec<DialogAction>)| {
+                state.1.extend(state.0.show(ui.ctx()));
+            },
+            (dialog, Vec::new()),
+        );
+    harness.run();
+    for label in [
+        "Enable skills for the agents",
+        "Allow agents to edit skills",
+        "New skill",
+        "Download skill sets",
+        "Code review",
+        "View / Edit",
+        "Remove",
+        "Enable Firecrawl LLM functions",
+    ] {
+        assert!(
+            harness.query_by_label(label).is_some(),
+            "missing Plugins control: {label}"
+        );
+    }
+}
+
+#[test]
+fn plugins_tab_firecrawl_save_preserves_blank_key() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut dialog = SettingsDialog::default();
+    dialog.start(Theme::Dark);
+    dialog.loaded = true;
+    dialog.tab = Some(SettingsTab::Plugins);
+    dialog.firecrawl_has_api_key = true;
+    dialog.firecrawl_url = "https://api.firecrawl.dev/".to_owned();
+    dialog.firecrawl_api_key.clear();
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 900.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (SettingsDialog, Vec<DialogAction>)| {
+                state.1.extend(state.0.show(ui.ctx()));
+            },
+            (dialog, Vec::new()),
+        );
+    harness.run();
+    harness
+        .get_by_label("Enable Firecrawl LLM functions")
+        .click();
+    harness.run();
+    assert!(harness.state().0.firecrawl_enabled);
+    harness.get_by_label("Save").click();
+    harness.run();
+
+    let patch = harness
+        .state()
+        .1
+        .iter()
+        .find_map(|action| match action {
+            DialogAction::UpdateSettings { patch } => Some(patch.clone()),
+            _ => None,
+        })
+        .expect("settings patch");
+    let firecrawl = patch
+        .function_plugins
+        .as_ref()
+        .and_then(|plugins| plugins.firecrawl.as_ref())
+        .expect("firecrawl patch");
+    assert_eq!(firecrawl.enabled, Some(true));
+    assert_eq!(firecrawl.url.as_deref(), Some("https://api.firecrawl.dev/"));
+    assert!(firecrawl.api_key.is_none());
+}
+
+#[test]
+fn settings_dialog_loads_installed_skills_from_public_settings() {
+    let mut settings = git_centola_backend::Settings::default();
+    settings.skills.enabled = true;
+    let skill = PublicSkill {
+        id: "review".to_owned(),
+        name: "Code review".to_owned(),
+        description: "Review changes".to_owned(),
+        enabled: true,
+        source: "local".to_owned(),
+        bytes: 12,
+    };
+    let mut public = settings.public();
+    public.skills.skills = vec![skill.clone()];
+    let mut dialog = SettingsDialog::default();
+    dialog.start(Theme::Dark);
+    dialog.load(public);
+    assert!(dialog.skills_enabled);
+    assert_eq!(dialog.skills, vec![skill]);
+}

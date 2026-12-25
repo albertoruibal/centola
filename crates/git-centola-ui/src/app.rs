@@ -11,8 +11,7 @@ use git_centola_backend::{
 use git_centola_types::{
     AuditRule, AuditScope, Command, CommandEnvelope, CommandKind, ConflictResolution, Event,
     PublicAiSettings, RefKind, RepoId, RequestId, ResetMode, ReviewChanges, ReviewRule,
-    SessionKind, SettingsPatch, StashEntry, UiSettingsPatch,
-    WorktreeInfo,
+    SessionKind, SettingsPatch, SkillsPatch, StashEntry, UiSettingsPatch, WorktreeInfo,
 };
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc;

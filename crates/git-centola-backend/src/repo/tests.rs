@@ -332,8 +332,14 @@ async fn rejects_gitignore_paths_outside_the_repository() {
 
 #[test]
 fn builds_anchored_gitignore_patterns() {
-    assert_eq!(gitignore::gitignore_pattern("dir/file.txt"), "/dir/file.txt");
+    assert_eq!(
+        gitignore::gitignore_pattern("dir/file.txt"),
+        "/dir/file.txt"
+    );
     assert_eq!(gitignore::gitignore_pattern("dist/"), "/dist/");
     assert_eq!(gitignore::gitignore_pattern("./a b.txt"), "/a b.txt");
-    assert_eq!(gitignore::gitignore_pattern("a?b*c[d].txt"), "/a\\?b\\*c\\[d\\].txt");
+    assert_eq!(
+        gitignore::gitignore_pattern("a?b*c[d].txt"),
+        "/a\\?b\\*c\\[d\\].txt"
+    );
 }

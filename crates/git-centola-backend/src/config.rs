@@ -10,8 +10,8 @@ use git_centola_types::{
     AgentSettings, AuditRule, CommitRule, DEFAULT_DOCKERFILE, DEFAULT_EXEC_TIMEOUT_MS,
     DEFAULT_FIRECRAWL_URL, DEFAULT_SANDBOX_MEMORY_MB, DiffView, ForgePreference, ModelRef,
     ProviderModel, PublicAiSettings, PublicFirecrawlSettings, PublicFunctionPlugins, PublicGitHub,
-    PublicGitLab, PublicProvider, PublicSettings, PublicSkillsSettings, PublicUiSettings,
-    ReviewRule, SandboxBackend, SettingsPatch, SkillsPatch, default_ignore_globs,
+    PublicGitLab, PublicProvider, PublicSettings, PublicSkill, PublicSkillsSettings,
+    PublicUiSettings, ReviewRule, SandboxBackend, SettingsPatch, SkillsPatch, default_ignore_globs,
 };
 
 use crate::paths::AppPaths;
@@ -77,7 +77,8 @@ fn apply_skills_patch(target: &mut SkillsSettings, patch: SkillsPatch) {
     }
 }
 
-fn apply_agent_patch(target: &mut AgentSettings, patch: git_centola_types::AgentSettingsPatch) {    if let Some(exec_timeout_ms) = patch.exec_timeout_ms {
+fn apply_agent_patch(target: &mut AgentSettings, patch: git_centola_types::AgentSettingsPatch) {
+    if let Some(exec_timeout_ms) = patch.exec_timeout_ms {
         target.exec_timeout_ms = exec_timeout_ms;
     }
     if let Some(question_timeout_ms) = patch.question_timeout_ms {
@@ -598,6 +599,7 @@ impl Settings {
             skills: PublicSkillsSettings {
                 enabled: self.skills.enabled,
                 allow_editing: self.skills.allow_editing,
+                skills: Vec::new(),
             },
             ai: PublicAiSettings {
                 enabled: self.ai.enabled,
@@ -635,6 +637,13 @@ impl Settings {
             },
             forge: self.forge,
         }
+    }
+
+    /// Public settings with the on-disk skill list merged in.
+    pub(crate) fn public_with_skills(&self, skills: Vec<PublicSkill>) -> PublicSettings {
+        let mut public = self.public();
+        public.skills.skills = skills;
+        public
     }
 
     pub fn provider_by_id(&self, id: &str) -> Option<&StoredProvider> {
@@ -731,6 +740,11 @@ impl Settings {
 
     /// Reject function plugin settings that cannot be used safely or at all.
     pub fn validate(&self) -> Result<(), String> {
+        if self.skills.allow_editing && !self.skills.enabled {
+            return Err(
+                "Allow agents to edit skills requires Enable skills for the agents".to_owned(),
+            );
+        }
         let firecrawl = &self.function_plugins.firecrawl;
         if !firecrawl.enabled {
             return Ok(());
@@ -1489,5 +1503,65 @@ mod tests {
         assert!(public.function_plugins.firecrawl.has_api_key);
         let serialized = serde_json::to_string(&public).expect("serialize");
         assert!(!serialized.contains("env-fc"));
+    }
+    #[test]
+    fn skills_patch_defaults_off_and_editing_implies_enabled() {
+        let mut settings = Settings::default();
+        assert!(!settings.skills.enabled);
+        assert!(!settings.skills.allow_editing);
+
+        settings.apply_patch(SettingsPatch {
+            skills: Some(SkillsPatch {
+                enabled: Some(true),
+                allow_editing: Some(true),
+            }),
+            ..SettingsPatch::default()
+        });
+        assert!(settings.skills.enabled);
+        assert!(settings.skills.allow_editing);
+        assert!(settings.validate().is_ok());
+
+        settings.apply_patch(SettingsPatch {
+            skills: Some(SkillsPatch {
+                enabled: Some(false),
+                allow_editing: None,
+            }),
+            ..SettingsPatch::default()
+        });
+        assert!(!settings.skills.enabled);
+        assert!(settings.skills.allow_editing);
+        // Editing without exposing the tools is a configuration warning, not
+        // a way to enable editing on its own.
+        assert!(settings.validate().unwrap_err().contains("skills"));
+
+        settings.apply_patch(SettingsPatch {
+            skills: Some(SkillsPatch {
+                enabled: None,
+                allow_editing: Some(false),
+            }),
+            ..SettingsPatch::default()
+        });
+        assert!(!settings.skills.allow_editing);
+        assert!(settings.validate().is_ok());
+
+        let mut invalid = Settings::default();
+        invalid.skills.allow_editing = true;
+        assert!(invalid.validate().unwrap_err().contains("skills"));
+    }
+
+    #[test]
+    fn public_settings_merge_installed_skills() {
+        let settings = Settings::default();
+        let skills = vec![PublicSkill {
+            id: "review".to_owned(),
+            name: "Review".to_owned(),
+            description: "Review code".to_owned(),
+            enabled: true,
+            source: "local".to_owned(),
+            bytes: 10,
+        }];
+        let public = settings.public_with_skills(skills.clone());
+        assert_eq!(public.skills.skills, skills);
+        assert!(!public.skills.enabled);
     }
 }

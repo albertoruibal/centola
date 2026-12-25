@@ -14,6 +14,7 @@ pub enum PathError {
 pub struct AppPaths {
     config_home: PathBuf,
     state_home: PathBuf,
+    skills_dir: Option<PathBuf>,
 }
 
 impl AppPaths {
@@ -41,10 +42,12 @@ impl AppPaths {
             absolute_env(&mut get, "XDG_CONFIG_HOME").unwrap_or_else(|| home.join(".config"));
         let state_home =
             absolute_env(&mut get, "XDG_STATE_HOME").unwrap_or_else(|| home.join(".local/state"));
+        let skills_dir = absolute_env(&mut get, "CENTOLA_SKILLS_DIR");
 
         Ok(Self {
             config_home,
             state_home,
+            skills_dir,
         })
     }
 
@@ -52,6 +55,7 @@ impl AppPaths {
         Self {
             config_home: config_home.into(),
             state_home: state_home.into(),
+            skills_dir: absolute_env(&mut |key| env::var_os(key), "CENTOLA_SKILLS_DIR"),
         }
     }
 
@@ -68,7 +72,10 @@ impl AppPaths {
     }
 
     pub fn skills_dir(&self) -> PathBuf {
-        self.config_dir().join("skills")
+        self.skills_dir
+            .clone()
+            .or_else(|| absolute_env(&mut |key| env::var_os(key), "CENTOLA_SKILLS_DIR"))
+            .unwrap_or_else(|| self.config_dir().join("skills"))
     }
 
     pub fn state_dir(&self) -> PathBuf {
@@ -154,6 +161,33 @@ mod tests {
             config_home.join("centola").join("sessions")
         );
         assert_eq!(paths.log_dir(), state_home.join("centola").join("log"));
+        assert_eq!(
+            paths.skills_dir(),
+            config_home.join("centola").join("skills")
+        );
+    }
+
+    #[test]
+    fn honors_skills_dir_override() {
+        let skills = home_path().join("custom-skills");
+        let paths = AppPaths::from_env(|key| match key {
+            "HOME" => Some(home_path().into()),
+            "CENTOLA_SKILLS_DIR" => Some(skills.clone().into()),
+            _ => None,
+        })
+        .expect("paths");
+        assert_eq!(paths.skills_dir(), skills);
+
+        let relative = AppPaths::from_env(|key| match key {
+            "HOME" => Some(home_path().into()),
+            "CENTOLA_SKILLS_DIR" => Some("relative/skills".into()),
+            _ => None,
+        })
+        .expect("paths");
+        assert_eq!(
+            relative.skills_dir(),
+            home_path().join(".config").join("centola").join("skills")
+        );
     }
 
     #[test]

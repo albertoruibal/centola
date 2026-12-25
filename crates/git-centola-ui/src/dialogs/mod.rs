@@ -135,6 +135,9 @@ pub enum DialogAction {
     OpenSkillEditor {
         id: Option<String>,
     },
+    LoadSkillForSettings {
+        id: String,
+    },
     SaveSkill {
         id: Option<String>,
         name: String,

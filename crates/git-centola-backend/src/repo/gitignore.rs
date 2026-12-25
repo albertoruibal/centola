@@ -22,7 +22,10 @@ pub async fn add_to_gitignore(
         Err(error) => return Err(error.into()),
     };
 
-    let mut seen: HashSet<String> = existing.lines().map(|line| line.trim().to_owned()).collect();
+    let mut seen: HashSet<String> = existing
+        .lines()
+        .map(|line| line.trim().to_owned())
+        .collect();
     let mut added = Vec::new();
     for file in paths {
         let pattern = gitignore_pattern(file);

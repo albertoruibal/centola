@@ -490,9 +490,12 @@ mod tests {
             socket.write_all(response.as_bytes()).await.expect("write");
         });
 
-        let plugins =
-            FunctionPlugins::resolve(&settings(&format!("http://{address}"), "fc-secret"), true, &skills_dir())
-                .expect("plugins");
+        let plugins = FunctionPlugins::resolve(
+            &settings(&format!("http://{address}"), "fc-secret"),
+            true,
+            &skills_dir(),
+        )
+        .expect("plugins");
         let result = plugins
             .execute(
                 "firecrawl_search",
@@ -535,8 +538,12 @@ mod tests {
             socket.write_all(response.as_bytes()).await.expect("write");
         });
 
-        let plugins = FunctionPlugins::resolve(&settings(&format!("http://{address}"), ""), true, &skills_dir())
-            .expect("plugins");
+        let plugins = FunctionPlugins::resolve(
+            &settings(&format!("http://{address}"), ""),
+            true,
+            &skills_dir(),
+        )
+        .expect("plugins");
         let result = plugins
             .execute(
                 "firecrawl_search",
@@ -574,9 +581,12 @@ mod tests {
             );
             socket.write_all(response.as_bytes()).await.expect("write");
         });
-        let plugins =
-            FunctionPlugins::resolve(&settings(&format!("http://{address}"), "fc-secret"), true, &skills_dir())
-                .expect("plugins");
+        let plugins = FunctionPlugins::resolve(
+            &settings(&format!("http://{address}"), "fc-secret"),
+            true,
+            &skills_dir(),
+        )
+        .expect("plugins");
         let error = plugins
             .execute(
                 "firecrawl_scrape",

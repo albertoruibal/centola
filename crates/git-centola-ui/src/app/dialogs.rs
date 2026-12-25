@@ -276,6 +276,11 @@ impl CentolaApp {
                     self.navigate_to(AppPage::Skills);
                     self.open_skill_editor(id);
                 }
+                DialogAction::LoadSkillForSettings { id } => {
+                    self.dialogs.settings.skill_editor =
+                        Some(crate::dialogs::settings::SkillDraft::loading(id.clone()));
+                    self.send(Command::GetSkill { id });
+                }
                 DialogAction::SaveSkill {
                     id,
                     name,
@@ -293,11 +298,10 @@ impl CentolaApp {
                     self.send(Command::DeleteSkill { id });
                 }
                 DialogAction::SetSkillEnabled { id, enabled } => {
-                    self.skills
-                        .skills
-                        .iter_mut()
-                        .find(|skill| skill.id == id)
-                        .map(|skill| skill.enabled = enabled);
+                    if let Some(skill) = self.skills.skills.iter_mut().find(|skill| skill.id == id)
+                    {
+                        skill.enabled = enabled;
+                    }
                     self.send(Command::SetSkillEnabled { id, enabled });
                 }
                 DialogAction::LoadSkills => {

@@ -1108,8 +1108,7 @@ mod tests {
                 ui.ctx().fonts_mut(|fonts| fonts.layout_job(job)).rows[0]
                     .row
                     .glyphs
-                    .iter()
-                    .next()
+                    .first()
                     .expect("glyph")
                     .pos
                     .y

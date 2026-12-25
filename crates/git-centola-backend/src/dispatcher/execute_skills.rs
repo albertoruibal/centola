@@ -3,7 +3,7 @@ use git_centola_types::{
 };
 
 use super::*;
-use crate::agent::skills::{self, repos, Skill};
+use crate::agent::skills::{self, Skill, repos};
 
 impl Backend {
     pub(super) async fn execute_skills(
@@ -51,8 +51,7 @@ impl Backend {
                     enabled,
                     source,
                 };
-                let saved =
-                    skills::save(&root, &skill).map_err(BackendError::InvalidInput)?;
+                let saved = skills::save(&root, &skill).map_err(BackendError::InvalidInput)?;
                 Ok(CommandResult::SkillSaved {
                     skill: public_skill(saved),
                 })
@@ -116,6 +115,6 @@ fn public_skill(skill: Skill) -> PublicSkill {
     }
 }
 
-fn public_skills(root: &std::path::Path) -> Vec<PublicSkill> {
+pub(super) fn public_skills(root: &std::path::Path) -> Vec<PublicSkill> {
     skills::list(root).into_iter().map(public_skill).collect()
 }

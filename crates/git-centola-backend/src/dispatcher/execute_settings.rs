@@ -81,9 +81,13 @@ impl Backend {
         progress: Option<&CommandProgress>,
     ) -> Result<CommandResult, BackendError> {
         match command {
-            Command::GetSettings => Ok(CommandResult::SettingsLoaded {
-                settings: self.settings.public(),
-            }),
+            Command::GetSettings => {
+                Ok(CommandResult::SettingsLoaded {
+                    settings: self.settings.public_with_skills(
+                        super::execute_skills::public_skills(&self.paths.skills_dir()),
+                    ),
+                })
+            }
             Command::UpdateSettings { patch } => {
                 let comment_prefix = patch
                     .review
@@ -100,7 +104,9 @@ impl Backend {
                     self.reviews.set_live_comment_prefix(&prefix);
                 }
                 Ok(CommandResult::SettingsUpdated {
-                    settings: self.settings.public(),
+                    settings: self.settings.public_with_skills(
+                        super::execute_skills::public_skills(&self.paths.skills_dir()),
+                    ),
                 })
             }
             Command::RebuildSandboxImage { clean } => {

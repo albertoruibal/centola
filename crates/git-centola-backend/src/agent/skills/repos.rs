@@ -11,9 +11,9 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
-use super::{Skill, MAX_SKILL_BYTES};
+use super::{MAX_SKILL_BYTES, Skill};
 use crate::error::BackendError;
-use crate::exec::{run_git, GitOutput};
+use crate::exec::{GitOutput, run_git};
 
 /// Maximum number of `SKILL.md` documents installed from a single repository.
 pub const MAX_REPO_SKILLS: usize = 100;
@@ -58,10 +58,9 @@ pub fn known_repositories() -> Vec<SkillRepository> {
 /// Accepts an id, a full URL, or a `https://github.com/<owner>/<repo>` URL.
 pub fn resolve_repository(reference: &str) -> SkillRepository {
     let reference = reference.trim();
-    if let Some(known) = known_repositories()
-        .into_iter()
-        .find(|repo| repo.id.eq_ignore_ascii_case(reference) || repo.url.eq_ignore_ascii_case(reference))
-    {
+    if let Some(known) = known_repositories().into_iter().find(|repo| {
+        repo.id.eq_ignore_ascii_case(reference) || repo.url.eq_ignore_ascii_case(reference)
+    }) {
         return known;
     }
     let mut url = reference.to_owned();
@@ -76,11 +75,14 @@ pub fn resolve_repository(reference: &str) -> SkillRepository {
     if !url.contains("://") {
         url = format!("https://github.com/{}", url.trim_end_matches('/'));
     }
-    let url = url.trim_end_matches('/').trim_end_matches(".git").to_owned();
+    let url = url
+        .trim_end_matches('/')
+        .trim_end_matches(".git")
+        .to_owned();
     let id = url
         .rsplit('/')
         .next()
-        .map(|name| super::slugify(name))
+        .map(super::slugify)
         .unwrap_or_else(|| "skills".to_owned());
     let name = url
         .rsplit('/')
@@ -268,7 +270,11 @@ mod tests {
         fs::create_dir_all(base.join(".git")).expect("mkdir");
         fs::write(base.join(".git").join("SKILL.md"), "ignored").expect("write");
         fs::create_dir_all(base.join("nested/skill-a")).expect("mkdir");
-        fs::write(base.join("nested/skill-a/SKILL.md"), "---\nname: A\n---\nbody").expect("write");
+        fs::write(
+            base.join("nested/skill-a/SKILL.md"),
+            "---\nname: A\n---\nbody",
+        )
+        .expect("write");
         fs::write(base.join("SKILL.md"), "---\nname: Root\n---\nbody").expect("write");
 
         let documents = collect_skill_documents(base);
@@ -284,5 +290,71 @@ mod tests {
             })
             .collect();
         assert_eq!(names, vec!["SKILL.md", "nested/skill-a/SKILL.md"]);
+    }
+    fn git(cwd: &Path, args: &[&str]) {
+        let output = std::process::Command::new("git")
+            .args(args)
+            .current_dir(cwd)
+            .env("GIT_AUTHOR_NAME", "Centola Fixture")
+            .env("GIT_AUTHOR_EMAIL", "fixture@example.com")
+            .env("GIT_COMMITTER_NAME", "Centola Fixture")
+            .env("GIT_COMMITTER_EMAIL", "fixture@example.com")
+            .output()
+            .expect("run git");
+        assert!(
+            output.status.success(),
+            "git {args:?} failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    #[tokio::test]
+    async fn installs_nested_skills_and_skips_oversized_documents() {
+        let repo = tempfile::tempdir().expect("repo");
+        let root = repo.path();
+        git(root, &["init", "--initial-branch=main"]);
+        git(root, &["config", "user.name", "Centola Fixture"]);
+        git(root, &["config", "user.email", "fixture@example.com"]);
+        fs::create_dir_all(root.join("skills/chart-helper")).expect("mkdir");
+        fs::write(
+            root.join("skills/chart-helper/SKILL.md"),
+            "---\nname: Chart helper\ndescription: Draw charts\n---\nUse matplotlib.",
+        )
+        .expect("write skill");
+        fs::write(root.join("README.md"), "not a skill").expect("write readme");
+        fs::create_dir_all(root.join("skills/huge")).expect("mkdir");
+        fs::write(
+            root.join("skills/huge/SKILL.md"),
+            "x".repeat(MAX_SKILL_BYTES + 1),
+        )
+        .expect("write huge");
+        git(root, &["add", "."]);
+        git(root, &["commit", "-m", "skills"]);
+
+        let store = tempfile::tempdir().expect("store");
+        let repository = SkillRepository {
+            id: "fixture".to_owned(),
+            name: "Fixture".to_owned(),
+            url: root.display().to_string(),
+            branch: "main".to_owned(),
+            description: String::new(),
+        };
+        let cancel = CancellationToken::new();
+        let report = install_repository(store.path(), &repository, &cancel)
+            .await
+            .expect("install");
+        assert_eq!(report.installed, vec!["chart-helper".to_owned()]);
+        assert!(
+            report
+                .skipped
+                .iter()
+                .any(|reason| reason.contains("too large")),
+            "{:?}",
+            report.skipped
+        );
+        let installed = super::super::get(store.path(), "chart-helper").expect("stored");
+        assert_eq!(installed.name, "Chart helper");
+        assert_eq!(installed.source, format!("{}@main", root.display()));
+        assert!(!store.path().join("readme").exists());
     }
 }
