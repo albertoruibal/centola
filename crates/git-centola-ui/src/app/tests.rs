@@ -1220,7 +1220,8 @@ fn double_clicking_the_top_bar_title_maximizes_the_window() {
         .build_ui_state(|ui, app: &mut CentolaApp| app.toolbar(ui), app);
     harness.run();
 
-    let title = egui::pos2(40.0, 15.0);
+    // Empty title bar strip, clear of the + management button on the left.
+    let title = egui::pos2(200.0, 15.0);
     for _ in 0..2 {
         harness
             .input_mut()
@@ -1637,6 +1638,38 @@ fn title_bar_agent_actions_manage_sessions() {
         commands.try_recv().map(|envelope| envelope.command),
         Ok(Command::ListSavedSessions { repo }) if repo == RepoId(1)
     ));
+}
+
+#[test]
+fn title_bar_plus_button_is_title_bar_sized() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut workspace = Workspace::default();
+    workspace.open_repo(repo("/tmp/one", 1));
+    let (mut app, _commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/one", 1));
+    app.page = AppPage::Coder;
+    let mut session = AgentSession::new_coder(RepoId(1));
+    session.coder.as_mut().expect("coder session").task = "implement one".to_owned();
+    app.coder.add_session(session);
+    let mut harness = Harness::builder()
+        .with_size([1100.0, 120.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.toolbar(ui), app);
+    harness.run_steps(2);
+
+    let plus = harness.get_by_label("Session actions").rect();
+    let tab = harness.get_by_label("implement one").rect();
+    assert!(
+        plus.width() >= crate::icons::TITLE_BAR_BUTTON_SIZE.x - 0.5
+            && plus.height() >= crate::icons::TITLE_BAR_BUTTON_SIZE.y - 0.5,
+        "the + button should be a full title bar button: plus={plus:?}"
+    );
+    assert!(
+        plus.height() >= tab.height() - 0.5,
+        "the + button should be as tall as a title bar tab: plus={plus:?} tab={tab:?}"
+    );
 }
 
 #[test]

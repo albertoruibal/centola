@@ -363,7 +363,7 @@ impl CentolaApp {
             0.0
         } else {
             let gap = 4.0;
-            let button = 16.0;
+            let button = icons::TITLE_BAR_BUTTON_SIZE.x;
             let spacing = 4.0;
             // The layout also advances by its item spacing before the leading
             // `add_space(gap)`, so the tab strip has to leave that much too.
@@ -381,7 +381,7 @@ impl CentolaApp {
         ui.spacing_mut().item_spacing.x = 4.0;
         match self.page {
             AppPage::History => {
-                let response = icons::small_button(ui, Icon::Plus, "Open repository", true);
+                let response = icons::title_bar_button(ui, Icon::Plus, "Open repository", true);
                 let mut open_repo = false;
                 let mut init_repo = false;
                 egui::Popup::from_toggle_button_response(&response)
@@ -420,7 +420,7 @@ impl CentolaApp {
                     _ => unreachable!(),
                 };
                 let allows_new = matches!(kind, AgentWindowKind::Coder | AgentWindowKind::Auditor);
-                let response = icons::small_button(ui, Icon::Plus, "Session actions", true);
+                let response = icons::title_bar_button(ui, Icon::Plus, "Session actions", true);
                 let mut new_session = false;
                 let mut restore = false;
                 egui::Popup::from_toggle_button_response(&response)
