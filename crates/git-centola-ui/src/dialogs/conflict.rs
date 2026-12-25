@@ -49,6 +49,7 @@ impl ConflictDialog {
         let (window, meta) = super::begin_modal_window(
             ctx,
             "conflict-dialog",
+            egui::Id::unique("conflict-dialog"),
             DEFAULT_SIZE,
             MIN_SIZE,
             false,

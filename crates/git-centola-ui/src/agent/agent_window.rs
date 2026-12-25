@@ -72,6 +72,8 @@ pub struct AgentWindowState {
     pub audit_instructions: String,
     pub notice: StatusMessage,
     pub maximize: DialogMaximize,
+    pub save_opened_frame: Option<u64>,
+    pub save_just_opened: bool,
     /// Repositories whose backend agent jobs were already requested this run,
     /// so opening the window does not recreate tabs on every frame.
     requested_coder_repos: std::collections::HashSet<RepoId>,
@@ -98,6 +100,8 @@ impl Default for AgentWindowState {
             audit_instructions: git_centola_types::AuditRule::default().instructions,
             notice: StatusMessage::default(),
             maximize: DialogMaximize::default(),
+            save_opened_frame: None,
+            save_just_opened: false,
             requested_coder_repos: std::collections::HashSet::new(),
             prompt_focus_pending: false,
         }

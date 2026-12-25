@@ -2807,3 +2807,35 @@ fn implementation_conversation_uses_a_centered_limited_column() {
         "conversation column should be centered in a wide dock: {input:?}"
     );
 }
+
+#[test]
+fn saved_sessions_dialog_can_be_resized() {
+    let mut harness = saved_sessions_harness(true);
+    harness.run_steps(2);
+
+    let before = harness
+        .ctx
+        .memory(|memory| memory.area_rect(egui::Id::unique(("centola-saved-sessions", "reviewer"))))
+        .expect("saved sessions modal");
+    let start = egui::pos2(before.right() - 2.0, before.center().y);
+    let end = egui::pos2(before.right() + 60.0, before.center().y);
+    harness.hover_at(start);
+    harness.step();
+    harness.drag_at(start);
+    harness.step();
+    harness.hover_at(start + egui::vec2(20.0, 0.0));
+    harness.step();
+    harness.hover_at(end);
+    harness.step();
+    harness.drop_at(end);
+    harness.run_steps(2);
+
+    let after = harness
+        .ctx
+        .memory(|memory| memory.area_rect(egui::Id::unique(("centola-saved-sessions", "reviewer"))))
+        .expect("saved sessions modal");
+    assert!(
+        after.width() > before.width(),
+        "dialog did not grow: {before:?} -> {after:?}"
+    );
+}

@@ -81,6 +81,7 @@ impl SandboxRebuildDialog {
         let (window, meta) = super::begin_modal_window(
             ctx,
             "sandbox-rebuild-dialog",
+            egui::Id::unique("sandbox-rebuild-dialog"),
             DEFAULT_SIZE,
             MIN_SIZE,
             true,

@@ -141,6 +141,7 @@ impl CommitDialog {
         let (window, meta) = super::begin_modal_window(
             ctx,
             "commit-dialog",
+            egui::Id::unique("commit-dialog"),
             DEFAULT_SIZE,
             MIN_SIZE,
             true,

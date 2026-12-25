@@ -210,6 +210,9 @@ enum SavedRowRequest {
     Delete(SessionSummary),
 }
 
+pub(super) const SAVED_SESSIONS_DEFAULT_SIZE: egui::Vec2 = egui::vec2(1000.0, 560.0);
+pub(super) const SAVED_SESSIONS_MIN_SIZE: egui::Vec2 = egui::vec2(640.0, 320.0);
+
 pub(super) fn show_saved_sessions_dialog(
     ctx: &egui::Context,
     state: &mut AgentWindowState,
@@ -219,13 +222,32 @@ pub(super) fn show_saved_sessions_dialog(
     let mut open_requested = None;
     let mut delete_requested = None;
     let mut repo_popup = None;
-    let content = ctx.content_rect();
-    let width = (content.width() - 96.0).clamp(760.0, 1100.0);
-    let table_height = (content.height() - 260.0).clamp(140.0, 460.0);
-    let modal = crate::dialogs::show_modal(ctx, state.save_dialog_id(), |ui| {
-        ui.set_width(width);
+    let (window, meta) = crate::dialogs::begin_modal_window(
+        ctx,
+        "saved-sessions-dialog",
+        state.save_dialog_id(),
+        SAVED_SESSIONS_DEFAULT_SIZE,
+        SAVED_SESSIONS_MIN_SIZE,
+        true,
+        &mut state.maximize,
+        &mut state.save_just_opened,
+        &mut state.save_opened_frame,
+    );
+    let window = window.show(ctx, |ui| {
+        if meta.maximized {
+            let size = ui.available_size();
+            ui.set_min_size(size);
+        }
+        let margin = ui.style().spacing.window_margin.top as f32;
         let subtitle = format!("{} saved session(s)", state.saved_sessions.len());
-        close = crate::dialogs::header(ui, state.kind.saved_sessions_title(), &subtitle);
+        let header = crate::dialogs::header_in_rect(
+            ui,
+            state.kind.saved_sessions_title(),
+            &subtitle,
+            margin,
+        );
+        close = header.close;
+        state.maximize.set_title_rect(header.title_rect);
         ui.horizontal(|ui| {
             ui.label("Repository");
             let repos = state.open_repo_entries();
@@ -273,105 +295,115 @@ pub(super) fn show_saved_sessions_dialog(
                 crate::widgets::controls::status_message(ui, &state.saved_status);
             }
         });
-        ui.add_space(4.0);
-        let body_top = ui.cursor().top();
-        if state.saved_sessions.is_empty() {
-            ui.weak("No saved sessions.");
-        } else {
-            egui::ScrollArea::both()
-                .id_salt("agent-saved-sessions-scroll")
-                .max_height(table_height)
-                .auto_shrink([false, true])
-                .show(ui, |ui| {
-                    let columns = SavedSessionColumns::for_width(ui.available_width());
-                    let row_height = ui.spacing().interact_size.y.max(28.0);
-                    saved_sessions_header(ui, &columns, row_height);
-                    for (index, session) in state.saved_sessions.iter().enumerate() {
-                        let _ = table_row(
-                            ui,
-                            row_height,
-                            index % 2 == 1,
-                            false,
-                            egui::Sense::hover(),
-                            |row| {
-                                type_cell(row, columns.kind, row_height, session.kind);
-                                table_cell_with_tooltip(
-                                    row,
-                                    columns.session,
-                                    row_height,
-                                    egui::RichText::new(session.id.as_str()).monospace(),
-                                    session.id.as_str(),
-                                );
-                                table_cell_with_tooltip(
-                                    row,
-                                    columns.title,
-                                    row_height,
-                                    egui::RichText::new(&session.title),
-                                    session.title.as_str(),
-                                );
-                                table_cell(
-                                    row,
-                                    columns.state,
-                                    row_height,
-                                    egui::RichText::new(format!("{:?}", session.state)),
-                                );
-                                table_cell(
-                                    row,
-                                    columns.detail,
-                                    row_height,
-                                    egui::RichText::new(detail_label(session)),
-                                );
-                                table_cell(
-                                    row,
-                                    columns.comments,
-                                    row_height,
-                                    egui::RichText::new(comment_label(session)),
-                                );
-                                table_cell(
-                                    row,
-                                    columns.steps,
-                                    row_height,
-                                    egui::RichText::new(step_label(session)),
-                                );
-                                table_cell(
-                                    row,
-                                    columns.time,
-                                    row_height,
-                                    egui::RichText::new(time_label(session)),
-                                );
-                                table_cell(
-                                    row,
-                                    columns.updated,
-                                    row_height,
-                                    egui::RichText::new(format_timestamp(session.updated_at)),
-                                );
-                                table_actions(row, columns.actions, row_height, |ui| {
-                                    if ui.button("Open").clicked() {
-                                        open_requested =
-                                            Some(SavedRowRequest::Open(session.clone()));
-                                    }
-                                    if ui.button("Delete").clicked() {
-                                        delete_requested =
-                                            Some(SavedRowRequest::Delete(session.clone()));
-                                    }
-                                });
-                            },
-                        );
-                    }
-                });
-        }
-        let body_height = ui.cursor().top() - body_top;
-        if body_height < table_height {
-            ui.add_space(table_height - body_height);
-        }
         ui.add_space(8.0);
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui.button("Close").clicked() {
-                close = true;
-            }
+        ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
+            crate::dialogs::footer_bar(ui, "", |ui| {
+                if ui.button("Close").clicked() {
+                    close = true;
+                }
+            });
+            ui.add_space(8.0);
+            let size = ui.available_size();
+            ui.allocate_ui_with_layout(size, egui::Layout::top_down(egui::Align::Min), |ui| {
+                ui.set_min_size(size);
+                if state.saved_sessions.is_empty() {
+                    ui.weak("No saved sessions.");
+                } else {
+                    let table_height = ui.available_height();
+                    egui::ScrollArea::both()
+                        .id_salt("agent-saved-sessions-scroll")
+                        .max_height(table_height)
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            let columns = SavedSessionColumns::for_width(ui.available_width());
+                            let row_height = ui.spacing().interact_size.y.max(28.0);
+                            saved_sessions_header(ui, &columns, row_height);
+                            for (index, session) in state.saved_sessions.iter().enumerate() {
+                                let _ = table_row(
+                                    ui,
+                                    row_height,
+                                    index % 2 == 1,
+                                    false,
+                                    egui::Sense::hover(),
+                                    |row| {
+                                        type_cell(row, columns.kind, row_height, session.kind);
+                                        table_cell_with_tooltip(
+                                            row,
+                                            columns.session,
+                                            row_height,
+                                            egui::RichText::new(session.id.as_str()).monospace(),
+                                            session.id.as_str(),
+                                        );
+                                        table_cell_with_tooltip(
+                                            row,
+                                            columns.title,
+                                            row_height,
+                                            egui::RichText::new(&session.title),
+                                            session.title.as_str(),
+                                        );
+                                        table_cell(
+                                            row,
+                                            columns.state,
+                                            row_height,
+                                            egui::RichText::new(format!("{:?}", session.state)),
+                                        );
+                                        table_cell(
+                                            row,
+                                            columns.detail,
+                                            row_height,
+                                            egui::RichText::new(detail_label(session)),
+                                        );
+                                        table_cell(
+                                            row,
+                                            columns.comments,
+                                            row_height,
+                                            egui::RichText::new(comment_label(session)),
+                                        );
+                                        table_cell(
+                                            row,
+                                            columns.steps,
+                                            row_height,
+                                            egui::RichText::new(step_label(session)),
+                                        );
+                                        table_cell(
+                                            row,
+                                            columns.time,
+                                            row_height,
+                                            egui::RichText::new(time_label(session)),
+                                        );
+                                        table_cell(
+                                            row,
+                                            columns.updated,
+                                            row_height,
+                                            egui::RichText::new(format_timestamp(
+                                                session.updated_at,
+                                            )),
+                                        );
+                                        table_actions(row, columns.actions, row_height, |ui| {
+                                            if ui.button("Open").clicked() {
+                                                open_requested =
+                                                    Some(SavedRowRequest::Open(session.clone()));
+                                            }
+                                            if ui.button("Delete").clicked() {
+                                                delete_requested =
+                                                    Some(SavedRowRequest::Delete(session.clone()));
+                                            }
+                                        });
+                                    },
+                                );
+                            }
+                        });
+                }
+            });
         });
     });
-    if close || modal.should_close() {
+    if crate::dialogs::finish_modal_window(
+        ctx,
+        &meta,
+        &mut state.maximize,
+        window.as_ref().map(|window| window.response.rect),
+        close,
+    ) {
         state.saved_open = false;
         if let Some(popup) = repo_popup {
             egui::Popup::close_id(ctx, popup);

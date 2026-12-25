@@ -56,6 +56,7 @@ impl CompareDialog {
         let (window, meta) = super::begin_modal_window(
             ctx,
             "compare-dialog",
+            egui::Id::unique("compare-dialog"),
             DEFAULT_SIZE,
             MIN_SIZE,
             false,

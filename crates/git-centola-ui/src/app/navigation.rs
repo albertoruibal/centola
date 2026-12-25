@@ -330,6 +330,7 @@ impl CentolaApp {
             AgentWindowKind::Auditor => &mut self.auditor,
         };
         window.saved_open = true;
+        window.save_just_opened = true;
         window.saved_generation = window.saved_generation.wrapping_add(1);
         if let Some(repo) = repo
             && window.saved_repo != Some(repo)

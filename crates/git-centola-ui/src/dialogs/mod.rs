@@ -414,6 +414,7 @@ pub(super) struct ModalMeta {
 pub(super) fn begin_modal_window(
     ctx: &egui::Context,
     id: &'static str,
+    area_id: egui::Id,
     default_size: egui::Vec2,
     min_size: egui::Vec2,
     movable: bool,
@@ -427,7 +428,7 @@ pub(super) fn begin_modal_window(
         *opened_frame = Some(frame);
     }
     let suppress_outside_click = *opened_frame == Some(frame);
-    let backdrop = egui::Id::unique(format!("{id}-backdrop"));
+    let backdrop = area_id.with("backdrop");
     egui::Modal::new(backdrop)
         .area(egui::Modal::default_area(backdrop).order(egui::Order::Middle))
         .frame(egui::Frame::NONE)
@@ -440,7 +441,7 @@ pub(super) fn begin_modal_window(
     let rect_just_changed = force_rect.is_some();
     let maximized = maximize.is_maximized();
     let mut window = egui::Window::new(id)
-        .id(egui::Id::unique(id))
+        .id(area_id)
         .title_bar(false)
         .collapsible(false)
         .movable(movable && !maximized)

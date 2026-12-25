@@ -53,6 +53,7 @@ impl DiffDialog {
         let (window, meta) = super::begin_modal_window(
             ctx,
             "diff-dialog",
+            egui::Id::unique("diff-dialog"),
             DEFAULT_SIZE,
             MIN_SIZE,
             false,
