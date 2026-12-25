@@ -1,6 +1,7 @@
 use super::*;
 use crate::agent::engine::budget::{
     MAX_CONTEXT_RETRIES, MAX_STREAM_RETRIES, adjust_budget_for_overflow, effective_context_window,
+    resolve_context_window,
 };
 use crate::agent::engine::completion::{CompletionFailure, complete_once, wait_transient_retry};
 use crate::agent::engine::run::prompt_step;
@@ -21,6 +22,26 @@ pub(super) fn coder_prompt_budget(provider: &StoredProvider, tools_tokens: usize
         MAX_CODER_PROMPT_TOKENS
     };
     prompt_budget(provider.context_window as usize, provider, tools_tokens).min(max)
+}
+
+/// Effective coder context limit shown in the status meter: the provider
+/// window capped to the same prompt budget the coder actually enforces, so a
+/// large-window run cannot fail at 72k while the status still reads 72k/1M.
+pub(super) fn coder_context_window(provider: &StoredProvider, tools_tokens: usize) -> u32 {
+    coder_prompt_budget(provider, tools_tokens)
+        .min(effective_context_window(provider))
+        .min(u32::MAX as usize) as u32
+}
+
+/// Clamp a persisted context window to the coder cap without provider details.
+pub(super) fn coder_context_window_for_window(window: usize) -> u32 {
+    let window = resolve_context_window(window);
+    let cap = if window > LARGE_CODER_WINDOW {
+        LARGE_CODER_PROMPT_TOKENS
+    } else {
+        MAX_CODER_PROMPT_TOKENS
+    };
+    window.min(cap).min(u32::MAX as usize) as u32
 }
 
 pub(super) fn build_progress_limits(provider: &StoredProvider) -> (usize, u64) {

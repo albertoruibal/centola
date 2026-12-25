@@ -2129,6 +2129,43 @@ fn coder_prompt_budget_is_capped_for_large_context_windows() {
 }
 
 #[test]
+fn coder_context_window_matches_the_effective_prompt_budget() {
+    let large = StoredProvider {
+        context_window: 1_048_576,
+        ..StoredProvider::default()
+    };
+    assert_eq!(
+        coder_context_window(&large, 1_000),
+        LARGE_CODER_PROMPT_TOKENS as u32
+    );
+    assert_eq!(
+        coder_context_window_for_window(1_048_576),
+        LARGE_CODER_PROMPT_TOKENS as u32
+    );
+
+    let medium = StoredProvider {
+        context_window: 32_768,
+        ..StoredProvider::default()
+    };
+    assert_eq!(
+        coder_context_window(&medium, 1_000),
+        MAX_CODER_PROMPT_TOKENS as u32
+    );
+
+    let small = StoredProvider {
+        context_window: 8_192,
+        ..StoredProvider::default()
+    };
+    assert_eq!(coder_context_window(&small, 300), 8_192 - 2_048 - 300 - 512);
+
+    let tiny = StoredProvider {
+        context_window: 512,
+        ..StoredProvider::default()
+    };
+    assert_eq!(coder_context_window(&tiny, 0), 512);
+}
+
+#[test]
 fn build_progress_limits_scale_with_context_window() {
     let small = StoredProvider {
         context_window: 8_192,

@@ -3,7 +3,6 @@ use crate::LockExt;
 
 use git_centola_types::{SessionKind, SessionState, SessionSummary};
 
-use crate::agent::engine::budget::provider_context_window;
 use crate::agent::engine::sandbox::start_run_sandbox;
 use crate::agent::plugins::FunctionPlugins;
 use crate::agent::sandbox::Sandbox;
@@ -62,6 +61,9 @@ impl AgentManager {
             };
             if job.title.trim().is_empty() {
                 job.title = task_title(&config.task).unwrap_or_default();
+            }
+            if let Some(usage) = job.context_usage.as_mut() {
+                usage.window = coder_context_window_for_window(usage.window as usize);
             }
             let checkpoint = session
                 .content
@@ -165,6 +167,8 @@ impl AgentManager {
                 return Err(error);
             }
         };
+        let context_window =
+            coder_context_window(&provider, tool_catalogue(config.mode, &plugins).tokens());
         let job = AgentJob {
             id: config.job_id.clone(),
             title: task_title(&config.task).unwrap_or_default(),
@@ -180,9 +184,7 @@ impl AgentManager {
             diff_bytes: 0,
             diff_preview: String::new(),
             error: None,
-            context_usage: Some(git_centola_types::ContextUsage::new(
-                provider_context_window(&provider),
-            )),
+            context_usage: Some(git_centola_types::ContextUsage::new(context_window)),
         };
         let handle = Arc::new(AgentHandle::new(
             job.clone(),
@@ -238,8 +240,10 @@ impl AgentManager {
         Self::sync_worktree_onto_base(&handle, true, &CancellationToken::new()).await?;
         let config = handle.config();
         let sandbox = start_agent_sandbox(&config, handle.workspace()).await?;
+        let context_window =
+            coder_context_window(&provider, tool_catalogue(config.mode, &plugins).tokens());
         handle.reset_for_resume();
-        handle.set_context_window(provider_context_window(&provider));
+        handle.set_context_window(context_window);
         handle.set_state(AgentJobState::Running);
         spawn_agent(
             handle.clone(),
@@ -325,8 +329,12 @@ impl AgentManager {
                 }
                 handle.append_user_turn(prompt.clone(), checkpoint.step as u32 + 1);
                 handle.enqueue_prompt(prompt);
+                let context_window = coder_context_window(
+                    &provider,
+                    tool_catalogue(handle.config().mode, &plugins).tokens(),
+                );
                 handle.reset_for_resume();
-                handle.set_context_window(provider_context_window(&provider));
+                handle.set_context_window(context_window);
                 handle.set_state(AgentJobState::Running);
                 spawn_agent(
                     handle.clone(),
