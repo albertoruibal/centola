@@ -233,6 +233,7 @@ pub(super) async fn run_agent_loop(
 
         let prompts = handle.drain_prompts();
         if !prompts.is_empty() {
+            strip_stale_turn_guards(&mut messages);
             for prompt in prompts {
                 messages.push(ChatMessage::user(&prompt));
             }

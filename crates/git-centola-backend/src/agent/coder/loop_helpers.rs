@@ -175,6 +175,58 @@ pub(super) async fn ask_question(
     outcome
 }
 
+/// Guard nudges are one-shot: they describe the current turn's budget. Left in
+/// the checkpointed conversation they poison later turns — after a plan hits
+/// its round limit, the next prompt resumes into history that still says
+/// "only finish is executable", and the model concludes there is nothing left
+/// to do instead of implementing.
+const TURN_GUARD_NUDGES: &[&str] = &[
+    ROUND_LIMIT_NUDGE,
+    PLAN_ROUND_LIMIT_NUDGE,
+    ASK_ROUND_LIMIT_NUDGE,
+    BUILD_PROGRESS_NUDGE,
+    BUILD_MUTATION_NUDGE,
+    BUILD_POLL_GUARD_NUDGE,
+    TEXT_NUDGE,
+    REBASE_NUDGE,
+];
+
+pub(super) fn is_turn_guard_nudge(content: &str) -> bool {
+    TURN_GUARD_NUDGES.contains(&content)
+}
+
+const STALE_TOOL_REFUSALS: &[&str] = &[
+    "(round limit: only finish is executable",
+    "(this run does not allow file writes or commits",
+    "(search budget:",
+    "(read budget:",
+    "(mutation phase:",
+    "(build guard:",
+    "(question budget exhausted",
+];
+
+/// Drop per-turn guard nudges and neutralise the refusal results they caused,
+/// so a follow-up prompt starts from a clean history while keeping every tool
+/// call paired with its result.
+pub(super) fn strip_stale_turn_guards(messages: &mut Vec<ChatMessage>) {
+    for message in messages.iter_mut() {
+        if message.role == "user" && is_turn_guard_nudge(&message.content) {
+            message.content.clear();
+        } else if message.role == "tool"
+            && STALE_TOOL_REFUSALS
+                .iter()
+                .any(|prefix| message.content.starts_with(prefix))
+        {
+            message.content =
+                "(not executed: an earlier turn's guard refused this call; retry it now.)"
+                    .to_owned();
+        }
+    }
+    // An emptied user turn would be an invalid wire message, so drop it. Tool
+    // results are never dropped: they must stay paired with their call.
+    messages.retain(|message| !(message.role == "user" && message.content.is_empty()));
+}
+
 pub(super) fn answer_text(answer: AgentAnswer) -> String {
     match answer.option {
         Some(label) => format!("selected: {label}"),

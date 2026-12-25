@@ -1242,10 +1242,10 @@ async fn follow_up_rebases_worktree_onto_the_advanced_base() {
 
     let manager = AgentManager::new(fixture._sessions.path().to_path_buf());
     manager.restore().expect("restore");
-    let base_url = scripted_server(vec![tool_response(vec![(
-        "read_file",
-        json!({ "path": "host.txt" }),
-    )]), finish_response("second")])
+    let base_url = scripted_server(vec![
+        tool_response(vec![("read_file", json!({ "path": "host.txt" }))]),
+        finish_response("second"),
+    ])
     .await;
     let provider = StoredProvider {
         base_url,
@@ -2089,5 +2089,52 @@ async fn build_mode_escalates_to_a_mutation_phase_after_second_nudge() {
             .iter()
             .any(|step| step.tool == "read_file" && step.result.contains("mutation phase")),
         "read-only tools must be refused in the mutation phase: {trace:?}"
+    );
+}
+
+#[test]
+fn stale_turn_guard_nudges_are_stripped_before_a_follow_up_prompt() {
+    let refusal =
+        "(round limit: only finish is executable — call finish with the implementation plan.)";
+    let mut messages = vec![
+        ChatMessage::user("plan a change"),
+        ChatMessage::user(PLAN_ROUND_LIMIT_NUDGE),
+        ChatMessage::tool("call_0".to_owned(), refusal.to_owned()),
+        ChatMessage::user("go ahead and implement it"),
+    ];
+
+    strip_stale_turn_guards(&mut messages);
+
+    assert!(
+        !messages
+            .iter()
+            .any(|message| message.content == PLAN_ROUND_LIMIT_NUDGE),
+        "the one-shot plan nudge must not survive into the next turn"
+    );
+    assert!(
+        messages
+            .iter()
+            .any(|message| message.content == "plan a change"),
+        "real user turns must be kept: {messages:?}"
+    );
+    assert!(
+        messages
+            .iter()
+            .any(|message| message.content == "go ahead and implement it"),
+        "the new prompt must be kept: {messages:?}"
+    );
+    let tool = messages
+        .iter()
+        .find(|message| message.role == "tool")
+        .expect("tool result stays paired with its call");
+    assert!(
+        tool.content.contains("retry it now"),
+        "stale refusals must be neutralised: {}",
+        tool.content
+    );
+    assert!(
+        !tool.content.contains("only finish is executable"),
+        "{}",
+        tool.content
     );
 }

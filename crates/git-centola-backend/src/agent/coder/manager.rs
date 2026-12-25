@@ -691,8 +691,7 @@ fn reconstruct_history(task: &str, checkpoint: Option<&AgentCheckpoint>) -> Vec<
         match message.role.as_str() {
             "user"
                 if message.content.trim() != task.trim()
-                    && message.content != TEXT_NUDGE
-                    && message.content != ROUND_LIMIT_NUDGE =>
+                    && !is_turn_guard_nudge(&message.content) =>
             {
                 history.push(AgentTurn {
                     role: AgentTurnRole::User,
