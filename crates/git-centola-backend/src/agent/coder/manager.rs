@@ -384,12 +384,7 @@ impl AgentManager {
     }
 
     pub fn pause(&self, id: &str) -> bool {
-        self.handle(id)
-            .map(|handle| {
-                handle.pause();
-                true
-            })
-            .unwrap_or(false)
+        self.handle(id).is_some_and(|handle| handle.pause())
     }
 
     pub fn cancel(&self, id: &str) -> bool {

@@ -136,7 +136,12 @@ impl CentolaApp {
                         .start_coder_for_repo(repo, &job, prompts);
                     continue;
                 }
-                CoderAction::Pause(job_id) => Command::PauseAgent { repo, job_id },
+                CoderAction::Pause(job_id) => {
+                    if let Some(agent) = self.coder.sessions[index].coder.as_mut() {
+                        agent.begin_pause(&job_id);
+                    }
+                    Command::PauseAgent { repo, job_id }
+                }
                 CoderAction::Resume(job_id) => Command::ResumeAgent { repo, job_id },
                 CoderAction::Cancel(job_id) => Command::CancelAgent { repo, job_id },
                 CoderAction::Discard(job_id) => Command::DiscardAgent { repo, job_id },

@@ -1370,6 +1370,89 @@ fn sidebar_git_item_aligns_with_the_editor_row() {
 }
 
 #[test]
+fn coder_top_bar_swaps_pause_for_pending_state_until_paused() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let (mut app, mut commands) = app_with_workspace(Workspace::default());
+    app.page = AppPage::Coder;
+    let repo = RepoId(7);
+    let key = app.coder.add_coder_session(
+        repo,
+        Some(sample_agent_job(
+            "agent-1",
+            git_centola_types::AgentJobState::Running,
+        )),
+    );
+    let mut harness = Harness::builder()
+        .with_size([900.0, 120.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.toolbar(ui), app);
+    harness.run_steps(2);
+    harness.get_by_label("Pause").click();
+    harness.run_steps(2);
+
+    let job = sample_agent_job("agent-1", git_centola_types::AgentJobState::Running);
+    let paused = sample_agent_job(
+        "agent-1",
+        git_centola_types::AgentJobState::Paused {
+            reason: "paused by user".to_owned(),
+            commits: Vec::new(),
+        },
+    );
+    // Until the job reports itself paused, the top bar must not offer Pause
+    // again even though the job still reads as running.
+    harness.state_mut().route_review_event(
+        &Event::CommandCompleted {
+            request_id: RequestId(1),
+            result: git_centola_types::CommandResult::AgentPaused { paused: true },
+        },
+        Some(PendingRequest {
+            target: Some(PendingTarget::CoderWindow { key }),
+            repo: Some(repo),
+            kind: CommandKind::PauseAgent,
+            label: None,
+        }),
+    );
+    harness.state_mut().route_review_event(
+        &Event::CommandCompleted {
+            request_id: RequestId(2),
+            result: git_centola_types::CommandResult::AgentStatus { job },
+        },
+        Some(PendingRequest {
+            target: Some(PendingTarget::CoderWindow { key }),
+            repo: Some(repo),
+            kind: CommandKind::AgentStatus,
+            label: None,
+        }),
+    );
+    harness.run_steps(2);
+    assert!(
+        harness.query_by_label("Pause").is_none(),
+        "top bar should not keep offering Pause while the job still reports Running"
+    );
+
+    harness.state_mut().route_review_event(
+        &Event::CommandCompleted {
+            request_id: RequestId(3),
+            result: git_centola_types::CommandResult::AgentStatus { job: paused },
+        },
+        Some(PendingRequest {
+            target: Some(PendingTarget::CoderWindow { key }),
+            repo: Some(repo),
+            kind: CommandKind::AgentStatus,
+            label: None,
+        }),
+    );
+    harness.run_steps(2);
+    assert!(
+        harness.query_by_label("Resume").is_some(),
+        "a paused job should show Resume in the top bar"
+    );
+    while commands.try_recv().is_ok() {}
+}
+
+#[test]
 fn sidebar_switches_pages_and_opens_about_from_footer() {
     use egui_kittest::{Harness, kittest::Queryable};
 

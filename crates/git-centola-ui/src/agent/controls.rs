@@ -264,6 +264,9 @@ pub(super) enum RunControl {
     Rebase,
 }
 
+/// Label shown in place of Pause while a pause request is in flight.
+pub(super) const PAUSING_LABEL: &str = "Pausing…";
+
 fn run_control_parts(control: RunControl) -> (crate::icons::Icon, &'static str, &'static str) {
     match control {
         RunControl::Pause => (crate::icons::Icon::Pause, "Pause", "Pause"),
@@ -273,6 +276,10 @@ fn run_control_parts(control: RunControl) -> (crate::icons::Icon, &'static str, 
         RunControl::Merge => (crate::icons::Icon::Branch, "Merge…", "Merge"),
         RunControl::Rebase => (crate::icons::Icon::Refresh, "Rebase…", "Rebase"),
     }
+}
+
+pub(super) fn run_control_label(control: RunControl) -> &'static str {
+    run_control_parts(control).1
 }
 
 pub(super) fn run_control_button(

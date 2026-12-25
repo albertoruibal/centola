@@ -578,10 +578,20 @@ impl AgentSession {
                 }
             }
             AgentJobState::Running | AgentJobState::AwaitingInput { .. } => {
+                let pausing = agent.is_pausing(&job.id);
                 if run_control_button(ui, RunControl::Cancel, "the agent run", compact) {
                     actions.push(CoderAction::Cancel(job.id.clone()));
                 }
-                if run_control_button(ui, RunControl::Pause, "agent", compact) {
+                if pausing {
+                    super::controls::action_button(
+                        ui,
+                        crate::icons::Icon::Pause,
+                        super::controls::PAUSING_LABEL,
+                        "Pausing the agent",
+                        false,
+                        compact,
+                    );
+                } else if run_control_button(ui, RunControl::Pause, "agent", compact) {
                     actions.push(CoderAction::Pause(job.id.clone()));
                 }
             }
@@ -649,7 +659,7 @@ impl AgentSession {
     }
 
     fn coder_actions_width(&self, ui: &egui::Ui, compact: bool) -> f32 {
-        use super::controls::{RunControl, run_control_width};
+        use super::controls::RunControl;
         use git_centola_types::AgentJobState;
         let spacing = ui.spacing().item_spacing.x;
         let Some(agent) = &self.coder else {
@@ -679,7 +689,14 @@ impl AgentSession {
         };
         let widths: f32 = controls
             .iter()
-            .map(|control| run_control_width(ui, *control, compact))
+            .map(|control| {
+                let label = if *control == RunControl::Pause && agent.is_pausing(&job.id) {
+                    super::controls::PAUSING_LABEL
+                } else {
+                    super::controls::run_control_label(*control)
+                };
+                crate::widgets::controls::toolbar_button_width(ui, label, compact)
+            })
             .sum();
         widths + spacing * (controls.len().saturating_sub(1) as f32)
     }

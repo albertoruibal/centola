@@ -2405,3 +2405,55 @@ async fn plan_round_limit_nudge_does_not_leak_into_a_follow_up_prompt() {
     );
     assert!(fixture.workspace.root.join("implemented.txt").is_file());
 }
+
+#[tokio::test]
+async fn pause_reports_paused_while_waiting_for_an_answer() {
+    let responses = vec![
+        tool_response(vec![(
+            "ask_user",
+            json!({
+                "question": "which option?",
+                "options": [{ "label": "a" }, { "label": "b" }]
+            }),
+        )]),
+        finish_response("answered"),
+    ];
+    let (fixture, task) = setup(
+        responses,
+        "ambiguous task",
+        AgentTaskMode::Build,
+        AgentLimits::default(),
+    )
+    .await;
+
+    timeout(Duration::from_secs(5), async {
+        loop {
+            if matches!(
+                fixture.handle.status().state,
+                AgentJobState::AwaitingInput { .. }
+            ) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("waiting for question");
+
+    // A pause must be visible on the very next status poll instead of leaving
+    // the job parked in AwaitingInput.
+    assert!(fixture.handle.pause());
+    let status = fixture.handle.status();
+    match status.state {
+        AgentJobState::Paused { ref reason, .. } => assert_eq!(reason, "paused by user"),
+        other => panic!("expected Paused right after pause(), got {other:?}"),
+    }
+    assert!(status.resumable, "a paused job must stay resumable");
+    assert!(fixture.handle.checkpoint().is_some());
+
+    // Pausing twice is a no-op, and the loop winds down as paused rather than
+    // cancelled.
+    assert!(!fixture.handle.pause());
+    let state = wait_done(task).await;
+    assert!(matches!(state, AgentJobState::Paused { .. }), "{state:?}");
+}

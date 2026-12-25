@@ -39,6 +39,9 @@ pub struct CoderState {
     diff_loading: bool,
     history_loading: bool,
     scroll_to_bottom: bool,
+    /// Job id whose pause request is in flight, so the top bar does not keep
+    /// offering Pause while the backend still reports the job as running.
+    pausing: Option<String>,
     pending_log_job: Option<String>,
     pending_diff_job: Option<String>,
     pending_history_job: Option<String>,
@@ -70,6 +73,7 @@ impl Default for CoderState {
             diff_loading: false,
             history_loading: false,
             scroll_to_bottom: false,
+            pausing: None,
             pending_log_job: None,
             pending_diff_job: None,
             pending_history_job: None,
@@ -157,6 +161,17 @@ impl CoderState {
         self.pending_log_job = None;
         self.pending_diff_job = None;
         self.pending_history_job = None;
+    }
+
+    /// Whether a pause request for `job_id` is waiting for backend confirmation.
+    pub fn is_pausing(&self, job_id: &str) -> bool {
+        self.pausing.as_deref() == Some(job_id)
+    }
+
+    /// Note that a pause was requested for `job_id`, so the top bar swaps the
+    /// Pause button for a pending state until the job reports itself paused.
+    pub fn begin_pause(&mut self, job_id: &str) {
+        self.pausing = Some(job_id.to_owned());
     }
 
     /// Whether a job is currently running or waiting for an answer.
@@ -277,7 +292,7 @@ impl CoderState {
         let live = matches!(
             job.state,
             AgentJobState::Running | AgentJobState::AwaitingInput { .. }
-        );
+        ) || self.is_pausing(&job.id);
         if self.poll.due(ui, live) {
             actions.push(CoderAction::Poll(job.id.clone()));
         }
@@ -812,6 +827,9 @@ impl CoderState {
                 self.selected = Some(job.id.clone());
                 self.starting = false;
                 self.poll.clear_refresh();
+                if self.is_pausing(&job.id) && !matches!(job.state, AgentJobState::Running) {
+                    self.pausing = None;
+                }
                 if matches!(job.state, AgentJobState::Failed { .. }) {
                     if !was_failed {
                         self.status = job_error_message(job);
@@ -903,10 +921,19 @@ impl CoderState {
                 }
                 true
             }
-            CommandResult::AgentPaused { .. } => {
+            CommandResult::AgentPaused { paused } => {
                 self.starting = false;
                 self.poll.request_refresh();
-                self.status.set_info("Agent paused");
+                if *paused {
+                    // The pending marker is cleared by the next AgentStatus once
+                    // the job reports itself paused.
+                    if self.pausing.is_some() {
+                        self.status.set_info("Pausing agent…");
+                    }
+                } else {
+                    self.pausing = None;
+                    self.status.set_error("could not pause agent");
+                }
                 true
             }
             CommandResult::AgentAnswered { .. } => {
@@ -917,6 +944,7 @@ impl CoderState {
             }
             CommandResult::AgentCancelled { .. } => {
                 self.starting = false;
+                self.pausing = None;
                 self.poll.request_refresh();
                 self.status.set_info("Agent cancelled");
                 true

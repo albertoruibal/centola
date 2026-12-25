@@ -221,8 +221,30 @@ impl AgentHandle {
         &self.workspace
     }
 
-    pub fn pause(&self) {
+    /// Ask the run to pause. The job is reported as paused straight away so
+    /// status polls stop seeing it as running while the loop unwinds.
+    pub fn pause(&self) -> bool {
+        let mut record = self.lock_record();
+        if !matches!(
+            record.job.state,
+            AgentJobState::Running | AgentJobState::AwaitingInput { .. }
+        ) {
+            return false;
+        }
         self.control.stop(false);
+        // Drop any answer in flight: a paused session re-asks the question from
+        // its checkpoint when it resumes.
+        self.answer.lock_or_recover().take();
+        record.job.resumable = true;
+        record.job.error = None;
+        let commits = record.job.commits.clone();
+        record.job.state = AgentJobState::Paused {
+            reason: "paused by user".to_owned(),
+            commits,
+        };
+        drop(record);
+        self.persist();
+        true
     }
 
     pub fn is_paused(&self) -> bool {

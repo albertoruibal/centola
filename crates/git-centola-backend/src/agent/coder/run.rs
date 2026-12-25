@@ -177,6 +177,14 @@ pub(super) async fn run_agent_loop(
         .as_ref()
         .and_then(|checkpoint| checkpoint.pending_question.clone());
 
+    // Respect a pause or cancel requested between spawning the loop and this
+    // point instead of reporting the job as running again.
+    if handle.is_cancelled() {
+        return cancelled_state(handle, workspace, &config.base_ref).await;
+    }
+    if handle.is_paused() {
+        return paused_state(handle, workspace, &config.base_ref, "paused by user").await;
+    }
     handle.set_state(AgentJobState::Running);
     handle.set_todos(todos.clone());
     if checkpoint.is_none() && handle.history().is_empty() {
