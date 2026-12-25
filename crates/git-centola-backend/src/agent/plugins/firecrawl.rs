@@ -406,6 +406,10 @@ mod tests {
     use super::*;
     use crate::agent::plugins::FunctionPlugins;
 
+    fn skills_dir() -> std::path::PathBuf {
+        std::env::temp_dir().join("centola-firecrawl-plugin-tests")
+    }
+
     fn settings(url: &str, key: &str) -> Settings {
         let mut settings = Settings {
             docker_network: true,
@@ -421,30 +425,30 @@ mod tests {
     fn resolves_only_with_network_url_and_key() {
         let mut s = settings("https://api.firecrawl.dev", "");
         assert!(
-            FunctionPlugins::resolve(&s, true)
+            FunctionPlugins::resolve(&s, true, &skills_dir())
                 .expect_err("missing key")
                 .to_string()
                 .contains("API key")
         );
         s.function_plugins.firecrawl.url = "http://localhost:3002".to_owned();
-        assert!(FunctionPlugins::resolve(&s, true).is_ok());
+        assert!(FunctionPlugins::resolve(&s, true, &skills_dir()).is_ok());
         s.function_plugins.firecrawl.url = "https://api.firecrawl.dev".to_owned();
         s.function_plugins.firecrawl.api_key = "fc-secret".to_owned();
         assert!(
-            FunctionPlugins::resolve(&s, false)
+            FunctionPlugins::resolve(&s, false, &skills_dir())
                 .expect_err("missing network")
                 .to_string()
                 .contains("network")
         );
         s.function_plugins.firecrawl.url = "not-a-url".to_owned();
         assert!(
-            FunctionPlugins::resolve(&s, true)
+            FunctionPlugins::resolve(&s, true, &skills_dir())
                 .expect_err("bad url")
                 .to_string()
                 .contains("URL")
         );
         s.function_plugins.firecrawl.url = "https://api.firecrawl.dev/".to_owned();
-        let plugins = FunctionPlugins::resolve(&s, true).expect("plugins");
+        let plugins = FunctionPlugins::resolve(&s, true, &skills_dir()).expect("plugins");
         assert!(!plugins.is_empty());
         assert!(plugins.requires_network());
         let names: Vec<String> = plugins
@@ -461,9 +465,9 @@ mod tests {
     #[test]
     fn lenient_resolution_skips_misconfigured_plugins() {
         let mut s = settings("https://api.firecrawl.dev", "");
-        assert!(FunctionPlugins::resolve_lenient(&s, true).is_empty());
+        assert!(FunctionPlugins::resolve_lenient(&s, true, &skills_dir()).is_empty());
         s.function_plugins.firecrawl.url = "http://localhost:3002".to_owned();
-        assert!(!FunctionPlugins::resolve_lenient(&s, true).is_empty());
+        assert!(!FunctionPlugins::resolve_lenient(&s, true, &skills_dir()).is_empty());
     }
 
     #[tokio::test]
@@ -487,7 +491,7 @@ mod tests {
         });
 
         let plugins =
-            FunctionPlugins::resolve(&settings(&format!("http://{address}"), "fc-secret"), true)
+            FunctionPlugins::resolve(&settings(&format!("http://{address}"), "fc-secret"), true, &skills_dir())
                 .expect("plugins");
         let result = plugins
             .execute(
@@ -531,7 +535,7 @@ mod tests {
             socket.write_all(response.as_bytes()).await.expect("write");
         });
 
-        let plugins = FunctionPlugins::resolve(&settings(&format!("http://{address}"), ""), true)
+        let plugins = FunctionPlugins::resolve(&settings(&format!("http://{address}"), ""), true, &skills_dir())
             .expect("plugins");
         let result = plugins
             .execute(
@@ -571,7 +575,7 @@ mod tests {
             socket.write_all(response.as_bytes()).await.expect("write");
         });
         let plugins =
-            FunctionPlugins::resolve(&settings(&format!("http://{address}"), "fc-secret"), true)
+            FunctionPlugins::resolve(&settings(&format!("http://{address}"), "fc-secret"), true, &skills_dir())
                 .expect("plugins");
         let error = plugins
             .execute(

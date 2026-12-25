@@ -449,6 +449,60 @@ pub struct PublicFunctionPlugins {
     pub firecrawl: PublicFirecrawlSettings,
 }
 
+/// A stored skill as exposed to the UI. The body is omitted; it is fetched on
+/// demand with [`Command::GetSkill`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PublicSkill {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub enabled: bool,
+    pub source: String,
+    pub bytes: usize,
+}
+
+/// A skill together with its `SKILL.md` body.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PublicSkillDocument {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub enabled: bool,
+    pub source: String,
+    pub body: String,
+}
+
+/// Skills are stored on disk, so the public view carries only the switches;
+/// the list of skills comes from [`Command::ListSkills`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PublicSkillsSettings {
+    pub enabled: bool,
+    pub allow_editing: bool,
+}
+
+/// A skill set that can be downloaded from a known repository.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SkillRepositoryInfo {
+    pub id: String,
+    pub name: String,
+    pub url: String,
+    pub branch: String,
+    pub description: String,
+}
+
+/// Outcome of installing one skill repository.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SkillInstallReport {
+    pub repository: String,
+    pub installed: Vec<String>,
+    pub skipped: Vec<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PublicSettings {
     pub ui: PublicUiSettings,
@@ -460,6 +514,7 @@ pub struct PublicSettings {
     pub worktree_root: Option<PathBuf>,
     pub ignore_globs: Vec<String>,
     pub function_plugins: PublicFunctionPlugins,
+    pub skills: PublicSkillsSettings,
     pub ai: PublicAiSettings,
     pub review: ReviewRule,
     pub audit: AuditRule,
@@ -538,6 +593,8 @@ pub struct SettingsPatch {
     pub ignore_globs: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub function_plugins: Option<FunctionPluginsPatch>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub skills: Option<SkillsPatch>,
     /// Legacy alias for `ui.theme`; ignored when `ui.theme` is present.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub theme: Option<Theme>,
@@ -639,6 +696,15 @@ pub struct FirecrawlPluginPatch {
 pub struct FunctionPluginsPatch {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub firecrawl: Option<FirecrawlPluginPatch>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SkillsPatch {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub allow_editing: Option<bool>,
 }
 
 const REDACTED: &str = "<redacted>";

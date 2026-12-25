@@ -69,6 +69,8 @@ fn app_with_workspace(workspace: Workspace) -> (CentolaApp, mpsc::Receiver<Comma
         diff_viewer: DiffViewer::default(),
         diff_view: DiffView::default(),
         dialogs: Dialogs::default(),
+        skills: SkillsPageState::default(),
+        skills_custom_repo: String::new(),
         page: AppPage::History,
         coder: AgentWindowState::coder(),
         reviewer: AgentWindowState::reviewer(),

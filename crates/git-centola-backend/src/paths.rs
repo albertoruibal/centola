@@ -67,6 +67,10 @@ impl AppPaths {
         self.config_dir().join("sessions")
     }
 
+    pub fn skills_dir(&self) -> PathBuf {
+        self.config_dir().join("skills")
+    }
+
     pub fn state_dir(&self) -> PathBuf {
         self.state_home.join("centola")
     }
@@ -79,6 +83,7 @@ impl AppPaths {
         for directory in [
             self.config_dir(),
             self.sessions_dir(),
+            self.skills_dir(),
             self.state_dir(),
             self.log_dir(),
         ] {

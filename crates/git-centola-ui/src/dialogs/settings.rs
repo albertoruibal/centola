@@ -6,8 +6,8 @@ use git_centola_types::{
     AgentSettingsPatch, AiModelInfo, AiSettingsPatch, AuditRule, AuditRulePatch, AuditSeverity,
     CommitRule, CommitRulePatch, DiffView, FirecrawlPluginPatch, ForgeInfo, ForgeKind,
     ForgePreference, FunctionPluginsPatch, GitHubPatch, GitLabPatch, ModelRef, ProviderModel,
-    ProviderPatch, PublicProvider, PublicSettings, ReviewRule, ReviewRulePatch, ReviewSeverity,
-    SandboxBackend, SettingsPatch, UiSettingsPatch,
+    ProviderPatch, PublicProvider, PublicSettings, PublicSkill, ReviewRule,
+    ReviewRulePatch, ReviewSeverity, SandboxBackend, SettingsPatch, SkillsPatch, UiSettingsPatch,
 };
 
 use super::{DialogAction, header};
@@ -30,6 +30,7 @@ pub enum SettingsTab {
     Auditor,
     Commit,
     Forge,
+    Plugins,
 }
 
 #[derive(Debug, Default)]
@@ -75,6 +76,9 @@ pub struct SettingsDialog {
     pub firecrawl_url: String,
     pub firecrawl_api_key: String,
     pub firecrawl_has_api_key: bool,
+    pub skills_enabled: bool,
+    pub skills_allow_editing: bool,
+    pub skills: Vec<PublicSkill>,
     pub ai_enabled: bool,
     pub models: Vec<AiModelInfo>,
     pub models_for: Option<String>,
@@ -91,6 +95,7 @@ mod commit;
 mod core;
 mod forge;
 mod general;
+mod plugins;
 mod provider;
 mod sandbox;
 #[cfg(test)]

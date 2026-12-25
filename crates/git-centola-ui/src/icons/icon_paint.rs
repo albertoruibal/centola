@@ -456,6 +456,65 @@ pub fn paint(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
             painter.add(star(center.x - 2.0, center.y + 1.0, area.width() * 0.3));
             painter.add(star(right - 1.0, top + 2.0, area.width() * 0.15));
         }
+        Icon::Puzzle => {
+            // Rounded square with a tab on the right and a notch on top.
+            let body = Rect::from_min_max(
+                pos2(left, top + area.height() * 0.18),
+                pos2(right - area.width() * 0.16, bottom),
+            );
+            painter.rect_stroke(body, 2.0, stroke, egui::StrokeKind::Inside);
+            let tab = Rect::from_center_size(
+                pos2(right - area.width() * 0.1, mid_y),
+                Vec2::new(area.width() * 0.2, area.height() * 0.28),
+            );
+            painter.rect_stroke(tab, 2.0, stroke, egui::StrokeKind::Inside);
+            painter.circle_stroke(
+                pos2(mid_x, top + area.height() * 0.18),
+                area.width() * 0.12,
+                stroke,
+            );
+        }
+        Icon::Book => {
+            // Open book: two pages meeting at the spine.
+            let spine_top = pos2(mid_x, top + area.height() * 0.16);
+            let spine_bottom = pos2(mid_x, bottom - area.height() * 0.12);
+            painter.add(Shape::line(vec![spine_top, spine_bottom], stroke));
+            painter.add(Shape::line(
+                vec![
+                    spine_top,
+                    pos2(left, top + area.height() * 0.28),
+                    pos2(left, bottom - area.height() * 0.02),
+                    spine_bottom,
+                ],
+                stroke,
+            ));
+            painter.add(Shape::line(
+                vec![
+                    spine_top,
+                    pos2(right, top + area.height() * 0.28),
+                    pos2(right, bottom - area.height() * 0.02),
+                    spine_bottom,
+                ],
+                stroke,
+            ));
+            for step in 1..3 {
+                let y = top + area.height() * (0.28 + 0.22 * step as f32);
+                painter.add(Shape::line(
+                    vec![
+                        pos2(left + area.width() * 0.12, y),
+                        pos2(mid_x - area.width() * 0.1, y + 3.0),
+                    ],
+                    stroke,
+                ));
+                painter.add(Shape::line(
+                    vec![
+                        pos2(right - area.width() * 0.12, y),
+                        pos2(mid_x + area.width() * 0.1, y + 3.0),
+                    ],
+                    stroke,
+                ));
+            }
+        }
         Icon::ChevronDown => {
             let arm_x = area.width() * 0.46;
             let arm_y = area.height() * 0.46;

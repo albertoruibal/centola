@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::future::Future;
+use std::path::Path;
 use std::pin::Pin;
 use std::sync::Arc;
 
@@ -11,8 +12,10 @@ use crate::config::Settings;
 use crate::error::BackendError;
 
 mod firecrawl;
+mod skills;
 
 pub use firecrawl::FirecrawlPlugin;
+pub use skills::SkillsPlugin;
 
 type PluginFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
@@ -60,10 +63,19 @@ impl std::fmt::Debug for FunctionPlugins {
 }
 
 impl FunctionPlugins {
-    pub fn resolve(settings: &Settings, network_allowed: bool) -> Result<Self, BackendError> {
+    pub fn resolve(
+        settings: &Settings,
+        network_allowed: bool,
+        skills_dir: &Path,
+    ) -> Result<Self, BackendError> {
         let mut plugins: Vec<Arc<dyn FunctionPlugin>> = Vec::new();
         if settings.function_plugins.firecrawl.enabled {
-            let plugin = FirecrawlPlugin::from_settings(settings, network_allowed)?;
+            plugins.push(Arc::new(FirecrawlPlugin::from_settings(
+                settings,
+                network_allowed,
+            )?));
+        }
+        if let Some(plugin) = SkillsPlugin::from_settings(settings, skills_dir) {
             plugins.push(Arc::new(plugin));
         }
         Ok(Self::from_plugins(plugins))
@@ -71,14 +83,20 @@ impl FunctionPlugins {
 
     /// Resolve optional plugins for an agent run. A misconfigured optional
     /// plugin is skipped with a warning instead of blocking unrelated agents.
-    pub fn resolve_lenient(settings: &Settings, network_allowed: bool) -> Self {
-        match Self::resolve(settings, network_allowed) {
-            Ok(plugins) => plugins,
-            Err(error) => {
-                eprintln!("Centola: optional function plugins disabled: {error}");
-                Self::default()
+    /// Each plugin is resolved independently so one bad plugin (for example a
+    /// missing Firecrawl API key) never hides the others.
+    pub fn resolve_lenient(settings: &Settings, network_allowed: bool, skills_dir: &Path) -> Self {
+        let mut plugins: Vec<Arc<dyn FunctionPlugin>> = Vec::new();
+        if settings.function_plugins.firecrawl.enabled {
+            match FirecrawlPlugin::from_settings(settings, network_allowed) {
+                Ok(plugin) => plugins.push(Arc::new(plugin)),
+                Err(error) => eprintln!("Centola: firecrawl plugin disabled: {error}"),
             }
         }
+        if let Some(plugin) = SkillsPlugin::from_settings(settings, skills_dir) {
+            plugins.push(Arc::new(plugin));
+        }
+        Self::from_plugins(plugins)
     }
 
     fn from_plugins(plugins: Vec<Arc<dyn FunctionPlugin>>) -> Self {

@@ -329,6 +329,27 @@ fn sample_commands() -> Vec<Command> {
         Command::UpdateSettings {
             patch: Box::new(crate::settings::SettingsPatch::default()),
         },
+        Command::ListSkills,
+        Command::GetSkill {
+            id: "code-review".to_owned(),
+        },
+        Command::SaveSkill {
+            id: Some("code-review".to_owned()),
+            name: "Code review".to_owned(),
+            description: "Review code".to_owned(),
+            body: "# Skill\n".to_owned(),
+        },
+        Command::DeleteSkill {
+            id: "code-review".to_owned(),
+        },
+        Command::SetSkillEnabled {
+            id: "code-review".to_owned(),
+            enabled: true,
+        },
+        Command::ListSkillRepositories,
+        Command::InstallSkillRepository {
+            repo: "anthropics/skills".to_owned(),
+        },
         Command::RebuildSandboxImage { clean: false },
         Command::ResolveForge { repo: RepoId(1) },
         Command::ListAiModels { provider_id: None },
@@ -744,6 +765,12 @@ fn expected_result_kind(command: &Command) -> ResultKind {
         Command::WriteFile { .. } => ResultKind::FileSaved,
         Command::GetSettings => ResultKind::SettingsLoaded,
         Command::UpdateSettings { .. } => ResultKind::SettingsUpdated,
+        Command::ListSkills => ResultKind::Skills,
+        Command::GetSkill { .. } => ResultKind::SkillLoaded,
+        Command::SaveSkill { .. } | Command::SetSkillEnabled { .. } => ResultKind::SkillSaved,
+        Command::DeleteSkill { .. } => ResultKind::SkillDeleted,
+        Command::ListSkillRepositories => ResultKind::SkillRepositories,
+        Command::InstallSkillRepository { .. } => ResultKind::SkillRepositoryInstalled,
         Command::RebuildSandboxImage { .. } => ResultKind::SandboxImageRebuilt,
         Command::ResolveForge { .. } => ResultKind::ForgeResolved,
         Command::ListAiModels { .. } => ResultKind::AiModels,

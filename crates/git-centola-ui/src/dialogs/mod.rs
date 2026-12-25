@@ -131,6 +131,29 @@ pub enum DialogAction {
     UpdateSettings {
         patch: Box<SettingsPatch>,
     },
+    OpenSkillsPanel,
+    OpenSkillEditor {
+        id: Option<String>,
+    },
+    SaveSkill {
+        id: Option<String>,
+        name: String,
+        description: String,
+        body: String,
+    },
+    DeleteSkill {
+        id: String,
+    },
+    SetSkillEnabled {
+        id: String,
+        enabled: bool,
+    },
+    LoadSkills,
+    CloseSkillEditor,
+    InstallSkillRepository {
+        repo: String,
+    },
+    RefreshSkillRepositories,
     RebuildSandboxImage {
         clean: bool,
     },

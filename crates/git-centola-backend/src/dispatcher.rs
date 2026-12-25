@@ -26,6 +26,7 @@ mod execute_history;
 mod execute_repo;
 mod execute_review;
 mod execute_settings;
+mod execute_skills;
 mod execute_worktrees;
 
 #[derive(Debug)]
@@ -230,6 +231,13 @@ impl Backend {
             | Command::UpdateSettings { .. } => {
                 self.execute_settings(command, cancel, progress).await
             }
+            Command::DeleteSkill { .. }
+            | Command::GetSkill { .. }
+            | Command::InstallSkillRepository { .. }
+            | Command::ListSkillRepositories
+            | Command::ListSkills
+            | Command::SaveSkill { .. }
+            | Command::SetSkillEnabled { .. } => self.execute_skills(command, cancel).await,
             Command::StartAudit { .. }
             | Command::AuditStatus { .. }
             | Command::AuditLog { .. }

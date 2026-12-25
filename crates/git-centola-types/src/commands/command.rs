@@ -357,6 +357,27 @@ pub enum Command {
     UpdateSettings {
         patch: Box<SettingsPatch>,
     },
+    ListSkills,
+    GetSkill {
+        id: String,
+    },
+    SaveSkill {
+        id: Option<String>,
+        name: String,
+        description: String,
+        body: String,
+    },
+    DeleteSkill {
+        id: String,
+    },
+    SetSkillEnabled {
+        id: String,
+        enabled: bool,
+    },
+    ListSkillRepositories,
+    InstallSkillRepository {
+        repo: String,
+    },
     RebuildSandboxImage {
         #[serde(default)]
         clean: bool,
@@ -737,6 +758,13 @@ impl Command {
             Self::WriteFile { .. } => CommandKind::WriteFile,
             Self::GetSettings => CommandKind::GetSettings,
             Self::UpdateSettings { .. } => CommandKind::UpdateSettings,
+            Self::ListSkills => CommandKind::ListSkills,
+            Self::GetSkill { .. } => CommandKind::GetSkill,
+            Self::SaveSkill { .. } => CommandKind::SaveSkill,
+            Self::DeleteSkill { .. } => CommandKind::DeleteSkill,
+            Self::SetSkillEnabled { .. } => CommandKind::SetSkillEnabled,
+            Self::ListSkillRepositories => CommandKind::ListSkillRepositories,
+            Self::InstallSkillRepository { .. } => CommandKind::InstallSkillRepository,
             Self::RebuildSandboxImage { .. } => CommandKind::RebuildSandboxImage,
             Self::ResolveForge { .. } => CommandKind::ResolveForge,
             Self::ListAiModels { .. } => CommandKind::ListAiModels,

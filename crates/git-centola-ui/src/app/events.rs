@@ -192,6 +192,7 @@ impl CentolaApp {
                 context.copy_text(message.clone());
                 self.state.set_notice("copied comment");
             }
+            self.handle_skills_event(&event);
             self.handle_editor_event(&event, pending.as_ref());
             self.route_review_event(&event, pending);
             self.dialogs.handle_event(&event);
@@ -1025,6 +1026,106 @@ impl CentolaApp {
                 Command::AuditStatus { repo, job_id },
                 Some(PendingTarget::AuditorJob { key }),
             );
+        }
+    }
+}
+
+impl CentolaApp {
+    /// Apply skill-related command results to the Skills page state.
+    fn handle_skills_event(&mut self, event: &Event) {
+        match event {
+            Event::CommandCompleted { result, .. } => match result {
+                git_centola_types::CommandResult::Skills { skills } => {
+                    self.skills.skills = skills.clone();
+                    self.skills.loaded = true;
+                    if let Some(pending) = self.skills.pending_delete.as_ref()
+                        && !skills.iter().any(|skill| &skill.id == pending)
+                    {
+                        self.skills.pending_delete = None;
+                    }
+                }
+                git_centola_types::CommandResult::SkillLoaded { skill } => {
+                    self.skills.editor = Some(match skill {
+                        Some(document) => SkillEditor::from_document(document.clone()),
+                        None => SkillEditor::new_skill(),
+                    });
+                    if skill.is_none() {
+                        self.skills.error = Some("That skill no longer exists.".to_owned());
+                    }
+                }
+                git_centola_types::CommandResult::SkillSaved { skill } => {
+                    if let Some(existing) = self
+                        .skills
+                        .skills
+                        .iter_mut()
+                        .find(|candidate| candidate.id == skill.id)
+                    {
+                        *existing = skill.clone();
+                    } else {
+                        self.skills.skills.push(skill.clone());
+                    }
+                    self.skills.editor = None;
+                    self.skills.error = None;
+                    self.skills.status = Some(format!("Saved \"{}\"", skill.name));
+                    self.send(Command::ListSkills);
+                }
+                git_centola_types::CommandResult::SkillDeleted { id, deleted } => {
+                    self.skills.skills.retain(|skill| &skill.id != id);
+                    self.skills.pending_delete = None;
+                    if self
+                        .skills
+                        .editor
+                        .as_ref()
+                        .and_then(|editor| editor.id.as_deref())
+                        == Some(id.as_str())
+                    {
+                        self.skills.editor = None;
+                    }
+                    self.skills.status = Some(if *deleted {
+                        format!("Removed \"{id}\"")
+                    } else {
+                        format!("\"{id}\" was already gone")
+                    });
+                    self.send(Command::ListSkills);
+                }
+                git_centola_types::CommandResult::SkillRepositories { repositories } => {
+                    self.skills.repositories = repositories.clone();
+                    self.skills.repositories_loaded = true;
+                }
+                git_centola_types::CommandResult::SkillRepositoryInstalled { report } => {
+                    self.skills.installing = None;
+                    self.skills.error = None;
+                    let mut message = format!(
+                        "Installed {} skill(s) from {}.",
+                        report.installed.len(),
+                        report.repository
+                    );
+                    if !report.skipped.is_empty() {
+                        message.push_str(&format!(" Skipped: {}.", report.skipped.join("; ")));
+                    }
+                    self.skills.status = Some(message);
+                    self.send(Command::ListSkills);
+                }
+                _ => return,
+            },
+            Event::CommandFailed { command, error, .. } => {
+                let relevant = matches!(
+                    command,
+                    git_centola_types::CommandKind::ListSkills
+                        | git_centola_types::CommandKind::GetSkill
+                        | git_centola_types::CommandKind::SaveSkill
+                        | git_centola_types::CommandKind::DeleteSkill
+                        | git_centola_types::CommandKind::SetSkillEnabled
+                        | git_centola_types::CommandKind::ListSkillRepositories
+                        | git_centola_types::CommandKind::InstallSkillRepository
+                );
+                if relevant {
+                    self.skills.installing = None;
+                    self.skills.status = None;
+                    self.skills.error = Some(error.message.clone());
+                }
+            }
+            _ => {}
         }
     }
 }

@@ -10,8 +10,8 @@ use git_centola_types::{
     AgentSettings, AuditRule, CommitRule, DEFAULT_DOCKERFILE, DEFAULT_EXEC_TIMEOUT_MS,
     DEFAULT_FIRECRAWL_URL, DEFAULT_SANDBOX_MEMORY_MB, DiffView, ForgePreference, ModelRef,
     ProviderModel, PublicAiSettings, PublicFirecrawlSettings, PublicFunctionPlugins, PublicGitHub,
-    PublicGitLab, PublicProvider, PublicSettings, PublicUiSettings, ReviewRule, SandboxBackend,
-    SettingsPatch, default_ignore_globs,
+    PublicGitLab, PublicProvider, PublicSettings, PublicSkillsSettings, PublicUiSettings,
+    ReviewRule, SandboxBackend, SettingsPatch, SkillsPatch, default_ignore_globs,
 };
 
 use crate::paths::AppPaths;
@@ -28,6 +28,7 @@ pub struct Settings {
     pub worktree_root: Option<PathBuf>,
     pub ignore_globs: Vec<String>,
     pub function_plugins: FunctionPluginsSettings,
+    pub skills: SkillsSettings,
     pub ai: AiSettings,
     pub review: ReviewRule,
     pub audit: AuditRule,
@@ -52,6 +53,7 @@ impl Default for Settings {
             worktree_root: None,
             ignore_globs: default_ignore_globs(),
             function_plugins: FunctionPluginsSettings::default(),
+            skills: SkillsSettings::default(),
             ai: AiSettings::default(),
             review: ReviewRule::default(),
             audit: AuditRule::default(),
@@ -66,8 +68,16 @@ impl Default for Settings {
     }
 }
 
-fn apply_agent_patch(target: &mut AgentSettings, patch: git_centola_types::AgentSettingsPatch) {
-    if let Some(exec_timeout_ms) = patch.exec_timeout_ms {
+fn apply_skills_patch(target: &mut SkillsSettings, patch: SkillsPatch) {
+    if let Some(enabled) = patch.enabled {
+        target.enabled = enabled;
+    }
+    if let Some(allow_editing) = patch.allow_editing {
+        target.allow_editing = allow_editing;
+    }
+}
+
+fn apply_agent_patch(target: &mut AgentSettings, patch: git_centola_types::AgentSettingsPatch) {    if let Some(exec_timeout_ms) = patch.exec_timeout_ms {
         target.exec_timeout_ms = exec_timeout_ms;
     }
     if let Some(question_timeout_ms) = patch.question_timeout_ms {
@@ -113,6 +123,16 @@ impl std::fmt::Debug for FirecrawlSettings {
 #[serde(default)]
 pub struct FunctionPluginsSettings {
     pub firecrawl: FirecrawlSettings,
+}
+
+/// Skills are stored on disk, so only the feature switches live in settings.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SkillsSettings {
+    /// Expose `skill_search` and `skill_get` to the agents.
+    pub enabled: bool,
+    /// Also expose `skill_save` so agents can create and edit skills.
+    pub allow_editing: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -369,6 +389,9 @@ impl Settings {
                 target.api_key = api_key;
             }
         }
+        if let Some(skills) = patch.skills {
+            apply_skills_patch(&mut self.skills, skills);
+        }
         let mut ui_theme = None;
         if let Some(ui) = patch.ui {
             ui_theme = ui.theme;
@@ -571,6 +594,10 @@ impl Settings {
                     has_api_key: !self.function_plugins.firecrawl.api_key.is_empty()
                         || firecrawl_api_key.is_some(),
                 },
+            },
+            skills: PublicSkillsSettings {
+                enabled: self.skills.enabled,
+                allow_editing: self.skills.allow_editing,
             },
             ai: PublicAiSettings {
                 enabled: self.ai.enabled,

@@ -36,6 +36,8 @@ impl SettingsDialog {
         self.firecrawl_url = settings.function_plugins.firecrawl.url;
         self.firecrawl_has_api_key = settings.function_plugins.firecrawl.has_api_key;
         self.firecrawl_api_key.clear();
+        self.skills_enabled = settings.skills.enabled;
+        self.skills_allow_editing = settings.skills.allow_editing;
         self.ai_enabled = settings.ai.enabled;
         self.providers = settings
             .ai
@@ -79,6 +81,7 @@ impl SettingsDialog {
                         | SettingsTab::Reviewer
                         | SettingsTab::Auditor
                         | SettingsTab::Commit
+                        | SettingsTab::Plugins
                 )
             )
         {
@@ -195,6 +198,10 @@ impl SettingsDialog {
                         .then(|| self.firecrawl_api_key.clone()),
                 }),
             }),
+            skills: Some(SkillsPatch {
+                enabled: Some(self.skills_enabled),
+                allow_editing: Some(self.skills_allow_editing),
+            }),
             theme: Some(self.theme),
             ai: Some(AiSettingsPatch {
                 enabled: Some(self.ai_enabled),
@@ -293,6 +300,11 @@ impl SettingsDialog {
                 TabIcon::Paint(crate::icons::paint_auditor_logo),
                 "AI auditor",
             ),
+            (
+                SettingsTab::Plugins,
+                TabIcon::Icon(Icon::Puzzle),
+                "Plugins",
+            ),
         ]
         .into_iter()
         .filter(|(tab, _, _)| {
@@ -355,6 +367,7 @@ impl SettingsDialog {
                             SettingsTab::Commit => self.show_commit(ui),
                             SettingsTab::Forge => self.show_forge(ui, actions),
                             SettingsTab::Theme => self.show_theme(ui, actions),
+                            SettingsTab::Plugins => self.show_plugins(ui, actions),
                         }
                     });
             },

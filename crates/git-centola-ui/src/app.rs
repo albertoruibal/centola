@@ -11,7 +11,8 @@ use git_centola_backend::{
 use git_centola_types::{
     AuditRule, AuditScope, Command, CommandEnvelope, CommandKind, ConflictResolution, Event,
     PublicAiSettings, RefKind, RepoId, RequestId, ResetMode, ReviewChanges, ReviewRule,
-    SessionKind, SettingsPatch, StashEntry, UiSettingsPatch, WorktreeInfo,
+    SessionKind, SettingsPatch, StashEntry, UiSettingsPatch,
+    WorktreeInfo,
 };
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
@@ -75,6 +76,9 @@ mod persistence;
 mod refs_panels;
 mod repo_helpers;
 mod session_actions;
+mod skills_panel;
+
+use skills_panel::*;
 mod status_bar;
 mod status_panel;
 mod tab_dock;
@@ -116,6 +120,8 @@ pub struct CentolaApp {
     diff_view: DiffView,
     dialogs: Dialogs,
     page: AppPage,
+    skills: SkillsPageState,
+    skills_custom_repo: String,
     coder: AgentWindowState,
     reviewer: AgentWindowState,
     auditor: AgentWindowState,

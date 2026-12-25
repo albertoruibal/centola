@@ -9,6 +9,7 @@ pub(in crate::app) enum AppPage {
     Reviewer,
     Auditor,
     Settings,
+    Skills,
     About,
 }
 
@@ -25,7 +26,7 @@ const NAV_PROGRESS_DOT_RADIUS: f32 = 3.0;
 /// Horizontal distance from the row's right edge to the expanded progress dot.
 const NAV_PROGRESS_DOT_INSET: f32 = 12.0;
 const SIDEBAR_TOGGLE_HEIGHT: f32 = 30.0;
-const SIDEBAR_FOOTER_RESERVE: f32 = 132.0;
+const SIDEBAR_FOOTER_RESERVE: f32 = 172.0;
 
 #[derive(Clone, Copy)]
 enum NavIcon {
@@ -43,6 +44,9 @@ impl CentolaApp {
         }
         if page == AppPage::Settings {
             self.open_settings();
+        }
+        if page == AppPage::Skills {
+            self.open_skills_page();
         }
         self.page = page;
         if page == AppPage::Coder {
@@ -184,6 +188,17 @@ impl CentolaApp {
                 collapsed,
             ) {
                 selected = Some(AppPage::About);
+            }
+            if nav_item(
+                ui,
+                &palette,
+                "Skills",
+                NavIcon::Glyph(Icon::Book),
+                self.page == AppPage::Skills,
+                false,
+                collapsed,
+            ) {
+                selected = Some(AppPage::Skills);
             }
             if nav_item(
                 ui,
@@ -463,6 +478,7 @@ impl CentolaApp {
                 | AppPage::Reviewer
                 | AppPage::Auditor
                 | AppPage::Settings
+                | AppPage::Skills
         ) {
             egui::Margin::ZERO
         } else {
@@ -501,6 +517,7 @@ impl CentolaApp {
                         self.navigate_to(AppPage::History);
                     }
                 }
+                AppPage::Skills => self.skills_page(ui),
                 AppPage::About => {
                     self.dialogs.about.show_page(ui);
                 }

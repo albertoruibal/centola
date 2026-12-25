@@ -269,6 +269,52 @@ impl CentolaApp {
                         });
                     }
                 }
+                DialogAction::OpenSkillsPanel => {
+                    self.navigate_to(AppPage::Skills);
+                }
+                DialogAction::OpenSkillEditor { id } => {
+                    self.navigate_to(AppPage::Skills);
+                    self.open_skill_editor(id);
+                }
+                DialogAction::SaveSkill {
+                    id,
+                    name,
+                    description,
+                    body,
+                } => {
+                    self.send(Command::SaveSkill {
+                        id,
+                        name,
+                        description,
+                        body,
+                    });
+                }
+                DialogAction::DeleteSkill { id } => {
+                    self.send(Command::DeleteSkill { id });
+                }
+                DialogAction::SetSkillEnabled { id, enabled } => {
+                    self.skills
+                        .skills
+                        .iter_mut()
+                        .find(|skill| skill.id == id)
+                        .map(|skill| skill.enabled = enabled);
+                    self.send(Command::SetSkillEnabled { id, enabled });
+                }
+                DialogAction::LoadSkills => {
+                    self.send(Command::ListSkills);
+                }
+                DialogAction::CloseSkillEditor => {
+                    self.skills.editor = None;
+                }
+                DialogAction::InstallSkillRepository { repo } => {
+                    self.skills.installing = Some(repo.clone());
+                    self.skills.error = None;
+                    self.skills.status = Some(format!("Installing {repo}…"));
+                    self.send(Command::InstallSkillRepository { repo });
+                }
+                DialogAction::RefreshSkillRepositories => {
+                    self.send(Command::ListSkillRepositories);
+                }
                 DialogAction::UpdateSettings { patch } => {
                     if let Some(layout) = patch.ui.as_ref().and_then(|ui| ui.diff_view) {
                         self.apply_diff_view(ctx, layout);

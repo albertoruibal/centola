@@ -253,6 +253,25 @@ pub enum CommandResult {
     SettingsUpdated {
         settings: PublicSettings,
     },
+    Skills {
+        skills: Vec<crate::settings::PublicSkill>,
+    },
+    SkillLoaded {
+        skill: Option<crate::settings::PublicSkillDocument>,
+    },
+    SkillSaved {
+        skill: crate::settings::PublicSkill,
+    },
+    SkillDeleted {
+        id: String,
+        deleted: bool,
+    },
+    SkillRepositories {
+        repositories: Vec<crate::settings::SkillRepositoryInfo>,
+    },
+    SkillRepositoryInstalled {
+        report: crate::settings::SkillInstallReport,
+    },
     SandboxImageRebuilt {
         image: String,
     },
@@ -523,6 +542,12 @@ impl CommandResult {
             Self::FileSaved { .. } => ResultKind::FileSaved,
             Self::SettingsLoaded { .. } => ResultKind::SettingsLoaded,
             Self::SettingsUpdated { .. } => ResultKind::SettingsUpdated,
+            Self::Skills { .. } => ResultKind::Skills,
+            Self::SkillLoaded { .. } => ResultKind::SkillLoaded,
+            Self::SkillSaved { .. } => ResultKind::SkillSaved,
+            Self::SkillDeleted { .. } => ResultKind::SkillDeleted,
+            Self::SkillRepositories { .. } => ResultKind::SkillRepositories,
+            Self::SkillRepositoryInstalled { .. } => ResultKind::SkillRepositoryInstalled,
             Self::SandboxImageRebuilt { .. } => ResultKind::SandboxImageRebuilt,
             Self::ForgeResolved { .. } => ResultKind::ForgeResolved,
             Self::AiModels { .. } => ResultKind::AiModels,
