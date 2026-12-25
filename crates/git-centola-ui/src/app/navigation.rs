@@ -111,11 +111,11 @@ impl CentolaApp {
                     ui.add_space(10.0);
                     let (logo_rect, _) =
                         ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::hover());
-                    icons::paint_logo(ui.painter(), logo_rect);
+                    icons::paint_git_icon(ui.painter(), logo_rect);
                     ui.add_space(6.0);
                     let galley =
                         ui.painter()
-                            .layout_no_wrap("Centola".to_owned(), title_font, palette.text);
+                            .layout_no_wrap("Git".to_owned(), title_font, palette.text);
                     let (label_rect, _) =
                         ui.allocate_exact_size(galley.size(), egui::Sense::hover());
                     ui.painter().galley(label_rect.min, galley, palette.text);
@@ -124,16 +124,16 @@ impl CentolaApp {
             let header_response = ui
                 .interact(
                     header_rect,
-                    ui.scope_id().with("centola-nav"),
+                    ui.scope_id().with("git-nav"),
                     egui::Sense::click(),
                 )
-                .on_hover_text("Centola");
+                .on_hover_text("Git");
             header_response.widget_info(|| {
                 egui::WidgetInfo::selected(
                     egui::Role::Button,
                     true,
                     history_selected,
-                    "Centola".to_owned(),
+                    "Git".to_owned(),
                 )
             });
             if header_response.clicked() {
@@ -147,14 +147,14 @@ impl CentolaApp {
                 egui::vec2(ui.available_width(), header_height),
                 egui::Sense::click(),
             );
-            let header_response = header_response.on_hover_text("Centola");
+            let header_response = header_response.on_hover_text("Git");
             let history_selected = self.page == AppPage::History;
             header_response.widget_info(|| {
                 egui::WidgetInfo::selected(
                     egui::Role::Button,
                     true,
                     history_selected,
-                    "Centola".to_owned(),
+                    "Git".to_owned(),
                 )
             });
             if history_selected {
@@ -173,7 +173,7 @@ impl CentolaApp {
             }
             let logo_rect =
                 egui::Rect::from_center_size(header_rect.center(), egui::vec2(18.0, 18.0));
-            icons::paint_logo(ui.painter(), logo_rect);
+            icons::paint_git_icon(ui.painter(), logo_rect);
             if header_response.clicked() {
                 selected = Some(AppPage::History);
             }

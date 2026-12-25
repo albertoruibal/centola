@@ -895,10 +895,6 @@ fn title_bar_shows_open_repo_tabs_and_hides_page_title() {
 
     assert!(harness.query_by_label("one").is_some());
     assert!(harness.query_by_label("two").is_some());
-    assert!(
-        harness.query_by_label("Git").is_none(),
-        "the page title should be hidden by the tabs"
-    );
     harness.get_by_label("one").click();
     harness.run();
     assert_eq!(harness.state().workspace.active_index(), Some(0));
@@ -1351,14 +1347,10 @@ fn sidebar_switches_pages_and_opens_about_from_footer() {
     harness.run();
 
     for label in [
-        "Centola", "Editor", "Coder", "Reviewer", "Auditor", "Settings", "About",
+        "Git", "Editor", "Coder", "Reviewer", "Auditor", "Settings", "About",
     ] {
         assert!(harness.query_by_label(label).is_some(), "missing {label}");
     }
-    assert!(
-        harness.query_by_label("Git").is_none(),
-        "the Centola brand should replace the Git item"
-    );
     let settings = harness.get_by_label("Settings").rect();
     let about = harness.get_by_label("About").rect();
     assert!(
@@ -1370,7 +1362,7 @@ fn sidebar_switches_pages_and_opens_about_from_footer() {
     harness.run();
     assert_eq!(harness.state().page, AppPage::Coder);
 
-    harness.get_by_label("Centola").click();
+    harness.get_by_label("Git").click();
     harness.run();
     assert_eq!(harness.state().page, AppPage::History);
 
@@ -1385,7 +1377,7 @@ fn sidebar_switches_pages_and_opens_about_from_footer() {
     assert_eq!(harness.state().page, AppPage::Settings);
     assert!(harness.state().dialogs.settings.open);
 
-    harness.get_by_label("Centola").click();
+    harness.get_by_label("Git").click();
     harness.run();
     assert_eq!(harness.state().page, AppPage::History);
     assert!(!harness.state().dialogs.settings.open);
@@ -1430,7 +1422,7 @@ fn sidebar_navigates_modes_without_open_item_tabs() {
         );
     harness.run();
 
-    for label in ["Centola", "Editor", "Coder", "Reviewer", "Auditor"] {
+    for label in ["Git", "Editor", "Coder", "Reviewer", "Auditor"] {
         assert!(harness.query_by_label(label).is_some(), "missing {label}");
     }
     for hidden in [
@@ -1452,7 +1444,7 @@ fn sidebar_navigates_modes_without_open_item_tabs() {
     harness.get_by_label("Editor").click();
     harness.run();
     assert_eq!(harness.state().page, AppPage::Editor);
-    harness.get_by_label("Centola").click();
+    harness.get_by_label("Git").click();
     harness.run();
     assert_eq!(harness.state().page, AppPage::History);
 }
@@ -1688,22 +1680,22 @@ fn collapsed_sidebar_hides_nested_tabs_and_actions() {
     assert!(harness.query_by_label("New session").is_none());
     assert!(harness.query_by_label("Restore previous session").is_none());
 
-    let centola = harness.get_by_label("Centola").rect();
+    let git = harness.get_by_label("Git").rect();
     let editor = harness.get_by_label("Editor").rect();
     assert!(
-        centola.bottom() <= editor.top(),
-        "collapsed brand logo should sit above the navigation: {centola:?} vs {editor:?}"
+        git.bottom() <= editor.top(),
+        "the Git item should sit above the navigation: {git:?} vs {editor:?}"
     );
     assert!(
-        (centola.width() - editor.width()).abs() < 1.0,
-        "collapsed brand logo should span the same compact row as the navigation: {centola:?} vs {editor:?}"
+        (git.width() - editor.width()).abs() < 1.0,
+        "the Git item should span the same compact row as the navigation: {git:?} vs {editor:?}"
     );
     assert!(
-        (centola.center().x - editor.center().x).abs() < 1.0,
-        "collapsed brand logo should be centered above the navigation: {centola:?} vs {editor:?}"
+        (git.center().x - editor.center().x).abs() < 1.0,
+        "the Git item should be centered above the navigation: {git:?} vs {editor:?}"
     );
 
-    harness.get_by_label("Centola").click();
+    harness.get_by_label("Git").click();
     harness.run();
     assert_eq!(harness.state().page, AppPage::History);
 
@@ -1966,7 +1958,7 @@ fn sidebar_toggle_collapses_and_expands_the_navigation() {
     assert_eq!(harness.state().sidebar_width(), SIDEBAR_COLLAPSED_WIDTH);
     assert!(harness.query_by_label("Collapse sidebar").is_none());
     assert!(harness.query_by_label("Expand sidebar").is_some());
-    assert!(harness.query_by_label("Centola").is_some());
+    assert!(harness.query_by_label("Git").is_some());
 
     harness.get_by_label("Coder").click();
     harness.run();
@@ -6394,4 +6386,3 @@ fn watcher_is_not_started_without_an_active_repo_tab() {
     assert!(app.watcher.is_none());
     assert_eq!(app.watcher_repo, None);
 }
-

@@ -68,7 +68,7 @@ pub use buttons::{button, compact_button, small_button, small_button_visible};
 pub use icon_paint::paint;
 pub use logo::{
     agent_icon, auditor_icon, coder_icon, paint_agent_logo, paint_auditor_logo, paint_coder_logo,
-    paint_logo, paint_reviewer_logo, reviewer_icon,
+    paint_git_icon, paint_logo, paint_reviewer_logo, reviewer_icon,
 };
 pub use refs::{
     is_current_branch, paint_ref, ref_chip_label, ref_icon, ref_icon_widget, ref_label,
