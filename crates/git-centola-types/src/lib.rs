@@ -33,13 +33,14 @@ pub use models::{
 pub use sessions::{SessionKind, SessionState, SessionSummary, StoredSession};
 pub use settings::{
     AUDIT_DOCKERFILE, AgentSettings, AgentSettingsPatch, AiModelInfo, AiSettingsPatch, AuditRule,
-    AuditRulePatch, CommitRule, CommitRulePatch, DEFAULT_DOCKERFILE, DEFAULT_EXEC_TIMEOUT_MS,
-    DEFAULT_FIRECRAWL_URL, DEFAULT_SANDBOX_MEMORY_MB, DiffView, FirecrawlPluginPatch, ForgeInfo,
-    ForgeKind, ForgePreference, FunctionPluginsPatch, GitHubPatch, GitLabPatch, ModelRef,
-    ProviderModel, ProviderPatch, PublicAgentSettings, PublicAiSettings, PublicFirecrawlSettings,
-    PublicFunctionPlugins, PublicGitHub, PublicGitLab, PublicProvider, PublicSettings,
-    PublicUiSettings, REVIEWER_DOCKERFILE, ReviewRule, ReviewRulePatch, ReviewSeverity,
-    SandboxBackend, SettingsPatch, Theme, UiSettingsPatch, default_ignore_globs,
+    AuditRulePatch, CommitRule, CommitRulePatch, DEFAULT_CONTEXT_BUDGET_PERCENT,
+    DEFAULT_DOCKERFILE, DEFAULT_EXEC_TIMEOUT_MS, DEFAULT_FIRECRAWL_URL, DEFAULT_SANDBOX_MEMORY_MB,
+    DiffView, FirecrawlPluginPatch, ForgeInfo, ForgeKind, ForgePreference, FunctionPluginsPatch,
+    GitHubPatch, GitLabPatch, ModelRef, ProviderModel, ProviderPatch, PublicAgentSettings,
+    PublicAiSettings, PublicFirecrawlSettings, PublicFunctionPlugins, PublicGitHub, PublicGitLab,
+    PublicProvider, PublicSettings, PublicUiSettings, REVIEWER_DOCKERFILE, ReviewRule,
+    ReviewRulePatch, ReviewSeverity, SandboxBackend, SettingsPatch, Theme, UiSettingsPatch,
+    default_ignore_globs,
 };
 
 pub(crate) fn is_false(value: &bool) -> bool {

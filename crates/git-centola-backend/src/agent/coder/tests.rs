@@ -257,6 +257,7 @@ async fn setup_seeded_with_context(
         tool_result_chars: 4096,
         test_command: test_command.map(str::to_owned),
         question_timeout_ms: 0,
+        context_budget_percent: 50,
         provider_id: None,
         model: None,
         limits,
@@ -1703,6 +1704,7 @@ async fn live_agent_smoke() {
             tool_result_chars: 8192,
             test_command: Some("cargo test".to_owned()),
             question_timeout_ms: 600_000,
+            context_budget_percent: 50,
             provider_id: None,
             model: None,
             limits: AgentLimits::default(),
@@ -1863,6 +1865,7 @@ async fn retries_after_context_overflow_with_the_reported_context() {
         tool_result_chars: 4096,
         test_command: None,
         question_timeout_ms: 0,
+        context_budget_percent: 50,
         provider_id: None,
         model: None,
         limits: AgentLimits::default(),
@@ -2105,27 +2108,28 @@ async fn build_mode_nudges_after_prolonged_read_only_exploration() {
 }
 
 #[test]
-fn coder_prompt_budget_is_capped_for_large_context_windows() {
+fn coder_prompt_budget_is_capped_by_the_configured_window_fraction() {
     let large = StoredProvider {
         context_window: 1_000_000,
         ..StoredProvider::default()
     };
+    assert_eq!(coder_prompt_budget(&large, 1_000, 50), 500_000);
     assert_eq!(
-        coder_prompt_budget(&large, 1_000),
-        LARGE_CODER_PROMPT_TOKENS
+        coder_prompt_budget(&large, 1_000, 100),
+        1_000_000 - 250_000 - 1_000 - 512
     );
+
     let medium = StoredProvider {
         context_window: 32_768,
         ..StoredProvider::default()
     };
-    assert_eq!(coder_prompt_budget(&medium, 1_000), MAX_CODER_PROMPT_TOKENS);
+    assert_eq!(coder_prompt_budget(&medium, 1_000, 50), 16_384);
+
     let small = StoredProvider {
         context_window: 8_192,
         ..StoredProvider::default()
     };
-    let budget = coder_prompt_budget(&small, 300);
-    assert!(budget < MAX_CODER_PROMPT_TOKENS);
-    assert_eq!(budget, 8_192 - 2_048 - 300 - 512);
+    assert_eq!(coder_prompt_budget(&small, 300, 50), 8_192 / 2);
 }
 
 #[test]
@@ -2134,35 +2138,26 @@ fn coder_context_window_matches_the_effective_prompt_budget() {
         context_window: 1_048_576,
         ..StoredProvider::default()
     };
-    assert_eq!(
-        coder_context_window(&large, 1_000),
-        LARGE_CODER_PROMPT_TOKENS as u32
-    );
-    assert_eq!(
-        coder_context_window_for_window(1_048_576),
-        LARGE_CODER_PROMPT_TOKENS as u32
-    );
+    assert_eq!(coder_context_window(&large, 1_000, 50), 524_288);
+    assert_eq!(coder_context_window_for_window(1_048_576, 50), 524_288);
 
     let medium = StoredProvider {
         context_window: 32_768,
         ..StoredProvider::default()
     };
-    assert_eq!(
-        coder_context_window(&medium, 1_000),
-        MAX_CODER_PROMPT_TOKENS as u32
-    );
+    assert_eq!(coder_context_window(&medium, 1_000, 50), 16_384);
 
     let small = StoredProvider {
         context_window: 8_192,
         ..StoredProvider::default()
     };
-    assert_eq!(coder_context_window(&small, 300), 8_192 - 2_048 - 300 - 512);
+    assert_eq!(coder_context_window(&small, 300, 50), 4_096);
 
     let tiny = StoredProvider {
         context_window: 512,
         ..StoredProvider::default()
     };
-    assert_eq!(coder_context_window(&tiny, 0), 512);
+    assert_eq!(coder_context_window(&tiny, 0, 50), 512);
 }
 
 #[test]

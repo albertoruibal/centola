@@ -15,32 +15,43 @@ pub(super) fn job_repo(config: &AgentRunConfig) -> PathBuf {
     config.repo.clone()
 }
 
-pub(super) fn coder_prompt_budget(provider: &StoredProvider, tools_tokens: usize) -> usize {
-    let max = if provider.context_window as usize > LARGE_CODER_WINDOW {
-        LARGE_CODER_PROMPT_TOKENS
-    } else {
-        MAX_CODER_PROMPT_TOKENS
-    };
-    prompt_budget(provider.context_window as usize, provider, tools_tokens).min(max)
+fn context_budget_fraction(percent: u32) -> f64 {
+    f64::from(percent.clamp(1, 100)) / 100.0
+}
+
+fn context_budget_cap(window: usize, percent: u32) -> usize {
+    ((window as f64) * context_budget_fraction(percent))
+        .floor()
+        .max(1024.0) as usize
+}
+
+pub(super) fn coder_prompt_budget(
+    provider: &StoredProvider,
+    tools_tokens: usize,
+    context_budget_percent: u32,
+) -> usize {
+    let cap = context_budget_cap(effective_context_window(provider), context_budget_percent);
+    prompt_budget(provider.context_window as usize, provider, tools_tokens).min(cap)
 }
 
 /// Effective coder context limit shown in the status meter: the provider
 /// window capped to the same prompt budget the coder actually enforces, so a
 /// large-window run cannot fail at 72k while the status still reads 72k/1M.
-pub(super) fn coder_context_window(provider: &StoredProvider, tools_tokens: usize) -> u32 {
-    coder_prompt_budget(provider, tools_tokens)
+pub(super) fn coder_context_window(
+    provider: &StoredProvider,
+    tools_tokens: usize,
+    context_budget_percent: u32,
+) -> u32 {
+    coder_prompt_budget(provider, tools_tokens, context_budget_percent)
         .min(effective_context_window(provider))
         .min(u32::MAX as usize) as u32
 }
 
-/// Clamp a persisted context window to the coder cap without provider details.
-pub(super) fn coder_context_window_for_window(window: usize) -> u32 {
+/// Clamp a persisted context window to the coder budget fraction without
+/// provider details.
+pub(super) fn coder_context_window_for_window(window: usize, context_budget_percent: u32) -> u32 {
     let window = resolve_context_window(window);
-    let cap = if window > LARGE_CODER_WINDOW {
-        LARGE_CODER_PROMPT_TOKENS
-    } else {
-        MAX_CODER_PROMPT_TOKENS
-    };
+    let cap = context_budget_cap(window, context_budget_percent);
     window.min(cap).min(u32::MAX as usize) as u32
 }
 
@@ -242,7 +253,8 @@ pub(super) async fn run_agent_loop(
     let mut progress_nudged = false;
     let mut forced_mutation = false;
     let (progress_rounds, progress_llm_budget) = build_progress_limits(provider);
-    let mut context_budget = coder_prompt_budget(provider, tools.tokens());
+    let mut context_budget =
+        coder_prompt_budget(provider, tools.tokens(), config.context_budget_percent);
     let mut token_drift = 1.0f64;
     let mut overflow_retries = 0usize;
     let cancel = handle.cancel_token();

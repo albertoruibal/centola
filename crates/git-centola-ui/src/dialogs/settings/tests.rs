@@ -1,6 +1,27 @@
 use super::*;
 
 #[test]
+fn coder_context_budget_percent_is_part_of_the_coder_patch() {
+    let mut dialog = SettingsDialog::default();
+    dialog.loaded = true;
+    dialog.coder_context_budget_percent = 75;
+    let patch = dialog.patch();
+    assert_eq!(
+        patch
+            .agent
+            .as_ref()
+            .and_then(|agent| agent.context_budget_percent),
+        Some(75)
+    );
+    assert!(
+        patch
+            .reviewer
+            .as_ref()
+            .is_some_and(|agent| agent.context_budget_percent.is_none())
+    );
+}
+
+#[test]
 fn builds_a_partial_patch_that_preserves_blank_secrets() {
     let mut dialog = SettingsDialog::default();
     dialog.loaded = true;

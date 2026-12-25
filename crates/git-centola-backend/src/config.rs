@@ -73,6 +73,9 @@ fn apply_agent_patch(target: &mut AgentSettings, patch: git_centola_types::Agent
     if let Some(question_timeout_ms) = patch.question_timeout_ms {
         target.question_timeout_ms = question_timeout_ms;
     }
+    if let Some(context_budget_percent) = patch.context_budget_percent {
+        target.context_budget_percent = context_budget_percent.clamp(1, 100);
+    }
     if let Some(worktree_root) = patch.worktree_root {
         target.worktree_root = worktree_root;
     }
@@ -824,6 +827,42 @@ mod tests {
         assert_eq!(settings.agent.exec_timeout_ms, 600_000);
         assert_eq!(settings.reviewer.exec_timeout_ms, 600_000);
         assert_eq!(settings.auditor.exec_timeout_ms, 600_000);
+    }
+
+    #[test]
+    fn patch_persists_the_coder_context_budget_percent() {
+        let mut settings = Settings::default();
+        assert_eq!(
+            settings.agent.context_budget_percent,
+            git_centola_types::DEFAULT_CONTEXT_BUDGET_PERCENT
+        );
+
+        settings.apply_patch(SettingsPatch {
+            agent: Some(git_centola_types::AgentSettingsPatch {
+                context_budget_percent: Some(75),
+                ..Default::default()
+            }),
+            ..SettingsPatch::default()
+        });
+        assert_eq!(settings.agent.context_budget_percent, 75);
+        assert_eq!(settings.public().agent.context_budget_percent, 75);
+
+        settings.apply_patch(SettingsPatch {
+            agent: Some(git_centola_types::AgentSettingsPatch {
+                context_budget_percent: Some(0),
+                ..Default::default()
+            }),
+            ..SettingsPatch::default()
+        });
+        assert_eq!(settings.agent.context_budget_percent, 1);
+        settings.apply_patch(SettingsPatch {
+            agent: Some(git_centola_types::AgentSettingsPatch {
+                context_budget_percent: Some(250),
+                ..Default::default()
+            }),
+            ..SettingsPatch::default()
+        });
+        assert_eq!(settings.agent.context_budget_percent, 100);
     }
 
     #[test]

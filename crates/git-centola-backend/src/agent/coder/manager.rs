@@ -63,7 +63,10 @@ impl AgentManager {
                 job.title = task_title(&config.task).unwrap_or_default();
             }
             if let Some(usage) = job.context_usage.as_mut() {
-                usage.window = coder_context_window_for_window(usage.window as usize);
+                usage.window = coder_context_window_for_window(
+                    usage.window as usize,
+                    config.context_budget_percent,
+                );
             }
             let checkpoint = session
                 .content
@@ -167,8 +170,11 @@ impl AgentManager {
                 return Err(error);
             }
         };
-        let context_window =
-            coder_context_window(&provider, tool_catalogue(config.mode, &plugins).tokens());
+        let context_window = coder_context_window(
+            &provider,
+            tool_catalogue(config.mode, &plugins).tokens(),
+            config.context_budget_percent,
+        );
         let job = AgentJob {
             id: config.job_id.clone(),
             title: task_title(&config.task).unwrap_or_default(),
@@ -240,8 +246,11 @@ impl AgentManager {
         Self::sync_worktree_onto_base(&handle, true, &CancellationToken::new()).await?;
         let config = handle.config();
         let sandbox = start_agent_sandbox(&config, handle.workspace()).await?;
-        let context_window =
-            coder_context_window(&provider, tool_catalogue(config.mode, &plugins).tokens());
+        let context_window = coder_context_window(
+            &provider,
+            tool_catalogue(config.mode, &plugins).tokens(),
+            config.context_budget_percent,
+        );
         handle.reset_for_resume();
         handle.set_context_window(context_window);
         handle.set_state(AgentJobState::Running);
@@ -329,9 +338,11 @@ impl AgentManager {
                 }
                 handle.append_user_turn(prompt.clone(), checkpoint.step as u32 + 1);
                 handle.enqueue_prompt(prompt);
+                let config = handle.config();
                 let context_window = coder_context_window(
                     &provider,
-                    tool_catalogue(handle.config().mode, &plugins).tokens(),
+                    tool_catalogue(config.mode, &plugins).tokens(),
+                    config.context_budget_percent,
                 );
                 handle.reset_for_resume();
                 handle.set_context_window(context_window);

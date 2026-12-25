@@ -49,6 +49,7 @@ pub struct SettingsDialog {
     pub include_history: bool,
     pub max_diff_chars: u32,
     pub coder_question_timeout_ms: u64,
+    pub coder_context_budget_percent: u32,
     pub auditor_instructions: String,
     pub auditor_severity: AuditSeverity,
     pub auditor_max_findings: u32,

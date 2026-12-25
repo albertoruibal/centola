@@ -265,6 +265,7 @@ impl Backend {
                     tool_result_chars: tool_result_chars_for(&provider),
                     test_command,
                     question_timeout_ms: self.settings.agent.question_timeout_ms,
+                    context_budget_percent: self.settings.agent.context_budget_percent,
                     provider_id: Some(provider.id.clone()),
                     model: (!provider.model.trim().is_empty()).then(|| provider.model.clone()),
                     limits: AgentLimits::default(),

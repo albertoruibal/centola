@@ -14,5 +14,17 @@ impl SettingsDialog {
             ui,
             "How long the agent waits for an answer. 0 waits indefinitely.",
         );
+        field_row(ui, "Context budget (% of window)", |ui| {
+            ui.add(
+                egui::DragValue::new(&mut self.coder_context_budget_percent)
+                    .range(1..=100)
+                    .suffix("%"),
+            );
+        });
+        hint(
+            ui,
+            "Maximum share of the model context window the coder prompt may fill. \
+             Higher values keep more history but risk estimation drift.",
+        );
     }
 }

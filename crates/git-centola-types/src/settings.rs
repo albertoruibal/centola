@@ -191,11 +191,16 @@ impl SandboxBackend {
     }
 }
 
+/// Default maximum share of the model context window the coder may fill.
+pub const DEFAULT_CONTEXT_BUDGET_PERCENT: u32 = 50;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AgentSettings {
     pub exec_timeout_ms: u64,
     pub question_timeout_ms: u64,
+    /// Maximum share of the model context window the coder may fill, 1–100.
+    pub context_budget_percent: u32,
     /// Parent directory for scratch worktrees; `None` = system temp dir.
     pub worktree_root: Option<PathBuf>,
 }
@@ -205,6 +210,7 @@ impl Default for AgentSettings {
         Self {
             exec_timeout_ms: DEFAULT_EXEC_TIMEOUT_MS,
             question_timeout_ms: 0,
+            context_budget_percent: DEFAULT_CONTEXT_BUDGET_PERCENT,
             worktree_root: None,
         }
     }
@@ -221,6 +227,8 @@ pub struct AgentSettingsPatch {
     pub exec_timeout_ms: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub question_timeout_ms: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub context_budget_percent: Option<u32>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
