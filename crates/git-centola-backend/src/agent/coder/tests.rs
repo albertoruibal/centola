@@ -76,6 +76,72 @@ async fn scripted_server(responses: Vec<Value>) -> String {
     format!("http://{address}")
 }
 
+/// Like `scripted_server`, but also records every request body so a test can
+/// assert what the model actually saw on each call.
+async fn recording_server(responses: Vec<Value>) -> (String, Arc<Mutex<Vec<String>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let address = listener.local_addr().expect("addr");
+    let requests: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let recorded = requests.clone();
+    tokio::spawn(async move {
+        let mut index = 0usize;
+        loop {
+            let Ok((mut socket, _)) = listener.accept().await else {
+                break;
+            };
+            let request = read_request(&mut socket).await;
+            recorded.lock().unwrap().push(request);
+            let body = responses
+                .get(index)
+                .or_else(|| responses.last())
+                .cloned()
+                .unwrap_or_else(|| finish_response("done"))
+                .to_string();
+            index += 1;
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = socket.write_all(response.as_bytes()).await;
+        }
+    });
+    (format!("http://{address}"), requests)
+}
+
+/// Read one whole HTTP request: headers plus the body announced by
+/// `Content-Length`. A single `read` is not enough because a long agent history
+/// exceeds one socket buffer.
+async fn read_request(socket: &mut tokio::net::TcpStream) -> String {
+    let mut data: Vec<u8> = Vec::new();
+    let mut expected: Option<usize> = None;
+    let mut chunk = vec![0u8; 64 * 1024];
+    loop {
+        let read = socket.read(&mut chunk).await.unwrap_or(0);
+        if read == 0 {
+            break;
+        }
+        data.extend_from_slice(&chunk[..read]);
+        if expected.is_none()
+            && let Some(position) = data.windows(4).position(|window| window == b"\r\n\r\n")
+        {
+            let head = String::from_utf8_lossy(&data[..position]).to_lowercase();
+            let length = head
+                .lines()
+                .find_map(|line| line.strip_prefix("content-length:"))
+                .and_then(|value| value.trim().parse::<usize>().ok())
+                .unwrap_or(0);
+            expected = Some(position + 4 + length);
+        }
+        if let Some(total) = expected
+            && data.len() >= total
+        {
+            break;
+        }
+    }
+    String::from_utf8_lossy(&data).to_string()
+}
+
 async fn status_server(responses: Vec<(u16, Value)>) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let address = listener.local_addr().expect("addr");
@@ -2137,4 +2203,92 @@ fn stale_turn_guard_nudges_are_stripped_before_a_follow_up_prompt() {
         "{}",
         tool.content
     );
+}
+
+#[tokio::test]
+async fn plan_round_limit_nudge_does_not_leak_into_a_follow_up_prompt() {
+    let mut responses: Vec<Value> = (0..24)
+        .map(|index| {
+            tool_response(vec![(
+                "bash",
+                json!({ "command": format!("echo {index}") }),
+            )])
+        })
+        .collect();
+    responses.push(finish_response("implementation plan"));
+    let (fixture, task) = setup(
+        responses,
+        "plan a change",
+        AgentTaskMode::Plan,
+        AgentLimits::default(),
+    )
+    .await;
+    let state = wait_done(task).await;
+    assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
+    assert!(
+        fixture.handle.messages().iter().any(|message| message
+            .content
+            .contains("plan reached its round or time limit")),
+        "precondition: the plan run must have been wrapped up by its round limit"
+    );
+
+    let manager = AgentManager::new(fixture._sessions.path().to_path_buf());
+    manager.restore().expect("restore");
+    let (base_url, requests) = recording_server(vec![
+        tool_response(vec![(
+            "write_file",
+            json!({ "path": "implemented.txt", "content": "done" }),
+        )]),
+        finish_response("implemented"),
+    ])
+    .await;
+    let provider = StoredProvider {
+        base_url,
+        model: "test".to_owned(),
+        context_window: 65_536,
+        max_tokens: 1024,
+        tool_result_chars: 4096,
+        ..StoredProvider::default()
+    };
+    manager
+        .send_prompt(
+            "job",
+            "GO".to_owned(),
+            Some(AgentTaskMode::Build),
+            provider,
+            String::new(),
+            FunctionPlugins::default(),
+        )
+        .await
+        .expect("send follow-up");
+
+    timeout(Duration::from_secs(10), async {
+        loop {
+            let done = manager
+                .status("job")
+                .is_some_and(|job| matches!(job.state, AgentJobState::Done { .. }));
+            if done && fixture.workspace.root.join("implemented.txt").is_file() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("follow-up timed out");
+
+    let requests = requests.lock().unwrap();
+    let first = requests.first().expect("follow-up request");
+    assert!(
+        first.contains("GO"),
+        "the follow-up prompt must reach the model: {first}"
+    );
+    assert!(
+        !first.contains("only finish is executable"),
+        "the previous turn's round-limit guard must not leak into the follow-up: {first}"
+    );
+    assert!(
+        !first.contains("plan reached its round or time limit"),
+        "the previous turn's wrap-up nudge must not leak into the follow-up: {first}"
+    );
+    assert!(fixture.workspace.root.join("implemented.txt").is_file());
 }
