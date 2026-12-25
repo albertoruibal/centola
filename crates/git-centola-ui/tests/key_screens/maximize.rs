@@ -140,7 +140,7 @@ fn regression_conflict_dialog_maximizes_on_title_bar_double_click() {
         .with_accessibility_check(false)
         .build_ui_state(
             |ui, dialog: &mut ConflictDialog| {
-                dialog.show(ui.ctx(), true);
+                dialog.show(ui.ctx());
             },
             dialog,
         );

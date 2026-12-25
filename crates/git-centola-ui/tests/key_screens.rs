@@ -13,7 +13,7 @@ use git_centola_ui::agent::coder::{CoderAction, CoderState};
 use git_centola_ui::agent::{MergeRequestAction, MergeRequestsState};
 use git_centola_ui::dialogs::review_step::{ReviewStepContent, ReviewStepDialog};
 use git_centola_ui::dialogs::{
-    AboutDialog, AiConflictDialog, CommitDialog, CommitMessageDialog, CompareDialog, ConfirmDialog,
+    AboutDialog, CommitDialog, CommitMessageDialog, CompareDialog, ConfirmDialog,
     ConfirmIntent, ConflictDialog, DialogAction, DiffDialog, NameDialog, NameMode, PromptDialog,
     PromptIntent, ResetDialog, ReviewLogDialog, SettingsDialog, StashDialog,
 };

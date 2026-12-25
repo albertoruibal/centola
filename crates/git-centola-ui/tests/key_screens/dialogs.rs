@@ -70,40 +70,6 @@ fn compare_dialog_emits_a_compare_review_action() {
     ));
 }
 
-#[test]
-fn ai_conflict_regenerate_keeps_the_last_prompt() {
-    let mut dialog = AiConflictDialog::default();
-    dialog.start_with_instructions(
-        "src/lib.rs".to_owned(),
-        "custom merge instructions".to_owned(),
-    );
-    dialog.load(git_centola_types::AiConflictFix {
-        path: "src/lib.rs".to_owned(),
-        kind: git_centola_types::ConflictFixKind::Content,
-        content: Some("merged".to_owned()),
-        explanation: String::new(),
-        model: "model".to_owned(),
-    });
-    let mut harness = Harness::builder()
-        .with_size([900.0, 700.0])
-        .allow_missing_glyphs()
-        .build_ui_state(
-            |ui, state: &mut (AiConflictDialog, Vec<DialogAction>)| {
-                state.1.extend(state.0.show(ui.ctx()));
-            },
-            (dialog, Vec::new()),
-        );
-    harness.run();
-
-    harness.get_by_label("Regenerate").click();
-    harness.run();
-
-    assert!(matches!(
-        harness.state().1.as_slice(),
-        [DialogAction::ProposeConflictFix { instructions: Some(text), .. }]
-            if text == "custom merge instructions"
-    ));
-}
 
 #[test]
 fn compare_dialog_hides_review_with_ai_when_disabled() {

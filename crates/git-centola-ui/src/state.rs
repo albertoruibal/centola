@@ -253,10 +253,6 @@ impl AppState {
                     self.set_notice(format!("resolved {path} from one side"));
                     self.needs_refresh = true;
                 }
-                git_centola_types::CommandResult::ConflictFixApplied { path } => {
-                    self.set_notice(format!("applied AI fix to {path}"));
-                    self.needs_refresh = true;
-                }
                 git_centola_types::CommandResult::Remotes { remotes } => {
                     if !remotes
                         .iter()

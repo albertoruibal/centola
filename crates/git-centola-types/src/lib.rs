@@ -24,8 +24,8 @@ pub use agent::{
 pub use commands::{Command, CommandEnvelope, CommandKind, RequestId};
 pub use events::{CommandResult, ErrorPayload, Event, LogLevel, ResultKind};
 pub use models::{
-    ActivityEntry, ActivitySnapshot, AiConflictFix, BlameLine, ChangedFile, Commit, CommitDetails,
-    ConflictEntry, ConflictFixKind, ConflictResolution, ConflictSides, FileContents, FileNodeInfo,
+    ActivityEntry, ActivitySnapshot, BlameLine, ChangedFile, Commit, CommitDetails,
+    ConflictEntry, ConflictResolution, ConflictSides, FileContents, FileNodeInfo,
     GitError, OperationKind, RebaseAction, RebasePlan, RebasePlanItem, RebaseTodoItem, RefInfo,
     RefKind, RemoteInfo, RemoteStatus, RepoId, RepoInfo, RepoStatus, ResetMode, StashEntry,
     StatusEntry, StatusFile, SubmoduleInfo, SubmoduleState, WorktreeInfo,

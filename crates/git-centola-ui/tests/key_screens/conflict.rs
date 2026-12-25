@@ -19,7 +19,7 @@ fn conflict_resolver_dialog_keeps_a_stable_height() {
         .allow_missing_glyphs()
         .build_ui_state(
             |ui, dialog: &mut ConflictDialog| {
-                dialog.show(ui.ctx(), true);
+                dialog.show(ui.ctx());
             },
             dialog,
         );
@@ -62,7 +62,7 @@ fn conflict_resolver_dialog_can_be_resized() {
         .allow_missing_glyphs()
         .build_ui_state(
             |ui, dialog: &mut ConflictDialog| {
-                dialog.show(ui.ctx(), true);
+                dialog.show(ui.ctx());
             },
             dialog,
         );
@@ -108,7 +108,7 @@ fn conflict_resolver_offers_two_panes_and_cherry_picks_lines() {
         .allow_missing_glyphs()
         .build_ui_state(
             |ui, dialog: &mut ConflictDialog| {
-                dialog.show(ui.ctx(), true);
+                dialog.show(ui.ctx());
             },
             dialog,
         );
@@ -117,7 +117,6 @@ fn conflict_resolver_offers_two_panes_and_cherry_picks_lines() {
     assert!(harness.query_by_label("Current (ours)").is_some());
     assert!(harness.query_by_label("Incoming (theirs)").is_some());
     assert!(harness.query_by_label("Base").is_none());
-    assert!(harness.query_by_label("Fix with AI").is_some());
 
     harness.get_by_label_contains("let value = theirs;").click();
     harness.run();
@@ -149,7 +148,7 @@ fn conflict_resolver_aligns_rows_across_both_panes() {
         .allow_missing_glyphs()
         .build_ui_state(
             |ui, dialog: &mut ConflictDialog| {
-                dialog.show(ui.ctx(), true);
+                dialog.show(ui.ctx());
             },
             dialog,
         );
@@ -186,7 +185,7 @@ fn conflict_resolver_lines_do_not_overlap() {
         .allow_missing_glyphs()
         .build_ui_state(
             |ui, dialog: &mut ConflictDialog| {
-                dialog.show(ui.ctx(), true);
+                dialog.show(ui.ctx());
             },
             dialog,
         );
@@ -219,7 +218,7 @@ fn conflict_resolver_navigation_controls_align_right() {
         .allow_missing_glyphs()
         .build_ui_state(
             |ui, dialog: &mut ConflictDialog| {
-                dialog.show(ui.ctx(), true);
+                dialog.show(ui.ctx());
             },
             dialog,
         );
@@ -258,7 +257,7 @@ fn conflict_resolver_pane_headers_line_up_with_the_source_panels() {
         .allow_missing_glyphs()
         .build_ui_state(
             |ui, dialog: &mut ConflictDialog| {
-                dialog.show(ui.ctx(), true);
+                dialog.show(ui.ctx());
             },
             dialog,
         );
@@ -295,7 +294,7 @@ fn conflict_resolver_result_editor_shows_line_numbers() {
         .allow_missing_glyphs()
         .build_ui_state(
             |ui, dialog: &mut ConflictDialog| {
-                dialog.show(ui.ctx(), true);
+                dialog.show(ui.ctx());
             },
             dialog,
         );
@@ -325,7 +324,7 @@ fn conflict_resolver_picks_a_line_that_exists_on_only_one_side() {
         .allow_missing_glyphs()
         .build_ui_state(
             |ui, dialog: &mut ConflictDialog| {
-                dialog.show(ui.ctx(), true);
+                dialog.show(ui.ctx());
             },
             dialog,
         );
@@ -355,7 +354,7 @@ fn conflict_resolver_keeps_earlier_picks_when_picking_another_block() {
         .allow_missing_glyphs()
         .build_ui_state(
             |ui, dialog: &mut ConflictDialog| {
-                dialog.show(ui.ctx(), false);
+                dialog.show(ui.ctx());
             },
             dialog,
         );
@@ -392,7 +391,7 @@ fn conflict_resolver_keeps_manual_edits_when_picking_another_block() {
         .allow_missing_glyphs()
         .build_ui_state(
             |ui, dialog: &mut ConflictDialog| {
-                dialog.show(ui.ctx(), false);
+                dialog.show(ui.ctx());
             },
             dialog,
         );
@@ -440,7 +439,7 @@ fn conflict_resolver_keeps_source_panes_after_all_conflicts_are_gone() {
         .allow_missing_glyphs()
         .build_ui_state(
             |ui, dialog: &mut ConflictDialog| {
-                dialog.show(ui.ctx(), false);
+                dialog.show(ui.ctx());
             },
             dialog,
         );
@@ -499,7 +498,7 @@ fn conflict_resolver_allows_selecting_source_text_without_toggling() {
         .allow_missing_glyphs()
         .build_ui_state(
             |ui, dialog: &mut ConflictDialog| {
-                dialog.show(ui.ctx(), false);
+                dialog.show(ui.ctx());
             },
             dialog,
         );
@@ -524,30 +523,3 @@ fn conflict_resolver_allows_selecting_source_text_without_toggling() {
     );
 }
 
-#[test]
-fn conflict_resolver_hides_fix_with_ai_when_disabled() {
-    let mut dialog = ConflictDialog::default();
-    dialog.start("src/main.rs".to_owned());
-    dialog.load(ConflictSides {
-        path: "src/main.rs".to_owned(),
-        base: None,
-        ours: Some("let value = ours;\n".to_owned()),
-        theirs: Some("let value = theirs;\n".to_owned()),
-        result: "<<<<<<< HEAD\nlet value = ours;\n=======\nlet value = theirs;\n>>>>>>> branch\n"
-            .to_owned(),
-        binary: false,
-    });
-    let mut harness = Harness::builder()
-        .with_size([900.0, 700.0])
-        .allow_missing_glyphs()
-        .with_accessibility_check(false)
-        .build_ui_state(
-            |ui, dialog: &mut ConflictDialog| {
-                dialog.show(ui.ctx(), false);
-            },
-            dialog,
-        );
-    harness.run();
-
-    assert!(harness.query_by_label("Fix with AI").is_none());
-}

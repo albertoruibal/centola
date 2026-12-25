@@ -1,5 +1,4 @@
 use super::*;
-use git_centola_backend::conflict_fix::CONFLICT_FIX_INSTRUCTIONS;
 
 impl CentolaApp {
     pub(in crate::app) fn apply_actions(
@@ -49,17 +48,6 @@ impl CentolaApp {
                 }
                 UiAction::ResolveConflictSide { path, side } => {
                     self.send(Command::ResolveConflictSide { repo, path, side });
-                }
-                UiAction::ProposeConflictFix(path) => {
-                    if self.ai_available {
-                        self.dialogs.ai_conflict.start(path.clone());
-                        self.send(Command::ProposeConflictFix {
-                            repo,
-                            path,
-                            provider_id: None,
-                            instructions: Some(CONFLICT_FIX_INSTRUCTIONS.to_owned()),
-                        });
-                    }
                 }
                 UiAction::CheckoutBranch {
                     name,

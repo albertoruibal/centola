@@ -1,5 +1,4 @@
 pub mod about;
-pub mod ai_conflict;
 pub mod approve;
 pub mod cherry_pick;
 pub mod code;
@@ -28,12 +27,11 @@ pub mod worktree;
 use std::path::PathBuf;
 
 use git_centola_types::{
-    ConflictFixKind, ConflictResolution, Event, ForgeKind, RebaseTodoItem, ResetMode,
+    ConflictResolution, Event, ForgeKind, RebaseTodoItem, ResetMode,
     ReviewJobState, SettingsPatch,
 };
 
 pub use about::AboutDialog;
-pub use ai_conflict::AiConflictDialog;
 pub use approve::ApproveDialog;
 pub use cherry_pick::CherryPickDialog;
 pub use code::CodeDialog;
@@ -180,16 +178,6 @@ pub enum DialogAction {
     ResolveSide {
         path: String,
         side: ConflictResolution,
-    },
-    ProposeConflictFix {
-        path: String,
-        provider_id: Option<String>,
-        instructions: Option<String>,
-    },
-    ApplyConflictFix {
-        path: String,
-        kind: ConflictFixKind,
-        content: Option<String>,
     },
     SubmoduleLog {
         path: String,
@@ -659,7 +647,6 @@ pub struct Dialogs {
     pub compare: CompareDialog,
     pub code: CodeDialog,
     pub conflict: ConflictDialog,
-    pub ai_conflict: AiConflictDialog,
     pub submodule_log: SubmoduleLogDialog,
     pub review_log: ReviewLogDialog,
     pub sandbox_rebuild: SandboxRebuildDialog,
@@ -688,7 +675,6 @@ impl Dialogs {
             || self.compare.open
             || self.code.open
             || self.conflict.open
-            || self.ai_conflict.open
             || self.submodule_log.open
             || self.review_log.open
             || self.sandbox_rebuild.open
@@ -756,7 +742,6 @@ impl Dialogs {
             }
             R::PathsReverted { .. } => self.commit.reverted(),
             R::ConflictSides { sides } => self.conflict.load(sides.clone()),
-            R::ConflictFixProposed { fix } => self.ai_conflict.load(fix.clone()),
             R::RebasePlan { plan } => self.rebase.load_plan(plan.clone()),
             R::CommitMessageRead { id, message } => {
                 self.commit_message.load(id.clone(), message.clone())
@@ -859,10 +844,7 @@ impl Dialogs {
         actions.extend(self.diff.show(ctx));
         actions.extend(self.compare.show(ctx, ai_available));
         actions.extend(self.code.show(ctx));
-        actions.extend(self.conflict.show(ctx, ai_available));
-        if ai_available {
-            actions.extend(self.ai_conflict.show(ctx));
-        }
+        actions.extend(self.conflict.show(ctx));
         actions.extend(self.submodule_log.show(ctx));
         actions.extend(self.review_log.show(ctx));
         actions.extend(self.sandbox_rebuild.show(ctx));

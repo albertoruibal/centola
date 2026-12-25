@@ -117,19 +117,6 @@ pub enum Command {
         path: String,
         side: ConflictResolution,
     },
-    ProposeConflictFix {
-        repo: RepoId,
-        path: String,
-        provider_id: Option<String>,
-        #[serde(default)]
-        instructions: Option<String>,
-    },
-    ApplyConflictFix {
-        repo: RepoId,
-        path: String,
-        kind: ConflictFixKind,
-        content: Option<String>,
-    },
     Remotes {
         repo: RepoId,
     },
@@ -730,8 +717,6 @@ impl Command {
             Self::ConflictSides { .. } => CommandKind::ConflictSides,
             Self::ResolveConflict { .. } => CommandKind::ResolveConflict,
             Self::ResolveConflictSide { .. } => CommandKind::ResolveConflictSide,
-            Self::ProposeConflictFix { .. } => CommandKind::ProposeConflictFix,
-            Self::ApplyConflictFix { .. } => CommandKind::ApplyConflictFix,
             Self::Remotes { .. } => CommandKind::Remotes,
             Self::RemoteStatus { .. } => CommandKind::RemoteStatus,
             Self::TestRemote { .. } => CommandKind::TestRemote,

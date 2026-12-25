@@ -30,8 +30,6 @@ impl CommandKind {
             Self::ConflictSides => ResultKind::ConflictSides,
             Self::ResolveConflict => ResultKind::ConflictResolved,
             Self::ResolveConflictSide => ResultKind::ConflictSideResolved,
-            Self::ProposeConflictFix => ResultKind::ConflictFixProposed,
-            Self::ApplyConflictFix => ResultKind::ConflictFixApplied,
             Self::Remotes => ResultKind::Remotes,
             Self::RemoteStatus => ResultKind::RemoteStatus,
             Self::TestRemote => ResultKind::RemoteTested,

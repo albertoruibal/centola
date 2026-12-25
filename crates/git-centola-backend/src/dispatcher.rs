@@ -140,7 +140,6 @@ impl Backend {
         progress: Option<&CommandProgress>,
     ) -> Result<CommandResult, BackendError> {
         match &command {
-            Command::ApplyConflictFix { .. }
             | Command::BlameFile { .. }
             | Command::CloseRepo { .. }
             | Command::CommitDetails { .. }
@@ -154,7 +153,6 @@ impl Backend {
             | Command::Log { .. }
             | Command::LogPage { .. }
             | Command::OpenRepo { .. }
-            | Command::ProposeConflictFix { .. }
             | Command::ReadCommitFileEdit { .. }
             | Command::ReadCommitMessage { .. }
             | Command::Refs { .. }

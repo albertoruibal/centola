@@ -98,12 +98,6 @@ pub enum CommandResult {
     ConflictSideResolved {
         path: String,
     },
-    ConflictFixProposed {
-        fix: crate::models::AiConflictFix,
-    },
-    ConflictFixApplied {
-        path: String,
-    },
     Remotes {
         remotes: Vec<crate::models::RemoteInfo>,
     },
@@ -506,8 +500,6 @@ impl CommandResult {
             Self::ConflictSides { .. } => ResultKind::ConflictSides,
             Self::ConflictResolved { .. } => ResultKind::ConflictResolved,
             Self::ConflictSideResolved { .. } => ResultKind::ConflictSideResolved,
-            Self::ConflictFixProposed { .. } => ResultKind::ConflictFixProposed,
-            Self::ConflictFixApplied { .. } => ResultKind::ConflictFixApplied,
             Self::Remotes { .. } => ResultKind::Remotes,
             Self::RemoteStatus { .. } => ResultKind::RemoteStatus,
             Self::RemoteTested => ResultKind::RemoteTested,

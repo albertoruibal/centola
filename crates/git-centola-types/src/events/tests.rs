@@ -108,18 +108,6 @@ fn sample_commands() -> Vec<Command> {
             path: "README.md".to_owned(),
             side: crate::models::ConflictResolution::Ours,
         },
-        Command::ProposeConflictFix {
-            repo: RepoId(1),
-            path: "README.md".to_owned(),
-            provider_id: None,
-            instructions: None,
-        },
-        Command::ApplyConflictFix {
-            repo: RepoId(1),
-            path: "README.md".to_owned(),
-            kind: crate::models::ConflictFixKind::Content,
-            content: Some("merged".to_owned()),
-        },
         Command::Remotes { repo: RepoId(1) },
         Command::RemoteStatus { repo: RepoId(1) },
         Command::TestRemote {
@@ -737,8 +725,6 @@ fn expected_result_kind(command: &Command) -> ResultKind {
         Command::ConflictSides { .. } => ResultKind::ConflictSides,
         Command::ResolveConflict { .. } => ResultKind::ConflictResolved,
         Command::ResolveConflictSide { .. } => ResultKind::ConflictSideResolved,
-        Command::ProposeConflictFix { .. } => ResultKind::ConflictFixProposed,
-        Command::ApplyConflictFix { .. } => ResultKind::ConflictFixApplied,
         Command::Remotes { .. } => ResultKind::Remotes,
         Command::RemoteStatus { .. } => ResultKind::RemoteStatus,
         Command::TestRemote { .. } => ResultKind::RemoteTested,

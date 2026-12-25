@@ -39,8 +39,6 @@ command cannot land without an entry here.
 | `conflict sides` | ConflictSides |
 | `resolve conflict` | ResolveConflict |
 | `resolve conflict side` | ResolveConflictSide |
-| `propose conflict fix` | ProposeConflictFix |
-| `apply conflict fix` | ApplyConflictFix |
 | `remotes` | Remotes |
 | `remote status` | RemoteStatus |
 | `test remote` | TestRemote |
@@ -194,7 +192,6 @@ The dialogs below have native widgets in
 | Compare diff | `CompareDialog` |
 | Code | `CodeDialog` |
 | Conflict | `ConflictDialog` |
-| AI conflict | `AiConflictDialog` |
 | Submodule log | `SubmoduleLogDialog` |
 | Review log | `ReviewLogDialog` |
 | Sandbox rebuild | `SandboxRebuildDialog` |

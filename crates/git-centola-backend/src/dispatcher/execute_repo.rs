@@ -171,42 +171,6 @@ impl Backend {
                 repo::resolve_conflict_side(&info.path, &path, side, cancel).await?;
                 Ok(CommandResult::ConflictSideResolved { path })
             }
-            Command::ProposeConflictFix {
-                repo,
-                path,
-                provider_id,
-                instructions,
-            } => {
-                let info = self.registry.get(repo)?.clone();
-                let provider = self
-                    .settings
-                    .resolve_provider(provider_id.as_deref())
-                    .ok_or_else(|| {
-                        BackendError::InvalidInput("No AI provider configured".to_owned())
-                    })?;
-                let api_key = self.settings.provider_api_key(&provider);
-                let fix = crate::conflict_fix::propose(
-                    &info.path,
-                    &path,
-                    &provider,
-                    &api_key,
-                    instructions.as_deref(),
-                    cancel,
-                )
-                .await?;
-                Ok(CommandResult::ConflictFixProposed { fix })
-            }
-            Command::ApplyConflictFix {
-                repo,
-                path,
-                kind,
-                content,
-            } => {
-                let info = self.registry.get(repo)?.clone();
-                crate::conflict_fix::apply(&info.path, &path, kind, content.as_deref(), cancel)
-                    .await?;
-                Ok(CommandResult::ConflictFixApplied { path })
-            }
             _ => unreachable!("command routed to execute_repo"),
         }
     }

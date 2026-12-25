@@ -243,10 +243,6 @@ impl CentolaApp {
             });
             ui.close();
         }
-        if self.ai_available && ui.button("Fix with AI…").clicked() {
-            actions.push(UiAction::ProposeConflictFix(path.to_owned()));
-            ui.close();
-        }
         ui.add_space(8.0);
         if ui.button("Copy path").clicked() {
             ui.ctx().copy_text(path.to_owned());

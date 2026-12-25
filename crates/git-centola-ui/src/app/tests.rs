@@ -2498,7 +2498,6 @@ fn disabling_ai_closes_both_windows_and_applies_to_the_app() {
     app.coder.open = true;
     app.reviewer.open = true;
     app.auditor.open = true;
-    app.dialogs.ai_conflict.open = true;
     let mut settings = Settings::default();
     settings.ai.enabled = false;
     let request_id = RequestId(7);
@@ -2516,7 +2515,6 @@ fn disabling_ai_closes_both_windows_and_applies_to_the_app() {
     assert!(!app.ai_available);
     assert!(!app.coder.open);
     assert!(!app.reviewer.open);
-    assert!(!app.dialogs.ai_conflict.open);
 }
 
 #[test]
@@ -3396,66 +3394,6 @@ fn compare_prompt_starts_a_review_with_the_edited_rule() {
     assert_eq!(command_repo, repo);
     assert_eq!((base.as_str(), head.as_str()), ("main", "feature"));
     assert_eq!(rule.expect("rule").instructions, "focus on tests");
-}
-
-#[test]
-fn conflict_fix_starts_with_default_instructions() {
-    let mut workspace = Workspace::default();
-    workspace.open_path(PathBuf::from("/tmp/repo"));
-    workspace.set_active(0);
-    let (mut app, mut commands) = app_with_workspace(workspace);
-    app.state.repo = Some(repo("/tmp/repo", 7));
-
-    app.handle_dialog_actions(
-        &egui::Context::default(),
-        vec![DialogAction::ProposeConflictFix {
-            path: "src/lib.rs".to_owned(),
-            provider_id: None,
-            instructions: None,
-        }],
-    );
-
-    assert!(app.dialogs.ai_conflict.open);
-    let command = commands.try_recv().expect("conflict fix").command;
-    let Command::ProposeConflictFix {
-        path, instructions, ..
-    } = command
-    else {
-        panic!("expected a propose conflict fix command");
-    };
-    assert_eq!(path, "src/lib.rs");
-    assert_eq!(
-        instructions.as_deref(),
-        Some(git_centola_backend::conflict_fix::CONFLICT_FIX_INSTRUCTIONS)
-    );
-}
-
-#[test]
-fn conflict_menu_starts_a_conflict_fix() {
-    let mut workspace = Workspace::default();
-    workspace.open_path(PathBuf::from("/tmp/repo"));
-    workspace.set_active(0);
-    let (mut app, mut commands) = app_with_workspace(workspace);
-    app.state.repo = Some(repo("/tmp/repo", 7));
-
-    app.apply_actions(
-        vec![UiAction::ProposeConflictFix("src/lib.rs".to_owned())],
-        None,
-    );
-
-    assert!(app.dialogs.ai_conflict.open);
-    let command = commands.try_recv().expect("conflict fix").command;
-    let Command::ProposeConflictFix {
-        path, instructions, ..
-    } = command
-    else {
-        panic!("expected a propose conflict fix command");
-    };
-    assert_eq!(path, "src/lib.rs");
-    assert_eq!(
-        instructions.as_deref(),
-        Some(git_centola_backend::conflict_fix::CONFLICT_FIX_INSTRUCTIONS)
-    );
 }
 
 #[test]

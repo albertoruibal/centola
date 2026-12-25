@@ -120,7 +120,6 @@ pub(super) enum UiAction {
         path: String,
         side: ConflictResolution,
     },
-    ProposeConflictFix(String),
     CheckoutBranch {
         name: String,
         remote: bool,

@@ -41,7 +41,7 @@ impl ConflictDialog {
         self.status.clear();
     }
 
-    pub fn show(&mut self, ctx: &egui::Context, ai_available: bool) -> Vec<DialogAction> {
+    pub fn show(&mut self, ctx: &egui::Context) -> Vec<DialogAction> {
         if !self.open {
             return Vec::new();
         }
@@ -102,20 +102,6 @@ impl ConflictDialog {
                             side: ConflictResolution::Ours,
                         });
                         self.open = false;
-                    }
-                    if ai_available
-                        && ui
-                            .add(
-                                egui::Button::new((crate::icons::coder_icon(16.0), "Fix with AI"))
-                                    .gap(6.0),
-                            )
-                            .clicked()
-                    {
-                        actions.push(DialogAction::ProposeConflictFix {
-                            path: self.resolver.path.clone(),
-                            provider_id: None,
-                            instructions: None,
-                        });
                     }
                     if ui.button("Close").clicked() {
                         close = true;

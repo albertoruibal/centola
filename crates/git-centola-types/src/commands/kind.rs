@@ -31,8 +31,6 @@ pub enum CommandKind {
     ConflictSides,
     ResolveConflict,
     ResolveConflictSide,
-    ProposeConflictFix,
-    ApplyConflictFix,
     Remotes,
     RemoteStatus,
     TestRemote,
@@ -190,8 +188,6 @@ impl CommandKind {
         Self::ConflictSides,
         Self::ResolveConflict,
         Self::ResolveConflictSide,
-        Self::ProposeConflictFix,
-        Self::ApplyConflictFix,
         Self::Remotes,
         Self::RemoteStatus,
         Self::TestRemote,
@@ -349,8 +345,6 @@ impl CommandKind {
             Self::ConflictSides => "conflict sides",
             Self::ResolveConflict => "resolve conflict",
             Self::ResolveConflictSide => "resolve conflict side",
-            Self::ProposeConflictFix => "propose conflict fix",
-            Self::ApplyConflictFix => "apply conflict fix",
             Self::Remotes => "remotes",
             Self::RemoteStatus => "remote status",
             Self::TestRemote => "test remote",
@@ -505,8 +499,6 @@ impl CommandKind {
                 | Self::AddToGitignore
                 | Self::ResolveConflict
                 | Self::ResolveConflictSide
-                | Self::ProposeConflictFix
-                | Self::ApplyConflictFix
                 | Self::AddRemote
                 | Self::UpdateRemote
                 | Self::RemoveRemote

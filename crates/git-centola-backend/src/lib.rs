@@ -2,7 +2,6 @@ pub mod activity;
 pub mod agent;
 pub mod ai;
 pub mod config;
-pub mod conflict_fix;
 pub mod dispatcher;
 pub mod engine;
 pub mod error;

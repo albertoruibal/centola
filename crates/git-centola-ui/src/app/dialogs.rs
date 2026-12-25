@@ -1,5 +1,4 @@
 use super::*;
-use git_centola_backend::conflict_fix::CONFLICT_FIX_INSTRUCTIONS;
 
 impl CentolaApp {
     pub(in crate::app) fn open_settings(&mut self) {
@@ -363,42 +362,6 @@ impl CentolaApp {
                 DialogAction::ResolveSide { path, side } => {
                     if let Some(repo) = repo {
                         self.send(Command::ResolveConflictSide { repo, path, side });
-                    }
-                }
-                DialogAction::ProposeConflictFix {
-                    path,
-                    provider_id,
-                    instructions,
-                } => {
-                    if !self.ai_available {
-                        continue;
-                    }
-                    let Some(repo) = repo else {
-                        continue;
-                    };
-                    let text = instructions.unwrap_or_else(|| CONFLICT_FIX_INSTRUCTIONS.to_owned());
-                    self.dialogs
-                        .ai_conflict
-                        .start_with_instructions(path.clone(), text.clone());
-                    self.send(Command::ProposeConflictFix {
-                        repo,
-                        path,
-                        provider_id,
-                        instructions: Some(text),
-                    });
-                }
-                DialogAction::ApplyConflictFix {
-                    path,
-                    kind,
-                    content,
-                } => {
-                    if let Some(repo) = repo {
-                        self.send(Command::ApplyConflictFix {
-                            repo,
-                            path,
-                            kind,
-                            content,
-                        });
                     }
                 }
                 DialogAction::SubmoduleLog { path } => {

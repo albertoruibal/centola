@@ -161,7 +161,6 @@ impl CentolaApp {
             self.coder.open = false;
             self.reviewer.open = false;
             self.auditor.open = false;
-            self.dialogs.ai_conflict.open = false;
             if matches!(
                 self.page,
                 AppPage::Coder | AppPage::Reviewer | AppPage::Auditor

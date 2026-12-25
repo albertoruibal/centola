@@ -69,33 +69,6 @@ pub(crate) fn backend(home: &Path) -> Backend {
     .expect("backend")
 }
 
-pub(crate) async fn spawn_completion_server(content: &'static str) -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
-    let address = listener.local_addr().expect("addr");
-    tokio::spawn(async move {
-        loop {
-            let Ok((mut socket, _)) = listener.accept().await else {
-                break;
-            };
-            tokio::spawn(async move {
-                let mut buffer = vec![0u8; 8192];
-                let _ = socket.read(&mut buffer).await;
-                let body = serde_json::json!({
-                    "choices": [{ "message": { "content": content } }]
-                })
-                .to_string();
-                let response = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                    body.len(),
-                    body
-                );
-                let _ = socket.write_all(response.as_bytes()).await;
-            });
-        }
-    });
-    format!("http://{address}")
-}
-
 pub(crate) fn repo_id(result: CommandResult) -> git_centola_types::RepoId {
     let CommandResult::RepoOpened { repo } = result else {
         panic!("expected RepoOpened");

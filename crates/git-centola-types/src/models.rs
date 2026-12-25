@@ -150,22 +150,6 @@ pub enum ConflictResolution {
     Theirs,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ConflictFixKind {
-    Content,
-    Delete,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AiConflictFix {
-    pub path: String,
-    pub kind: ConflictFixKind,
-    pub content: Option<String>,
-    pub explanation: String,
-    pub model: String,
-}
-
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileNodeInfo {
     pub path: String,
