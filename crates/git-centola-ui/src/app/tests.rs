@@ -63,6 +63,7 @@ fn app_with_workspace(workspace: Workspace) -> (CentolaApp, mpsc::Receiver<Comma
         runtime: Some(Runtime::new().expect("runtime")),
         watcher: None,
         watcher_repo: None,
+        watcher_stop_deadline: None,
         next_request: 1,
         graph: GraphInteraction::default(),
         diff_viewer: DiffViewer::default(),
@@ -6163,18 +6164,35 @@ fn watcher_stops_when_the_git_tab_is_not_shown() {
     app.sync_watcher();
     assert!(app.watcher.is_some());
 
+    // Leaving the git tab arms a grace period instead of stopping at once.
     app.page = AppPage::Editor;
+    app.sync_watcher();
+    assert!(app.watcher.is_some());
+    assert_eq!(app.watcher_repo, Some(info.id));
+    assert!(app.pending_watcher_stop().is_some());
+
+    // Coming back inside the grace period keeps the same watcher, no respawn.
+    app.page = AppPage::History;
+    app.sync_watcher();
+    assert!(app.watcher.is_some());
+    assert_eq!(app.watcher_repo, Some(info.id));
+    assert_eq!(app.pending_watcher_stop(), None);
+
+    // Staying away past the deadline stops the watcher.
+    app.page = AppPage::Coder;
+    app.sync_watcher();
+    assert!(app.watcher.is_some());
+    app.watcher_stop_deadline = Some(std::time::Instant::now());
     app.sync_watcher();
     assert!(app.watcher.is_none());
     assert_eq!(app.watcher_repo, None);
+    assert_eq!(app.pending_watcher_stop(), None);
 
-    app.page = AppPage::Coder;
-    app.sync_watcher();
-    assert!(app.watcher.is_none());
-
+    // Another page without a watcher keeps it stopped and arms nothing.
     app.page = AppPage::Settings;
     app.sync_watcher();
     assert!(app.watcher.is_none());
+    assert_eq!(app.pending_watcher_stop(), None);
 
     app.page = AppPage::History;
     app.sync_watcher();

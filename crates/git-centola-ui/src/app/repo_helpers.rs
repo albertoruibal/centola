@@ -2,6 +2,7 @@ use super::*;
 
 impl CentolaApp {
     pub(in crate::app) fn start_watcher(&mut self, repo: git_centola_types::RepoInfo) {
+        self.watcher_stop_deadline = None;
         if self.watcher_repo == Some(repo.id) && self.watcher.is_some() {
             return;
         }
@@ -22,12 +23,18 @@ impl CentolaApp {
 
     pub(in crate::app) fn stop_watcher(&mut self) {
         self.watcher_repo = None;
+        self.watcher_stop_deadline = None;
         self.watcher.take();
     }
 
     /// Keep the file watcher running only while the repository's git tab is
     /// shown. Other pages (editor, agents, settings) do not display git state,
     /// so watching them only triggers refreshes for changes nobody is seeing.
+    ///
+    /// Leaving the git tab arms a grace period instead of stopping the watcher
+    /// right away: dropping it joins the watcher thread, and respawning it
+    /// re-registers every recursive watch. Short hops to the editor or an agent
+    /// page therefore keep watching, while staying away stops it.
     pub(in crate::app) fn sync_watcher(&mut self) {
         let wanted = if self.page == AppPage::History {
             self.workspace
@@ -39,8 +46,23 @@ impl CentolaApp {
         };
         match wanted {
             Some(repo) => self.start_watcher(repo),
-            None => self.stop_watcher(),
+            None if self.watcher.is_none() => self.watcher_stop_deadline = None,
+            None => match self.watcher_stop_deadline {
+                Some(deadline) if deadline <= std::time::Instant::now() => self.stop_watcher(),
+                Some(_) => {}
+                None => {
+                    self.watcher_stop_deadline =
+                        Some(std::time::Instant::now() + WATCHER_STOP_GRACE);
+                }
+            },
         }
+    }
+
+    /// How long until a pending watcher stop fires, so the frame loop can
+    /// schedule a repaint and stop the watcher even when no input arrives.
+    pub(in crate::app) fn pending_watcher_stop(&self) -> Option<Duration> {
+        let deadline = self.watcher_stop_deadline?;
+        Some(deadline.saturating_duration_since(std::time::Instant::now()))
     }
 
     pub(in crate::app) fn repo_id(&self) -> Option<RepoId> {

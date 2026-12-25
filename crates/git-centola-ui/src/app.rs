@@ -90,6 +90,10 @@ mod worktree_panels;
 
 const REFRESH_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(100);
 const ACTIVITY_POLL_SECONDS: f64 = 0.75;
+/// How long the file watcher keeps running after leaving the git tab before
+/// being dropped, so quick hops to the editor or an agent page do not pay for
+/// tearing down and re-registering every recursive watch.
+const WATCHER_STOP_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// Height of the controls inside the combined title bar / toolbar row.
 pub struct CentolaApp {
@@ -103,6 +107,9 @@ pub struct CentolaApp {
     runtime: Option<Runtime>,
     watcher: Option<RepoWatcher>,
     watcher_repo: Option<RepoId>,
+    /// When set, the watcher is stopped once this instant passes while the
+    /// git tab stays hidden.
+    watcher_stop_deadline: Option<std::time::Instant>,
     next_request: u64,
     graph: GraphInteraction,
     diff_viewer: DiffViewer,
@@ -271,6 +278,9 @@ impl eframe::App for CentolaApp {
         self.handle_dialog_actions(ui.ctx(), actions);
         self.sync_diff_view(ui.ctx());
         self.sync_watcher();
+        if let Some(remaining) = self.pending_watcher_stop() {
+            ui.ctx().request_repaint_after(remaining);
+        }
     }
 }
 
@@ -279,6 +289,7 @@ impl Drop for CentolaApp {
         self.persist_workspace();
         self.cancel.cancel();
         self.watcher_repo = None;
+        self.watcher_stop_deadline = None;
         self.watcher.take();
         if let Some(runtime) = self.runtime.take() {
             runtime.shutdown_timeout(Duration::from_millis(250));
