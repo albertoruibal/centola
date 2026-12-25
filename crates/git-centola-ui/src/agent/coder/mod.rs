@@ -126,6 +126,11 @@ fn agent_state_label(state: &AgentJobState) -> String {
     format!("Agent {label}")
 }
 
+fn paused_reason_note(reason: &str) -> Option<&str> {
+    let reason = reason.trim();
+    (!reason.is_empty() && reason != "paused by user").then_some(reason)
+}
+
 pub(super) fn job_error_message(job: &AgentJob) -> StatusMessage {
     let error = match &job.state {
         AgentJobState::Failed { error } => error.trim(),
@@ -548,6 +553,16 @@ impl CoderState {
     /// metadata row (task title and model-log/status button) stays above the
     /// tabs.
     fn show_finish_status(&self, ui: &mut egui::Ui, job: &AgentJob) {
+        if let AgentJobState::Paused { reason, .. } = &job.state {
+            if let Some(note) = paused_reason_note(reason) {
+                ui.horizontal(|ui| {
+                    super::controls::show_caption(ui, "Paused");
+                    super::controls::show_caption(ui, note);
+                });
+                ui.add_space(2.0);
+            }
+            return;
+        }
         let (commits, note) = match &job.state {
             AgentJobState::Done { commits } => (Some(commits.len()), None),
             AgentJobState::Cancelled { commits } => {
@@ -1196,6 +1211,20 @@ mod tests {
             error: None,
             context_usage: None,
         }
+    }
+
+    #[test]
+    fn paused_reason_note_shows_actionable_pause_reasons() {
+        assert_eq!(
+            paused_reason_note("agent prompt is too large for the model context"),
+            Some("agent prompt is too large for the model context")
+        );
+        assert_eq!(
+            paused_reason_note("  round limit reached  "),
+            Some("round limit reached")
+        );
+        assert_eq!(paused_reason_note("paused by user"), None);
+        assert_eq!(paused_reason_note("   "), None);
     }
 
     #[test]

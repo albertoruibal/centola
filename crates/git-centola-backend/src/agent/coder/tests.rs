@@ -205,6 +205,18 @@ async fn setup_seeded(
     limits: AgentLimits,
     seed: impl FnOnce(&AgentWorkspace),
 ) -> (Fixture, tokio::task::JoinHandle<AgentJobState>) {
+    setup_seeded_with_context(responses, task, mode, limits, 65_536, None, seed).await
+}
+
+async fn setup_seeded_with_context(
+    responses: Vec<Value>,
+    task: &str,
+    mode: AgentTaskMode,
+    limits: AgentLimits,
+    context_window: u32,
+    test_command: Option<&str>,
+    seed: impl FnOnce(&AgentWorkspace),
+) -> (Fixture, tokio::task::JoinHandle<AgentJobState>) {
     let repo = tempfile::tempdir().expect("repo");
     git(repo.path(), &["init", "-q"]).await;
     git(repo.path(), &["config", "user.email", "test@example.com"]).await;
@@ -223,7 +235,7 @@ async fn setup_seeded(
     let provider = StoredProvider {
         base_url,
         model: "test".to_owned(),
-        context_window: 65_536,
+        context_window,
         max_tokens: 1024,
         tool_result_chars: 4096,
         ..StoredProvider::default()
@@ -243,7 +255,7 @@ async fn setup_seeded(
         memory_mb: 4096,
         exec_timeout_ms: 5_000,
         tool_result_chars: 4096,
-        test_command: None,
+        test_command: test_command.map(str::to_owned),
         question_timeout_ms: 0,
         provider_id: None,
         model: None,
@@ -1005,6 +1017,75 @@ async fn repeat_signature_pauses() {
         other => panic!("expected Paused, got {other:?}"),
     }
     assert!(fixture.handle.checkpoint().is_some());
+}
+
+#[tokio::test]
+async fn oversized_prompt_pauses_with_checkpoint_and_resumes() {
+    let oversized = "x".repeat(8_000);
+    let (fixture, task) = setup_seeded_with_context(
+        Vec::new(),
+        "finish after raising context",
+        AgentTaskMode::Build,
+        AgentLimits::default(),
+        512,
+        Some(&oversized),
+        |_| {},
+    )
+    .await;
+    let state = wait_done(task).await;
+    match &state {
+        AgentJobState::Paused { reason, .. } => {
+            assert!(reason.contains("too large"), "{reason}");
+        }
+        other => panic!("expected Paused, got {other:?}"),
+    }
+    let status = fixture.handle.status();
+    assert!(status.resumable);
+    let checkpoint = fixture.handle.checkpoint().expect("checkpoint preserved");
+    assert!(checkpoint.messages.len() >= 2);
+    assert!(checkpoint.messages[0].content.contains(&oversized));
+
+    let manager = AgentManager::new(fixture._sessions.path().to_path_buf());
+    manager.restore().expect("restore");
+    let restored = manager.status("job").expect("restored job");
+    assert!(matches!(restored.state, AgentJobState::Paused { .. }));
+    assert!(restored.resumable);
+
+    let base_url = scripted_server(vec![finish_response("resumed")]).await;
+    let provider = StoredProvider {
+        base_url,
+        model: "test".to_owned(),
+        context_window: 65_536,
+        max_tokens: 1024,
+        tool_result_chars: 4096,
+        ..StoredProvider::default()
+    };
+    let resumed = manager
+        .resume("job", provider, String::new(), FunctionPlugins::default())
+        .await
+        .expect("resume");
+    assert!(matches!(resumed.state, AgentJobState::Running));
+
+    let finished = timeout(Duration::from_secs(10), async {
+        loop {
+            let job = manager.status("job").expect("job");
+            if matches!(
+                job.state,
+                AgentJobState::Done { .. }
+                    | AgentJobState::Paused { .. }
+                    | AgentJobState::Failed { .. }
+            ) {
+                break job;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("resume timed out");
+    assert!(
+        matches!(finished.state, AgentJobState::Done { .. }),
+        "{finished:?}"
+    );
 }
 
 #[tokio::test]

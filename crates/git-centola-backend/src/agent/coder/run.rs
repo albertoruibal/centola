@@ -7,6 +7,9 @@ use crate::agent::engine::run::prompt_step;
 use crate::agent::plugins::FunctionPlugins;
 use crate::agent::tools::messages_tokens;
 
+pub(super) const PROMPT_TOO_LARGE_REASON: &str =
+    "agent prompt is too large for the model context; raise Context or use a smaller task";
+
 pub(super) fn job_repo(config: &AgentRunConfig) -> PathBuf {
     config.repo.clone()
 }
@@ -288,10 +291,8 @@ pub(super) async fn run_agent_loop(
             .floor()
             .max(1024.0) as usize;
         if !prune_messages(&mut messages, budget, provider.context_window as usize) {
-            return failed_state(
-                handle,
-                "agent prompt is too large for the model context; raise Context or use a smaller task",
-            );
+            return paused_state(handle, workspace, &config.base_ref, PROMPT_TOO_LARGE_REASON)
+                .await;
         }
         handle.set_checkpoint(Some(make_checkpoint(
             step,
