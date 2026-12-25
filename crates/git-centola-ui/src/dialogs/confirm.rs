@@ -48,6 +48,9 @@ pub enum ConfirmIntent {
     CloseEditorTab {
         key: crate::editor::EditorKey,
     },
+    DeleteSkills {
+        ids: Vec<String>,
+    },
     DeleteExplorerEntry {
         worktree: PathBuf,
         path: String,

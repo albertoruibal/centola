@@ -958,6 +958,27 @@ fn skills_page_lists_installed_skills_in_a_full_height_table() {
             "unexpected page control: {label}"
         );
     }
+
+    // The select checkbox and the enable checkbox sit side by side in the
+    // first column without covering the skill name.
+    let name = harness.get_by_label("Code review").rect();
+    let checkboxes: Vec<_> = harness
+        .query_all_by_role(egui::accesskit::Role::CheckBox)
+        .collect();
+    assert_eq!(checkboxes.len(), 3, "select-all plus row select and enable");
+    let row_boxes: Vec<_> = checkboxes
+        .iter()
+        .filter(|checkbox| {
+            (checkbox.rect().top()..checkbox.rect().bottom()).contains(&name.center().y)
+        })
+        .collect();
+    assert_eq!(row_boxes.len(), 2, "select and enable for the single row");
+    assert!(
+        row_boxes
+            .iter()
+            .all(|checkbox| checkbox.rect().right() < name.left()),
+        "row checkboxes must stay left of the name column"
+    );
 }
 
 #[test]
@@ -7474,10 +7495,11 @@ fn toggling_a_skill_emits_set_skill_enabled() {
         .collect();
     assert_eq!(
         checkboxes.len(),
-        1,
-        "the skills page should only have the per-skill checkbox"
+        3,
+        "the skills page should have Select all plus the per-skill select and enable checkboxes"
     );
-    checkboxes[0].click();
+    // Last checkbox in the row is the enable toggle.
+    checkboxes[2].click();
     harness.run();
 
     let mut toggled = false;
@@ -7491,4 +7513,127 @@ fn toggling_a_skill_emits_set_skill_enabled() {
         }
     }
     assert!(toggled, "expected a SetSkillEnabled command");
+}
+
+fn skills_app(skills: Vec<git_centola_types::PublicSkill>) -> CentolaApp {
+    let (mut app, _commands) = app_with_workspace(Workspace::default());
+    app.skills.loaded = true;
+    app.skills.repositories_loaded = true;
+    app.skills.skills_enabled = true;
+    app.skills.skills = skills;
+    app
+}
+
+fn skill(id: &str) -> git_centola_types::PublicSkill {
+    git_centola_types::PublicSkill {
+        id: id.to_owned(),
+        name: id.to_owned(),
+        description: "d".to_owned(),
+        enabled: true,
+        source: "local".to_owned(),
+        bytes: 12,
+    }
+}
+
+#[test]
+fn select_all_ticks_every_skill_and_remove_selected_asks_to_confirm() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let app = skills_app(vec![skill("one"), skill("two")]);
+    let mut harness = Harness::builder()
+        .with_size([800.0, 800.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, app: &mut CentolaApp| {
+                app.skills_page(ui);
+                let actions = app.dialogs.show_all(ui.ctx(), false);
+                app.handle_dialog_actions(ui.ctx(), actions);
+            },
+            app,
+        );
+    harness.run();
+
+    assert!(harness.query_by_label("Remove selected").is_none());
+    harness.get_by_label("Select all").click();
+    harness.run_steps(2);
+    assert_eq!(
+        harness.state().skills.selected_ids(),
+        vec!["one".to_owned(), "two".to_owned()]
+    );
+    assert!(harness.query_by_label("2 selected").is_some());
+
+    harness.get_by_label("Remove selected").click();
+    harness.run_steps(2);
+    assert!(harness.state().dialogs.confirm.open);
+    assert_eq!(harness.state().dialogs.confirm.title, "Remove 2 skills?");
+    assert_eq!(
+        harness.state().dialogs.confirm.intent,
+        Some(ConfirmIntent::DeleteSkills {
+            ids: vec!["one".to_owned(), "two".to_owned()],
+        })
+    );
+}
+
+#[test]
+fn confirming_skill_removal_sends_one_delete_per_skill() {
+    let (mut app, mut commands) = app_with_workspace(Workspace::default());
+    app.skills.loaded = true;
+    app.skills.skills = vec![skill("one"), skill("two")];
+    app.skills.selected.insert("one".to_owned());
+    app.skills.selected.insert("two".to_owned());
+
+    app.handle_dialog_actions(
+        &egui::Context::default(),
+        vec![DialogAction::Confirm(ConfirmIntent::DeleteSkills {
+            ids: vec!["one".to_owned(), "two".to_owned()],
+        })],
+    );
+
+    let mut deleted = Vec::new();
+    while let Ok(envelope) = commands.try_recv() {
+        if let Command::DeleteSkill { id } = envelope.command {
+            deleted.push(id);
+        }
+    }
+    assert_eq!(deleted, vec!["one".to_owned(), "two".to_owned()]);
+}
+
+#[test]
+fn removing_a_single_skill_asks_for_confirmation_instead_of_deleting_immediately() {
+    let (mut app, mut commands) = app_with_workspace(Workspace::default());
+    app.skills.loaded = true;
+    app.skills.skills = vec![skill("one")];
+
+    app.handle_dialog_actions(
+        &egui::Context::default(),
+        vec![DialogAction::DeleteSkill {
+            id: "one".to_owned(),
+        }],
+    );
+
+    assert!(app.dialogs.confirm.open);
+    assert_eq!(
+        app.dialogs.confirm.intent,
+        Some(ConfirmIntent::DeleteSkills {
+            ids: vec!["one".to_owned()],
+        })
+    );
+    assert!(commands.try_recv().is_err(), "no delete before confirming");
+}
+
+#[test]
+fn selection_drops_ids_that_no_longer_exist() {
+    let mut state = SkillsPageState {
+        skills: vec![skill("one")],
+        ..SkillsPageState::default()
+    };
+    state.selected.insert("one".to_owned());
+    state.selected.insert("gone".to_owned());
+    state.retain_selection();
+    assert_eq!(state.selected_ids(), vec!["one".to_owned()]);
+    assert!(state.all_selected());
+    state.set_all_selected(false);
+    assert!(!state.all_selected());
+    assert!(state.selected_ids().is_empty());
 }

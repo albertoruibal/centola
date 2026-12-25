@@ -323,7 +323,10 @@ impl CentolaApp {
                     });
                 }
                 DialogAction::DeleteSkill { id } => {
-                    self.send(Command::DeleteSkill { id });
+                    self.confirm_delete_skills(vec![id]);
+                }
+                DialogAction::DeleteSkills { ids } => {
+                    self.confirm_delete_skills(ids);
                 }
                 DialogAction::SetSkillEnabled { id, enabled } => {
                     if let Some(skill) = self.skills.skills.iter_mut().find(|skill| skill.id == id)
@@ -527,6 +530,12 @@ impl CentolaApp {
                     }
                 }
                 DialogAction::Confirm(intent) => {
+                    if let ConfirmIntent::DeleteSkills { ids } = intent {
+                        for id in ids {
+                            self.send(Command::DeleteSkill { id });
+                        }
+                        continue;
+                    }
                     let Some(repo) = repo else {
                         continue;
                     };
@@ -630,7 +639,7 @@ impl CentolaApp {
                                 Some(PendingTarget::ExplorerMutation { worktree, parent }),
                             );
                         }
-                        ConfirmIntent::Generic => {}
+                        ConfirmIntent::DeleteSkills { .. } | ConfirmIntent::Generic => {}
                     }
                 }
                 DialogAction::Prompt { intent, value } => {

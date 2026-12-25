@@ -1019,11 +1019,7 @@ impl CentolaApp {
                 git_centola_types::CommandResult::Skills { skills } => {
                     self.skills.skills = skills.clone();
                     self.skills.loaded = true;
-                    if let Some(pending) = self.skills.pending_delete.as_ref()
-                        && !skills.iter().any(|skill| &skill.id == pending)
-                    {
-                        self.skills.pending_delete = None;
-                    }
+                    self.skills.retain_selection();
                 }
                 git_centola_types::CommandResult::SkillLoaded { skill } => {
                     self.dialogs.skill_editor.load(skill.clone());
@@ -1048,7 +1044,7 @@ impl CentolaApp {
                 }
                 git_centola_types::CommandResult::SkillDeleted { id, deleted } => {
                     self.skills.skills.retain(|skill| &skill.id != id);
-                    self.skills.pending_delete = None;
+                    self.skills.selected.remove(id);
                     if self.dialogs.skill_editor.id.as_deref() == Some(id.as_str()) {
                         self.dialogs.skill_editor.close();
                     }

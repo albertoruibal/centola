@@ -145,6 +145,9 @@ pub enum DialogAction {
     DeleteSkill {
         id: String,
     },
+    DeleteSkills {
+        ids: Vec<String>,
+    },
     SetSkillEnabled {
         id: String,
         enabled: bool,

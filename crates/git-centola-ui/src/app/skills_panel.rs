@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use git_centola_types::{PublicSkill, SkillRepositoryInfo};
 
 use super::*;
@@ -15,7 +17,44 @@ pub(in crate::app) struct SkillsPageState {
     pub status: Option<String>,
     pub error: Option<String>,
     pub installing: Option<String>,
-    pub pending_delete: Option<String>,
+    /// Skill ids ticked in the table for bulk removal.
+    pub selected: BTreeSet<String>,
+}
+
+impl SkillsPageState {
+    /// Drops selected ids that no longer exist in the table.
+    pub(in crate::app) fn retain_selection(&mut self) {
+        let skills = &self.skills;
+        self.selected
+            .retain(|id| skills.iter().any(|skill| &skill.id == id));
+    }
+
+    /// Whether every row in the table is selected.
+    pub(in crate::app) fn all_selected(&self) -> bool {
+        !self.skills.is_empty()
+            && self
+                .skills
+                .iter()
+                .all(|skill| self.selected.contains(&skill.id))
+    }
+
+    /// Ticks or clears every row in the table.
+    pub(in crate::app) fn set_all_selected(&mut self, selected: bool) {
+        self.selected.clear();
+        if selected {
+            self.selected
+                .extend(self.skills.iter().map(|skill| skill.id.clone()));
+        }
+    }
+
+    /// Ids of the rows currently ticked, in table order.
+    pub(in crate::app) fn selected_ids(&self) -> Vec<String> {
+        self.skills
+            .iter()
+            .filter(|skill| self.selected.contains(&skill.id))
+            .map(|skill| skill.id.clone())
+            .collect()
+    }
 }
 
 impl CentolaApp {
@@ -41,9 +80,40 @@ impl CentolaApp {
         self.send(Command::ListSkillRepositories);
     }
 
+    /// Asks for confirmation before removing one or more skills.
+    pub(in crate::app) fn confirm_delete_skills(&mut self, ids: Vec<String>) {
+        if ids.is_empty() {
+            return;
+        }
+        let (title, message, confirm_label) = match ids.as_slice() {
+            [id] => (
+                "Remove skill?".to_owned(),
+                format!("Remove skill \"{id}\"? This deletes its SKILL.md from the skill store."),
+                "Remove".to_owned(),
+            ),
+            _ => (
+                format!("Remove {} skills?", ids.len()),
+                format!(
+                    "Remove {} skills? This deletes their SKILL.md files from the skill store.",
+                    ids.len()
+                ),
+                format!("Remove {}", ids.len()),
+            ),
+        };
+        self.dialogs.confirm.ask(
+            title,
+            message,
+            confirm_label,
+            true,
+            None,
+            ConfirmIntent::DeleteSkills { ids },
+        );
+    }
+
     pub(in crate::app) fn skills_page(&mut self, ui: &mut egui::Ui) {
         let palette = *theme::active_palette(ui);
         let mut actions: Vec<DialogAction> = Vec::new();
+        self.skills.retain_selection();
 
         ui.label(
             egui::RichText::new(
@@ -63,8 +133,40 @@ impl CentolaApp {
             ui.add_space(6.0);
         }
 
+        self.skills_toolbar(ui, &palette, &mut actions);
         self.skills_table(ui, &palette, &mut actions);
         self.handle_dialog_actions(ui.ctx(), actions);
+    }
+
+    /// Selection summary plus the bulk remove button for ticked rows.
+    fn skills_toolbar(
+        &mut self,
+        ui: &mut egui::Ui,
+        palette: &theme::Palette,
+        actions: &mut Vec<DialogAction>,
+    ) {
+        let selected = self.skills.selected.len();
+        ui.horizontal(|ui| {
+            let mut all = self.skills.all_selected();
+            if ui
+                .checkbox(&mut all, "Select all")
+                .on_hover_text("Select every skill in the table")
+                .changed()
+            {
+                self.skills.set_all_selected(all);
+            }
+            if selected > 0 {
+                ui.label(
+                    egui::RichText::new(format!("{selected} selected")).color(palette.text_muted),
+                );
+                if crate::widgets::controls::danger_button(ui, "Remove selected").clicked() {
+                    actions.push(DialogAction::DeleteSkills {
+                        ids: self.skills.selected_ids(),
+                    });
+                }
+            }
+        });
+        ui.add_space(6.0);
     }
 
     fn skills_table(
@@ -102,12 +204,28 @@ impl CentolaApp {
                         egui::Sense::hover(),
                         |row| {
                             let mut enabled = skill.enabled;
+                            let mut selected = self.skills.selected.contains(&id);
                             row.allocate_ui_with_layout(
                                 egui::vec2(columns.enabled, row_height),
                                 egui::Layout::left_to_right(egui::Align::Center),
                                 |ui| {
                                     ui.set_min_size(egui::vec2(columns.enabled, row_height));
-                                    if ui.checkbox(&mut enabled, "").changed() {
+                                    if ui
+                                        .checkbox(&mut selected, "")
+                                        .on_hover_text("Select this skill")
+                                        .changed()
+                                    {
+                                        if selected {
+                                            self.skills.selected.insert(id.clone());
+                                        } else {
+                                            self.skills.selected.remove(&id);
+                                        }
+                                    }
+                                    if ui
+                                        .checkbox(&mut enabled, "")
+                                        .on_hover_text("Enable this skill for the agents")
+                                        .changed()
+                                    {
                                         actions.push(DialogAction::SetSkillEnabled {
                                             id: id.clone(),
                                             enabled,
@@ -154,19 +272,9 @@ impl CentolaApp {
                                 ui.with_layout(
                                     egui::Layout::right_to_left(egui::Align::Center),
                                     |ui| {
-                                        if self.skills.pending_delete.as_deref()
-                                            == Some(id.as_str())
-                                        {
-                                            if ui.button("Confirm remove").clicked() {
-                                                actions.push(DialogAction::DeleteSkill {
-                                                    id: id.clone(),
-                                                });
-                                            }
-                                            if ui.button("Cancel").clicked() {
-                                                self.skills.pending_delete = None;
-                                            }
-                                        } else if ui.button("Remove").clicked() {
-                                            self.skills.pending_delete = Some(id.clone());
+                                        if ui.button("Remove").clicked() {
+                                            actions
+                                                .push(DialogAction::DeleteSkill { id: id.clone() });
                                         }
                                         if ui.button("View / Edit").clicked() {
                                             actions.push(DialogAction::OpenSkillEditor {
@@ -196,7 +304,7 @@ impl SkillColumns {
     fn for_width(width: f32) -> Self {
         let spacing = TABLE_SPACING * 5.0;
         let usable = (width - spacing).max(0.0);
-        let enabled = 34.0_f32.min(usable * 0.06);
+        let enabled = 54.0_f32.min(usable * 0.09);
         let id = 130.0_f32.min(usable * 0.14);
         let source = 110.0_f32.min(usable * 0.12);
         let actions = 150.0_f32.min(usable * 0.2);
