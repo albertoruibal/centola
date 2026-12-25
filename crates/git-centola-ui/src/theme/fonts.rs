@@ -22,6 +22,37 @@ pub const CONTROL_FONT_SIZE: f32 = 13.0;
 /// Font size shared by every status-bar message, chip, and control.
 pub const STATUS_FONT_SIZE: f32 = 12.0;
 
+/// Reading size for the conversation transcript: the user's own turns, the
+/// agent's prose, and the composer. Slightly larger than the surrounding
+/// chrome because these paragraphs are read rather than scanned.
+pub const CONVERSATION_FONT_SIZE: f32 = 14.0;
+
+/// Leading multiplier for conversation prose. egui defaults to the font's
+/// natural row height, which leaves long agent answers feeling cramped.
+pub const CONVERSATION_LINE_HEIGHT: f32 = 1.35;
+
+/// Size of the compact text used for role labels, tool-call rows, todos and
+/// other conversation furniture.
+pub const CONVERSATION_LABEL_FONT_SIZE: f32 = 11.5;
+
+/// Body font for the conversation transcript.
+pub fn conversation_body_font() -> FontId {
+    FontId::new(CONVERSATION_FONT_SIZE, FontFamily::Proportional)
+}
+
+/// Compact font for conversation furniture, in the medium weight so labels
+/// carry their own emphasis instead of relying on `RichText::strong`, which
+/// only recolours the text.
+pub fn conversation_label_font() -> FontId {
+    FontId::new(CONVERSATION_LABEL_FONT_SIZE, medium_family())
+}
+
+/// Explicit line box for conversation prose, keeping inline code and body text
+/// on a shared baseline.
+pub fn conversation_line_height(ui: &egui::Ui, font: &FontId) -> f32 {
+    ui.ctx().fonts_mut(|fonts| fonts.row_height(font)) * CONVERSATION_LINE_HEIGHT
+}
+
 /// Font shared by the top-bar controls, so they render at one weight and size.
 pub fn control_font() -> FontId {
     FontId::new(CONTROL_FONT_SIZE, medium_family())

@@ -79,6 +79,14 @@ pub(super) fn conversation_column(ui: &mut egui::Ui, add_contents: impl FnOnce(&
                 |ui| {
                     ui.spacing_mut().item_spacing = item_spacing;
                     ui.set_width(width);
+                    // The transcript reads in its own body style: larger than
+                    // the surrounding chrome, so markdown, user turns and the
+                    // composer all inherit it without threading a font
+                    // through every call site.
+                    ui.style_mut().text_styles.insert(
+                        egui::TextStyle::Body,
+                        crate::theme::conversation_body_font(),
+                    );
                     add_contents(ui);
                 },
             );
@@ -90,7 +98,7 @@ pub(super) fn conversation_column(ui: &mut egui::Ui, add_contents: impl FnOnce(&
 /// other conversation furniture. The transcript body keeps the regular style so
 /// it stays comfortable to read; everything around it shrinks.
 pub(super) fn conversation_label_font() -> egui::FontId {
-    egui::FontId::proportional(11.0)
+    crate::theme::conversation_label_font()
 }
 
 /// Muted, small caption used to label a section of the conversation.
@@ -99,7 +107,6 @@ pub(super) fn show_caption(ui: &mut egui::Ui, text: &str) {
         egui::Label::new(
             egui::RichText::new(text)
                 .font(conversation_label_font())
-                .strong()
                 .color(ui.visuals().weak_text_color()),
         )
         .truncate(),
@@ -112,7 +119,6 @@ pub(super) fn show_role_label(ui: &mut egui::Ui, label: &str, color: egui::Color
         egui::Label::new(
             egui::RichText::new(label)
                 .font(conversation_label_font())
-                .strong()
                 .color(color),
         )
         .truncate(),
@@ -135,7 +141,7 @@ pub(super) fn show_user_turn(ui: &mut egui::Ui, text: &str) {
         .fill(palette.panel)
         .stroke(egui::Stroke::new(1.0, palette.border))
         .corner_radius(egui::CornerRadius::same(6))
-        .inner_margin(egui::Margin::symmetric(8, 5))
+        .inner_margin(egui::Margin::symmetric(10, 6))
         .show(ui, |ui| {
             ui.add(egui::Label::new(text).wrap());
         });

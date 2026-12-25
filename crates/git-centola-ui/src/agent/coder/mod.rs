@@ -919,7 +919,6 @@ fn show_tool_calls(ui: &mut egui::Ui, traces: &[ReviewTraceStep]) {
     egui::CollapsingHeader::new(
         egui::RichText::new("Tool calls")
             .font(super::controls::conversation_label_font())
-            .strong()
             .color(ui.visuals().weak_text_color()),
     )
     .id_salt(("tool-calls", traces[0].step, traces[0].batch_index))
@@ -934,7 +933,7 @@ fn show_tool_calls(ui: &mut egui::Ui, traces: &[ReviewTraceStep]) {
 
 fn show_tool_call_row(ui: &mut egui::Ui, trace: &ReviewTraceStep) {
     let palette = crate::theme::active_palette(ui);
-    let tool_font = egui::FontId::new(10.5, egui::FontFamily::Monospace);
+    let tool_font = egui::FontId::new(11.0, egui::FontFamily::Monospace);
     ui.horizontal(|ui| {
         ui.set_height(TOOL_CALL_ROW_HEIGHT);
         ui.spacing_mut().item_spacing.x = 4.0;

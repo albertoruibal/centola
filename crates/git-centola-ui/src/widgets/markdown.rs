@@ -21,7 +21,7 @@ pub fn show(ui: &mut egui::Ui, text: &str) {
             continue;
         }
         if wrote_block {
-            ui.add_space(4.0);
+            ui.add_space(8.0);
         }
 
         if let Some((fence, language)) = fence_start(lines[index]) {
@@ -43,7 +43,7 @@ pub fn show(ui: &mut egui::Ui, text: &str) {
             show_inline(
                 ui,
                 heading,
-                heading_font(level),
+                heading_font(level, TextStyle::Body.resolve(ui.style()).size),
                 ui.visuals().text_color(),
                 InlineStyle {
                     bold: true,
@@ -114,13 +114,15 @@ pub fn show(ui: &mut egui::Ui, text: &str) {
     }
 }
 
-fn heading_font(level: usize) -> FontId {
+/// Heading size relative to the body text it sits above, so headings follow the
+/// conversation's reading size instead of standing at fixed points.
+fn heading_font(level: usize, body_size: f32) -> FontId {
     let size = match level {
-        1 => 21.0,
-        2 => 18.0,
-        3 => 16.0,
-        4 => 14.5,
-        _ => 13.5,
+        1 => body_size + 7.0,
+        2 => body_size + 4.0,
+        3 => body_size + 2.0,
+        4 => body_size + 0.5,
+        _ => body_size - 0.5,
     };
     FontId::new(size, crate::theme::semibold_family())
 }
@@ -680,13 +682,14 @@ fn append_text(
     style: InlineStyle,
 ) {
     let visuals = ui.visuals();
+    // Share one line box across prose and inline code so both baselines stay
+    // aligned: without an explicit line height epaint bottom-aligns the shorter
+    // section. The taller box is also what spaces conversation paragraphs out.
+    let line_height = crate::theme::conversation_line_height(ui, base_font);
     let mut format = if style.code {
         let monospace = TextStyle::Monospace.resolve(ui.style());
         // Match the surrounding text size so code scales with headings and bold text.
         let font_id = FontId::new(base_font.size, monospace.family);
-        // Share the surrounding text's line box so both baselines stay aligned:
-        // without an explicit line height epaint bottom-aligns the shorter section.
-        let line_height = ui.ctx().fonts_mut(|fonts| fonts.row_height(base_font));
         egui::TextFormat {
             font_id,
             color: base_color,
@@ -705,6 +708,7 @@ fn append_text(
         egui::TextFormat {
             font_id,
             color: base_color,
+            line_height: Some(line_height),
             italics: style.italic,
             ..Default::default()
         }
@@ -726,7 +730,11 @@ fn show_code_block(ui: &mut egui::Ui, code: &str, language: Language) {
         .corner_radius(egui::CornerRadius::same(6))
         .inner_margin(egui::Margin::symmetric(10, 8))
         .show(ui, |ui| {
-            let font = TextStyle::Monospace.resolve(ui.style());
+            // Sit just under the prose size so code reads as part of the same
+            // page rather than shrinking away from it.
+            let body = TextStyle::Body.resolve(ui.style());
+            let mono = TextStyle::Monospace.resolve(ui.style());
+            let font = FontId::new((body.size - 1.0).max(mono.size), mono.family);
             let palette = HighlightPalette::for_visuals(ui.visuals());
             let base = ui.visuals().text_color();
             let mut job = egui::text::LayoutJob::default();
@@ -893,9 +901,10 @@ mod tests {
         let body_row = {
             let mut height = 0.0;
             egui::__run_test_ui(|ui| {
-                height = ui
-                    .ctx()
-                    .fonts_mut(|fonts| fonts.row_height(&TextStyle::Body.resolve(ui.style())));
+                height = crate::theme::conversation_line_height(
+                    ui,
+                    &TextStyle::Body.resolve(ui.style()),
+                );
             });
             height
         };
@@ -935,5 +944,39 @@ mod tests {
         });
         let delta = (baselines[0] - baselines[1]).abs();
         assert!(delta < 0.1, "baselines off by {delta}");
+    }
+
+    #[test]
+    fn headings_scale_from_the_body_size() {
+        let sizes = |body| -> Vec<f32> {
+            (1..=5)
+                .map(|level| heading_font(level, body).size)
+                .collect()
+        };
+        assert_eq!(sizes(14.0), vec![21.0, 18.0, 16.0, 14.5, 13.5]);
+        assert_eq!(sizes(16.0), vec![23.0, 20.0, 18.0, 16.5, 15.5]);
+        assert_eq!(
+            heading_font(1, 14.0).family,
+            crate::theme::semibold_family()
+        );
+    }
+
+    #[test]
+    fn prose_styles_get_the_conversation_line_height() {
+        let job = inline("plain prose");
+        let expected = {
+            let mut height = 0.0;
+            egui::__run_test_ui(|ui| {
+                height = crate::theme::conversation_line_height(
+                    ui,
+                    &TextStyle::Body.resolve(ui.style()),
+                );
+            });
+            height
+        };
+        assert!(expected > 0.0);
+        for section in &job.sections {
+            assert_eq!(section.format.line_height, Some(expected));
+        }
     }
 }

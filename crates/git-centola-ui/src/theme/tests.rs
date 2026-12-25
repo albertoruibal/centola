@@ -57,6 +57,28 @@ fn text_styles_are_scaled_for_readability() {
 }
 
 #[test]
+fn conversation_typography_reads_larger_than_the_chrome() {
+    let body = conversation_body_font();
+    assert_eq!(body.size, CONVERSATION_FONT_SIZE);
+    assert_eq!(body.family, FontFamily::Proportional);
+    assert!(body.size > text_styles()[&TextStyle::Body].size);
+
+    let label = conversation_label_font();
+    assert_eq!(label.family, medium_family());
+    assert!(label.size < body.size);
+
+    // Prose gets explicit leading beyond the font's natural row height.
+    egui::__run_test_ui(|ui| {
+        let natural = ui.ctx().fonts_mut(|fonts| fonts.row_height(&body));
+        let leading = conversation_line_height(ui, &body);
+        assert!(
+            leading > natural,
+            "expected leading above {natural}, got {leading}"
+        );
+    });
+}
+
+#[test]
 fn settings_lists_every_curated_theme() {
     let listed: Vec<Theme> = THEMES.iter().map(|(theme, _, _)| *theme).collect();
     assert_eq!(listed, Theme::ALL.to_vec());
