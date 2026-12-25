@@ -729,11 +729,11 @@ expression: tree
                                               "children": [
                                                 {
                                                   "role": "TextRun",
-                                                  "value": "alpha"
+                                                  "value": "beta"
                                                 }
                                               ],
                                               "role": "Label",
-                                              "value": "alpha"
+                                              "value": "beta"
                                             }
                                           ],
                                           "role": "GenericContainer"

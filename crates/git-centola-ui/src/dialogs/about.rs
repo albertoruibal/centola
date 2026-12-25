@@ -389,7 +389,7 @@ fn agents(ui: &mut egui::Ui, palette: &Palette) {
     let cards = [
         AgentCard {
             name: "Coder",
-            badge: "alpha",
+            badge: "beta",
             color: CODER_COLOR,
             summary: "Edits code and runs commands in a worktree",
             paint: icons::paint_coder_logo,
