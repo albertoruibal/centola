@@ -106,7 +106,6 @@ impl CentolaApp {
         ) {
             selected = Some(AppPage::History);
         }
-        ui.add_space(6.0);
 
         let max_top = (ui.available_height() - SIDEBAR_FOOTER_RESERVE).max(0.0);
         egui::ScrollArea::vertical()

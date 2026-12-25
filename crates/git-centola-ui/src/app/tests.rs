@@ -1436,6 +1436,8 @@ fn sidebar_git_item_aligns_with_the_editor_row() {
 
         let git = harness.get_by_label("Git").rect();
         let editor = harness.get_by_label("Editor").rect();
+        let coder = harness.get_by_label("Coder").rect();
+        let reviewer = harness.get_by_label("Reviewer").rect();
         assert!(
             git.bottom() <= editor.top(),
             "the Git row should sit above the Editor row (collapsed={collapsed}): {git:?} vs {editor:?}"
@@ -1451,6 +1453,13 @@ fn sidebar_git_item_aligns_with_the_editor_row() {
         assert!(
             (git.center().x - editor.center().x).abs() < 0.5,
             "the Git row should be aligned with the Editor row (collapsed={collapsed}): {git:?} vs {editor:?}"
+        );
+        let git_editor_gap = editor.top() - git.bottom();
+        let agent_gap = reviewer.top() - coder.bottom();
+        assert!(
+            (git_editor_gap - agent_gap).abs() < 0.5,
+            "the Git/Editor distance should match the distance between agent rows \
+             (collapsed={collapsed}): {git_editor_gap} vs {agent_gap}"
         );
     }
 }
