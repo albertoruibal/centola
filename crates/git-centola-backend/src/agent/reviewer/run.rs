@@ -213,11 +213,12 @@ pub(super) fn plan_review(
             .iter()
             .enumerate()
             .filter(|(_, file)| {
-                if file.new_path.is_empty() {
-                    !file.old_path.is_empty()
+                let path = if file.new_path.is_empty() {
+                    &file.old_path
                 } else {
-                    true
-                }
+                    &file.new_path
+                };
+                !path.is_empty() && !matches_any_glob(path, &record.rule.ignore_globs)
             })
             .map(|(index, file)| (index, file.clone()))
             .collect();

@@ -355,6 +355,10 @@ fn glob_match(
     result
 }
 
+pub fn matches_any_glob(path: &str, globs: &[String]) -> bool {
+    globs.iter().any(|glob| glob_matches(glob, path))
+}
+
 pub fn estimate_tokens(text: &str) -> usize {
     (text.chars().count() as f64 / 3.5).ceil() as usize + 4
 }
@@ -446,6 +450,10 @@ mod tests {
         assert!(glob_matches("**/*.lock", "Cargo.lock"));
         assert!(!glob_matches("*.rs", "src/a.rs"));
         assert!(glob_matches("a?c", "abc"));
+        assert!(matches_any_glob(
+            "dist/app.js",
+            &["**/dist/**".to_owned(), "**/*.lock".to_owned()]
+        ));
     }
 
     #[test]

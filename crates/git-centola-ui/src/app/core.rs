@@ -81,6 +81,7 @@ impl CentolaApp {
             agent_completion: AgentCompletionWatcher::default(),
             review_rule: settings.review.clone(),
             audit_rule: settings.audit.clone(),
+            ignore_globs: settings.ignore_globs.clone(),
             pending_theme: None,
             ui_state_path,
             last_activity_poll: 0.0,

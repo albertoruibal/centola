@@ -11,6 +11,7 @@ impl CentolaApp {
             repo.git_dir.clone(),
             repo.path.clone(),
             repo.id,
+            self.ignore_globs.clone(),
             self.event_tx.clone(),
         ) {
             Ok(watcher) => {

@@ -126,6 +126,7 @@ pub struct CentolaApp {
     agent_completion: AgentCompletionWatcher,
     review_rule: ReviewRule,
     audit_rule: AuditRule,
+    ignore_globs: Vec<String>,
     pending_theme: Option<Theme>,
     ui_state_path: PathBuf,
     last_activity_poll: f64,

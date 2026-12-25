@@ -11,7 +11,7 @@ use git_centola_types::{
     DEFAULT_FIRECRAWL_URL, DEFAULT_SANDBOX_MEMORY_MB, DiffView, ForgePreference, ModelRef,
     ProviderModel, PublicAiSettings, PublicFirecrawlSettings, PublicFunctionPlugins, PublicGitHub,
     PublicGitLab, PublicProvider, PublicSettings, PublicUiSettings, ReviewRule, SandboxBackend,
-    SettingsPatch,
+    SettingsPatch, default_ignore_globs,
 };
 
 use crate::paths::AppPaths;
@@ -26,6 +26,7 @@ pub struct Settings {
     pub sandbox_memory_mb: u64,
     pub exec_timeout_ms: u64,
     pub worktree_root: Option<PathBuf>,
+    pub ignore_globs: Vec<String>,
     pub function_plugins: FunctionPluginsSettings,
     pub ai: AiSettings,
     pub review: ReviewRule,
@@ -49,6 +50,7 @@ impl Default for Settings {
             sandbox_memory_mb: DEFAULT_SANDBOX_MEMORY_MB,
             exec_timeout_ms: DEFAULT_EXEC_TIMEOUT_MS,
             worktree_root: None,
+            ignore_globs: default_ignore_globs(),
             function_plugins: FunctionPluginsSettings::default(),
             ai: AiSettings::default(),
             review: ReviewRule::default(),
@@ -340,6 +342,13 @@ impl Settings {
         if let Some(worktree_root) = patch.worktree_root {
             self.worktree_root = worktree_root;
         }
+        if let Some(ignore_globs) = patch.ignore_globs {
+            self.ignore_globs = ignore_globs
+                .into_iter()
+                .map(|glob| glob.trim().to_owned())
+                .filter(|glob| !glob.is_empty())
+                .collect();
+        }
         if let Some(plugins) = patch.function_plugins
             && let Some(firecrawl) = plugins.firecrawl
         {
@@ -535,8 +544,10 @@ impl Settings {
         let github_token = env_non_empty(&mut env, "CENTOLA_GITHUB_TOKEN");
         let firecrawl_api_key = env_non_empty(&mut env, "CENTOLA_FIRECRAWL_API_KEY");
 
-        let review = self.review.clone();
-        let audit = self.audit.clone();
+        let mut review = self.review.clone();
+        review.ignore_globs.clear();
+        let mut audit = self.audit.clone();
+        audit.ignore_globs.clear();
         PublicSettings {
             ui: PublicUiSettings {
                 theme: self.ui.theme,
@@ -549,6 +560,7 @@ impl Settings {
             sandbox_memory_mb: self.sandbox_memory_mb,
             exec_timeout_ms: self.exec_timeout_ms,
             worktree_root: self.worktree_root.clone(),
+            ignore_globs: self.ignore_globs.clone(),
             function_plugins: PublicFunctionPlugins {
                 firecrawl: PublicFirecrawlSettings {
                     enabled: self.function_plugins.firecrawl.enabled,
@@ -1104,6 +1116,7 @@ mod tests {
     fn partial_rule_patches_preserve_other_fields() {
         let mut settings = Settings::default();
         let original_review = settings.review.clone();
+        let original_ignore_globs = settings.ignore_globs.clone();
         let original_commit = settings.commit.clone();
 
         settings.apply_patch(SettingsPatch {
@@ -1120,6 +1133,7 @@ mod tests {
 
         assert_eq!(settings.review.max_comments, 7);
         assert_eq!(settings.review.instructions, original_review.instructions);
+        assert_eq!(settings.ignore_globs, original_ignore_globs);
         assert_eq!(settings.commit.max_diff_chars, 999);
         assert_eq!(settings.commit.instructions, original_commit.instructions);
         assert_eq!(

@@ -83,6 +83,11 @@ Centola uses XDG-style paths on every platform.
 
 Secrets are never echoed or logged; settings only expose `hasKey` / `hasToken`.
 
+Exclude globs (Settings → General, one glob per line, matched against
+repo-relative paths, defaulting to `**/dist/**`, `**/node_modules/**`,
+`**/*.lock`, and `**/*.min.js`) are skipped by AI review, AI audit, and the
+repository file watcher, so edits inside them do not refresh the git tab.
+
 ## Headless automation
 
 The CLI runs a single command against a repository, executes a raw JSON command,

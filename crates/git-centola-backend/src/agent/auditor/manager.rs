@@ -78,6 +78,7 @@ impl AuditManager {
         let batches = match build_batches(
             &worktree,
             target.changes.as_ref(),
+            &rule.ignore_globs,
             cancel,
             batch_budget,
             rule.batch_by_file,
@@ -376,6 +377,7 @@ impl AuditManager {
 pub(super) async fn build_batches(
     worktree: &AgentWorkspace,
     changes: Option<&ReviewChanges>,
+    ignore_globs: &[String],
     cancel: &CancellationToken,
     budget_tokens: usize,
     batch_by_file: bool,
@@ -388,7 +390,7 @@ pub(super) async fn build_batches(
             } else {
                 &file.new_path
             };
-            if path.is_empty() {
+            if path.is_empty() || matches_any_glob(path, ignore_globs) {
                 continue;
             }
             let cost = ((file.diff.len() + path.len()) as f64 / 3.5).ceil() as usize + 16;
@@ -402,6 +404,9 @@ pub(super) async fn build_batches(
         )
         .await?;
         for path in output.stdout.split('\0').filter(|value| !value.is_empty()) {
+            if matches_any_glob(path, ignore_globs) {
+                continue;
+            }
             let size = std::fs::metadata(worktree.root.join(path))
                 .map(|metadata| metadata.len() as usize)
                 .unwrap_or(0);

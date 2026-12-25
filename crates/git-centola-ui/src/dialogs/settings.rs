@@ -69,6 +69,7 @@ pub struct SettingsDialog {
     pub sandbox_memory_mb: u64,
     pub exec_timeout_ms: u64,
     pub worktree_root: String,
+    pub ignore_globs: String,
     pub firecrawl_enabled: bool,
     pub firecrawl_url: String,
     pub firecrawl_api_key: String,

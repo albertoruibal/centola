@@ -80,6 +80,7 @@ fn app_with_workspace(workspace: Workspace) -> (CentolaApp, mpsc::Receiver<Comma
         agent_completion: AgentCompletionWatcher::default(),
         review_rule: ReviewRule::default(),
         audit_rule: git_centola_types::AuditRule::default(),
+        ignore_globs: Vec::new(),
         pending_theme: None,
         ui_state_path: state_dir.path().join("ui-state.json"),
         last_activity_poll: 0.0,
@@ -6275,6 +6276,55 @@ fn startup_restores_open_coder_sessions_even_with_a_stale_closed_marker() {
     assert_eq!(app.coder.sessions.len(), 1);
     assert!(!app.workspace.coder_job_closed("agent-1"));
     assert_eq!(app.coder.active, Some(0));
+}
+
+#[test]
+fn watcher_restarts_with_new_ignore_globs() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let root = directory.path().join("repo");
+    std::fs::create_dir_all(root.join(".git")).expect(".git");
+    let info = git_centola_types::RepoInfo {
+        id: RepoId(12),
+        path: root.clone(),
+        git_dir: root.join(".git"),
+        name: "repo".to_owned(),
+    };
+    let mut workspace = Workspace::default();
+    workspace.open_repo(info.clone());
+    let (mut app, _commands) = app_with_workspace(workspace);
+
+    app.sync_watcher();
+    assert!(app.watcher.is_some());
+
+    // Unchanged globs (same public settings) must not respawn the watcher.
+    app.event_tx
+        .try_send(Event::CommandCompleted {
+            request_id: RequestId(1),
+            result: git_centola_types::CommandResult::SettingsUpdated {
+                settings: Settings::default().public(),
+            },
+        })
+        .expect("queue settings event");
+    app.drain_events(&egui::Context::default());
+    assert!(app.watcher.is_some());
+
+    let updated = Settings {
+        ignore_globs: vec!["**/*.tmp".to_owned()],
+        ..Settings::default()
+    };
+    app.event_tx
+        .try_send(Event::CommandCompleted {
+            request_id: RequestId(2),
+            result: git_centola_types::CommandResult::SettingsUpdated {
+                settings: updated.public(),
+            },
+        })
+        .expect("queue settings event");
+    app.drain_events(&egui::Context::default());
+
+    assert_eq!(app.ignore_globs, vec!["**/*.tmp".to_owned()]);
+    assert!(app.watcher.is_some());
+    assert_eq!(app.watcher_repo, Some(info.id));
 }
 
 #[test]

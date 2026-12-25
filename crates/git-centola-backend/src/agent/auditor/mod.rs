@@ -18,7 +18,7 @@ use crate::agent::plugins::FunctionPlugins;
 use crate::agent::sandbox::Sandbox;
 #[cfg(test)]
 use crate::agent::sessions::write;
-use crate::agent::tools::{ChatMessage, MAX_TOKEN_DRIFT};
+use crate::agent::tools::{ChatMessage, MAX_TOKEN_DRIFT, matches_any_glob};
 use crate::agent::workspace::{AgentWorkspace, WorkspaceKind};
 use crate::config::StoredProvider;
 use crate::engine::loop_utils::messages_from_prompt;

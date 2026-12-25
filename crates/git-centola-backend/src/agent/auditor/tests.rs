@@ -414,17 +414,31 @@ async fn audit_batches_follow_the_model_budget_and_setting() {
         review_file("c.txt", "z".repeat(2_000)),
     ]);
     let cancel = CancellationToken::new();
-    let split = super::manager::build_batches(&workspace, Some(&changes), &cancel, 500, true)
+    let split = super::manager::build_batches(&workspace, Some(&changes), &[], &cancel, 500, true)
         .await
         .expect("batches");
     assert_eq!(split.len(), 3);
     assert!(split.iter().all(|batch| batch.len() == 1));
 
-    let together = super::manager::build_batches(&workspace, Some(&changes), &cancel, 500, false)
-        .await
-        .expect("single batch");
+    let together =
+        super::manager::build_batches(&workspace, Some(&changes), &[], &cancel, 500, false)
+            .await
+            .expect("single batch");
     assert_eq!(together.len(), 1);
     assert_eq!(together[0].len(), 3);
+
+    let excluded = super::manager::build_batches(
+        &workspace,
+        Some(&changes),
+        &["b.txt".to_owned()],
+        &cancel,
+        500,
+        false,
+    )
+    .await
+    .expect("filtered batch");
+    assert_eq!(excluded.len(), 1);
+    assert_eq!(excluded[0], vec!["a.txt".to_owned(), "c.txt".to_owned()]);
 }
 
 #[test]

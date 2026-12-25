@@ -39,6 +39,19 @@ impl SettingsDialog {
             ui,
             "Choose how diffs are shown. This layout is shared by every diff view in the app.",
         );
+        ui.add_space(10.0);
+        ui.label("Exclude globs");
+        ui.add(
+            egui::TextEdit::multiline(&mut self.ignore_globs)
+                .desired_rows(5)
+                .desired_width(f32::INFINITY)
+                .hint_text("**/dist/**\n**/node_modules/**"),
+        );
+        hint(
+            ui,
+            "One glob per line, matched against repo-relative paths. Matching files are skipped \
+             by AI review, AI audit, and the file watcher.",
+        );
     }
 
     pub(in crate::dialogs::settings) fn show_theme(

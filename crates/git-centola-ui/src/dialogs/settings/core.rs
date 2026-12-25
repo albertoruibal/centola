@@ -31,6 +31,7 @@ impl SettingsDialog {
             .as_ref()
             .map(|path| path.display().to_string())
             .unwrap_or_default();
+        self.ignore_globs = settings.ignore_globs.join("\n");
         self.firecrawl_enabled = settings.function_plugins.firecrawl.enabled;
         self.firecrawl_url = settings.function_plugins.firecrawl.url;
         self.firecrawl_has_api_key = settings.function_plugins.firecrawl.has_api_key;
@@ -176,6 +177,14 @@ impl SettingsDialog {
             worktree_root: Some(
                 (!self.worktree_root.trim().is_empty())
                     .then(|| PathBuf::from(self.worktree_root.trim())),
+            ),
+            ignore_globs: Some(
+                self.ignore_globs
+                    .lines()
+                    .map(str::trim)
+                    .filter(|glob| !glob.is_empty())
+                    .map(str::to_owned)
+                    .collect(),
             ),
             function_plugins: Some(FunctionPluginsPatch {
                 firecrawl: Some(FirecrawlPluginPatch {

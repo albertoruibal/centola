@@ -171,6 +171,11 @@ impl CentolaApp {
                 self.agent_finish_sound = settings.ui.agent_finish_sound;
                 self.review_rule = settings.review.clone();
                 self.audit_rule = settings.audit.clone();
+                if self.ignore_globs != settings.ignore_globs {
+                    self.ignore_globs = settings.ignore_globs.clone();
+                    self.stop_watcher();
+                    self.sync_watcher();
+                }
                 self.auditor.audit_instructions = settings.audit.instructions.clone();
             }
             if let (

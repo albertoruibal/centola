@@ -16,6 +16,12 @@ expression: settings
     "sandbox_memory_mb": 4096,
     "exec_timeout_ms": 600000,
     "worktree_root": null,
+    "ignore_globs": [
+      "**/dist/**",
+      "**/node_modules/**",
+      "**/*.lock",
+      "**/*.min.js"
+    ],
     "function_plugins": {
       "firecrawl": {
         "enabled": false,

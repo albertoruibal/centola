@@ -9,6 +9,7 @@ use notify::{Config, RecommendedWatcher, RecursiveMode, Watcher};
 
 use git_centola_types::{Event, LogLevel, RepoId};
 
+use crate::agent::tools::matches_any_glob;
 use crate::event_channel::EventChannel;
 
 const POLL_INTERVAL: Duration = Duration::from_millis(200);
@@ -26,15 +27,24 @@ impl RepoWatcher {
         git_dir: PathBuf,
         worktree: PathBuf,
         repo: RepoId,
+        ignore_globs: Vec<String>,
         events: impl Into<EventChannel>,
     ) -> notify::Result<Self> {
-        Self::spawn_with_debounce(git_dir, worktree, repo, events, DEFAULT_DEBOUNCE)
+        Self::spawn_with_debounce(
+            git_dir,
+            worktree,
+            repo,
+            ignore_globs,
+            events,
+            DEFAULT_DEBOUNCE,
+        )
     }
 
     pub fn spawn_with_debounce(
         git_dir: PathBuf,
         worktree: PathBuf,
         repo: RepoId,
+        ignore_globs: Vec<String>,
         events: impl Into<EventChannel>,
         debounce: Duration,
     ) -> notify::Result<Self> {
@@ -59,6 +69,7 @@ impl RepoWatcher {
                     git_dir,
                     worktree,
                     repo,
+                    ignore_globs,
                     events,
                     debounce,
                     stop: thread_stop,
@@ -90,6 +101,7 @@ struct WatchTask {
     git_dir: PathBuf,
     worktree: PathBuf,
     repo: RepoId,
+    ignore_globs: Vec<String>,
     events: EventChannel,
     debounce: Duration,
     stop: Arc<AtomicBool>,
@@ -104,6 +116,7 @@ impl WatchTask {
             git_dir,
             worktree,
             repo,
+            ignore_globs,
             events,
             debounce,
             stop,
@@ -133,10 +146,17 @@ impl WatchTask {
 
         while !stop.load(Ordering::Relaxed) {
             match raw_rx.recv_timeout(POLL_INTERVAL) {
-                Ok(Ok(_)) => {
+                Ok(Ok(event)) => {
+                    if event_excluded(&event, &worktree, &git_dir, &ignore_globs) {
+                        continue;
+                    }
                     while !stop.load(Ordering::Relaxed) {
                         match raw_rx.recv_timeout(debounce) {
-                            Ok(Ok(_)) => continue,
+                            Ok(Ok(event)) => {
+                                if event_excluded(&event, &worktree, &git_dir, &ignore_globs) {
+                                    continue;
+                                }
+                            }
                             _ => break,
                         }
                     }
@@ -163,6 +183,39 @@ impl WatchTask {
             }
         }
     }
+}
+
+/// True when the event cannot signal a change inside the repository: events
+/// touching only the watched roots themselves (notify reports those while
+/// opening directories), or events whose paths are all inside the worktree and
+/// matched by the ignore globs. Git-dir events are never excluded, and events
+/// without paths are never dropped.
+fn event_excluded(
+    event: &notify::Event,
+    worktree: &Path,
+    git_dir: &Path,
+    ignore_globs: &[String],
+) -> bool {
+    if event.paths.is_empty() || ignore_globs.is_empty() {
+        return false;
+    }
+    event.paths.iter().all(|path| {
+        if path == worktree || path == git_dir {
+            return true;
+        }
+        // Events inside the git dir (index, refs, lock files) always signal a
+        // repository change and are never filtered by worktree globs.
+        if path.starts_with(git_dir) {
+            return false;
+        }
+        match path.strip_prefix(worktree) {
+            Ok(relative) => {
+                let normalized = relative.to_string_lossy().replace('\\', "/");
+                normalized.is_empty() || matches_any_glob(&normalized, ignore_globs)
+            }
+            Err(_) => false,
+        }
+    })
 }
 
 fn watch_targets(git_dir: &Path, worktree: &Path) -> Vec<PathBuf> {
@@ -202,6 +255,7 @@ mod tests {
             git_dir.clone(),
             directory.path().to_path_buf(),
             RepoId(9),
+            Vec::new(),
             events_tx,
             Duration::from_millis(20),
         )
@@ -229,6 +283,7 @@ mod tests {
             git_dir,
             root.clone(),
             RepoId(3),
+            Vec::new(),
             events_tx,
             Duration::from_millis(20),
         )
@@ -242,6 +297,59 @@ mod tests {
             .expect("watch event")
             .expect("channel");
         assert_eq!(event, Event::RepoChanged { repo: RepoId(3) });
+    }
+
+    #[tokio::test]
+    async fn excluded_files_do_not_emit_change_events() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let root = directory.path().join("repo");
+        let git_dir = root.join(".git");
+        fs::create_dir_all(&git_dir).expect(".git");
+        fs::write(root.join("Cargo.lock"), "before").expect("lock");
+
+        let (events_tx, mut events_rx) = tokio::sync::mpsc::channel(8);
+        let mut watcher = RepoWatcher::spawn_with_debounce(
+            git_dir,
+            root.clone(),
+            RepoId(4),
+            vec!["**/*.lock".to_owned()],
+            events_tx,
+            Duration::from_millis(20),
+        )
+        .expect("watcher");
+        watcher.wait_until_ready();
+
+        fs::write(root.join("Cargo.lock"), "after").expect("edit");
+        assert!(
+            tokio::time::timeout(Duration::from_millis(400), events_rx.recv())
+                .await
+                .is_err(),
+            "excluded file should not emit a change event"
+        );
+
+        fs::write(root.join("src.rs"), "fn main() {}").expect("edit");
+        let event = tokio::time::timeout(Duration::from_secs(5), events_rx.recv())
+            .await
+            .expect("watch event")
+            .expect("channel");
+        assert_eq!(event, Event::RepoChanged { repo: RepoId(4) });
+    }
+
+    #[test]
+    fn git_dir_events_are_never_excluded() {
+        let worktree = Path::new("/repo");
+        let git_dir = Path::new("/repo/.git");
+        let globs = vec!["**/*.lock".to_owned()];
+        let event = notify::Event::new(notify::EventKind::Any)
+            .add_path(git_dir.join("index.lock"))
+            .add_path(worktree.join("Cargo.lock"));
+        assert!(!event_excluded(&event, worktree, git_dir, &globs));
+        assert!(event_excluded(
+            &notify::Event::new(notify::EventKind::Any).add_path(worktree.join("Cargo.lock")),
+            worktree,
+            git_dir,
+            &globs
+        ));
     }
 
     #[test]

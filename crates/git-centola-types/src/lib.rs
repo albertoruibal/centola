@@ -39,7 +39,7 @@ pub use settings::{
     ProviderModel, ProviderPatch, PublicAgentSettings, PublicAiSettings, PublicFirecrawlSettings,
     PublicFunctionPlugins, PublicGitHub, PublicGitLab, PublicProvider, PublicSettings,
     PublicUiSettings, REVIEWER_DOCKERFILE, ReviewRule, ReviewRulePatch, ReviewSeverity,
-    SandboxBackend, SettingsPatch, Theme, UiSettingsPatch,
+    SandboxBackend, SettingsPatch, Theme, UiSettingsPatch, default_ignore_globs,
 };
 
 pub(crate) fn is_false(value: &bool) -> bool {

@@ -265,6 +265,25 @@ fn suggestion_setting_round_trips_through_the_patch() {
 }
 
 #[test]
+fn ignore_globs_round_trip_through_the_patch() {
+    let mut settings = git_centola_backend::Settings::default();
+    settings.ignore_globs = vec!["**/dist/**".to_owned(), "**/*.lock".to_owned()];
+    let mut dialog = SettingsDialog::default();
+    dialog.load(settings.public());
+    assert_eq!(dialog.ignore_globs, "**/dist/**\n**/*.lock");
+    assert_eq!(
+        dialog.patch().ignore_globs,
+        Some(vec!["**/dist/**".to_owned(), "**/*.lock".to_owned()])
+    );
+
+    dialog.ignore_globs = "  src/gen/** \n\n**/*.min.js\n".to_owned();
+    assert_eq!(
+        dialog.patch().ignore_globs,
+        Some(vec!["src/gen/**".to_owned(), "**/*.min.js".to_owned()])
+    );
+}
+
+#[test]
 fn loads_and_patches_the_agent_finish_sound_setting() {
     let mut settings = git_centola_backend::Settings::default();
     settings.ui.agent_finish_sound = true;

@@ -97,7 +97,8 @@ impl Backend {
                 let info = self.registry.get(repo)?.clone();
                 let (provider, api_key) =
                     self.resolve_ai_provider(provider_id.as_deref(), model.as_deref())?;
-                let rule = resolve_review_rule(rule, &self.settings.review);
+                let rule =
+                    resolve_review_rule(rule, &self.settings.review, &self.settings.ignore_globs);
                 if changes.commit.is_none() && changes.compare.is_none() {
                     // Match the request-review route: make the head commit available
                     // before starting, then fail with an actionable error if it is not.
@@ -146,7 +147,8 @@ impl Backend {
                     &info.path, &hash, forge, cancel,
                 )
                 .await?;
-                let rule = resolve_review_rule(rule, &self.settings.review);
+                let rule =
+                    resolve_review_rule(rule, &self.settings.review, &self.settings.ignore_globs);
                 let sandbox = harness_sandbox_config(
                     &self.settings.reviewer,
                     &self.settings.dockerfile,
@@ -191,7 +193,8 @@ impl Backend {
                     &info.path, &base, &head, false, forge, cancel,
                 )
                 .await?;
-                let rule = resolve_review_rule(rule, &self.settings.review);
+                let rule =
+                    resolve_review_rule(rule, &self.settings.review, &self.settings.ignore_globs);
                 let sandbox = harness_sandbox_config(
                     &self.settings.reviewer,
                     &self.settings.dockerfile,
@@ -642,7 +645,8 @@ impl Backend {
                 let target = self
                     .resolve_audit_target(&info.path, &scope, cancel)
                     .await?;
-                let rule = resolve_audit_rule(rule, &self.settings.audit);
+                let rule =
+                    resolve_audit_rule(rule, &self.settings.audit, &self.settings.ignore_globs);
                 let sandbox = harness_sandbox_config(
                     &self.settings.auditor,
                     &self.settings.dockerfile,
@@ -1146,6 +1150,12 @@ async fn harness_sandbox_config(
     config
 }
 
-fn resolve_audit_rule(explicit: Option<AuditRule>, settings: &AuditRule) -> AuditRule {
-    explicit.unwrap_or_else(|| settings.clone())
+fn resolve_audit_rule(
+    explicit: Option<AuditRule>,
+    settings: &AuditRule,
+    ignore_globs: &[String],
+) -> AuditRule {
+    let mut rule = explicit.unwrap_or_else(|| settings.clone());
+    rule.ignore_globs = ignore_globs.to_vec();
+    rule
 }
