@@ -19,6 +19,7 @@ pub mod review_log;
 pub mod review_step;
 pub mod sandbox_rebuild;
 pub mod settings;
+pub mod skill_download;
 pub mod stash;
 pub mod submodule_log;
 pub mod sync;
@@ -51,6 +52,7 @@ pub use reset::ResetDialog;
 pub use review_log::ReviewLogDialog;
 pub use sandbox_rebuild::SandboxRebuildDialog;
 pub use settings::SettingsDialog;
+pub use skill_download::{SkillDownloadDialog, SkillRepoChoice};
 pub use stash::StashDialog;
 pub use submodule_log::SubmoduleLogDialog;
 pub use sync::SyncDialog;
@@ -134,9 +136,6 @@ pub enum DialogAction {
     OpenSkillsPanel,
     OpenSkillEditor {
         id: Option<String>,
-    },
-    LoadSkillForSettings {
-        id: String,
     },
     SaveSkill {
         id: Option<String>,
@@ -664,6 +663,7 @@ pub struct Dialogs {
     pub submodule_log: SubmoduleLogDialog,
     pub review_log: ReviewLogDialog,
     pub sandbox_rebuild: SandboxRebuildDialog,
+    pub skill_download: SkillDownloadDialog,
     pub prompt: PromptDialog,
 }
 
@@ -692,6 +692,7 @@ impl Dialogs {
             || self.submodule_log.open
             || self.review_log.open
             || self.sandbox_rebuild.open
+            || self.skill_download.open
             || self.prompt.open
     }
 
@@ -812,6 +813,9 @@ impl Dialogs {
             | R::AuditLogExported { path, bytes } => {
                 self.review_log.exported(path, *bytes);
             }
+            R::SkillRepositories { repositories } => {
+                self.skill_download.set_repositories(repositories.clone());
+            }
             R::ReviewRequests { requests } => self.approve.set_requests(requests.clone()),
             R::ReviewChanges { changes } => {
                 self.approve.set_changes(changes.clone());
@@ -862,6 +866,7 @@ impl Dialogs {
         actions.extend(self.submodule_log.show(ctx));
         actions.extend(self.review_log.show(ctx));
         actions.extend(self.sandbox_rebuild.show(ctx));
+        actions.extend(self.skill_download.show(ctx));
         actions.extend(self.prompt.show(ctx));
         actions
     }

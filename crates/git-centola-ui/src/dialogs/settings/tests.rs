@@ -456,14 +456,7 @@ fn plugins_tab_shows_skills_and_firecrawl_controls() {
     dialog.loaded = true;
     dialog.tab = Some(SettingsTab::Plugins);
     dialog.skills_enabled = true;
-    dialog.skills = vec![PublicSkill {
-        id: "review".to_owned(),
-        name: "Code review".to_owned(),
-        description: "Review changes".to_owned(),
-        enabled: true,
-        source: "local".to_owned(),
-        bytes: 12,
-    }];
+    dialog.skills_allow_editing = true;
     let mut harness = Harness::builder()
         .with_size([900.0, 1200.0])
         .allow_missing_glyphs()
@@ -478,11 +471,6 @@ fn plugins_tab_shows_skills_and_firecrawl_controls() {
     for label in [
         "Enable skills for the agents",
         "Allow agents to edit skills",
-        "New skill",
-        "Download skill sets",
-        "Code review",
-        "View / Edit",
-        "Remove",
         "Enable Firecrawl LLM functions",
     ] {
         assert!(
@@ -490,6 +478,30 @@ fn plugins_tab_shows_skills_and_firecrawl_controls() {
             "missing Plugins control: {label}"
         );
     }
+    for label in [
+        "New skill",
+        "Download skill sets",
+        "Manage skills",
+        "Code review",
+        "View / Edit",
+        "Remove",
+    ] {
+        assert!(
+            harness.query_by_label(label).is_none(),
+            "Plugins should not show skill management control: {label}"
+        );
+    }
+    let checkbox = harness
+        .get_by_role_and_label(
+            egui::accesskit::Role::CheckBox,
+            "Allow agents to edit skills",
+        )
+        .rect();
+    let label = harness.get_by_label("Allow agents to edit skills").rect();
+    assert!(
+        checkbox.left() <= label.left(),
+        "the edit-skills checkbox should sit to the left of its label"
+    );
 }
 
 #[test]
@@ -542,22 +554,13 @@ fn plugins_tab_firecrawl_save_preserves_blank_key() {
 }
 
 #[test]
-fn settings_dialog_loads_installed_skills_from_public_settings() {
+fn settings_dialog_loads_skills_plugin_switches_from_public_settings() {
     let mut settings = git_centola_backend::Settings::default();
     settings.skills.enabled = true;
-    let skill = PublicSkill {
-        id: "review".to_owned(),
-        name: "Code review".to_owned(),
-        description: "Review changes".to_owned(),
-        enabled: true,
-        source: "local".to_owned(),
-        bytes: 12,
-    };
-    let mut public = settings.public();
-    public.skills.skills = vec![skill.clone()];
+    settings.skills.allow_editing = true;
     let mut dialog = SettingsDialog::default();
     dialog.start(Theme::Dark);
-    dialog.load(public);
+    dialog.load(settings.public());
     assert!(dialog.skills_enabled);
-    assert_eq!(dialog.skills, vec![skill]);
+    assert!(dialog.skills_allow_editing);
 }

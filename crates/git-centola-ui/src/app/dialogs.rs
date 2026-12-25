@@ -276,11 +276,6 @@ impl CentolaApp {
                     self.navigate_to(AppPage::Skills);
                     self.open_skill_editor(id);
                 }
-                DialogAction::LoadSkillForSettings { id } => {
-                    self.dialogs.settings.skill_editor =
-                        Some(crate::dialogs::settings::SkillDraft::loading(id.clone()));
-                    self.send(Command::GetSkill { id });
-                }
                 DialogAction::SaveSkill {
                     id,
                     name,
@@ -314,6 +309,9 @@ impl CentolaApp {
                     self.skills.installing = Some(repo.clone());
                     self.skills.error = None;
                     self.skills.status = Some(format!("Installing {repo}…"));
+                    self.dialogs
+                        .skill_download
+                        .set_installing(Some(repo.clone()));
                     self.send(Command::InstallSkillRepository { repo });
                 }
                 DialogAction::RefreshSkillRepositories => {

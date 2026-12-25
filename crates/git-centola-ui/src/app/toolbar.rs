@@ -138,7 +138,15 @@ impl CentolaApp {
                     0.0
                 }
             }
-            AppPage::Settings | AppPage::About | AppPage::Skills | AppPage::Worktrees => 0.0,
+            AppPage::Skills => {
+                let width = self.skills_top_bar_width(ui, compact);
+                if width > 0.0 {
+                    width + 8.0 + 2.0 * ui.spacing().item_spacing.x
+                } else {
+                    0.0
+                }
+            }
+            AppPage::Settings | AppPage::About | AppPage::Worktrees => 0.0,
         }
     }
 
@@ -149,7 +157,53 @@ impl CentolaApp {
             AppPage::Coder => self.agent_top_bar(bar, AppPage::Coder),
             AppPage::Reviewer => self.agent_top_bar(bar, AppPage::Reviewer),
             AppPage::Auditor => self.agent_top_bar(bar, AppPage::Auditor),
-            AppPage::Settings | AppPage::About | AppPage::Skills | AppPage::Worktrees => {}
+            AppPage::Skills => self.skills_top_bar(bar),
+            AppPage::Settings | AppPage::About | AppPage::Worktrees => {}
+        }
+    }
+
+    fn skills_top_bar_width(&self, ui: &egui::Ui, compact: bool) -> f32 {
+        let spacing = ui.spacing().item_spacing.x;
+        let items = ["New skill", "Download skill sets", "Manage skills"];
+        let widths: f32 = items
+            .iter()
+            .map(|label| controls::toolbar_button_width(ui, label, compact))
+            .sum();
+        widths + (items.len() as f32 - 1.0) * spacing
+    }
+
+    fn skills_top_bar(&mut self, bar: &mut TopBar<'_>) {
+        let compact = bar.compact();
+        let ui = bar.ui();
+        let skill_action = |ui: &mut egui::Ui, icon, label, tooltip: &str| -> bool {
+            if compact {
+                controls::compact_toolbar_button(ui, icon, label, tooltip, true).clicked()
+            } else {
+                controls::toolbar_button(ui, icon, label, tooltip, true).clicked()
+            }
+        };
+        let new_skill = skill_action(ui, Icon::Plus, "New skill", "Create a new skill");
+        let download = skill_action(
+            ui,
+            Icon::Open,
+            "Download skill sets",
+            "Install skills from a repository",
+        );
+        let manage = skill_action(
+            ui,
+            Icon::Refresh,
+            "Manage skills",
+            "Reload the installed skills",
+        );
+        if new_skill {
+            self.open_skill_editor(None);
+        }
+        if download {
+            self.send(Command::ListSkillRepositories);
+            self.dialogs.skill_download.start();
+        }
+        if manage {
+            self.reload_skills_page();
         }
     }
 

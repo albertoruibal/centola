@@ -11,7 +11,7 @@ use git_centola_backend::{
 use git_centola_types::{
     AuditRule, AuditScope, Command, CommandEnvelope, CommandKind, ConflictResolution, Event,
     PublicAiSettings, RefKind, RepoId, RequestId, ResetMode, ReviewChanges, ReviewRule,
-    SessionKind, SettingsPatch, SkillsPatch, StashEntry, UiSettingsPatch, WorktreeInfo,
+    SessionKind, SettingsPatch, StashEntry, UiSettingsPatch, WorktreeInfo,
 };
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
@@ -20,7 +20,7 @@ use tokio_util::sync::CancellationToken;
 use crate::agent::{
     AgentCompletionWatcher, AgentKey, AgentSession, AgentWindowKind, AgentWindowResponse,
     AgentWindowState, MergeRequestAction, PersistedAgentSession, ReviewStartTarget, ReviewerAction,
-    ReviewerPanelTab, TABLE_SPACING, table_cell, table_cell_with_tooltip, table_row,
+    ReviewerPanelTab, TABLE_SPACING, table_actions, table_cell, table_cell_with_tooltip, table_row,
 };
 use crate::agent::{AuditorAction, CoderAction};
 use crate::dates;
@@ -121,7 +121,6 @@ pub struct CentolaApp {
     dialogs: Dialogs,
     page: AppPage,
     skills: SkillsPageState,
-    skills_custom_repo: String,
     coder: AgentWindowState,
     reviewer: AgentWindowState,
     auditor: AgentWindowState,

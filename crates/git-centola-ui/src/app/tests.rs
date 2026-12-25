@@ -70,7 +70,6 @@ fn app_with_workspace(workspace: Workspace) -> (CentolaApp, mpsc::Receiver<Comma
         diff_view: DiffView::default(),
         dialogs: Dialogs::default(),
         skills: SkillsPageState::default(),
-        skills_custom_repo: String::new(),
         page: AppPage::History,
         coder: AgentWindowState::coder(),
         reviewer: AgentWindowState::reviewer(),
@@ -878,6 +877,84 @@ fn toolbar_shows_logo_and_repo_controls_on_history() {
     assert!(harness.query_by_label("Reviewer").is_none());
     assert!(harness.query_by_label("Auditor").is_none());
     assert!(harness.query_by_label("Settings").is_none());
+}
+
+#[test]
+fn title_bar_shows_skills_page_actions() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut app = app_with_workspace(Workspace::default()).0;
+    app.page = AppPage::Skills;
+    let mut harness = Harness::builder()
+        .with_size([1100.0, 120.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.toolbar(ui), app);
+    harness.run();
+
+    for label in ["New skill", "Download skill sets", "Manage skills"] {
+        assert!(harness.query_by_label(label).is_some(), "missing {label}");
+    }
+    harness.get_by_label("New skill").click();
+    harness.run();
+    assert!(harness.state().skills.editor.is_some());
+    harness.get_by_label("Download skill sets").click();
+    harness.run();
+    assert!(harness.state().dialogs.skill_download.open);
+}
+
+#[test]
+fn skills_page_lists_installed_skills_in_a_full_height_table() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let (mut app, _commands) = app_with_workspace(Workspace::default());
+    app.skills.loaded = true;
+    app.skills.repositories_loaded = true;
+    app.skills.skills_enabled = true;
+    app.skills.skills = vec![git_centola_types::PublicSkill {
+        id: "review".to_owned(),
+        name: "Code review".to_owned(),
+        description: "Review changes".to_owned(),
+        enabled: true,
+        source: "local".to_owned(),
+        bytes: 12,
+    }];
+    let mut harness = Harness::builder()
+        .with_size([900.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, app: &mut CentolaApp| {
+                egui::Frame::new()
+                    .inner_margin(egui::Margin::symmetric(18, 14))
+                    .show(ui, |ui| app.skills_page(ui));
+            },
+            app,
+        );
+    harness.run();
+
+    for label in [
+        "Name",
+        "Id",
+        "Description",
+        "Source",
+        "Code review",
+        "review",
+    ] {
+        assert!(harness.query_by_label(label).is_some(), "missing {label}");
+    }
+    // No settings toggles or download form left in the page body.
+    for label in [
+        "Enable skills for the agents",
+        "Allow agents to edit skills",
+        "Download skill sets",
+        "Install",
+    ] {
+        assert!(
+            harness.query_by_label(label).is_none(),
+            "unexpected page control: {label}"
+        );
+    }
 }
 
 #[test]
@@ -6973,7 +7050,8 @@ fn sidebar_skills_item_opens_the_skills_page_and_stays_in_the_footer() {
     for collapsed in [false, true] {
         let mut workspace = Workspace::default();
         workspace.set_sidebar_collapsed(collapsed);
-        let (app, _commands) = app_with_workspace(workspace);
+        let (mut app, _commands) = app_with_workspace(workspace);
+        app.skills.skills_enabled = true;
         let size = if collapsed {
             [SIDEBAR_COLLAPSED_WIDTH, 640.0]
         } else {
@@ -7017,14 +7095,35 @@ fn sidebar_skills_item_opens_the_skills_page_and_stays_in_the_footer() {
 }
 
 #[test]
+fn sidebar_hides_the_skills_item_until_skills_are_enabled() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let (app, _commands) = app_with_workspace(Workspace::default());
+    let mut harness = Harness::builder()
+        .with_size([240.0, 640.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, app: &mut CentolaApp| {
+                let margin = app.sidebar_margin();
+                egui::Frame::new()
+                    .inner_margin(margin)
+                    .show(ui, |ui| app.sidebar(ui));
+            },
+            app,
+        );
+    harness.run();
+    assert!(harness.query_by_label("Skills").is_none());
+    assert!(harness.query_by_label("Settings").is_some());
+}
+
+#[test]
 fn toggling_a_skill_emits_set_skill_enabled() {
     use egui_kittest::{Harness, kittest::Queryable};
 
     let (mut app, mut commands) = app_with_workspace(Workspace::default());
     app.skills.loaded = true;
     app.skills.repositories_loaded = true;
-    app.skills.settings_loaded = true;
-    app.skills.skills_enabled = true;
     app.skills.skills = vec![git_centola_types::PublicSkill {
         id: "review".to_owned(),
         name: "Code review".to_owned(),
@@ -7043,11 +7142,12 @@ fn toggling_a_skill_emits_set_skill_enabled() {
     let checkboxes: Vec<_> = harness
         .query_all_by_role(egui::accesskit::Role::CheckBox)
         .collect();
-    assert!(
-        checkboxes.len() >= 3,
-        "expected master and skill checkboxes"
+    assert_eq!(
+        checkboxes.len(),
+        1,
+        "the skills page should only have the per-skill checkbox"
     );
-    checkboxes.last().expect("skill checkbox").click();
+    checkboxes[0].click();
     harness.run();
 
     let mut toggled = false;

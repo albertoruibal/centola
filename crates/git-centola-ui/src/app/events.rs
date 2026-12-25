@@ -177,12 +177,10 @@ impl CentolaApp {
                     self.sync_watcher();
                 }
                 self.auditor.audit_instructions = settings.audit.instructions.clone();
-                self.skills.skills_enabled = settings.skills.enabled;
-                self.skills.allow_editing = settings.skills.allow_editing;
                 self.skills.network_allowed = settings.docker_network;
+                self.skills.skills_enabled = settings.skills.enabled;
                 self.skills.skills = settings.skills.skills.clone();
                 self.skills.loaded = true;
-                self.skills.settings_loaded = true;
             }
             if let (
                 Event::CommandCompleted {
@@ -1056,7 +1054,6 @@ impl CentolaApp {
                 git_centola_types::CommandResult::Skills { skills } => {
                     self.skills.skills = skills.clone();
                     self.skills.loaded = true;
-                    self.dialogs.settings.skills = skills.clone();
                     if let Some(pending) = self.skills.pending_delete.as_ref()
                         && !skills.iter().any(|skill| &skill.id == pending)
                     {
@@ -1068,18 +1065,8 @@ impl CentolaApp {
                         Some(document) => SkillEditor::from_document(document.clone()),
                         None => SkillEditor::new_skill(),
                     });
-                    if let Some(document) = skill {
-                        if self.dialogs.settings.open {
-                            self.dialogs.settings.skill_editor =
-                                Some(crate::dialogs::settings::SkillDraft::from_document(
-                                    document.clone(),
-                                ));
-                        }
-                    } else {
+                    if skill.is_none() {
                         self.skills.error = Some("That skill no longer exists.".to_owned());
-                        if self.dialogs.settings.open {
-                            self.dialogs.settings.skill_editor = None;
-                        }
                     }
                 }
                 git_centola_types::CommandResult::SkillSaved { skill } => {
@@ -1096,35 +1083,10 @@ impl CentolaApp {
                     self.skills.editor = None;
                     self.skills.error = None;
                     self.skills.status = Some(format!("Saved \"{}\"", skill.name));
-                    if let Some(existing) = self
-                        .dialogs
-                        .settings
-                        .skills
-                        .iter_mut()
-                        .find(|candidate| candidate.id == skill.id)
-                    {
-                        *existing = skill.clone();
-                    } else {
-                        self.dialogs.settings.skills.push(skill.clone());
-                    }
-                    if self.dialogs.settings.open {
-                        self.dialogs.settings.skill_editor = None;
-                    }
                     self.send(Command::ListSkills);
                 }
                 git_centola_types::CommandResult::SkillDeleted { id, deleted } => {
                     self.skills.skills.retain(|skill| &skill.id != id);
-                    self.dialogs.settings.skills.retain(|skill| &skill.id != id);
-                    if self
-                        .dialogs
-                        .settings
-                        .skill_editor
-                        .as_ref()
-                        .and_then(|editor| editor.id.as_deref())
-                        == Some(id.as_str())
-                    {
-                        self.dialogs.settings.skill_editor = None;
-                    }
                     self.skills.pending_delete = None;
                     if self
                         .skills
@@ -1145,6 +1107,9 @@ impl CentolaApp {
                 git_centola_types::CommandResult::SkillRepositories { repositories } => {
                     self.skills.repositories = repositories.clone();
                     self.skills.repositories_loaded = true;
+                    self.dialogs
+                        .skill_download
+                        .set_repositories(repositories.clone());
                 }
                 git_centola_types::CommandResult::SkillRepositoryInstalled { report } => {
                     self.skills.installing = None;
@@ -1157,7 +1122,8 @@ impl CentolaApp {
                     if !report.skipped.is_empty() {
                         message.push_str(&format!(" Skipped: {}.", report.skipped.join("; ")));
                     }
-                    self.skills.status = Some(message);
+                    self.skills.status = Some(message.clone());
+                    self.dialogs.skill_download.finish(message);
                     self.send(Command::ListSkills);
                 }
                 _ => {}
@@ -1177,6 +1143,7 @@ impl CentolaApp {
                     self.skills.installing = None;
                     self.skills.status = None;
                     self.skills.error = Some(error.message.clone());
+                    self.dialogs.skill_download.fail(error.message.clone());
                     if self.dialogs.settings.open {
                         self.dialogs.settings.status = error.message.clone();
                     }

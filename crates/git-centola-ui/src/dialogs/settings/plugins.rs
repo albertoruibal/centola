@@ -4,7 +4,7 @@ impl SettingsDialog {
     pub(in crate::dialogs::settings) fn show_plugins(
         &mut self,
         ui: &mut egui::Ui,
-        actions: &mut Vec<DialogAction>,
+        _actions: &mut Vec<DialogAction>,
     ) {
         hint(
             ui,
@@ -83,13 +83,14 @@ impl SettingsDialog {
             self.skills_allow_editing = false;
         }
         ui.add_space(4.0);
-        let editing_allowed = ui.add_enabled(
-            self.skills_enabled,
-            egui::Checkbox::new(
-                &mut self.skills_allow_editing,
-                "Allow agents to edit skills",
-            ),
-        );
+        let editing_allowed = ui
+            .add_enabled_ui(self.skills_enabled, |ui| {
+                ui.add(egui::Checkbox::new(
+                    &mut self.skills_allow_editing,
+                    "Allow agents to edit skills",
+                ))
+            })
+            .inner;
         editing_allowed.on_hover_text(
             "Adds skill_save so models can create and overwrite skills that persist across runs.",
         );
@@ -97,113 +98,8 @@ impl SettingsDialog {
             hint(
                 ui,
                 "Warning: models can save instructions that affect later runs and other agents. \
-                 Review new or changed skills in the Skills panel.",
+                 Review new or changed skills on the Skills page.",
             );
         }
-        ui.add_space(6.0);
-        if self.skill_editor.is_some() {
-            self.show_skill_editor(ui, actions);
-        } else {
-            ui.horizontal(|ui| {
-                if ui.button("New skill").clicked() {
-                    self.skill_editor = Some(SkillDraft::new_skill());
-                }
-                if ui.button("Download skill sets").clicked() {
-                    actions.push(DialogAction::OpenSkillsPanel);
-                }
-                if ui.button("Manage skills").clicked() {
-                    actions.push(DialogAction::OpenSkillsPanel);
-                }
-            });
-            if self.skills.is_empty() {
-                ui.add_space(4.0);
-                ui.weak("No skills installed yet.");
-            } else {
-                ui.add_space(4.0);
-                for skill in self.skills.clone() {
-                    let id = skill.id.clone();
-                    ui.horizontal(|ui| {
-                        let mut enabled = skill.enabled;
-                        if ui.checkbox(&mut enabled, "").changed() {
-                            actions.push(DialogAction::SetSkillEnabled {
-                                id: id.clone(),
-                                enabled,
-                            });
-                        }
-                        ui.vertical(|ui| {
-                            ui.label(egui::RichText::new(&skill.name).strong());
-                            if !skill.description.is_empty() {
-                                ui.weak(&skill.description);
-                            }
-                            ui.weak(format!("{} · {}", skill.id, skill.source));
-                        });
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.button("Remove").clicked() {
-                                actions.push(DialogAction::DeleteSkill { id: id.clone() });
-                            }
-                            if ui.button("View / Edit").clicked() {
-                                actions.push(DialogAction::LoadSkillForSettings { id: id.clone() });
-                            }
-                        });
-                    });
-                }
-            }
-        }
-    }
-
-    fn show_skill_editor(&mut self, ui: &mut egui::Ui, actions: &mut Vec<DialogAction>) {
-        let Some(mut editor) = self.skill_editor.clone() else {
-            return;
-        };
-        let title = if editor.id.is_some() {
-            "Edit skill"
-        } else {
-            "New skill"
-        };
-        ui.label(egui::RichText::new(title).strong());
-        if !editor.loaded {
-            ui.weak("Loading…");
-            self.skill_editor = Some(editor);
-            return;
-        }
-        ui.horizontal(|ui| {
-            ui.label("Name");
-            ui.add(egui::TextEdit::singleline(&mut editor.name).desired_width(FIELD_WIDTH));
-        });
-        ui.horizontal(|ui| {
-            ui.label("Description");
-            ui.add(egui::TextEdit::singleline(&mut editor.description).desired_width(FIELD_WIDTH));
-        });
-        ui.label("Instructions");
-        ui.add(
-            egui::TextEdit::multiline(&mut editor.body)
-                .desired_rows(8)
-                .desired_width(f32::INFINITY)
-                .code_editor(),
-        );
-        let mut closed = false;
-        ui.horizontal(|ui| {
-            let can_save = !editor.name.trim().is_empty() && !editor.body.trim().is_empty();
-            if ui
-                .add_enabled(can_save, egui::Button::new("Save"))
-                .clicked()
-            {
-                actions.push(DialogAction::SaveSkill {
-                    id: editor.id.clone(),
-                    name: editor.name.clone(),
-                    description: editor.description.clone(),
-                    body: editor.body.clone(),
-                });
-            }
-            if ui.button("Cancel").clicked() {
-                closed = true;
-            }
-        });
-        if closed {
-            self.skill_editor = None;
-        } else {
-            self.skill_editor = Some(editor);
-        }
-        ui.add_space(8.0);
     }
 }

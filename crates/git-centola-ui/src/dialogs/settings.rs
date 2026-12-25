@@ -6,8 +6,8 @@ use git_centola_types::{
     AgentSettingsPatch, AiModelInfo, AiSettingsPatch, AuditRule, AuditRulePatch, AuditSeverity,
     CommitRule, CommitRulePatch, DiffView, FirecrawlPluginPatch, ForgeInfo, ForgeKind,
     ForgePreference, FunctionPluginsPatch, GitHubPatch, GitLabPatch, ModelRef, ProviderModel,
-    ProviderPatch, PublicProvider, PublicSettings, PublicSkill, PublicSkillDocument, ReviewRule,
-    ReviewRulePatch, ReviewSeverity, SandboxBackend, SettingsPatch, SkillsPatch, UiSettingsPatch,
+    ProviderPatch, PublicProvider, PublicSettings, ReviewRule, ReviewRulePatch, ReviewSeverity,
+    SandboxBackend, SettingsPatch, SkillsPatch, UiSettingsPatch,
 };
 
 use super::{DialogAction, header};
@@ -31,41 +31,6 @@ pub enum SettingsTab {
     Commit,
     Forge,
     Plugins,
-}
-
-#[derive(Debug, Clone, Default)]
-pub struct SkillDraft {
-    pub id: Option<String>,
-    pub name: String,
-    pub description: String,
-    pub body: String,
-    pub loaded: bool,
-}
-
-impl SkillDraft {
-    pub fn new_skill() -> Self {
-        Self {
-            loaded: true,
-            ..Self::default()
-        }
-    }
-
-    pub fn loading(id: String) -> Self {
-        Self {
-            id: Some(id),
-            ..Self::default()
-        }
-    }
-
-    pub fn from_document(document: PublicSkillDocument) -> Self {
-        Self {
-            id: Some(document.id),
-            name: document.name,
-            description: document.description,
-            body: document.body,
-            loaded: true,
-        }
-    }
 }
 
 #[derive(Debug, Default)]
@@ -113,8 +78,6 @@ pub struct SettingsDialog {
     pub firecrawl_has_api_key: bool,
     pub skills_enabled: bool,
     pub skills_allow_editing: bool,
-    pub skills: Vec<PublicSkill>,
-    pub skill_editor: Option<SkillDraft>,
     pub ai_enabled: bool,
     pub models: Vec<AiModelInfo>,
     pub models_for: Option<String>,

@@ -66,10 +66,12 @@ Centola uses XDG-style paths on every platform.
   Skills are never injected into prompts. Settings → Plugins turns on the
   `skill_search` and `skill_get` tools for the coder, reviewer, and auditor;
   a second switch adds `skill_save` so models can create or overwrite skills
-  (off by default and global to the app). The Skills page in the sidebar lists,
-  enables, edits, and removes skills and can download skill sets from known
-  GitHub repositories (requires container network access in Settings →
-  Sandbox).
+  (off by default and global to the app). The Skills entry only appears in the
+  sidebar once skills are enabled. The Skills page lists, enables, edits, and
+  removes skills in a table, and its title bar holds New skill, Download skill
+  sets (a dialog choosing a known repository or a custom GitHub URL), and
+  Manage skills. Downloading skill sets requires container network access in
+  Settings → Sandbox.
 - Logs: `$XDG_STATE_HOME/centola/log/` (default `~/.local/state/...`).
 - UI layout: `$XDG_STATE_HOME/centola/ui-state.json`.
 - Agent sandbox (coder, reviewer, and auditor bash): all agents share one

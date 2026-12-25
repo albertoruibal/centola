@@ -70,8 +70,10 @@ impl CentolaApp {
             diff_viewer,
             diff_view,
             dialogs: Dialogs::default(),
-            skills: SkillsPageState::default(),
-            skills_custom_repo: String::new(),
+            skills: SkillsPageState {
+                skills_enabled: settings.skills.enabled,
+                ..SkillsPageState::default()
+            },
             page: AppPage::History,
             coder: AgentWindowState::coder(),
             reviewer: AgentWindowState::reviewer(),

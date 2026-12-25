@@ -14,7 +14,6 @@ impl SettingsDialog {
         self.ai_enabled = true;
         self.loaded = false;
         self.rebuilding_sandbox = false;
-        self.skill_editor = None;
         self.status = "Loading settings…".to_owned();
     }
 
@@ -39,7 +38,6 @@ impl SettingsDialog {
         self.firecrawl_api_key.clear();
         self.skills_enabled = settings.skills.enabled;
         self.skills_allow_editing = settings.skills.allow_editing;
-        self.skills = settings.skills.skills;
         self.ai_enabled = settings.ai.enabled;
         self.providers = settings
             .ai

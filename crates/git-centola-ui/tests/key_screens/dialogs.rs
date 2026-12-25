@@ -349,3 +349,53 @@ fn dialog_header_close_button_is_inside_the_dialog_and_clickable() {
     harness.run();
     assert!(!harness.state().open);
 }
+
+#[test]
+fn skill_download_dialog_picks_known_or_custom_repository() {
+    let mut dialog = git_centola_ui::dialogs::SkillDownloadDialog::default();
+    dialog.start();
+    dialog.set_repositories(vec![git_centola_types::SkillRepositoryInfo {
+        id: "anthropic-skills".to_owned(),
+        name: "Anthropic Skills".to_owned(),
+        url: "https://github.com/anthropics/skills".to_owned(),
+        branch: "main".to_owned(),
+        description: "Official collection.".to_owned(),
+    }]);
+    let mut harness = Harness::builder()
+        .with_size([900.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui,
+             state: &mut (
+                git_centola_ui::dialogs::SkillDownloadDialog,
+                Vec<DialogAction>,
+            )| {
+                state.1.extend(state.0.show(ui.ctx()));
+            },
+            (dialog, Vec::new()),
+        );
+    harness.run();
+
+    let combo = harness.get_by_role(egui::accesskit::Role::ComboBox);
+    assert!(combo.rect().width() > 0.0);
+    assert!(harness.query_by_label("Official collection.").is_some());
+    assert!(
+        harness
+            .query_by_label("https://github.com/anthropics/skills (main branch)")
+            .is_some()
+    );
+    harness.get_by_role(egui::accesskit::Role::ComboBox).click();
+    harness.run();
+    assert!(harness.query_by_label("Anthropic Skills").is_some());
+
+    harness.get_by_label("Custom").click();
+    harness.run();
+    assert!(harness.query_by_label("GitHub URL").is_some());
+    assert!(
+        harness
+            .query_by_label("Installs from https://github.com/owner/repo")
+            .is_none(),
+        "no URL preview for an empty custom repository"
+    );
+}
