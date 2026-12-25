@@ -306,7 +306,7 @@ impl CentolaApp {
             self.graph.zoom = selection.graph_zoom;
             self.graph.pan_x = selection.graph_pan_x;
             self.state.needs_refresh = true;
-            self.start_watcher(repo);
+            self.sync_watcher();
             if let Some(id) = selection.selected_commit
                 && let Some(repo) = self.repo_id()
             {

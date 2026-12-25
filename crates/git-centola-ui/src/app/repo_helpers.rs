@@ -2,14 +2,44 @@ use super::*;
 
 impl CentolaApp {
     pub(in crate::app) fn start_watcher(&mut self, repo: git_centola_types::RepoInfo) {
+        if self.watcher_repo == Some(repo.id) && self.watcher.is_some() {
+            return;
+        }
+        self.stop_watcher();
         match RepoWatcher::spawn(
             repo.git_dir.clone(),
             repo.path.clone(),
             repo.id,
             self.event_tx.clone(),
         ) {
-            Ok(watcher) => self.watcher = Some(watcher),
+            Ok(watcher) => {
+                self.watcher = Some(watcher);
+                self.watcher_repo = Some(repo.id);
+            }
             Err(error) => self.state.error = Some(format!("file watcher failed: {error}")),
+        }
+    }
+
+    pub(in crate::app) fn stop_watcher(&mut self) {
+        self.watcher_repo = None;
+        self.watcher.take();
+    }
+
+    /// Keep the file watcher running only while the repository's git tab is
+    /// shown. Other pages (editor, agents, settings) do not display git state,
+    /// so watching them only triggers refreshes for changes nobody is seeing.
+    pub(in crate::app) fn sync_watcher(&mut self) {
+        let wanted = if self.page == AppPage::History {
+            self.workspace
+                .active_tab()
+                .and_then(|tab| tab.repo.clone())
+                .or_else(|| self.state.repo.clone())
+        } else {
+            None
+        };
+        match wanted {
+            Some(repo) => self.start_watcher(repo),
+            None => self.stop_watcher(),
         }
     }
 

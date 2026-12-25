@@ -62,6 +62,7 @@ fn app_with_workspace(workspace: Workspace) -> (CentolaApp, mpsc::Receiver<Comma
         cancel: CancellationToken::new(),
         runtime: Some(Runtime::new().expect("runtime")),
         watcher: None,
+        watcher_repo: None,
         next_request: 1,
         graph: GraphInteraction::default(),
         diff_viewer: DiffViewer::default(),
@@ -6136,4 +6137,55 @@ fn startup_restores_open_coder_sessions_even_with_a_stale_closed_marker() {
     assert_eq!(app.coder.sessions.len(), 1);
     assert!(!app.workspace.coder_job_closed("agent-1"));
     assert_eq!(app.coder.active, Some(0));
+}
+
+#[test]
+fn watcher_stops_when_the_git_tab_is_not_shown() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let root = directory.path().join("repo");
+    std::fs::create_dir_all(root.join(".git")).expect(".git");
+    let info = git_centola_types::RepoInfo {
+        id: RepoId(11),
+        path: root.clone(),
+        git_dir: root.join(".git"),
+        name: "repo".to_owned(),
+    };
+    let mut workspace = Workspace::default();
+    workspace.open_repo(info.clone());
+    let (mut app, _commands) = app_with_workspace(workspace);
+
+    app.sync_watcher();
+    assert!(app.watcher.is_some());
+    assert_eq!(app.watcher_repo, Some(info.id));
+
+    // Repeated sync for the same repo must not respawn the watcher.
+    app.watcher_repo = Some(info.id);
+    app.sync_watcher();
+    assert!(app.watcher.is_some());
+
+    app.page = AppPage::Editor;
+    app.sync_watcher();
+    assert!(app.watcher.is_none());
+    assert_eq!(app.watcher_repo, None);
+
+    app.page = AppPage::Coder;
+    app.sync_watcher();
+    assert!(app.watcher.is_none());
+
+    app.page = AppPage::Settings;
+    app.sync_watcher();
+    assert!(app.watcher.is_none());
+
+    app.page = AppPage::History;
+    app.sync_watcher();
+    assert!(app.watcher.is_some());
+    assert_eq!(app.watcher_repo, Some(info.id));
+}
+
+#[test]
+fn watcher_is_not_started_without_an_active_repo_tab() {
+    let (mut app, _commands) = app_with_workspace(Workspace::default());
+    app.sync_watcher();
+    assert!(app.watcher.is_none());
+    assert_eq!(app.watcher_repo, None);
 }

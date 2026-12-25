@@ -63,6 +63,7 @@ impl CentolaApp {
             cancel,
             runtime: Some(runtime),
             watcher: None,
+            watcher_repo: None,
             next_request: 1,
             graph: GraphInteraction::default(),
             diff_viewer,

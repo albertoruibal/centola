@@ -42,8 +42,8 @@ impl CentolaApp {
         self.state.diff_path = selection.diff_path;
         self.graph.zoom = selection.graph_zoom;
         self.graph.pan_x = selection.graph_pan_x;
-        if let Some(repo) = repo {
-            self.start_watcher(repo);
+        if repo.is_some() {
+            self.sync_watcher();
             self.state.needs_refresh = true;
             if let Some(id) = self.state.selected_commit.clone()
                 && let Some(repo) = self.repo_id()
@@ -82,6 +82,7 @@ impl CentolaApp {
             self.state = AppState::default();
             self.detail_view = DetailView::Empty;
             self.reset_history_layout();
+            self.stop_watcher();
             self.persist_workspace();
             return;
         };
@@ -112,8 +113,8 @@ impl CentolaApp {
         self.graph.zoom = selection.graph_zoom;
         self.graph.pan_x = selection.graph_pan_x;
         self.restore_history(active);
-        if let Some(repo) = repo {
-            self.start_watcher(repo);
+        if repo.is_some() {
+            self.sync_watcher();
             self.state.needs_refresh = true;
         } else {
             self.send(Command::OpenRepo { path });

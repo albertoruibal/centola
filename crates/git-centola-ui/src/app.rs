@@ -102,6 +102,7 @@ pub struct CentolaApp {
     cancel: CancellationToken,
     runtime: Option<Runtime>,
     watcher: Option<RepoWatcher>,
+    watcher_repo: Option<RepoId>,
     next_request: u64,
     graph: GraphInteraction,
     diff_viewer: DiffViewer,
@@ -269,6 +270,7 @@ impl eframe::App for CentolaApp {
         let actions = self.dialogs.show_all(ui.ctx(), self.ai_available);
         self.handle_dialog_actions(ui.ctx(), actions);
         self.sync_diff_view(ui.ctx());
+        self.sync_watcher();
     }
 }
 
@@ -276,6 +278,7 @@ impl Drop for CentolaApp {
     fn drop(&mut self) {
         self.persist_workspace();
         self.cancel.cancel();
+        self.watcher_repo = None;
         self.watcher.take();
         if let Some(runtime) = self.runtime.take() {
             runtime.shutdown_timeout(Duration::from_millis(250));
