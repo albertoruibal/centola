@@ -489,6 +489,25 @@ fn nav_item(
         NavIcon::Glyph(icon) => icons::paint(painter, icon_rect, icon, foreground),
         NavIcon::Paint(paint) => paint(painter, icon_rect),
     }
+    if running {
+        if collapsed {
+            // The compact row has no label to sit beside, so the run marker
+            // becomes a badge on the icon's corner.
+            let radius = 3.0;
+            let center = egui::pos2(
+                icon_rect.right() - radius * 0.4,
+                icon_rect.top() + radius * 0.4,
+            );
+            painter.circle_filled(center, radius + 1.2, palette.panel);
+            painter.circle_filled(center, radius, palette.accent);
+        } else {
+            painter.circle_filled(
+                egui::pos2(rect.right() - 6.0, rect.center().y),
+                3.0,
+                palette.accent,
+            );
+        }
+    }
     if !collapsed {
         let text_left = rect.left() + 38.0;
         let galley = egui::WidgetText::from(
@@ -510,13 +529,6 @@ fn nav_item(
             galley,
             foreground,
         );
-        if running {
-            painter.circle_filled(
-                egui::pos2(rect.right() - 6.0, rect.center().y),
-                3.0,
-                palette.accent,
-            );
-        }
     }
     if hovered {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);

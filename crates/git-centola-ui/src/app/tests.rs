@@ -1650,6 +1650,70 @@ fn title_bar_plus_button_does_not_overlap_the_next_icon() {
 }
 
 #[test]
+fn collapsed_sidebar_shows_agent_progress_dot() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    fn dot_near(harness: &Harness<'_, CentolaApp>, label: &str, accent: egui::Color32) -> bool {
+        let rect = harness.get_by_label(label).rect();
+        harness.output().shapes.iter().any(|clipped| {
+            matches!(
+                clipped.shape,
+                egui::Shape::Circle(ref circle)
+                    if circle.fill == accent
+                        && rect.expand(2.0).contains(circle.center)
+                        && (circle.radius - 3.0).abs() < 0.1
+                        && circle.center.x > rect.center().x
+            )
+        })
+    }
+
+    let mut workspace = Workspace::default();
+    workspace.set_sidebar_collapsed(true);
+    let (mut app, _commands) = app_with_workspace(workspace);
+    app.ai_available = true;
+    app.coder.add_coder_session(
+        RepoId(1),
+        Some(sample_agent_job(
+            "agent-1",
+            git_centola_types::AgentJobState::Running,
+        )),
+    );
+    app.state.repo = Some(repo("/tmp/one", 1));
+
+    let mut harness = Harness::builder()
+        .with_size([SIDEBAR_COLLAPSED_WIDTH + 16.0, 640.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, app: &mut CentolaApp| {
+                let margin = app.sidebar_margin();
+                egui::Frame::new()
+                    .inner_margin(margin)
+                    .show(ui, |ui| app.sidebar(ui));
+            },
+            app,
+        );
+    harness.run();
+
+    let palette = theme::palette(
+        theme::active_theme(&harness.ctx),
+        harness.ctx.global_style().visuals.dark_mode,
+    );
+    assert!(
+        harness.state().coder.has_running_coder(),
+        "coder session should be running"
+    );
+    assert!(
+        dot_near(&harness, "Coder", palette.accent),
+        "collapsed coder row should paint the progress dot"
+    );
+    assert!(
+        !dot_near(&harness, "Reviewer", palette.accent),
+        "idle reviewer row should not paint a progress dot"
+    );
+}
+
+#[test]
 fn collapsed_sidebar_hides_nested_tabs_and_actions() {
     use egui_kittest::{Harness, kittest::Queryable};
 
