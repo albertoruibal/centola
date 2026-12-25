@@ -354,6 +354,16 @@ impl AuditManager {
         registry::repo_of(&self.sessions_dir, &self.jobs, id)
     }
 
+    /// Whether an audit for `repo_path` is still running.
+    pub fn has_active_for_repo(&self, repo_path: &Path) -> bool {
+        registry::has_running_for_repo(&self.jobs, repo_path)
+    }
+
+    /// Stop and forget every live audit for `repo_path`.
+    pub fn close_for_repo(&self, repo_path: &Path) -> usize {
+        registry::close_for_repo(&self.jobs, repo_path)
+    }
+
     pub fn export_report(
         &self,
         id: &str,

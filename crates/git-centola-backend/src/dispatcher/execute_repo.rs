@@ -18,6 +18,31 @@ impl Backend {
                 Ok(CommandResult::RepoOpened { repo: info })
             }
             Command::CloseRepo { repo } => {
+                let info = self.registry.get(repo)?.clone();
+                // Active agent sessions own worktrees and loops against this
+                // repository, so refuse to close it until they are finished or
+                // cancelled.
+                let active = self.agents.active_ids_for_repo(&info.path);
+                if !active.is_empty() {
+                    return Err(BackendError::Conflict(format!(
+                        "cannot close the repository while {} agent session(s) are still active: {}",
+                        active.len(),
+                        active.join(", ")
+                    )));
+                }
+                if self.reviews.has_active_for_repo(&info.path) {
+                    return Err(BackendError::Conflict(
+                        "cannot close the repository while a review is still running".to_owned(),
+                    ));
+                }
+                if self.audits.has_active_for_repo(&info.path) {
+                    return Err(BackendError::Conflict(
+                        "cannot close the repository while an audit is still running".to_owned(),
+                    ));
+                }
+                self.agents.close_for_repo(&info.path);
+                self.reviews.close_for_repo(&info.path);
+                self.audits.close_for_repo(&info.path);
                 self.registry.forget(repo);
                 Ok(CommandResult::RepoClosed { repo })
             }

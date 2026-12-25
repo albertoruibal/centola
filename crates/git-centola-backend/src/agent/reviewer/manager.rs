@@ -410,6 +410,16 @@ impl ReviewManager {
         registry::repo_of(&self.sessions_dir, &self.jobs, id)
     }
 
+    /// Whether a review for `repo_path` is still running.
+    pub fn has_active_for_repo(&self, repo_path: &Path) -> bool {
+        registry::has_running_for_repo(&self.jobs, repo_path)
+    }
+
+    /// Stop and forget every live review for `repo_path`.
+    pub fn close_for_repo(&self, repo_path: &Path) -> usize {
+        registry::close_for_repo(&self.jobs, repo_path)
+    }
+
     pub fn shutdown(&self) {
         registry::shutdown(&self.jobs);
     }

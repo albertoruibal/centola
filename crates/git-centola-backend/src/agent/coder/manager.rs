@@ -847,6 +847,41 @@ impl AgentManager {
         self.handles.lock_or_recover().keys().cloned().collect()
     }
 
+    /// Ids of the agent jobs still running (or waiting for input) for a repo.
+    /// A job whose cancel was requested no longer counts as active.
+    pub fn active_ids_for_repo(&self, repo: &std::path::Path) -> Vec<String> {
+        let handles: Vec<Arc<AgentHandle>> =
+            self.handles.lock_or_recover().values().cloned().collect();
+        handles
+            .into_iter()
+            .filter(|handle| {
+                handle.repo == repo
+                    && !handle.is_cancelled()
+                    && matches!(
+                        handle.status().state,
+                        AgentJobState::Running | AgentJobState::AwaitingInput { .. }
+                    )
+            })
+            .map(|handle| handle.job_id.clone())
+            .collect()
+    }
+
+    /// Stop and forget every agent job for `repo`, keeping saved sessions.
+    pub fn close_for_repo(&self, repo: &std::path::Path) -> usize {
+        let mut handles = self.handles.lock_or_recover();
+        let ids: Vec<String> = handles
+            .iter()
+            .filter(|(_, handle)| handle.repo == repo)
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in &ids {
+            if let Some(handle) = handles.remove(id) {
+                handle.cancel();
+            }
+        }
+        ids.len()
+    }
+
     pub fn repo_of(&self, id: &str) -> Option<PathBuf> {
         self.handle(id).map(|handle| handle.repo.clone())
     }

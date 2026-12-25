@@ -66,13 +66,21 @@ impl CentolaApp {
     pub(in crate::app) fn close_tab(&mut self, index: usize, display_position: Option<usize>) {
         let active_before = self.workspace.active_path();
         let closing_active = self.workspace.active_index() == Some(index);
-        let closing_repo = self
-            .workspace
-            .tabs()
-            .get(index)
-            .and_then(|tab| tab.repo.as_ref().map(|repo| repo.id));
+        let closing_tab = self.workspace.tabs().get(index);
+        let closing_repo = closing_tab.and_then(|tab| tab.repo.as_ref().map(|repo| repo.id));
+        let closing_path = closing_tab.map(|tab| tab.path.clone());
+        if let Some(path) = closing_path.as_deref()
+            && let Some(reason) = self.active_agent_session_for_repo(path)
+        {
+            self.state.set_error(reason);
+            return;
+        }
         if closing_active {
             self.persist_active_selection();
+        }
+        if let Some(path) = closing_path.as_deref() {
+            self.close_repo_agent_sessions(path);
+            self.close_repo_editor_tabs(path);
         }
         self.workspace.close_at(index, display_position);
         if let Some(repo) = closing_repo {

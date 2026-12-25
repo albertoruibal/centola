@@ -136,10 +136,38 @@ pub(crate) fn repo_of<S: RunSession>(
     sessions::read(sessions_dir, id).map(|stored| stored.repo_path)
 }
 
+/// True when any live job for `repo_path` is still running, so closing the
+/// repository must wait for it or the user must cancel it first.
+pub(crate) fn has_running_for_repo<S: RunSession>(jobs: &Jobs<S>, repo_path: &Path) -> bool {
+    jobs.lock_or_recover().values().any(|handle| {
+        handle.with_record(|record| {
+            record.job_state() == RunJobState::Running && record.repo_path() == repo_path
+        })
+    })
+}
+
 pub(crate) fn shutdown<S: RunSession>(jobs: &Jobs<S>) {
     for handle in jobs.lock_or_recover().values() {
         handle.token().cancel();
     }
+}
+
+/// Stop and forget every live job for `repo_path` so closing a repository does
+/// not leave a harness running against it. Session files stay on disk.
+pub(crate) fn close_for_repo<S: RunSession>(jobs: &Jobs<S>, repo_path: &Path) -> usize {
+    let mut jobs = jobs.lock_or_recover();
+    let ids: Vec<String> = jobs
+        .iter()
+        .filter(|(_, handle)| handle.with_record(|record| record.repo_path() == repo_path))
+        .map(|(id, _)| id.clone())
+        .collect();
+    for id in &ids {
+        if let Some(handle) = jobs.remove(id) {
+            handle.control.bump_generation();
+            handle.stop(true);
+        }
+    }
+    ids.len()
 }
 
 pub(crate) fn new_session_id<S: RunSession>(

@@ -7645,3 +7645,98 @@ fn selection_drops_ids_that_no_longer_exist() {
     assert!(!state.all_selected());
     assert!(state.selected_ids().is_empty());
 }
+
+#[test]
+fn closing_a_repo_with_an_active_agent_session_is_refused() {
+    let mut workspace = Workspace::default();
+    workspace.open_repo(repo("/tmp/repo", 7));
+    let (mut app, mut commands) = app_with_workspace(workspace);
+    app.coder.add_coder_session(
+        RepoId(7),
+        Some(sample_agent_job(
+            "agent-1",
+            git_centola_types::AgentJobState::Running,
+        )),
+    );
+    if let Some(session) = app.coder.sessions.first_mut() {
+        session.repo_path = PathBuf::from("/tmp/repo");
+    }
+
+    app.close_tab(0, Some(0));
+
+    assert_eq!(app.workspace.tabs().len(), 1, "repo tab stays open");
+    assert!(
+        app.state
+            .error
+            .as_deref()
+            .is_some_and(|error| error.contains("active")),
+        "close must explain the active session: {:?}",
+        app.state.error
+    );
+    assert!(
+        commands.try_recv().is_err(),
+        "no CloseRepo command may be sent while a session is active"
+    );
+    assert_eq!(app.coder.sessions.len(), 1);
+}
+
+#[test]
+fn closing_a_repo_closes_its_editor_tabs_and_agent_sessions() {
+    let mut workspace = Workspace::default();
+    workspace.open_repo(repo("/tmp/repo", 7));
+    workspace.open_repo(repo("/tmp/other", 8));
+    let (mut app, mut commands) = app_with_workspace(workspace);
+
+    let repo_key = app.editor.alloc_key();
+    app.editor.open(
+        repo_key,
+        RepoId(7),
+        PathBuf::from("/tmp/repo"),
+        "src/main.rs".to_owned(),
+        crate::editor::EditorSource::Worktree,
+    );
+    let other_key = app.editor.alloc_key();
+    app.editor.open(
+        other_key,
+        RepoId(8),
+        PathBuf::from("/tmp/other"),
+        "src/lib.rs".to_owned(),
+        crate::editor::EditorSource::Worktree,
+    );
+
+    app.coder.add_coder_session(
+        RepoId(7),
+        Some(sample_agent_job(
+            "agent-1",
+            git_centola_types::AgentJobState::Paused {
+                reason: "stopped".to_owned(),
+                commits: Vec::new(),
+            },
+        )),
+    );
+    if let Some(session) = app.coder.sessions.first_mut() {
+        session.repo_path = PathBuf::from("/tmp/repo");
+    }
+    app.coder.add_coder_session(RepoId(8), None);
+    if let Some(session) = app.coder.sessions.last_mut() {
+        session.repo_path = PathBuf::from("/tmp/other");
+    }
+
+    app.close_tab(0, Some(0));
+
+    assert_eq!(app.workspace.tabs().len(), 1);
+    assert_eq!(app.editor.tabs.len(), 1);
+    assert_eq!(app.editor.tabs[0].repo_path, PathBuf::from("/tmp/other"));
+    assert_eq!(app.coder.sessions.len(), 1);
+    assert_eq!(app.coder.sessions[0].repo_path, PathBuf::from("/tmp/other"));
+    let mut closed = Vec::new();
+    while let Ok(envelope) = commands.try_recv() {
+        closed.push(envelope.command);
+    }
+    assert!(
+        closed
+            .iter()
+            .any(|command| matches!(command, Command::CloseRepo { repo } if *repo == RepoId(7))),
+        "closing the tab must tell the backend to close the repo: {closed:?}"
+    );
+}
