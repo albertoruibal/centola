@@ -540,6 +540,7 @@ fn sample_commands() -> Vec<Command> {
             model: None,
             network_allowed: None,
             test_command: None,
+            merge_on_finish: false,
         },
         Command::AgentStatus {
             repo: RepoId(1),
@@ -568,11 +569,17 @@ fn sample_commands() -> Vec<Command> {
             job_id: "agent".to_owned(),
             prompt: "keep going".to_owned(),
             mode: None,
+            merge_on_finish: None,
         },
         Command::SetAgentMode {
             repo: RepoId(1),
             job_id: "agent".to_owned(),
             mode: crate::agent::AgentTaskMode::Plan,
+        },
+        Command::SetAgentMergeOnFinish {
+            repo: RepoId(1),
+            job_id: "agent".to_owned(),
+            merge_on_finish: true,
         },
         Command::PauseAgent {
             repo: RepoId(1),
@@ -600,6 +607,10 @@ fn sample_commands() -> Vec<Command> {
             job_id: "agent".to_owned(),
         },
         Command::MergeAgentResult {
+            repo: RepoId(1),
+            job_id: "agent".to_owned(),
+        },
+        Command::RebaseAndMergeAgent {
             repo: RepoId(1),
             job_id: "agent".to_owned(),
         },
@@ -830,13 +841,16 @@ fn expected_result_kind(command: &Command) -> ResultKind {
         Command::AgentDiff { .. } => ResultKind::AgentDiff,
         Command::AgentHistory { .. } => ResultKind::AgentHistory,
         Command::SendAgentPrompt { .. } => ResultKind::AgentPromptQueued,
-        Command::SetAgentMode { .. } => ResultKind::AgentStatus,
+        Command::SetAgentMode { .. } | Command::SetAgentMergeOnFinish { .. } => {
+            ResultKind::AgentStatus
+        }
         Command::PauseAgent { .. } => ResultKind::AgentPaused,
         Command::ResumeAgent { .. } => ResultKind::AgentResumed,
         Command::AnswerAgentQuestion { .. } => ResultKind::AgentAnswered,
         Command::CancelAgent { .. } => ResultKind::AgentCancelled,
         Command::DiscardAgent { .. } => ResultKind::AgentDiscarded,
         Command::MergeAgentResult { .. } => ResultKind::AgentMerged,
+        Command::RebaseAndMergeAgent { .. } => ResultKind::AgentMerged,
         Command::RebaseAgentWorktree { .. } => ResultKind::AgentRebased,
         Command::ContinueAgentRebase { .. } => ResultKind::AgentRebaseFixStarted,
         Command::ListAgentSessions { .. } => ResultKind::AgentSessions,

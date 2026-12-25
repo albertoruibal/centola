@@ -36,15 +36,7 @@ pub enum ConfirmIntent {
         remote: String,
         branch: String,
     },
-    MergeAgentSession {
-        key: AgentKey,
-        job_id: String,
-    },
-    RebaseAgentSession {
-        key: AgentKey,
-        job_id: String,
-    },
-    FixAgentRebaseConflicts {
+    RebaseMergeAgentSession {
         key: AgentKey,
         job_id: String,
     },

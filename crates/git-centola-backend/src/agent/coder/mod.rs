@@ -55,6 +55,8 @@ pub const REBASE_CONFLICT_PROMPT: &str = "The rebase of this scratch branch onto
 /// implementing.
 pub const REBASE_BEFORE_START_PROMPT: &str = "Before implementing, rebase this scratch branch onto the repository's current base. The automatic rebase stopped with merge conflicts: resolve every conflict marker in the worktree while preserving both the repository's changes and the coder's intended changes, then call rebase_continue until it reports the rebase completed. Only then continue with the task and call finish when the implementation is complete.";
 const REBASE_NUDGE: &str = "The rebase is still in progress. Resolve the conflict markers, call rebase_continue, and only call finish after it reports the rebase completed.";
+/// Maximum rebase -> conflict-fix -> merge attempts for one integration run.
+pub(super) const MAX_REBASE_MERGE_ATTEMPTS: u32 = 5;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentLimits {
@@ -115,6 +117,9 @@ pub struct AgentRunConfig {
     pub provider_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// Automatically rebase and fast-forward merge when the run finishes.
+    #[serde(default)]
+    pub merge_on_finish: bool,
     pub limits: AgentLimits,
 }
 
@@ -133,16 +138,18 @@ mod checkpoint;
 mod handle;
 mod loop_helpers;
 mod manager;
+mod merge;
 mod policy;
 mod run;
 #[cfg(test)]
 mod tests;
 mod tools;
 
-pub use manager::AgentManager;
+pub use manager::{AgentManager, RebaseMergeStart};
 
 use checkpoint::*;
 use handle::*;
 use loop_helpers::*;
+use merge::*;
 use policy::*;
 use run::*;

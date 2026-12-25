@@ -89,7 +89,12 @@ impl CentolaApp {
             };
             let repo = self.coder.sessions[index].repo;
             let command = match action {
-                CoderAction::Start { mode, task, model } => {
+                CoderAction::Start {
+                    mode,
+                    task,
+                    model,
+                    merge_on_finish,
+                } => {
                     if self.ai_available {
                         let base_ref = self.coder.sessions[index]
                             .coder
@@ -110,6 +115,7 @@ impl CentolaApp {
                                 model: model.as_ref().map(|model| model.model_id.clone()),
                                 network_allowed: None,
                                 test_command: None,
+                                merge_on_finish,
                             },
                             Some(PendingTarget::CoderWindow { key }),
                         );
@@ -124,14 +130,30 @@ impl CentolaApp {
                 },
                 CoderAction::LoadDiff(job_id) => Command::AgentDiff { repo, job_id },
                 CoderAction::LoadHistory(job_id) => Command::AgentHistory { repo, job_id },
-                CoderAction::SendPrompt { job_id, text, mode } => Command::SendAgentPrompt {
+                CoderAction::SendPrompt {
+                    job_id,
+                    text,
+                    mode,
+                    merge_on_finish,
+                } => Command::SendAgentPrompt {
                     repo,
                     job_id,
                     prompt: text,
                     mode,
+                    merge_on_finish,
                 },
                 CoderAction::SetMode { job_id, mode } => {
                     Command::SetAgentMode { repo, job_id, mode }
+                }
+                CoderAction::SetMergeOnFinish { job_id, enabled } => {
+                    if let Some(agent) = self.coder.sessions[index].coder.as_mut() {
+                        agent.merge_on_finish = enabled;
+                    }
+                    Command::SetAgentMergeOnFinish {
+                        repo,
+                        job_id,
+                        merge_on_finish: enabled,
+                    }
                 }
                 CoderAction::OpenLog { job, prompts } => {
                     self.dialogs
@@ -148,38 +170,19 @@ impl CentolaApp {
                 CoderAction::Resume(job_id) => Command::ResumeAgent { repo, job_id },
                 CoderAction::Cancel(job_id) => Command::CancelAgent { repo, job_id },
                 CoderAction::Discard(job_id) => Command::DiscardAgent { repo, job_id },
-                CoderAction::Merge(job_id) => {
+                CoderAction::RebaseMerge(job_id) => {
                     self.dialogs.confirm.ask(
-                        "Merge agent result",
+                        "Rebase and merge agent result",
                         format!(
-                            "Fast-forward the current branch to the agent branch for {job_id}?"
+                            "Rebase the agent worktree for {job_id} onto HEAD and fast-forward merge it? If the rebase conflicts, the coder resolves the markers and retries up to 5 times."
                         ),
-                        "Merge",
+                        "Rebase & merge",
                         false,
                         Some(
-                            "The agent worktree and scratch branch are removed after a successful \
-                             ff-only merge."
+                            "The rebase and merge are retried up to five times. On success the agent worktree and scratch branch are removed."
                                 .to_owned(),
                         ),
-                        ConfirmIntent::MergeAgentSession { key, job_id },
-                    );
-                    continue;
-                }
-                CoderAction::Rebase(job_id) => {
-                    self.dialogs.confirm.ask(
-                        "Rebase agent worktree",
-                        format!(
-                            "Rebase the agent worktree for {job_id} onto the repository's current HEAD?"
-                        ),
-                        "Rebase",
-                        false,
-                        Some(
-                            "This rewrites the scratch branch onto the current HEAD and keeps the \
-                             worktree open. If the rebase conflicts, it is aborted and you can \
-                             launch a session to resolve the conflicts."
-                                .to_owned(),
-                        ),
-                        ConfirmIntent::RebaseAgentSession { key, job_id },
+                        ConfirmIntent::RebaseMergeAgentSession { key, job_id },
                     );
                     continue;
                 }

@@ -38,6 +38,9 @@ pub struct CoderState {
     /// `/plan`, `/ask`, or `/build` command, so prompts without a command keep
     /// the current mode.
     pub mode: AgentTaskMode,
+    /// "Merge on finish" for the draft composer; `/merge` anywhere in a prompt
+    /// turns it on.
+    pub merge_on_finish: bool,
     poll: super::controls::PollState,
     log_loading: bool,
     diff_loading: bool,
@@ -73,6 +76,7 @@ impl Default for CoderState {
             loaded: false,
             answer_text: String::new(),
             mode: AgentTaskMode::Build,
+            merge_on_finish: false,
             poll: super::controls::PollState::default(),
             log_loading: false,
             diff_loading: false,
@@ -93,6 +97,7 @@ pub enum CoderAction {
         mode: AgentTaskMode,
         task: String,
         model: Option<ModelRef>,
+        merge_on_finish: bool,
     },
     Poll(String),
     LoadLog {
@@ -105,10 +110,15 @@ pub enum CoderAction {
         job_id: String,
         text: String,
         mode: Option<AgentTaskMode>,
+        merge_on_finish: Option<bool>,
     },
     SetMode {
         job_id: String,
         mode: AgentTaskMode,
+    },
+    SetMergeOnFinish {
+        job_id: String,
+        enabled: bool,
     },
     OpenLog {
         job: Box<AgentJob>,
@@ -118,8 +128,7 @@ pub enum CoderAction {
     Resume(String),
     Cancel(String),
     Discard(String),
-    Merge(String),
-    Rebase(String),
+    RebaseMerge(String),
     Answer {
         job_id: String,
         question_id: String,
@@ -669,6 +678,8 @@ impl CoderState {
             return actions;
         }
         let (mode, task, bare) = parse_sticky_prompt(&self.task, self.mode);
+        let (task, merge_command) = git_centola_types::strip_merge_command(&task);
+        let merge_on_finish = self.merge_on_finish || merge_command;
         let response = ui.add(
             egui::TextEdit::multiline(&mut self.task)
                 .id_salt("coding-agent-task")
@@ -740,7 +751,12 @@ impl CoderState {
                     self.diff_for = None;
                     self.diff_selected = 0;
                     self.diff_viewer.reset();
-                    actions.push(CoderAction::Start { mode, task, model });
+                    actions.push(CoderAction::Start {
+                        mode,
+                        task,
+                        model,
+                        merge_on_finish,
+                    });
                 }
             });
         });
@@ -777,7 +793,13 @@ impl CoderState {
             job.state,
             AgentJobState::Running | AgentJobState::AwaitingInput { .. }
         );
-        let (mode, prompt, bare) = parse_sticky_prompt(&self.follow_up_text, job.mode);
+        let (mode, raw_prompt, bare) = parse_sticky_prompt(&self.follow_up_text, job.mode);
+        let (prompt, merge_command) = git_centola_types::strip_merge_command(&raw_prompt);
+        let merge_on_finish = if merge_command {
+            Some(true)
+        } else {
+            None
+        };
         let can_submit = !self.starting && (!prompt.is_empty() || bare);
         let response = ui.add(
             egui::TextEdit::multiline(&mut self.follow_up_text)
@@ -849,6 +871,7 @@ impl CoderState {
                         job_id: job.id.clone(),
                         text: prompt,
                         mode: Some(mode),
+                        merge_on_finish,
                     });
                     self.follow_up_text.clear();
                 }
@@ -878,10 +901,21 @@ impl CoderState {
                     self.status.text(),
                     "Starting…" | "Sending prompt…" | "Plan mode" | "Ask mode" | "Build mode"
                 );
+                let merged = job.merged;
                 self.upsert(job.clone());
                 self.selected = Some(job.id.clone());
                 self.starting = false;
                 self.poll.clear_refresh();
+                if merged {
+                    if let Some(id) = self.selected.take() {
+                        self.jobs.retain(|job| job.id != id);
+                    }
+                    self.prompts.clear();
+                    self.history.clear();
+                    self.diff = None;
+                    self.diff_for = None;
+                    return true;
+                }
                 if self.is_pausing(&job.id) && !matches!(job.state, AgentJobState::Running) {
                     self.pausing = None;
                 }
@@ -927,7 +961,7 @@ impl CoderState {
                 self.diff_for = None;
                 self.diff_loading = false;
                 self.panel = CoderPanel::Conversation;
-                self.status.set_info("Fixing rebase conflicts…");
+                self.status.set_info("Fixing conflicts and merging…");
                 true
             }
             CommandResult::AgentLog { prompt } => {
@@ -1303,6 +1337,9 @@ mod tests {
             diff_preview: String::new(),
             error: None,
             context_usage: None,
+            merged: false,
+            merge_on_finish: false,
+            merge_in_progress: false,
         }
     }
 

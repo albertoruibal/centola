@@ -10,6 +10,8 @@ pub(super) struct AgentRecord {
     messages: Vec<ChatMessage>,
     history: Vec<AgentTurn>,
     pending_prompts: VecDeque<String>,
+    /// Attempts spent by the current rebase -> fix conflicts -> merge loop.
+    merge_attempts: u32,
     /// Prompt-journal cache, shared with review sessions.
     journal: crate::agent::engine::run::JournalCache,
 }
@@ -49,6 +51,7 @@ impl AgentHandle {
                 messages: Vec::new(),
                 history: Vec::new(),
                 pending_prompts: VecDeque::new(),
+                merge_attempts: 0,
                 journal: crate::agent::engine::run::JournalCache::default(),
             }),
             control: crate::agent::engine::RunControl::new(),
@@ -199,6 +202,53 @@ impl AgentHandle {
             record.job.mode = mode;
         }
         self.persist();
+    }
+
+    pub fn set_merge_on_finish(&self, enabled: bool) {
+        {
+            let mut record = self.lock_record();
+            record.config.merge_on_finish = enabled;
+            record.job.merge_on_finish = enabled;
+        }
+        self.persist();
+    }
+
+    pub(super) fn set_merge_in_progress(&self, in_progress: bool) {
+        self.lock_record().job.merge_in_progress = in_progress;
+    }
+
+    pub(super) fn set_merge_error(&self, message: &str) {
+        let mut record = self.lock_record();
+        record.job.merge_in_progress = false;
+        record.job.error = Some(message.to_owned());
+    }
+
+    pub(super) fn merge_attempts(&self) -> u32 {
+        self.lock_record().merge_attempts
+    }
+
+    pub(super) fn set_merge_attempts(&self, attempts: u32) {
+        self.lock_record().merge_attempts = attempts;
+    }
+
+    pub(super) fn merge_in_progress(&self) -> bool {
+        self.lock_record().job.merge_in_progress
+    }
+
+    pub(super) fn merge_on_finish(&self) -> bool {
+        self.lock_record().config.merge_on_finish
+    }
+
+    /// Mark the job as merged without persisting a saved session (the saved
+    /// session and worktree are removed on success).
+    pub(super) fn mark_merged(&self, commits: Vec<String>) {
+        let mut record = self.lock_record();
+        record.job.merge_in_progress = false;
+        record.job.merged = true;
+        record.job.resumable = false;
+        record.job.error = None;
+        record.job.commits = commits.clone();
+        record.job.state = AgentJobState::Done { commits };
     }
 
     pub fn set_pending_prompts(&self, prompts: Vec<String>) {

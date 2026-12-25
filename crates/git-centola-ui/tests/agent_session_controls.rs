@@ -770,6 +770,9 @@ fn agent_job(id: &str, state: AgentJobState) -> AgentJob {
         diff_preview: String::new(),
         error: None,
         context_usage: None,
+        merged: false,
+        merge_on_finish: false,
+        merge_in_progress: false,
     }
 }
 
@@ -2584,13 +2587,25 @@ fn implementation_top_bar_holds_the_job_actions() {
         );
     harness.run_steps(2);
     let content = harness.ctx.content_rect();
-    for label in ["Merge…", "Discard"] {
+    for label in ["Rebase & merge", "Discard"] {
         let rect = harness.get_by_label(label).rect();
         assert!(
             rect.top() < 60.0 && rect.right() > content.center().x,
             "{label} should be in the top bar: content={content:?} button={rect:?}"
         );
     }
+    assert!(
+        harness.query_by_label("Merge…").is_none(),
+        "there must be only one rebase/merge button"
+    );
+    assert!(
+        harness.query_by_label("Rebase…").is_none(),
+        "there must be only one rebase/merge button"
+    );
+    assert!(
+        harness.query_by_label("Merge on finish").is_some(),
+        "the title bar must expose the Merge on finish checkbox"
+    );
 }
 
 #[test]
@@ -2621,16 +2636,18 @@ fn implementation_top_bar_hides_merge_without_commits() {
         );
     harness.run_steps(2);
     assert!(
-        harness.query_by_label("Merge…").is_none(),
+        harness.query_by_label("Rebase & merge").is_none(),
         "merge must not be offered when the branch has no commits"
     );
-    for label in ["Discard", "Rebase…"] {
-        let rect = harness.get_by_label(label).rect();
-        assert!(
-            rect.top() < 60.0,
-            "{label} should still be in the top bar: {rect:?}"
-        );
-    }
+    let rect = harness.get_by_label("Discard").rect();
+    assert!(
+        rect.top() < 60.0,
+        "Discard should still be in the top bar: {rect:?}"
+    );
+    assert!(
+        harness.query_by_label("Merge on finish").is_some(),
+        "the title bar must expose the Merge on finish checkbox"
+    );
 }
 
 #[test]

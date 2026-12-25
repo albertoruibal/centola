@@ -7,6 +7,17 @@ use crate::agent::engine::sandbox::start_run_sandbox;
 use crate::agent::plugins::FunctionPlugins;
 use crate::agent::sandbox::Sandbox;
 
+/// Outcome of starting or resuming the unified rebase-and-merge flow.
+#[derive(Debug)]
+pub enum RebaseMergeStart {
+    /// The scratch branch was rebased and fast-forward merged; the worktree and
+    /// saved session were removed.
+    Merged,
+    /// The coder session is running to resolve conflicts; the UI keeps polling
+    /// and the loop will retry the merge when the turn finishes.
+    FixingConflicts(AgentJob),
+}
+
 /// In-memory job registry beside `ReviewManager`. Persistence/resume after a
 /// backend restart is wired through `sessions.rs` in the next step.
 #[derive(Debug, Default)]
@@ -191,6 +202,9 @@ impl AgentManager {
             diff_preview: String::new(),
             error: None,
             context_usage: Some(git_centola_types::ContextUsage::new(context_window)),
+            merged: false,
+            merge_on_finish: config.merge_on_finish,
+            merge_in_progress: false,
         };
         let handle = Arc::new(AgentHandle::new(
             job.clone(),
@@ -284,6 +298,26 @@ impl AgentManager {
         Ok(handle.status())
     }
 
+    pub fn set_merge_on_finish(
+        &self,
+        id: &str,
+        enabled: bool,
+    ) -> Result<AgentJob, BackendError> {
+        let handle = self
+            .handle(id)
+            .ok_or_else(|| BackendError::InvalidInput(format!("unknown agent job {id}")))?;
+        if matches!(
+            handle.status().state,
+            AgentJobState::Cancelled { .. } | AgentJobState::Failed { .. }
+        ) {
+            return Err(BackendError::InvalidInput(
+                "this agent job cannot continue; start a new run".to_owned(),
+            ));
+        }
+        handle.set_merge_on_finish(enabled);
+        Ok(handle.status())
+    }
+
     /// Add a prompt to a live job or continue a paused/finished one. Running
     /// and awaiting-input jobs queue the prompt for their next safe point;
     /// paused and done jobs re-enter the loop with their checkpoint.
@@ -292,12 +326,20 @@ impl AgentManager {
         id: &str,
         prompt: String,
         mode: Option<AgentTaskMode>,
+        merge_on_finish: Option<bool>,
         provider: StoredProvider,
         api_key: String,
         plugins: FunctionPlugins,
     ) -> Result<AgentJob, BackendError> {
-        let mut prompt = prompt.trim().to_owned();
-        if prompt.is_empty() {
+        let (clean_prompt, merge_command) =
+            git_centola_types::strip_merge_command(prompt.trim());
+        let merge_on_finish = merge_on_finish.or(merge_command.then_some(true));
+        let mut prompt = if merge_command {
+            clean_prompt
+        } else {
+            prompt.trim().to_owned()
+        };
+        if prompt.is_empty() && merge_on_finish != Some(true) {
             return Err(BackendError::InvalidInput(
                 "the prompt cannot be empty".to_owned(),
             ));
@@ -305,6 +347,12 @@ impl AgentManager {
         let handle = self
             .handle(id)
             .ok_or_else(|| BackendError::InvalidInput(format!("unknown agent job {id}")))?;
+        if let Some(enabled) = merge_on_finish {
+            handle.set_merge_on_finish(enabled);
+        }
+        if prompt.is_empty() {
+            return Ok(handle.status());
+        }
         let state = handle.status().state;
         match state {
             AgentJobState::Running | AgentJobState::AwaitingInput { .. } => {
@@ -599,6 +647,146 @@ impl AgentManager {
             .handle(id)
             .ok_or_else(|| BackendError::InvalidInput(format!("unknown agent job {id}")))?;
         handle.workspace().rebase_in_progress().await
+    }
+
+    /// Rebase the coder scratch worktree onto HEAD and fast-forward merge it.
+    /// When the rebase conflicts, the same coder session resolves the markers
+    /// with `rebase_continue`; the loop then retries the merge up to
+    /// `MAX_REBASE_MERGE_ATTEMPTS` times.
+    pub async fn rebase_and_merge(
+        &self,
+        id: &str,
+        provider: StoredProvider,
+        api_key: String,
+        plugins: FunctionPlugins,
+        cancel: &CancellationToken,
+    ) -> Result<RebaseMergeStart, BackendError> {
+        let handle = self
+            .handle(id)
+            .ok_or_else(|| BackendError::InvalidInput(format!("unknown agent job {id}")))?;
+        let state = handle.status().state;
+        match state {
+            AgentJobState::Done { .. } | AgentJobState::Paused { .. } => {}
+            AgentJobState::Running | AgentJobState::AwaitingInput { .. } => {
+                return Err(BackendError::Conflict(
+                    "finish or pause the agent before merging its worktree".to_owned(),
+                ));
+            }
+            AgentJobState::Cancelled { .. } | AgentJobState::Failed { .. } => {
+                return Err(BackendError::InvalidInput(
+                    "this agent job cannot continue; start a new run".to_owned(),
+                ));
+            }
+        }
+        if !handle.workspace().root.is_dir() {
+            return Err(BackendError::InvalidInput(
+                "the agent worktree is missing; start a new run".to_owned(),
+            ));
+        }
+        handle.set_merge_attempts(0);
+        handle.set_merge_in_progress(true);
+        handle.persist();
+        self.continue_merge(&handle, provider, api_key, plugins, cancel)
+            .await
+    }
+
+    /// Drive the rebase -> conflict-fix -> merge loop from the current state.
+    /// Re-entrant: after a conflict-fix turn ends, the same handle calls this
+    /// again to retry the merge.
+    pub(super) async fn continue_merge(
+        &self,
+        handle: &Arc<AgentHandle>,
+        provider: StoredProvider,
+        api_key: String,
+        plugins: FunctionPlugins,
+        cancel: &CancellationToken,
+    ) -> Result<RebaseMergeStart, BackendError> {
+        if handle.is_cancelled() {
+            handle.set_merge_in_progress(false);
+            handle.persist();
+            return Ok(RebaseMergeStart::FixingConflicts(handle.status()));
+        }
+        loop {
+            let attempt = handle.merge_attempts();
+            if attempt >= MAX_REBASE_MERGE_ATTEMPTS {
+                return self.fail_merge(handle, attempt).await;
+            }
+            let next = attempt + 1;
+            handle.set_merge_attempts(next);
+            handle.set_merge_in_progress(true);
+            match try_rebase_and_merge(handle, cancel).await? {
+                MergeAttempt::Merged { commits } => {
+                    cleanup_merged(handle).await;
+                    handle.mark_merged(commits);
+                    self.handles.lock_or_recover().remove(&handle.job_id);
+                    return Ok(RebaseMergeStart::Merged);
+                }
+                MergeAttempt::Conflict { paths } => {
+                    handle.set_merge_attempts(next);
+                    let checkpoint = handle.checkpoint();
+                    let workspace = handle.workspace();
+                    let sandbox = start_agent_sandbox(&handle.config(), workspace).await?;
+                    let config = handle.config();
+                    let context_window = coder_context_window(
+                        &provider,
+                        tool_catalogue(config.mode, &plugins).tokens(),
+                        config.context_budget_percent,
+                    );
+                    let step = checkpoint.as_ref().map_or(0, |checkpoint| checkpoint.step);
+                    let prompt = if paths.is_empty() {
+                        REBASE_CONFLICT_PROMPT.to_owned()
+                    } else {
+                        format!(
+                            "{REBASE_CONFLICT_PROMPT}\n\nConflicted paths: {}",
+                            paths.join(", ")
+                        )
+                    };
+                    handle.append_user_turn(prompt.clone(), step as u32 + 1);
+                    handle.enqueue_prompt(prompt);
+                    handle.reset_for_resume();
+                    handle.set_context_window(context_window);
+                    handle.set_state(AgentJobState::Running);
+                    spawn_agent(
+                        handle.clone(),
+                        provider,
+                        api_key,
+                        sandbox,
+                        checkpoint,
+                        plugins,
+                    );
+                    return Ok(RebaseMergeStart::FixingConflicts(handle.status()));
+                }
+                MergeAttempt::Retry { detail, .. } => {
+                    if let Some(detail) = detail {
+                        handle.push_trace(ReviewTraceStep {
+                            batch_index: 0,
+                            step: handle.status().prompt_count,
+                            tool: "rebase_and_merge".to_owned(),
+                            args: Value::Null,
+                            result_summary: detail.clone(),
+                            result: detail,
+                            duration_ms: 0,
+                        });
+                    }
+                    continue;
+                }
+            }
+        }
+    }
+
+    async fn fail_merge(
+        &self,
+        handle: &Arc<AgentHandle>,
+        attempts: u32,
+    ) -> Result<RebaseMergeStart, BackendError> {
+        let _ = handle.workspace().abort_rebase().await;
+        handle.set_merge_in_progress(false);
+        let message = format!(
+            "could not rebase and merge the agent result after {attempts} attempt(s); the rebase was aborted and the worktree kept"
+        );
+        handle.set_merge_error(&message);
+        handle.persist();
+        Err(BackendError::Conflict(message))
     }
 
     pub async fn discard(&self, id: &str) -> Result<(), BackendError> {

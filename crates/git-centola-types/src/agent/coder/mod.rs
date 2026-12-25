@@ -57,6 +57,49 @@ impl AgentTaskMode {
     }
 }
 
+/// Slash command that enables "Merge on finish" from anywhere in a coder
+/// prompt. Only a standalone `/merge` token counts; text such as `/merging`
+/// is ordinary prompt text.
+pub const MERGE_ON_FINISH_COMMAND: &str = "/merge";
+
+/// Remove every standalone `/merge` token from `text` and report whether at
+/// least one was found. The token may appear at the start, middle, or end of
+/// the prompt, and the remaining text keeps its line breaks and wording.
+pub fn strip_merge_command(text: &str) -> (String, bool) {
+    let mut found = false;
+    let mut lines = Vec::new();
+    for line in text.split('\n') {
+        let mut kept: Vec<&str> = Vec::new();
+        for token in line.split(' ') {
+            if token == MERGE_ON_FINISH_COMMAND {
+                found = true;
+            } else {
+                kept.push(token);
+            }
+        }
+        lines.push(kept.join(" "));
+    }
+    let mut cleaned = lines.join("\n");
+    if found {
+        // Collapse the extra spaces left behind by removing the token, while
+        // preserving intentional line breaks.
+        cleaned = cleaned
+            .split('\n')
+            .map(|line| {
+                let trimmed = line.trim();
+                if trimmed.is_empty() {
+                    String::new()
+                } else {
+                    line.split_whitespace().collect::<Vec<_>>().join(" ")
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        cleaned = cleaned.trim().to_owned();
+    }
+    (cleaned, found)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AgentTodoStatus {
@@ -197,6 +240,18 @@ pub struct AgentJob {
     pub error: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_usage: Option<crate::agent::ContextUsage>,
+    /// Set when this job's result was merged into the repository. The backend
+    /// removes the saved session and worktree; the UI closes the tab when it
+    /// observes this flag on a status update.
+    #[serde(default)]
+    pub merged: bool,
+    /// Whether the run automatically rebases and merges when it finishes.
+    #[serde(default)]
+    pub merge_on_finish: bool,
+    /// True while the rebase/fix/merge loop is running, so the UI keeps polling
+    /// between conflict-fix turns.
+    #[serde(default)]
+    pub merge_in_progress: bool,
 }
 
 /// Mirrors `ReviewPromptStep` so the existing prompt journal and model-log
@@ -269,6 +324,39 @@ mod tests {
         assert_eq!(AgentTaskMode::parse_command("/builder"), None);
         assert_eq!(AgentTaskMode::parse_command("please /plan this"), None);
         assert_eq!(AgentTaskMode::parse_command(""), None);
+    }
+
+    #[test]
+    fn merge_command_is_removed_from_anywhere_in_a_prompt() {
+        assert_eq!(
+            strip_merge_command("/merge fix the test"),
+            ("fix the test".to_owned(), true)
+        );
+        assert_eq!(
+            strip_merge_command("fix the test /merge"),
+            ("fix the test".to_owned(), true)
+        );
+        assert_eq!(
+            strip_merge_command("fix\nthe /merge test"),
+            ("fix\nthe test".to_owned(), true)
+        );
+        assert_eq!(strip_merge_command("/merge"), (String::new(), true));
+        assert_eq!(
+            strip_merge_command("fix /merge /merge test"),
+            ("fix test".to_owned(), true)
+        );
+        assert_eq!(
+            strip_merge_command("/merging the branch"),
+            ("/merging the branch".to_owned(), false)
+        );
+        assert_eq!(
+            strip_merge_command("please/merge this"),
+            ("please/merge this".to_owned(), false)
+        );
+        assert_eq!(
+            strip_merge_command("fix the test"),
+            ("fix the test".to_owned(), false)
+        );
     }
 
     #[test]

@@ -148,6 +148,9 @@ fn agent_model_log_opens_in_its_own_window_with_download() {
         diff_preview: String::new(),
         error: None,
         context_usage: None,
+        merged: false,
+        merge_on_finish: false,
+        merge_in_progress: false,
     };
     let mut dialog = ReviewLogDialog::default();
     dialog.start_coder_for_repo(
@@ -327,6 +330,9 @@ fn agent_model_log_hides_resume_from_here() {
         diff_preview: String::new(),
         error: Some("failed".to_owned()),
         context_usage: None,
+        merged: false,
+        merge_on_finish: false,
+        merge_in_progress: false,
     };
     let mut dialog = ReviewLogDialog::default();
     dialog.start_coder_for_repo(

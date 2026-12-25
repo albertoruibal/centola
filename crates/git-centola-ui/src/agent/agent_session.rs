@@ -522,20 +522,35 @@ impl AgentSession {
     /// Render the implementation session's job actions for the top bar.
     ///
     /// Called from a right-to-left layout so the buttons sit to the left of
-    /// the window controls. Buttons are added right-to-left in reverse of
-    /// their visual order: Merge/Discard, then Cancel, then Pause/Resume on
-    /// the far left of the group.
-    pub(super) fn show_coder_actions(&self, ui: &mut egui::Ui, compact: bool) -> Vec<CoderAction> {
+    /// the window controls. The coder has one merge control: it rebases the
+    /// scratch branch onto HEAD, has the coder resolve conflicts, and
+    /// fast-forward merges, retrying up to five times.
+    pub(super) fn show_coder_actions(&mut self, ui: &mut egui::Ui, compact: bool) -> Vec<CoderAction> {
         use super::controls::{RunControl, run_control_button};
         use git_centola_types::AgentJobState;
 
         let mut actions = Vec::new();
-        let Some(agent) = &self.coder else {
+        let Some(agent) = self.coder.as_mut() else {
             return actions;
         };
-        let Some(job) = agent.selected_job().or_else(|| agent.jobs.last()) else {
+
+        // "Merge on finish" belongs in the title bar for both drafts and
+        // running/finished jobs.
+        let Some(job) = agent.selected_job().or_else(|| agent.jobs.last()).cloned() else {
+            ui.add(egui::Checkbox::new(
+                &mut agent.merge_on_finish,
+                "Merge on finish",
+            ));
             return actions;
         };
+        let mut merge_on_finish = job.merge_on_finish;
+        let checkbox = ui.add(egui::Checkbox::new(&mut merge_on_finish, "Merge on finish"));
+        if checkbox.changed() {
+            actions.push(CoderAction::SetMergeOnFinish {
+                job_id: job.id.clone(),
+                enabled: merge_on_finish,
+            });
+        }
 
         match &job.state {
             AgentJobState::Done { commits } => {
@@ -543,17 +558,9 @@ impl AgentSession {
                     actions.push(CoderAction::Discard(job.id.clone()));
                 }
                 if !commits.is_empty()
-                    && run_control_button(ui, RunControl::Merge, "the agent result", compact)
+                    && run_control_button(ui, RunControl::RebaseMerge, "the agent result", compact)
                 {
-                    actions.push(CoderAction::Merge(job.id.clone()));
-                }
-                if run_control_button(
-                    ui,
-                    RunControl::Rebase,
-                    "the agent worktree onto HEAD",
-                    compact,
-                ) {
-                    actions.push(CoderAction::Rebase(job.id.clone()));
+                    actions.push(CoderAction::RebaseMerge(job.id.clone()));
                 }
             }
             AgentJobState::Paused { .. } => {
@@ -563,13 +570,8 @@ impl AgentSession {
                 if run_control_button(ui, RunControl::Resume, "agent", compact) {
                     actions.push(CoderAction::Resume(job.id.clone()));
                 }
-                if run_control_button(
-                    ui,
-                    RunControl::Rebase,
-                    "the agent worktree onto HEAD",
-                    compact,
-                ) {
-                    actions.push(CoderAction::Rebase(job.id.clone()));
+                if run_control_button(ui, RunControl::RebaseMerge, "the agent result", compact) {
+                    actions.push(CoderAction::RebaseMerge(job.id.clone()));
                 }
             }
             AgentJobState::Cancelled { .. } | git_centola_types::AgentJobState::Failed { .. } => {
@@ -665,20 +667,24 @@ impl AgentSession {
         let Some(agent) = &self.coder else {
             return 0.0;
         };
+        let checkbox = crate::widgets::controls::checkbox_width(ui, "Merge on finish");
         let Some(job) = agent.selected_job().or_else(|| agent.jobs.last()) else {
-            return 0.0;
+            return checkbox;
         };
         let controls: Vec<RunControl> = match &job.state {
             AgentJobState::Done { commits } => {
                 let mut controls = vec![RunControl::Discard];
                 if !commits.is_empty() {
-                    controls.push(RunControl::Merge);
+                    controls.push(RunControl::RebaseMerge);
                 }
-                controls.push(RunControl::Rebase);
                 controls
             }
             AgentJobState::Paused { .. } => {
-                vec![RunControl::Discard, RunControl::Resume, RunControl::Rebase]
+                vec![
+                    RunControl::Discard,
+                    RunControl::Resume,
+                    RunControl::RebaseMerge,
+                ]
             }
             AgentJobState::Cancelled { .. } | git_centola_types::AgentJobState::Failed { .. } => {
                 vec![RunControl::Discard]
@@ -698,7 +704,8 @@ impl AgentSession {
                 crate::widgets::controls::toolbar_button_width(ui, label, compact)
             })
             .sum();
-        widths + spacing * (controls.len().saturating_sub(1) as f32)
+        let items = (controls.len() + 1) as f32;
+        widths + checkbox + spacing * (items - 1.0)
     }
 
     pub fn status_message(&self) -> &StatusMessage {

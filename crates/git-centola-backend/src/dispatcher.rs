@@ -275,6 +275,7 @@ impl Backend {
             | Command::ListSavedSessions { .. }
             | Command::LoadReviewSession { .. }
             | Command::MergeAgentResult { .. }
+            | Command::RebaseAndMergeAgent { .. }
             | Command::RebaseAgentWorktree { .. }
             | Command::ContinueAgentRebase { .. }
             | Command::PauseAgent { .. }
@@ -289,6 +290,7 @@ impl Backend {
             | Command::SaveReviewSessionComments { .. }
             | Command::SendAgentPrompt { .. }
             | Command::SetAgentMode { .. }
+            | Command::SetAgentMergeOnFinish { .. }
             | Command::StartAgentJob { .. }
             | Command::StartCommitReview { .. }
             | Command::StartCompareReview { .. }

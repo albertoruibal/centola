@@ -969,7 +969,102 @@ pub(super) async fn run_agent_loop(
                 handle.set_state(AgentJobState::Running);
                 continue;
             }
-            return state;
+            let should_merge = !handle.mode().is_read_only()
+                && (handle.merge_in_progress()
+                    || (handle.merge_on_finish() && !state_commits(&state).is_empty()));
+            if !should_merge {
+                return state;
+            }
+            handle.set_merge_in_progress(true);
+            let mut merged = false;
+            while handle.merge_attempts() < MAX_REBASE_MERGE_ATTEMPTS {
+                let next = handle.merge_attempts() + 1;
+                handle.set_merge_attempts(next);
+                match try_rebase_and_merge(handle, &cancel).await {
+                    Ok(MergeAttempt::Merged { commits }) => {
+                        cleanup_merged(handle).await;
+                        handle.mark_merged(commits);
+                        merged = true;
+                        break;
+                    }
+                    Ok(MergeAttempt::Conflict { paths }) => {
+                        let prompt = if paths.is_empty() {
+                            REBASE_CONFLICT_PROMPT.to_owned()
+                        } else {
+                            format!(
+                                "{REBASE_CONFLICT_PROMPT}\n\nConflicted paths: {}",
+                                paths.join(", ")
+                            )
+                        };
+                        handle.append_user_turn(prompt.clone(), step as u32 + 1);
+                        turn_start_step = step;
+                        turn_start_llm_ms = llm_ms;
+                        capped_rounds = 0;
+                        loop_detector.clear();
+                        seen_calls.clear();
+                        empty_searches = 0;
+                        typo_reads = 0;
+                        nudges = 0;
+                        last_round_limit_nudge = false;
+                        forced_wrapup = false;
+                        bash_timeouts = 0;
+                        background_polls = 0;
+                        build_poll_guard = false;
+                        progress_step = step;
+                        progress_llm_ms = llm_ms;
+                        progress_nudged = false;
+                        forced_mutation = false;
+                        messages.push(ChatMessage::user(&prompt));
+                        set_checkpoint(
+                            handle,
+                            step,
+                            turn_start_step,
+                            &messages,
+                            llm_ms,
+                            turn_start_llm_ms,
+                            questions_asked,
+                            capped_rounds,
+                            pending_question.clone(),
+                            &todos,
+                            last_commit.clone(),
+                        );
+                        handle.set_state(AgentJobState::Running);
+                        continue 'run;
+                    }
+                    Ok(MergeAttempt::Retry { detail, .. }) => {
+                        if let Some(detail) = detail {
+                            handle.push_trace(ReviewTraceStep {
+                                batch_index: 0,
+                                step: step as u32,
+                                tool: "rebase_and_merge".to_owned(),
+                                args: Value::Null,
+                                result_summary: detail.clone(),
+                                result: detail,
+                                duration_ms: 0,
+                            });
+                        }
+                        continue;
+                    }
+                    Err(error) => {
+                        let _ = handle.workspace().abort_rebase().await;
+                        handle.set_merge_in_progress(false);
+                        let message = format!("could not rebase and merge the agent result: {error}");
+                        handle.set_merge_error(&message);
+                        return failed_state(handle, &message);
+                    }
+                }
+            }
+            if merged {
+                return handle.status().state;
+            }
+            let _ = handle.workspace().abort_rebase().await;
+            handle.set_merge_in_progress(false);
+            let message = format!(
+                "could not rebase and merge the agent result after {} attempt(s); the rebase was aborted and the worktree kept",
+                MAX_REBASE_MERGE_ATTEMPTS
+            );
+            handle.set_merge_error(&message);
+            return failed_state(handle, &message);
         }
         if limit_ask {
             capped_rounds = capped_rounds.saturating_add(1);
@@ -1002,6 +1097,17 @@ pub(super) async fn run_agent_loop(
             )
             .await;
         }
+    }
+}
+
+fn state_commits(state: &AgentJobState) -> Vec<String> {
+    match state {
+        AgentJobState::Done { commits }
+        | AgentJobState::Paused { commits, .. }
+        | AgentJobState::Cancelled { commits } => commits.clone(),
+        AgentJobState::Failed { .. }
+        | AgentJobState::Running
+        | AgentJobState::AwaitingInput { .. } => Vec::new(),
     }
 }
 

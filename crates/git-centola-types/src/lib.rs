@@ -16,6 +16,7 @@ pub use agent::reviewer::{
     ReviewOutputSegment, ReviewPostResult, ReviewPromptStep, ReviewRequest, ReviewSession,
     ReviewSessionView, ReviewTraceStep,
 };
+pub use agent::coder::{MERGE_ON_FINISH_COMMAND, strip_merge_command};
 pub use agent::{
     AgentAnswer, AgentJob, AgentJobState, AgentLogExport, AgentOption, AgentPromptStep,
     AgentQuestion, AgentTaskMode, AgentTodo, AgentTodoStatus, AgentTurn, AgentTurnRole,

@@ -82,6 +82,9 @@ fn agent_job(id: &str) -> AgentJob {
         diff_preview: String::new(),
         error: None,
         context_usage: None,
+        merged: false,
+        merge_on_finish: false,
+        merge_in_progress: false,
     }
 }
 

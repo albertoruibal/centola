@@ -1057,6 +1057,9 @@ mod tests {
             diff_preview: String::new(),
             error: None,
             context_usage: None,
+            merged: false,
+            merge_on_finish: false,
+            merge_in_progress: false,
         };
         let prompt = |step: u32, duration_ms: u64| ReviewPromptStep {
             batch_index: 0,
@@ -1098,6 +1101,9 @@ mod tests {
             diff_preview: String::new(),
             error: None,
             context_usage: None,
+            merged: false,
+            merge_on_finish: false,
+            merge_in_progress: false,
         };
         let mut dialog = ReviewLogDialog::default();
         dialog.start_coder_for_repo(RepoId(1), &job, Vec::new());
@@ -1163,6 +1169,9 @@ mod tests {
             diff_preview: String::new(),
             error: None,
             context_usage: Some(usage),
+            merged: false,
+            merge_on_finish: false,
+            merge_in_progress: false,
         };
         let review = agent_log_job(&agent, Vec::new());
         assert_eq!(review.context_usage, Some(usage));

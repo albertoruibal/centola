@@ -354,6 +354,7 @@ async fn setup_with_plugins(
         context_budget_percent: 50,
         provider_id: None,
         model: None,
+        merge_on_finish: false,
         limits,
     };
     let sessions = tempfile::tempdir().expect("sessions");
@@ -373,6 +374,9 @@ async fn setup_with_plugins(
         diff_preview: String::new(),
         error: None,
         context_usage: None,
+        merged: false,
+        merge_on_finish: false,
+        merge_in_progress: false,
     };
     let handle = Arc::new(AgentHandle::new(
         job,
@@ -443,6 +447,7 @@ async fn fixture_with(
         context_budget_percent: 50,
         provider_id: None,
         model: None,
+        merge_on_finish: false,
         limits: AgentLimits::default(),
     };
     let sessions = tempfile::tempdir().expect("sessions");
@@ -462,6 +467,9 @@ async fn fixture_with(
         diff_preview: String::new(),
         error: None,
         context_usage: None,
+        merged: false,
+        merge_on_finish: false,
+        merge_in_progress: false,
     };
     let handle = Arc::new(AgentHandle::new(
         job,
@@ -724,6 +732,7 @@ async fn rebase_conflict_fix_resumes_the_same_session_and_finishes() {
             "job",
             REBASE_CONFLICT_PROMPT.to_owned(),
             None,
+            None,
             provider,
             String::new(),
             FunctionPlugins::default(),
@@ -779,6 +788,369 @@ async fn rebase_conflict_fix_resumes_the_same_session_and_finishes() {
     let restored_diff = restored.diff("job").await.expect("restored diff");
     assert!(restored_diff.contains("+merged"), "{restored_diff}");
     restored.discard("job").await.expect("discard");
+}
+
+#[tokio::test]
+async fn rebase_and_merge_rebases_then_fast_forwards_and_cleans_up() {
+    let responses = vec![
+        tool_response(vec![(
+            "write_file",
+            json!({ "path": "coder.txt", "content": "coder\n" }),
+        )]),
+        finish_response("done"),
+    ];
+    let (fixture, task) = setup(
+        responses,
+        "add coder.txt",
+        AgentTaskMode::Build,
+        AgentLimits::default(),
+    )
+    .await;
+    let state = wait_done(task).await;
+    assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
+
+    fs::write(fixture._repo.path().join("host.txt"), "host\n").expect("host file");
+    git(fixture._repo.path(), &["add", "-A"]).await;
+    git(fixture._repo.path(), &["commit", "-qm", "host change"]).await;
+
+    let sessions = fixture._sessions.path().to_path_buf();
+    let manager = AgentManager::new(sessions.clone());
+    manager.restore().expect("restore");
+    let provider = StoredProvider {
+        base_url: "http://127.0.0.1:9/v1".to_owned(),
+        model: "test".to_owned(),
+        ..StoredProvider::default()
+    };
+    let outcome = manager
+        .rebase_and_merge(
+            "job",
+            provider,
+            String::new(),
+            FunctionPlugins::default(),
+            &CancellationToken::new(),
+        )
+        .await
+        .expect("merge");
+    assert!(matches!(outcome, RebaseMergeStart::Merged), "{outcome:?}");
+    assert!(
+        fixture._repo.path().join("coder.txt").is_file(),
+        "merged result must be on the host checkout"
+    );
+    assert!(
+        !fixture.workspace.root.exists(),
+        "merged scratch worktree must be removed"
+    );
+    assert!(
+        sessions::read(&sessions, "job").is_none(),
+        "merged saved session must be removed"
+    );
+    let statuses = git_out(fixture._repo.path(), &["status", "--porcelain"]).await;
+    assert!(statuses.is_empty(), "worktree must be clean: {statuses}");
+}
+
+#[tokio::test]
+async fn rebase_and_merge_resolves_conflicts_with_the_same_session() {
+    let responses = vec![
+        tool_response(vec![(
+            "write_file",
+            json!({ "path": "tracked.txt", "content": "coder\n" }),
+        )]),
+        finish_response("done"),
+    ];
+    let (fixture, task) = setup(
+        responses,
+        "edit tracked.txt",
+        AgentTaskMode::Build,
+        AgentLimits::default(),
+    )
+    .await;
+    let state = wait_done(task).await;
+    assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
+
+    fs::write(fixture._repo.path().join("tracked.txt"), "host\n").expect("host edit");
+    git(fixture._repo.path(), &["add", "-A"]).await;
+    git(fixture._repo.path(), &["commit", "-qm", "host edit"]).await;
+
+    let sessions = fixture._sessions.path().to_path_buf();
+    let manager = AgentManager::new(sessions.clone());
+    manager.restore().expect("restore");
+    let base_url = scripted_server(vec![
+        tool_response(vec![(
+            "write_file",
+            json!({ "path": "tracked.txt", "content": "merged\n" }),
+        )]),
+        tool_response(vec![("rebase_continue", json!({}))]),
+        finish_response("resolved conflict"),
+    ])
+    .await;
+    let provider = StoredProvider {
+        base_url,
+        model: "test".to_owned(),
+        context_window: 65_536,
+        max_tokens: 1024,
+        tool_result_chars: 4096,
+        ..StoredProvider::default()
+    };
+    let outcome = manager
+        .rebase_and_merge(
+            "job",
+            provider,
+            String::new(),
+            FunctionPlugins::default(),
+            &CancellationToken::new(),
+        )
+        .await
+        .expect("merge");
+    assert!(
+        matches!(outcome, RebaseMergeStart::FixingConflicts(_)),
+        "{outcome:?}"
+    );
+
+    timeout(Duration::from_secs(10), async {
+        loop {
+            let finished = manager
+                .status("job")
+                .is_some_and(|job| job.merged || matches!(job.state, AgentJobState::Failed { .. }));
+            if finished && fixture._repo.path().join("tracked.txt").is_file() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("merge after conflict fix timed out");
+    assert_eq!(
+        fs::read_to_string(fixture._repo.path().join("tracked.txt")).expect("merged file"),
+        "merged\n"
+    );
+    assert!(
+        !fixture.workspace.root.exists(),
+        "merged scratch worktree must be removed"
+    );
+    assert!(sessions::read(&sessions, "job").is_none());
+    assert!(manager.status("job").is_some_and(|job| job.merged));
+}
+
+#[tokio::test]
+async fn rebase_and_merge_stops_after_five_attempts() {
+    let first = vec![
+        tool_response(vec![(
+            "write_file",
+            json!({ "path": "tracked.txt", "content": "coder\n" }),
+        )]),
+        finish_response("done"),
+    ];
+    let mut responses = Vec::new();
+    for _ in 0..5 {
+        responses.push(finish_response("still conflicted"));
+    }
+    let (fixture, task) = setup(
+        first,
+        "edit tracked.txt",
+        AgentTaskMode::Build,
+        AgentLimits::default(),
+    )
+    .await;
+    let state = wait_done(task).await;
+    assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
+
+    fs::write(fixture._repo.path().join("tracked.txt"), "host\n").expect("host edit");
+    git(fixture._repo.path(), &["add", "-A"]).await;
+    git(fixture._repo.path(), &["commit", "-qm", "host edit"]).await;
+
+    let sessions = fixture._sessions.path().to_path_buf();
+    let manager = AgentManager::new(sessions);
+    manager.restore().expect("restore");
+    let base_url = scripted_server(responses).await;
+    let provider = StoredProvider {
+        base_url,
+        model: "test".to_owned(),
+        context_window: 65_536,
+        max_tokens: 1024,
+        tool_result_chars: 4096,
+        ..StoredProvider::default()
+    };
+    let outcome = manager
+        .rebase_and_merge(
+            "job",
+            provider,
+            String::new(),
+            FunctionPlugins::default(),
+            &CancellationToken::new(),
+        )
+        .await;
+    // First attempt conflicts and starts a fix turn.
+    assert!(
+        matches!(outcome, Ok(RebaseMergeStart::FixingConflicts(_))),
+        "{outcome:?}"
+    );
+    timeout(Duration::from_secs(10), async {
+        loop {
+            let finished = manager.status("job").is_some_and(|job| {
+                !job.merge_in_progress
+                    && (job.error.is_some() || matches!(job.state, AgentJobState::Failed { .. }))
+            });
+            if finished {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("five merge attempts timed out");
+    let job = manager.status("job").expect("job kept");
+    assert!(
+        !job.merged,
+        "unresolvable conflicts must not merge the worktree"
+    );
+    assert!(
+        !fixture._repo.path().join("tracked.txt").is_file()
+            || fs::read_to_string(fixture._repo.path().join("tracked.txt"))
+                .is_ok_and(|text| text == "host\n"),
+        "host checkout must not receive the unresolved change"
+    );
+    assert!(
+        fixture.workspace.root.exists(),
+        "unmerged worktree must be kept for recovery"
+    );
+    let error = job.error.expect("exhausted attempts must explain the failure");
+    assert!(error.contains("5 attempt"), "{error}");
+}
+
+#[tokio::test]
+async fn merge_on_finish_merges_the_result_without_a_manual_action() {
+    let responses = vec![
+        tool_response(vec![(
+            "write_file",
+            json!({ "path": "auto.txt", "content": "auto\n" }),
+        )]),
+        finish_response("done"),
+    ];
+    let (fixture, task) = setup_then(
+        responses,
+        "auto merge",
+        AgentTaskMode::Build,
+        |config| config.merge_on_finish = true,
+    )
+    .await;
+    let state = wait_done(task).await;
+    assert!(
+        matches!(state, AgentJobState::Done { .. }),
+        "{state:?}"
+    );
+    assert!(
+        fixture._repo.path().join("auto.txt").is_file(),
+        "merge on finish must fast-forward the host checkout"
+    );
+    assert!(
+        !fixture.workspace.root.exists(),
+        "merged scratch worktree must be removed"
+    );
+    assert!(
+        sessions::read(fixture._sessions.path(), "job").is_none(),
+        "merged saved session must be removed"
+    );
+}
+
+
+async fn setup_then(
+    responses: Vec<Value>,
+    task: &str,
+    mode: AgentTaskMode,
+    tune: impl FnOnce(&mut AgentRunConfig),
+) -> (Fixture, tokio::task::JoinHandle<AgentJobState>) {
+    let repo = tempfile::tempdir().expect("repo");
+    git(repo.path(), &["init", "-q"]).await;
+    git(repo.path(), &["config", "user.email", "test@example.com"]).await;
+    git(repo.path(), &["config", "user.name", "Test"]).await;
+    fs::write(repo.path().join("tracked.txt"), "tracked\n").expect("fixture");
+    git(repo.path(), &["add", "-A"]).await;
+    git(repo.path(), &["commit", "-qm", "init"]).await;
+    let parent = tempfile::tempdir().expect("parent");
+    let workspace = AgentWorkspace::provision(repo.path(), "HEAD", "job", Some(parent.path()))
+        .await
+        .expect("workspace");
+    let base_url = scripted_server(responses).await;
+    let provider = StoredProvider {
+        base_url,
+        model: "test".to_owned(),
+        context_window: 65_536,
+        max_tokens: 1024,
+        tool_result_chars: 4096,
+        ..StoredProvider::default()
+    };
+    let mut config = AgentRunConfig {
+        job_id: "job".to_owned(),
+        repo: repo.path().to_path_buf(),
+        base_ref: workspace.base_ref.clone(),
+        base_ref_spec: Some("HEAD".to_owned()),
+        mode,
+        task: task.to_owned(),
+        worktree_root: Some(parent.path().to_path_buf()),
+        dockerfile: String::new(),
+        network_allowed: false,
+        use_docker: false,
+        runtime: SandboxRuntime::Docker,
+        memory_mb: 4096,
+        exec_timeout_ms: 5_000,
+        tool_result_chars: 4096,
+        test_command: None,
+        question_timeout_ms: 0,
+        context_budget_percent: 50,
+        provider_id: None,
+        model: None,
+        merge_on_finish: false,
+        limits: AgentLimits::default(),
+    };
+    tune(&mut config);
+    let sessions = tempfile::tempdir().expect("sessions");
+    let job = AgentJob {
+        id: config.job_id.clone(),
+        title: String::new(),
+        mode,
+        state: AgentJobState::Running,
+        todos: Vec::new(),
+        commits: Vec::new(),
+        resumable: false,
+        prompt_count: 0,
+        history_count: 0,
+        llm_duration_ms: 0,
+        trace: Vec::new(),
+        diff_bytes: 0,
+        diff_preview: String::new(),
+        error: None,
+        context_usage: None,
+        merged: false,
+        merge_on_finish: config.merge_on_finish,
+        merge_in_progress: false,
+    };
+    let handle = Arc::new(AgentHandle::new(
+        job,
+        config.clone(),
+        workspace.clone(),
+        sessions.path().to_path_buf(),
+    ));
+    let deps = AgentDeps {
+        config,
+        provider,
+        api_key: String::new(),
+        workspace: workspace.clone(),
+        sandbox: None,
+        checkpoint: None,
+        handle: handle.clone(),
+        plugins: FunctionPlugins::default(),
+    };
+    let task = tokio::spawn(run_agent_job(deps));
+    (
+        Fixture {
+            _repo: repo,
+            _parent: parent,
+            _sessions: sessions,
+            workspace,
+            handle,
+        },
+        task,
+    )
 }
 
 #[tokio::test]
@@ -1415,6 +1787,7 @@ async fn plan_follow_up_can_switch_to_implementation_mode() {
             "job",
             "implement it".to_owned(),
             Some(AgentTaskMode::Build),
+            None,
             provider,
             String::new(),
             FunctionPlugins::default(),
@@ -1522,6 +1895,7 @@ async fn follow_up_after_done_continues_and_keeps_history() {
             "job",
             "do more".to_owned(),
             None,
+            None,
             provider,
             String::new(),
             FunctionPlugins::default(),
@@ -1599,6 +1973,7 @@ async fn follow_up_rebases_worktree_onto_the_advanced_base() {
             "job",
             "do more".to_owned(),
             None,
+            None,
             provider,
             String::new(),
             FunctionPlugins::default(),
@@ -1666,6 +2041,7 @@ async fn follow_up_rejected_for_cancelled_job() {
         .send_prompt(
             "job",
             "continue".to_owned(),
+            None,
             None,
             provider,
             String::new(),
@@ -1898,6 +2274,7 @@ async fn live_agent_smoke() {
             context_budget_percent: 50,
             provider_id: None,
             model: None,
+            merge_on_finish: false,
             limits: AgentLimits::default(),
         };
     let sessions = tempfile::tempdir().expect("sessions");
@@ -1917,6 +2294,9 @@ async fn live_agent_smoke() {
         diff_preview: String::new(),
         error: None,
         context_usage: None,
+        merged: false,
+        merge_on_finish: false,
+        merge_in_progress: false,
     };
     let handle = Arc::new(AgentHandle::new(
         job,
@@ -2059,6 +2439,7 @@ async fn retries_after_context_overflow_with_the_reported_context() {
         context_budget_percent: 50,
         provider_id: None,
         model: None,
+        merge_on_finish: false,
         limits: AgentLimits::default(),
     };
     let sessions = tempfile::tempdir().expect("sessions");
@@ -2078,6 +2459,9 @@ async fn retries_after_context_overflow_with_the_reported_context() {
         diff_preview: String::new(),
         error: None,
         context_usage: None,
+        merged: false,
+        merge_on_finish: false,
+        merge_in_progress: false,
     };
     let handle = Arc::new(AgentHandle::new(
         job,
@@ -2128,6 +2512,7 @@ fn system_prompt_mentions_ask_user_only_when_the_plugin_is_enabled() {
         context_budget_percent: 50,
         provider_id: None,
         model: None,
+        merge_on_finish: false,
         limits: AgentLimits::default(),
     };
     let disabled = system_prompt(&config, &FunctionPlugins::default());
@@ -2670,6 +3055,7 @@ async fn plan_round_limit_nudge_does_not_leak_into_a_follow_up_prompt() {
             "job",
             "GO".to_owned(),
             Some(AgentTaskMode::Build),
+            None,
             provider,
             String::new(),
             FunctionPlugins::default(),

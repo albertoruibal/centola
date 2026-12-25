@@ -175,6 +175,9 @@ fn sample_agent_job(
         diff_preview: String::new(),
         error: None,
         context_usage: None,
+        merged: false,
+        merge_on_finish: false,
+        merge_in_progress: false,
     }
 }
 
@@ -3416,6 +3419,7 @@ fn implementation_session_start_does_not_reopen_the_prompt_editor() {
                     mode: git_centola_types::AgentTaskMode::Build,
                     task: "build it".to_owned(),
                     model: None,
+                    merge_on_finish: false,
                 },
             )],
             ..Default::default()
@@ -3435,6 +3439,7 @@ fn implementation_session_start_does_not_reopen_the_prompt_editor() {
             model: None,
             network_allowed: None,
             test_command: None,
+            merge_on_finish: false,
         }
     );
     let agent = app.coder.sessions[0].coder.as_ref().expect("agent");
@@ -3498,6 +3503,7 @@ fn fix_with_ai_prefills_the_coder_conversation() {
                     mode: git_centola_types::AgentTaskMode::Build,
                     task: "edited fix prompt".to_owned(),
                     model: None,
+                    merge_on_finish: false,
                 },
             )],
             ..Default::default()
@@ -3555,7 +3561,7 @@ fn agent_results_route_to_coder_sessions() {
 }
 
 #[test]
-fn coder_rebase_action_asks_and_dispatches_the_worktree_rebase() {
+fn coder_rebase_merge_action_asks_and_dispatches_one_command() {
     let mut workspace = Workspace::default();
     workspace.open_path(PathBuf::from("/tmp/repo"));
     workspace.set_active(0);
@@ -3575,7 +3581,7 @@ fn coder_rebase_action_asks_and_dispatches_the_worktree_rebase() {
     app.handle_coder_response(
         &egui::Context::default(),
         AgentWindowResponse {
-            coding_actions: vec![(key, CoderAction::Rebase("agent-1".to_owned()))],
+            coding_actions: vec![(key, CoderAction::RebaseMerge("agent-1".to_owned()))],
             ..Default::default()
         },
     );
@@ -3583,21 +3589,21 @@ fn coder_rebase_action_asks_and_dispatches_the_worktree_rebase() {
     assert!(app.dialogs.confirm.open);
     assert_eq!(
         app.dialogs.confirm.intent,
-        Some(ConfirmIntent::RebaseAgentSession {
+        Some(ConfirmIntent::RebaseMergeAgentSession {
             key,
             job_id: "agent-1".to_owned(),
         })
     );
     app.handle_dialog_actions(
         &egui::Context::default(),
-        vec![DialogAction::Confirm(ConfirmIntent::RebaseAgentSession {
+        vec![DialogAction::Confirm(ConfirmIntent::RebaseMergeAgentSession {
             key,
             job_id: "agent-1".to_owned(),
         })],
     );
     assert_eq!(
-        commands.try_recv().expect("rebase command").command,
-        Command::RebaseAgentWorktree {
+        commands.try_recv().expect("rebase merge command").command,
+        Command::RebaseAndMergeAgent {
             repo: repo_id,
             job_id: "agent-1".to_owned(),
         }
@@ -3605,7 +3611,7 @@ fn coder_rebase_action_asks_and_dispatches_the_worktree_rebase() {
 }
 
 #[test]
-fn coder_rebase_conflict_offers_and_dispatches_a_fix_session() {
+fn coder_rebase_resolve_starts_conflict_fix_without_extra_dialog() {
     let mut workspace = Workspace::default();
     workspace.open_path(PathBuf::from("/tmp/repo"));
     workspace.set_active(0);
@@ -3623,53 +3629,26 @@ fn coder_rebase_conflict_offers_and_dispatches_a_fix_session() {
     );
 
     app.send_with(
-        Command::RebaseAgentWorktree {
+        Command::RebaseAndMergeAgent {
             repo: repo_id,
             job_id: "agent-1".to_owned(),
         },
         Some(PendingTarget::CoderWindow { key }),
     );
     let request_id = commands.try_recv().expect("rebase command").request_id;
+    let mut job = sample_agent_job("agent-1", git_centola_types::AgentJobState::Running);
+    job.merge_in_progress = true;
     app.event_tx
-        .try_send(Event::CommandFailed {
+        .try_send(Event::CommandCompleted {
             request_id,
-            command: CommandKind::RebaseAgentWorktree,
-            error: git_centola_types::ErrorPayload::new(
-                "agent_rebase_conflict",
-                "rebase stopped with conflicts in: tracked.txt",
-                "tracked.txt",
-            ),
+            result: git_centola_types::CommandResult::AgentRebaseFixStarted { job },
         })
-        .expect("queue conflict");
+        .expect("queue conflict fix");
     app.drain_events(&egui::Context::default());
 
-    assert!(app.state.error.is_none());
-    assert!(app.dialogs.confirm.open);
-    assert_eq!(
-        app.dialogs.confirm.intent,
-        Some(ConfirmIntent::FixAgentRebaseConflicts {
-            key,
-            job_id: "agent-1".to_owned(),
-        })
-    );
-    app.handle_dialog_actions(
-        &egui::Context::default(),
-        vec![DialogAction::Confirm(
-            ConfirmIntent::FixAgentRebaseConflicts {
-                key,
-                job_id: "agent-1".to_owned(),
-            },
-        )],
-    );
-    assert_eq!(
-        commands.try_recv().expect("continue command").command,
-        Command::ContinueAgentRebase {
-            repo: repo_id,
-            job_id: "agent-1".to_owned(),
-        }
-    );
-    assert_eq!(app.coder.sessions.len(), 1);
-    assert_eq!(app.coder.sessions[0].id, key);
+    assert!(!app.dialogs.confirm.open);
+    let agent = app.coder.sessions[0].coder.as_ref().expect("agent");
+    assert_eq!(agent.status, "Fixing conflicts and merging…");
 }
 
 #[test]
@@ -6664,6 +6643,7 @@ fn chosen_model_is_sent_with_coder_and_reviewer_starts() {
                     mode: git_centola_types::AgentTaskMode::Build,
                     task: "build it".to_owned(),
                     model: Some(model.clone()),
+                    merge_on_finish: false,
                 },
             )],
             ..Default::default()

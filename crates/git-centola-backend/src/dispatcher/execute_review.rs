@@ -241,8 +241,11 @@ impl Backend {
                 model,
                 network_allowed,
                 test_command,
+                merge_on_finish,
             } => {
                 let info = self.registry.get(repo)?.clone();
+                let (task, merge_command) = git_centola_types::strip_merge_command(&task);
+                let merge_on_finish = merge_on_finish || merge_command;
                 let (provider, api_key) =
                     self.resolve_ai_provider(provider_id.as_deref(), model.as_deref())?;
                 let runtime = resolve_runtime(self.settings.sandbox_backend).await;
@@ -281,6 +284,7 @@ impl Backend {
                     context_budget_percent: self.settings.agent.context_budget_percent,
                     provider_id: Some(provider.id.clone()),
                     model: (!provider.model.trim().is_empty()).then(|| provider.model.clone()),
+                    merge_on_finish,
                     limits: AgentLimits::default(),
                 };
                 let job = match self
@@ -502,6 +506,7 @@ impl Backend {
                 job_id,
                 prompt,
                 mode,
+                merge_on_finish,
             } => {
                 let info = self.registry.get(repo)?.clone();
                 self.ensure_agent_job(&info.path, &job_id)?;
@@ -520,7 +525,15 @@ impl Backend {
                 );
                 let job = self
                     .agents
-                    .send_prompt(&job_id, prompt, mode, provider, api_key, plugins)
+                    .send_prompt(
+                        &job_id,
+                        prompt,
+                        mode,
+                        merge_on_finish,
+                        provider,
+                        api_key,
+                        plugins,
+                    )
                     .await?;
                 Ok(CommandResult::AgentPromptQueued { job })
             }
@@ -528,6 +541,16 @@ impl Backend {
                 let info = self.registry.get(repo)?.clone();
                 self.ensure_agent_job(&info.path, &job_id)?;
                 let job = self.agents.set_mode(&job_id, mode)?;
+                Ok(CommandResult::AgentStatus { job })
+            }
+            Command::SetAgentMergeOnFinish {
+                repo,
+                job_id,
+                merge_on_finish,
+            } => {
+                let info = self.registry.get(repo)?.clone();
+                self.ensure_agent_job(&info.path, &job_id)?;
+                let job = self.agents.set_merge_on_finish(&job_id, merge_on_finish)?;
                 Ok(CommandResult::AgentStatus { job })
             }
             Command::PauseAgent { repo, job_id } => {
@@ -618,6 +641,35 @@ impl Backend {
                 self.agents.discard(&job_id).await?;
                 Ok(CommandResult::AgentMerged { merged: true })
             }
+            Command::RebaseAndMergeAgent { repo, job_id } => {
+                let info = self.registry.get(repo)?.clone();
+                self.ensure_agent_job(&info.path, &job_id)?;
+                let saved = self.agents.provider_id(&job_id);
+                let saved_model = self.agents.model(&job_id);
+                let (provider, api_key) =
+                    self.resolve_agent_provider(saved.as_deref(), saved_model.as_deref())?;
+                let network = self
+                    .agents
+                    .network_allowed(&job_id)
+                    .unwrap_or(self.settings.docker_network);
+                let plugins = FunctionPlugins::resolve_lenient(
+                    &self.settings,
+                    network,
+                    &self.paths.skills_dir(),
+                );
+                match self
+                    .agents
+                    .rebase_and_merge(&job_id, provider, api_key, plugins, cancel)
+                    .await?
+                {
+                    crate::agent::coder::RebaseMergeStart::Merged => {
+                        Ok(CommandResult::AgentMerged { merged: true })
+                    }
+                    crate::agent::coder::RebaseMergeStart::FixingConflicts(job) => {
+                        Ok(CommandResult::AgentRebaseFixStarted { job })
+                    }
+                }
+            }
             Command::RebaseAgentWorktree { repo, job_id } => {
                 let info = self.registry.get(repo)?.clone();
                 self.ensure_agent_job(&info.path, &job_id)?;
@@ -656,6 +708,7 @@ impl Backend {
                     .send_prompt(
                         &job_id,
                         crate::agent::coder::REBASE_CONFLICT_PROMPT.to_owned(),
+                        None,
                         None,
                         provider,
                         api_key,

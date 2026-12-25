@@ -125,12 +125,14 @@ pub enum CommandKind {
     AgentHistory,
     SendAgentPrompt,
     SetAgentMode,
+    SetAgentMergeOnFinish,
     PauseAgent,
     ResumeAgent,
     AnswerAgentQuestion,
     CancelAgent,
     DiscardAgent,
     MergeAgentResult,
+    RebaseAndMergeAgent,
     RebaseAgentWorktree,
     ContinueAgentRebase,
     StartAudit,
@@ -283,12 +285,14 @@ impl CommandKind {
         Self::AgentHistory,
         Self::SendAgentPrompt,
         Self::SetAgentMode,
+        Self::SetAgentMergeOnFinish,
         Self::PauseAgent,
         Self::ResumeAgent,
         Self::AnswerAgentQuestion,
         Self::CancelAgent,
         Self::DiscardAgent,
         Self::MergeAgentResult,
+        Self::RebaseAndMergeAgent,
         Self::RebaseAgentWorktree,
         Self::ContinueAgentRebase,
         Self::StartAudit,
@@ -441,12 +445,14 @@ impl CommandKind {
             Self::AgentHistory => "agent history",
             Self::SendAgentPrompt => "send agent prompt",
             Self::SetAgentMode => "set agent mode",
+            Self::SetAgentMergeOnFinish => "set agent merge on finish",
             Self::PauseAgent => "pause agent",
             Self::ResumeAgent => "resume agent",
             Self::AnswerAgentQuestion => "answer agent question",
             Self::CancelAgent => "cancel agent",
             Self::DiscardAgent => "discard agent",
             Self::MergeAgentResult => "merge agent result",
+            Self::RebaseAndMergeAgent => "rebase and merge agent result",
             Self::RebaseAgentWorktree => "rebase agent worktree",
             Self::ContinueAgentRebase => "continue agent rebase",
             Self::StartAudit => "start audit",
@@ -544,6 +550,7 @@ impl CommandKind {
                 | Self::StartAgentJob
                 | Self::SendAgentPrompt
                 | Self::SetAgentMode
+                | Self::SetAgentMergeOnFinish
                 | Self::PauseReview
                 | Self::ResumeReview
                 | Self::ResumeReviewAtStep
@@ -555,6 +562,7 @@ impl CommandKind {
                 | Self::ExportAgentLog
                 | Self::DiscardAgent
                 | Self::MergeAgentResult
+                | Self::RebaseAndMergeAgent
                 | Self::RebaseAgentWorktree
                 | Self::ContinueAgentRebase
                 | Self::ExportReviewLog

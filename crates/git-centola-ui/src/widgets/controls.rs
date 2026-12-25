@@ -966,6 +966,13 @@ pub fn compact_toolbar_button_with_badge(
     )
 }
 
+/// Width of a labelled checkbox as laid out by `egui::Checkbox`.
+pub fn checkbox_width(ui: &egui::Ui, label: &str) -> f32 {
+    let box_side = ui.spacing().icon_width;
+    let gap = ui.spacing().icon_spacing;
+    box_side + gap + control_galley(ui, label).size().x
+}
+
 pub fn toolbar_button_width(ui: &egui::Ui, label: &str, compact: bool) -> f32 {
     toolbar_button_width_with_badge(ui, label, compact, None)
 }

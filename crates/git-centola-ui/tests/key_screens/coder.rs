@@ -22,6 +22,9 @@ fn agent_job(id: &str, state: AgentJobState) -> AgentJob {
         diff_preview: String::new(),
         error: None,
         context_usage: None,
+        merged: false,
+        merge_on_finish: false,
+        merge_in_progress: false,
     }
 }
 
@@ -225,7 +228,7 @@ fn coder_follow_up_composer_emits_a_prompt() {
     harness.run_steps(2);
     assert!(harness.state().1.iter().any(|action| matches!(
         action,
-        CoderAction::SendPrompt { job_id, text, mode }
+        CoderAction::SendPrompt { job_id, text, mode, .. }
             if job_id == "agent-4"
                 && text == "add another test"
                 && *mode == Some(AgentTaskMode::Build)
@@ -320,7 +323,7 @@ fn coder_live_follow_up_can_switch_mode() {
     harness.run_steps(2);
     assert!(harness.state().1.iter().any(|action| matches!(
         action,
-        CoderAction::SendPrompt { job_id, text, mode }
+        CoderAction::SendPrompt { job_id, text, mode, .. }
             if job_id == "agent-live-ask"
                 && text == "why does this fail?"
                 && *mode == Some(AgentTaskMode::Ask)
@@ -353,7 +356,7 @@ fn coder_ask_command_selects_ask_follow_up() {
     harness.run_steps(2);
     assert!(harness.state().1.iter().any(|action| matches!(
         action,
-        CoderAction::SendPrompt { job_id, text, mode }
+        CoderAction::SendPrompt { job_id, text, mode, .. }
             if job_id == "agent-ask-command"
                 && text == "where is the loop?"
                 && *mode == Some(AgentTaskMode::Ask)
@@ -387,7 +390,7 @@ fn coder_ask_follow_up_keeps_ask_mode_until_build_command() {
     harness.run_steps(2);
     assert!(harness.state().1.iter().any(|action| matches!(
         action,
-        CoderAction::SendPrompt { job_id, text, mode }
+        CoderAction::SendPrompt { job_id, text, mode, .. }
             if job_id == "agent-ask"
                 && text == "implement it"
                 && *mode == Some(AgentTaskMode::Ask)
@@ -424,7 +427,7 @@ fn coder_enter_sends_a_follow_up() {
     harness.run_steps(2);
     assert!(harness.state().1.iter().any(|action| matches!(
         action,
-        CoderAction::SendPrompt { job_id, text, mode }
+        CoderAction::SendPrompt { job_id, text, mode, .. }
             if job_id == "agent-enter"
                 && text == "add coverage"
                 && *mode == Some(AgentTaskMode::Plan)
@@ -477,7 +480,7 @@ fn coder_live_plan_follow_up_queues_without_command() {
     harness.run_steps(2);
     assert!(harness.state().1.iter().any(|action| matches!(
         action,
-        CoderAction::SendPrompt { job_id, text, mode }
+        CoderAction::SendPrompt { job_id, text, mode, .. }
             if job_id == "agent-live-plan"
                 && text == "keep investigating"
                 && *mode == Some(AgentTaskMode::Plan)
@@ -503,7 +506,7 @@ fn coder_live_build_follow_up_queues_plan_switch() {
     harness.run_steps(2);
     assert!(harness.state().1.iter().any(|action| matches!(
         action,
-        CoderAction::SendPrompt { job_id, text, mode }
+        CoderAction::SendPrompt { job_id, text, mode, .. }
             if job_id == "agent-live-build"
                 && text == "investigate"
                 && *mode == Some(AgentTaskMode::Plan)
@@ -536,7 +539,7 @@ fn coder_plan_command_selects_plan_follow_up() {
     harness.run_steps(2);
     assert!(harness.state().1.iter().any(|action| matches!(
         action,
-        CoderAction::SendPrompt { job_id, text, mode }
+        CoderAction::SendPrompt { job_id, text, mode, .. }
             if job_id == "agent-plan-command"
                 && text == "refine it"
                 && *mode == Some(AgentTaskMode::Plan)
@@ -569,7 +572,7 @@ fn coder_plan_follow_up_switches_to_build_with_command() {
     harness.run_steps(2);
     assert!(harness.state().1.iter().any(|action| matches!(
         action,
-        CoderAction::SendPrompt { job_id, text, mode }
+        CoderAction::SendPrompt { job_id, text, mode, .. }
             if job_id == "agent-plan"
                 && text == "implement it"
                 && *mode == Some(AgentTaskMode::Build)

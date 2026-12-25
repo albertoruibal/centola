@@ -488,6 +488,8 @@ pub enum Command {
         model: Option<String>,
         network_allowed: Option<bool>,
         test_command: Option<String>,
+        #[serde(default)]
+        merge_on_finish: bool,
     },
     ReviewStatus {
         repo: RepoId,
@@ -548,6 +550,8 @@ pub enum Command {
         prompt: String,
         #[serde(default)]
         mode: Option<AgentTaskMode>,
+        #[serde(default)]
+        merge_on_finish: Option<bool>,
     },
     /// Switch a coder session's task mode without sending a prompt. Allowed in
     /// any state where the session can still continue, including while it runs.
@@ -555,6 +559,14 @@ pub enum Command {
         repo: RepoId,
         job_id: String,
         mode: AgentTaskMode,
+    },
+    /// Enable or disable automatic rebase-and-merge when the current coder run
+    /// finishes.
+    SetAgentMergeOnFinish {
+        repo: RepoId,
+        job_id: String,
+        #[serde(default)]
+        merge_on_finish: bool,
     },
     PauseAgent {
         repo: RepoId,
@@ -579,6 +591,12 @@ pub enum Command {
         job_id: String,
     },
     MergeAgentResult {
+        repo: RepoId,
+        job_id: String,
+    },
+    /// Rebase the scratch branch onto HEAD, let the coder resolve conflicts,
+    /// and fast-forward merge the result, retrying up to 5 times.
+    RebaseAndMergeAgent {
         repo: RepoId,
         job_id: String,
     },
@@ -818,12 +836,14 @@ impl Command {
             Self::AgentHistory { .. } => CommandKind::AgentHistory,
             Self::SendAgentPrompt { .. } => CommandKind::SendAgentPrompt,
             Self::SetAgentMode { .. } => CommandKind::SetAgentMode,
+            Self::SetAgentMergeOnFinish { .. } => CommandKind::SetAgentMergeOnFinish,
             Self::PauseAgent { .. } => CommandKind::PauseAgent,
             Self::ResumeAgent { .. } => CommandKind::ResumeAgent,
             Self::AnswerAgentQuestion { .. } => CommandKind::AnswerAgentQuestion,
             Self::CancelAgent { .. } => CommandKind::CancelAgent,
             Self::DiscardAgent { .. } => CommandKind::DiscardAgent,
             Self::MergeAgentResult { .. } => CommandKind::MergeAgentResult,
+            Self::RebaseAndMergeAgent { .. } => CommandKind::RebaseAndMergeAgent,
             Self::RebaseAgentWorktree { .. } => CommandKind::RebaseAgentWorktree,
             Self::ContinueAgentRebase { .. } => CommandKind::ContinueAgentRebase,
             Self::StartAudit { .. } => CommandKind::StartAudit,
