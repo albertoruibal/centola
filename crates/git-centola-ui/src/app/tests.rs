@@ -1520,6 +1520,143 @@ fn title_bar_agent_actions_manage_sessions() {
 }
 
 #[test]
+fn title_bar_plus_button_does_not_overlap_the_next_icon() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let assert_clear = |open: egui::Rect, next: egui::Rect, context: &str| {
+        assert!(
+            open.right() + 2.0 <= next.left(),
+            "{context}: the + button overlaps the next title bar icon: +={open:?} next={next:?}"
+        );
+    };
+
+    // History with enough tabs to show the tab strip scroll arrows.
+    let mut workspace = Workspace::default();
+    for index in 0..10 {
+        workspace.open_path(PathBuf::from(format!("/tmp/repository-{index:02}")));
+    }
+    let (mut app, _commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repository-00", 1));
+    let mut harness = Harness::builder()
+        .with_size([800.0, 120.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.toolbar(ui), app);
+    harness.run_steps(2);
+    let add = harness.get_by_label("Open repository").rect();
+    let scroll = harness.get_by_label("Scroll tabs right").rect();
+    let commit = harness.get_by_label("Commit").rect();
+    assert!(
+        scroll.right() + 2.0 <= add.left(),
+        "history: the + button overlaps the tab scroll arrow: arrow={scroll:?} add={add:?}"
+    );
+    assert_clear(add, commit, "history actions");
+
+    // Editor: the toolbar buttons must not run into the tab strip.
+    let mut workspace = Workspace::default();
+    workspace.open_repo(repo("/tmp/one", 1));
+    let (mut app, _commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/one", 1));
+    app.page = AppPage::Editor;
+    let key = app.editor.alloc_key();
+    app.editor.open(
+        key,
+        RepoId(1),
+        PathBuf::from("/tmp/one"),
+        "main.rs".to_owned(),
+        crate::editor::EditorSource::Worktree,
+    );
+    let mut harness = Harness::builder()
+        .with_size([900.0, 120.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.toolbar(ui), app);
+    harness.run_steps(2);
+    assert_clear(
+        harness.get_by_label("main.rs").rect(),
+        harness.get_by_label("Blame").rect(),
+        "editor",
+    );
+
+    // Reviewer: the + button sits left of the review actions.
+    let (mut app, _commands) = app_with_workspace(Workspace::default());
+    app.page = AppPage::Reviewer;
+    let repo = RepoId(7);
+    app.reviewer.add_session(AgentSession::with_job(
+        repo,
+        sample_changes(7),
+        sample_job("rev-1"),
+    ));
+    let mut harness = Harness::builder()
+        .with_size([900.0, 120.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.toolbar(ui), app);
+    harness.run_steps(2);
+    assert_clear(
+        harness.get_by_label("Session actions").rect(),
+        harness.get_by_label("Pause").rect(),
+        "reviewer",
+    );
+
+    // Coder: the + button sits left of the coder actions.
+    let (mut app, _commands) = app_with_workspace(Workspace::default());
+    app.page = AppPage::Coder;
+    app.coder.add_coder_session(
+        repo,
+        Some(sample_agent_job(
+            "agent-1",
+            git_centola_types::AgentJobState::Running,
+        )),
+    );
+    let mut harness = Harness::builder()
+        .with_size([900.0, 120.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.toolbar(ui), app);
+    harness.run_steps(2);
+    assert_clear(
+        harness.get_by_label("Session actions").rect(),
+        harness.get_by_label("Pause").rect(),
+        "coder",
+    );
+
+    // Auditor: the + button sits left of the auditor actions.
+    let (mut app, _commands) = app_with_workspace(Workspace::default());
+    app.page = AppPage::Auditor;
+    let job = git_centola_types::AuditJob {
+        id: "audit-1".to_owned(),
+        instructions: String::new(),
+        scope: git_centola_types::AuditScope::Repository {
+            rev: "HEAD".to_owned(),
+        },
+        state: git_centola_types::AuditJobState::Running,
+        batch_index: 1,
+        batch_total: 1,
+        batch_step: 0,
+        trace: Vec::new(),
+        prompts: Vec::new(),
+        findings: Vec::new(),
+        llm_duration_ms: 0,
+        error: None,
+        stalled_batch: None,
+        context_usage: None,
+    };
+    app.auditor.add_auditor_session(repo, Some(job));
+    let mut harness = Harness::builder()
+        .with_size([900.0, 120.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.toolbar(ui), app);
+    harness.run_steps(2);
+    assert_clear(
+        harness.get_by_label("Session actions").rect(),
+        harness.get_by_label("Pause").rect(),
+        "auditor",
+    );
+}
+
+#[test]
 fn collapsed_sidebar_hides_nested_tabs_and_actions() {
     use egui_kittest::{Harness, kittest::Queryable};
 
@@ -6207,3 +6344,4 @@ fn watcher_is_not_started_without_an_active_repo_tab() {
     assert!(app.watcher.is_none());
     assert_eq!(app.watcher_repo, None);
 }
+

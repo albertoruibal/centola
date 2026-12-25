@@ -471,6 +471,11 @@ pub fn paint(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
             ));
         }
         Icon::Plus => {
+            // Keep the plus inside its own slot so it never looks like it
+            // touches the neighbouring title bar icon.
+            let inset = area.width() * 0.16;
+            let (left, right) = (left + inset, right - inset);
+            let (top, bottom) = (top + inset, bottom - inset);
             painter.add(Shape::line(
                 vec![pos2(mid_x, top), pos2(mid_x, bottom)],
                 stroke,

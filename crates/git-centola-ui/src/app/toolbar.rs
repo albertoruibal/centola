@@ -357,7 +357,7 @@ impl CentolaApp {
         }
     }
 
-    fn title_management_width(&self, _ui: &egui::Ui) -> f32 {
+    fn title_management_width(&self, ui: &egui::Ui) -> f32 {
         let count = self.title_management_count();
         if count == 0 {
             0.0
@@ -365,7 +365,11 @@ impl CentolaApp {
             let gap = 4.0;
             let button = 16.0;
             let spacing = 4.0;
-            gap + count as f32 * button + (count - 1) as f32 * spacing
+            // The layout also advances by its item spacing before the leading
+            // `add_space(gap)`, so the tab strip has to leave that much too.
+            gap + ui.spacing().item_spacing.x
+                + count as f32 * button
+                + (count - 1) as f32 * spacing
         }
     }
 

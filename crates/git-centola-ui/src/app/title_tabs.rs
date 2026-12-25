@@ -65,10 +65,11 @@ pub(in crate::app) fn title_tab_strip(
         + spacing * tabs.len().saturating_sub(1) as f32;
     let available_width = ui.available_width().min(max_width);
     let arrow_width = 16.0;
-    let show_arrows =
-        content_width > available_width + 0.5 && available_width > 2.0 * arrow_width + 24.0;
+    let arrow_total = arrow_width + ui.spacing().item_spacing.x;
+    let show_arrows = content_width > available_width + 0.5
+        && available_width > 2.0 * arrow_total + 24.0;
     let scroll_width = if show_arrows {
-        (available_width - 2.0 * arrow_width).max(0.0)
+        (available_width - 2.0 * arrow_total).max(0.0)
     } else {
         available_width
     };
