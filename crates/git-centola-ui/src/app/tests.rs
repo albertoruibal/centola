@@ -2469,6 +2469,71 @@ fn the_detail_panel_lists_pending_changes_and_opens_their_diff() {
 }
 
 #[test]
+fn the_detail_panel_pending_changes_context_menu_reverts_the_file() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, mut commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+    app.state.status = Some(git_centola_types::RepoStatus {
+        clean: false,
+        files: vec![git_centola_types::StatusFile {
+            path: "src/new.rs".to_owned(),
+            old_path: Some("src/old.rs".to_owned()),
+            status: git_centola_types::StatusEntry {
+                index: 'R',
+                worktree: ' ',
+            },
+            additions: 3,
+            deletions: 1,
+            binary: false,
+        }],
+        ..git_centola_types::RepoStatus::default()
+    });
+    app.detail_view = DetailView::PendingChanges;
+
+    let mut harness = Harness::builder()
+        .with_size([420.0, 300.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.detail_panel(ui), app);
+    harness.run();
+
+    harness
+        .get_by_label("+3 -1 R   src/new.rs")
+        .click_secondary();
+    harness.run();
+
+    harness.get_by_label("Revert").click();
+    harness.run();
+
+    assert!(harness.state().dialogs.confirm.open);
+    assert_eq!(
+        harness.state().dialogs.confirm.intent,
+        Some(ConfirmIntent::RevertPaths {
+            paths: vec!["src/old.rs".to_owned(), "src/new.rs".to_owned()],
+        })
+    );
+    assert!(commands.try_recv().is_err());
+
+    harness.state_mut().handle_dialog_actions(
+        &egui::Context::default(),
+        vec![DialogAction::Confirm(ConfirmIntent::RevertPaths {
+            paths: vec!["src/old.rs".to_owned(), "src/new.rs".to_owned()],
+        })],
+    );
+    assert_eq!(
+        commands.try_recv().expect("revert command").command,
+        Command::RevertPaths {
+            repo: RepoId(7),
+            paths: vec!["src/old.rs".to_owned(), "src/new.rs".to_owned()],
+        }
+    );
+}
+
+#[test]
 fn the_detail_panel_shows_conflicts_instead_of_the_commit_detail() {
     use egui_kittest::{Harness, kittest::Queryable};
 

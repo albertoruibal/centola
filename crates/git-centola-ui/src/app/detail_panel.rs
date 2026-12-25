@@ -112,6 +112,10 @@ impl CentolaApp {
                         actions.push(UiAction::UnstagePaths(vec![file.path.clone()]));
                         ui.close();
                     }
+                    if ui.button("Revert").clicked() {
+                        actions.push(UiAction::RevertPaths(status_paths(file)));
+                        ui.close();
+                    }
                     if ui.button("Add to .gitignore").clicked() {
                         actions.push(UiAction::AddToGitignore(status_paths(file)));
                         ui.close();

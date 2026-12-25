@@ -35,6 +35,21 @@ impl CentolaApp {
         self.dialogs.diff.start_loading(path, subtitle);
     }
 
+    /// Ask for confirmation before discarding working-tree changes to `paths`.
+    pub(in crate::app) fn confirm_revert_paths(&mut self, paths: Vec<String>) {
+        self.dialogs.confirm.ask(
+            "Revert selected files?",
+            "The selected files will be restored to the last commit.",
+            "Revert",
+            true,
+            Some(
+                "This permanently discards staged and unstaged changes to the selected files, including untracked files."
+                    .to_owned(),
+            ),
+            ConfirmIntent::RevertPaths { paths },
+        );
+    }
+
     pub(in crate::app) fn apply_diff_view(&mut self, ctx: &egui::Context, layout: DiffView) {
         self.diff_view = layout;
         self.diff_viewer.layout = layout;
@@ -116,17 +131,7 @@ impl CentolaApp {
                     }
                 }
                 DialogAction::RevertPaths { paths } => {
-                    self.dialogs.confirm.ask(
-                        "Revert selected files?",
-                        "The selected files will be restored to the last commit.",
-                        "Revert",
-                        true,
-                        Some(
-                            "This permanently discards staged and unstaged changes to the selected files, including untracked files."
-                                .to_owned(),
-                        ),
-                        ConfirmIntent::RevertPaths { paths },
-                    );
+                    self.confirm_revert_paths(paths);
                 }
                 DialogAction::AddToGitignore { paths } => {
                     if let Some(repo) = repo {

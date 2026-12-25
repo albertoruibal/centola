@@ -192,7 +192,7 @@ impl CentolaApp {
                     self.send(Command::UnstagePaths { repo, paths });
                 }
                 UiAction::RevertPaths(paths) => {
-                    self.send(Command::RevertPaths { repo, paths });
+                    self.confirm_revert_paths(paths);
                 }
                 UiAction::AddToGitignore(paths) => {
                     self.send(Command::AddToGitignore { repo, paths });

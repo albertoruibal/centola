@@ -75,7 +75,7 @@ impl CentolaApp {
                         .on_hover_text("Discard all changes to this file")
                         .clicked()
                     {
-                        actions.push(UiAction::RevertPaths(vec![file.path.clone()]));
+                        actions.push(UiAction::RevertPaths(status_paths(file)));
                     }
                 },
             );
