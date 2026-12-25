@@ -558,9 +558,75 @@ fn settings_dialog_loads_skills_plugin_switches_from_public_settings() {
     let mut settings = git_centola_backend::Settings::default();
     settings.skills.enabled = true;
     settings.skills.allow_editing = true;
+    settings.function_plugins.ask_user.enabled = false;
     let mut dialog = SettingsDialog::default();
     dialog.start(Theme::Dark);
     dialog.load(settings.public());
     assert!(dialog.skills_enabled);
     assert!(dialog.skills_allow_editing);
+    assert!(!dialog.ask_user_enabled);
+}
+
+#[test]
+fn ask_user_plugin_defaults_on_and_patches_through_settings() {
+    let settings = git_centola_backend::Settings::default();
+    assert!(settings.function_plugins.ask_user.enabled);
+    assert!(settings.public().function_plugins.ask_user.enabled);
+
+    let mut dialog = SettingsDialog::default();
+    dialog.start(Theme::Dark);
+    dialog.load(settings.public());
+    assert!(dialog.ask_user_enabled);
+    dialog.ask_user_enabled = false;
+    let ask_user = dialog
+        .patch()
+        .function_plugins
+        .and_then(|plugins| plugins.ask_user)
+        .expect("ask_user patch");
+    assert_eq!(ask_user.enabled, Some(false));
+}
+
+#[test]
+fn plugins_tab_shows_a_separate_block_per_plugin() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut dialog = SettingsDialog::default();
+    dialog.start(Theme::Dark);
+    dialog.loaded = true;
+    dialog.tab = Some(SettingsTab::Plugins);
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 1400.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (SettingsDialog, Vec<DialogAction>)| {
+                state.1.extend(state.0.show(ui.ctx()));
+            },
+            (dialog, Vec::new()),
+        );
+    harness.run();
+    for label in [
+        "Firecrawl",
+        "Skills",
+        "Ask the user",
+        "Enable Firecrawl LLM functions",
+        "Enable skills for the agents",
+        "Enable ask_user for the coder",
+    ] {
+        assert!(
+            harness.query_by_label(label).is_some(),
+            "missing Plugins control: {label}"
+        );
+    }
+    // The ask_user block sits below the fold of the scrolled body, so the
+    // toggle is exercised through the patch round-trip test above; here we only
+    // assert each plugin renders its own block and switch.
+    for title in ["Firecrawl", "Skills", "Ask the user"] {
+        assert!(
+            harness
+                .query_by_role_and_label(egui::accesskit::Role::CheckBox, title)
+                .is_none(),
+            "{title} is a block heading, not a toggle"
+        );
+    }
 }

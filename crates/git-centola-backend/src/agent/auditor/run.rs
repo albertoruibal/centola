@@ -21,6 +21,8 @@ pub async fn run_audit(
     sandbox: Option<Sandbox>,
     plugins: FunctionPlugins,
 ) -> Result<(), BackendError> {
+    // The auditor batch harness cannot pause for a human answer.
+    let plugins = plugins.without(&["ask_user"]);
     let result = run_audit_loop(
         handle,
         provider,

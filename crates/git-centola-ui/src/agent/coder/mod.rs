@@ -343,6 +343,9 @@ impl CoderState {
                         })
                         .inner;
                 actions.extend(composer_actions);
+                super::controls::conversation_column(ui, |ui| {
+                    self.show_pending_question(ui, &job, &mut actions);
+                });
                 let scroll_output = egui::ScrollArea::vertical()
                     .id_salt(ui.scope_id().with("agent-conversation"))
                     .auto_shrink([false, false])
@@ -426,6 +429,61 @@ impl CoderState {
         }
     }
 
+    /// The pending question is actionable, so it is pinned above the
+    /// conversation scroll area: with `stick_to_bottom(true)` a card at the top
+    /// of the transcript scrolls out of view as soon as there is history.
+    fn show_pending_question(
+        &mut self,
+        ui: &mut egui::Ui,
+        job: &AgentJob,
+        actions: &mut Vec<CoderAction>,
+    ) {
+        let AgentJobState::AwaitingInput { question } = &job.state else {
+            return;
+        };
+        super::controls::show_caption(ui, "Needs your answer");
+        egui::Frame::group(ui.style()).show(ui, |ui| {
+            ui.label(&question.prompt);
+            for option in &question.options {
+                if ui.button(&option.label).clicked() {
+                    self.answer_text.clear();
+                    actions.push(CoderAction::Answer {
+                        job_id: job.id.clone(),
+                        question_id: question.id.clone(),
+                        answer: AgentAnswer {
+                            option: Some(option.label.clone()),
+                            free_text: None,
+                        },
+                    });
+                }
+                if let Some(description) = &option.description {
+                    ui.weak(description);
+                }
+            }
+            if question.allow_free_text {
+                ui.horizontal(|ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.answer_text)
+                            .hint_text("Type your own answer")
+                            .desired_width(320.0),
+                    );
+                    if ui.button("Submit").clicked() && !self.answer_text.trim().is_empty() {
+                        actions.push(CoderAction::Answer {
+                            job_id: job.id.clone(),
+                            question_id: question.id.clone(),
+                            answer: AgentAnswer {
+                                option: None,
+                                free_text: Some(self.answer_text.trim().to_owned()),
+                            },
+                        });
+                        self.answer_text.clear();
+                    }
+                });
+            }
+        });
+        ui.add_space(6.0);
+    }
+
     fn show_conversation(
         &mut self,
         ui: &mut egui::Ui,
@@ -433,50 +491,6 @@ impl CoderState {
         actions: &mut Vec<CoderAction>,
     ) {
         self.show_finish_status(ui, job);
-
-        // The question is actionable, so it stays at the top of the
-        // conversation where it cannot be missed.
-        if let AgentJobState::AwaitingInput { question } = &job.state {
-            egui::Frame::group(ui.style()).show(ui, |ui| {
-                ui.label(&question.prompt);
-                for option in &question.options {
-                    if ui.button(&option.label).clicked() {
-                        self.answer_text.clear();
-                        actions.push(CoderAction::Answer {
-                            job_id: job.id.clone(),
-                            question_id: question.id.clone(),
-                            answer: AgentAnswer {
-                                option: Some(option.label.clone()),
-                                free_text: None,
-                            },
-                        });
-                    }
-                    if let Some(description) = &option.description {
-                        ui.weak(description);
-                    }
-                }
-                if question.allow_free_text {
-                    ui.horizontal(|ui| {
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.answer_text)
-                                .hint_text("Type your own answer")
-                                .desired_width(320.0),
-                        );
-                        if ui.button("Submit").clicked() && !self.answer_text.trim().is_empty() {
-                            actions.push(CoderAction::Answer {
-                                job_id: job.id.clone(),
-                                question_id: question.id.clone(),
-                                answer: AgentAnswer {
-                                    option: None,
-                                    free_text: Some(self.answer_text.trim().to_owned()),
-                                },
-                            });
-                            self.answer_text.clear();
-                        }
-                    });
-                }
-            });
-        }
 
         if (job.history_count as usize) > self.history.len() && !self.history_loading {
             self.history_loading = true;

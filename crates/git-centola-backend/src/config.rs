@@ -9,9 +9,10 @@ pub use git_centola_types::Theme;
 use git_centola_types::{
     AgentSettings, AuditRule, CommitRule, DEFAULT_DOCKERFILE, DEFAULT_EXEC_TIMEOUT_MS,
     DEFAULT_FIRECRAWL_URL, DEFAULT_SANDBOX_MEMORY_MB, DiffView, ForgePreference, ModelRef,
-    ProviderModel, PublicAiSettings, PublicFirecrawlSettings, PublicFunctionPlugins, PublicGitHub,
-    PublicGitLab, PublicProvider, PublicSettings, PublicSkill, PublicSkillsSettings,
-    PublicUiSettings, ReviewRule, SandboxBackend, SettingsPatch, SkillsPatch, default_ignore_globs,
+    ProviderModel, PublicAiSettings, PublicAskUserSettings, PublicFirecrawlSettings,
+    PublicFunctionPlugins, PublicGitHub, PublicGitLab, PublicProvider, PublicSettings, PublicSkill,
+    PublicSkillsSettings, PublicUiSettings, ReviewRule, SandboxBackend, SettingsPatch, SkillsPatch,
+    default_ignore_globs,
 };
 
 use crate::paths::AppPaths;
@@ -120,10 +121,26 @@ impl std::fmt::Debug for FirecrawlSettings {
     }
 }
 
+/// The `ask_user` plugin pauses the coding agent until the human answers, so
+/// the coder always works when it is enabled. It is on by default: the model
+/// only calls the tool when it is genuinely blocked on a decision.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AskUserSettings {
+    pub enabled: bool,
+}
+
+impl Default for AskUserSettings {
+    fn default() -> Self {
+        Self { enabled: true }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FunctionPluginsSettings {
     pub firecrawl: FirecrawlSettings,
+    pub ask_user: AskUserSettings,
 }
 
 /// Skills are stored on disk, so only the feature switches live in settings.
@@ -373,21 +390,26 @@ impl Settings {
                 .filter(|glob| !glob.is_empty())
                 .collect();
         }
-        if let Some(plugins) = patch.function_plugins
-            && let Some(firecrawl) = plugins.firecrawl
-        {
-            let target = &mut self.function_plugins.firecrawl;
-            if let Some(enabled) = firecrawl.enabled {
-                target.enabled = enabled;
-            }
-            if let Some(url) = firecrawl.url {
-                let url = strip_trailing_slashes(url.trim().to_owned());
-                if !url.is_empty() {
-                    target.url = url;
+        if let Some(plugins) = patch.function_plugins {
+            if let Some(firecrawl) = plugins.firecrawl {
+                let target = &mut self.function_plugins.firecrawl;
+                if let Some(enabled) = firecrawl.enabled {
+                    target.enabled = enabled;
+                }
+                if let Some(url) = firecrawl.url {
+                    let url = strip_trailing_slashes(url.trim().to_owned());
+                    if !url.is_empty() {
+                        target.url = url;
+                    }
+                }
+                if let Some(api_key) = firecrawl.api_key {
+                    target.api_key = api_key;
                 }
             }
-            if let Some(api_key) = firecrawl.api_key {
-                target.api_key = api_key;
+            if let Some(ask_user) = plugins.ask_user
+                && let Some(enabled) = ask_user.enabled
+            {
+                self.function_plugins.ask_user.enabled = enabled;
             }
         }
         if let Some(skills) = patch.skills {
@@ -594,6 +616,9 @@ impl Settings {
                     url: self.function_plugins.firecrawl.url.clone(),
                     has_api_key: !self.function_plugins.firecrawl.api_key.is_empty()
                         || firecrawl_api_key.is_some(),
+                },
+                ask_user: PublicAskUserSettings {
+                    enabled: self.function_plugins.ask_user.enabled,
                 },
             },
             skills: PublicSkillsSettings {
@@ -1390,6 +1415,7 @@ mod tests {
                     url: Some("http://localhost:3002/".to_owned()),
                     api_key: Some("fc-secret".to_owned()),
                 }),
+                ask_user: None,
             }),
             docker_network: Some(true),
             ..SettingsPatch::default()
@@ -1423,6 +1449,7 @@ mod tests {
                     url: Some("".to_owned()),
                     api_key: None,
                 }),
+                ask_user: None,
             }),
             ..SettingsPatch::default()
         });
@@ -1443,6 +1470,7 @@ mod tests {
                     url: Some("not-a-url".to_owned()),
                     api_key: Some("key".to_owned()),
                 }),
+                ask_user: None,
             }),
             ..SettingsPatch::default()
         });

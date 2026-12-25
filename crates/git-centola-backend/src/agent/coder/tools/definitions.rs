@@ -53,31 +53,6 @@ pub fn tool_definitions(mode: AgentTaskMode) -> Vec<ToolDefinition> {
             }),
         ),
         tool(
-            "ask_user",
-            "Ask the user a single-choice question only when blocked.",
-            json!({
-                "type": "object",
-                "properties": {
-                    "question": { "type": "string" },
-                    "options": {
-                        "type": "array",
-                        "minItems": 2,
-                        "maxItems": 5,
-                        "items": {
-                            "type": "object",
-                            "properties": {
-                                "label": { "type": "string" },
-                                "description": { "type": "string" }
-                            },
-                            "required": ["label"]
-                        }
-                    },
-                    "allow_free_text": { "type": "boolean" }
-                },
-                "required": ["question", "options"]
-            }),
-        ),
-        tool(
             "rebase_continue",
             "Continue an interrupted rebase after resolving conflicts.",
             json!({ "type": "object", "properties": {} }),

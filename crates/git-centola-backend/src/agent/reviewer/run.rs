@@ -11,6 +11,8 @@ pub(super) async fn run_review(
     sandbox: Option<Sandbox>,
     plugins: FunctionPlugins,
 ) -> Result<(), BackendError> {
+    // The reviewer batch harness cannot pause for a human answer.
+    let plugins = plugins.without(&["ask_user"]);
     let result = run_review_loop(
         handle,
         provider,

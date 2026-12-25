@@ -31,7 +31,7 @@ pub async fn execute(
                 summary: summary.to_owned(),
             });
         }
-        "ask_user" => return ask_user(&call.args),
+        "ask_user" if context.plugins.provides("ask_user") => return ask_user(&call.args),
         "todo_write" => return todo_write(&call.args),
         _ => {}
     }

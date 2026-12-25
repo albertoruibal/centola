@@ -6,6 +6,7 @@ use tokio::time::timeout;
 
 use super::*;
 
+use crate::agent::plugins::FunctionPlugins;
 use crate::agent::sandbox::SandboxRuntime;
 
 struct Fixture {
@@ -14,6 +15,14 @@ struct Fixture {
     _sessions: tempfile::TempDir,
     workspace: AgentWorkspace,
     handle: Arc<AgentHandle>,
+}
+
+/// The plugin set a default install resolves: `ask_user` is enabled unless the
+/// user turns it off in Settings.
+fn ask_user_plugins() -> FunctionPlugins {
+    let settings = crate::config::Settings::default();
+    let dir = std::env::temp_dir().join("centola-coder-ask-user-plugin-tests");
+    FunctionPlugins::resolve_lenient(&settings, false, &dir)
 }
 
 fn tool_response(calls: Vec<(&str, Value)>) -> Value {
@@ -238,6 +247,25 @@ async fn setup(
     setup_seeded(responses, task, mode, limits, |_| {}).await
 }
 
+/// Setup with the `ask_user` plugin enabled.
+async fn setup_ask_user(
+    responses: Vec<Value>,
+    task: &str,
+    mode: AgentTaskMode,
+) -> (Fixture, tokio::task::JoinHandle<AgentJobState>) {
+    setup_with_plugins(
+        responses,
+        task,
+        mode,
+        AgentLimits::default(),
+        65_536,
+        None,
+        ask_user_plugins(),
+        |_| {},
+    )
+    .await
+}
+
 async fn setup_seeded(
     responses: Vec<Value>,
     task: &str,
@@ -255,6 +283,32 @@ async fn setup_seeded_with_context(
     limits: AgentLimits,
     context_window: u32,
     test_command: Option<&str>,
+    seed: impl FnOnce(&AgentWorkspace),
+) -> (Fixture, tokio::task::JoinHandle<AgentJobState>) {
+    setup_with_plugins(
+        responses,
+        task,
+        mode,
+        limits,
+        context_window,
+        test_command,
+        ask_user_plugins(),
+        seed,
+    )
+    .await
+}
+
+/// Like `setup_seeded_with_context`, with an explicit plugin set so the
+/// `ask_user` plugin can be switched on for question tests.
+#[allow(clippy::too_many_arguments)]
+async fn setup_with_plugins(
+    responses: Vec<Value>,
+    task: &str,
+    mode: AgentTaskMode,
+    limits: AgentLimits,
+    context_window: u32,
+    test_command: Option<&str>,
+    plugins: FunctionPlugins,
     seed: impl FnOnce(&AgentWorkspace),
 ) -> (Fixture, tokio::task::JoinHandle<AgentJobState>) {
     let repo = tempfile::tempdir().expect("repo");
@@ -334,7 +388,7 @@ async fn setup_seeded_with_context(
         sandbox: None,
         checkpoint: None,
         handle: handle.clone(),
-        plugins: FunctionPlugins::default(),
+        plugins,
     };
     let task = tokio::spawn(run_agent_job(deps));
     (
@@ -423,7 +477,7 @@ async fn fixture_with(
         sandbox: None,
         checkpoint: None,
         handle: handle.clone(),
-        plugins: FunctionPlugins::default(),
+        plugins: ask_user_plugins(),
     };
     let task = tokio::spawn(run_agent_job(deps));
     (
@@ -816,11 +870,22 @@ fn plan_mode_exposes_inspection_and_shell_tools() {
         "show_commit",
         "bash",
         "todo_write",
-        "ask_user",
         "finish",
     ] {
         assert!(plan.iter().any(|name| name == expected), "{plan:?}");
     }
+    assert!(
+        !plan.iter().any(|name| name == "ask_user"),
+        "ask_user is a plugin and must be absent when disabled: {plan:?}"
+    );
+    let plan_with_plugin = native_tools(AgentTaskMode::Plan, &ask_user_plugins())
+        .into_iter()
+        .filter_map(|tool| tool["function"]["name"].as_str().map(ToOwned::to_owned))
+        .collect::<Vec<_>>();
+    assert!(
+        plan_with_plugin.iter().any(|name| name == "ask_user"),
+        "{plan_with_plugin:?}"
+    );
     for forbidden in ["write_file", "edit_file", "scratch_commit"] {
         assert!(!plan.iter().any(|name| name == forbidden), "{plan:?}");
     }
@@ -917,11 +982,14 @@ fn ask_mode_exposes_inspection_and_shell_tools() {
         "show_commit",
         "bash",
         "todo_write",
-        "ask_user",
         "finish",
     ] {
         assert!(ask.iter().any(|name| name == expected), "{ask:?}");
     }
+    assert!(
+        !ask.iter().any(|name| name == "ask_user"),
+        "ask_user is a plugin and must be absent when disabled: {ask:?}"
+    );
     for forbidden in ["write_file", "edit_file", "scratch_commit"] {
         assert!(!ask.iter().any(|name| name == forbidden), "{ask:?}");
     }
@@ -1043,13 +1111,7 @@ async fn ask_user_pauses_and_resumes() {
         )]),
         finish_response("answered"),
     ];
-    let (fixture, task) = setup(
-        responses,
-        "ambiguous task",
-        AgentTaskMode::Build,
-        AgentLimits::default(),
-    )
-    .await;
+    let (fixture, task) = setup_ask_user(responses, "ambiguous task", AgentTaskMode::Build).await;
 
     // Wait until the loop parks on the question.
     timeout(Duration::from_secs(5), async {
@@ -2045,6 +2107,117 @@ async fn retries_after_context_overflow_with_the_reported_context() {
 }
 
 #[test]
+fn system_prompt_mentions_ask_user_only_when_the_plugin_is_enabled() {
+    let config = AgentRunConfig {
+        job_id: "job".to_owned(),
+        repo: PathBuf::from("."),
+        base_ref: "HEAD".to_owned(),
+        base_ref_spec: None,
+        mode: AgentTaskMode::Plan,
+        task: "plan a change".to_owned(),
+        worktree_root: None,
+        dockerfile: String::new(),
+        network_allowed: false,
+        use_docker: false,
+        runtime: SandboxRuntime::Docker,
+        memory_mb: 4096,
+        exec_timeout_ms: 5_000,
+        tool_result_chars: 4096,
+        test_command: None,
+        question_timeout_ms: 0,
+        context_budget_percent: 50,
+        provider_id: None,
+        model: None,
+        limits: AgentLimits::default(),
+    };
+    let disabled = system_prompt(&config, &FunctionPlugins::default());
+    assert!(!disabled.contains("ask_user"), "{disabled}");
+    for mode in [
+        AgentTaskMode::Plan,
+        AgentTaskMode::Ask,
+        AgentTaskMode::Build,
+    ] {
+        let mut config = config.clone();
+        config.mode = mode;
+        let enabled = system_prompt(&config, &ask_user_plugins());
+        assert!(
+            enabled.contains("call ask_user"),
+            "{mode:?} prompt must advertise ask_user: {enabled}"
+        );
+    }
+}
+
+#[test]
+fn round_limit_guard_still_executes_ask_user_when_the_plugin_is_enabled() {
+    let disabled = FunctionPlugins::default();
+    let enabled = ask_user_plugins();
+    assert!(allowed_at_round_limit("finish", &disabled));
+    assert!(allowed_at_round_limit("finish", &enabled));
+    assert!(!allowed_at_round_limit("read_file", &disabled));
+    assert!(!allowed_at_round_limit("ask_user", &disabled));
+    assert!(allowed_at_round_limit("ask_user", &enabled));
+}
+
+#[tokio::test]
+async fn plan_mode_can_ask_the_user_at_its_round_limit() {
+    let mut responses: Vec<Value> = (0..24)
+        .map(|index| {
+            tool_response(vec![(
+                "bash",
+                json!({ "command": format!("echo {index}") }),
+            )])
+        })
+        .collect();
+    responses.push(tool_response(vec![(
+        "ask_user",
+        json!({
+            "question": "which option?",
+            "options": [{ "label": "keep" }, { "label": "drop" }]
+        }),
+    )]));
+    responses.push(finish_response("implementation plan"));
+    let (fixture, task) = setup_with_plugins(
+        responses,
+        "plan a change",
+        AgentTaskMode::Plan,
+        AgentLimits::default(),
+        65_536,
+        None,
+        ask_user_plugins(),
+        |_| {},
+    )
+    .await;
+
+    timeout(Duration::from_secs(10), async {
+        loop {
+            if matches!(
+                fixture.handle.status().state,
+                AgentJobState::AwaitingInput { .. }
+            ) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the plan must be able to ask the user after its round limit");
+    assert!(fixture.handle.answer(AgentAnswer {
+        option: Some("keep".to_owned()),
+        free_text: None,
+    }));
+    let state = wait_done(task).await;
+    assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
+    let history = fixture.handle.history();
+    assert!(
+        history
+            .iter()
+            .any(|turn| turn.role == AgentTurnRole::Question),
+        "{history:?}"
+    );
+    assert_eq!(history.last().expect("history").text, "implementation plan");
+}
+
+#[test]
 fn plan_mode_tool_descriptions_reflect_plan_behavior() {
     let plan = native_tools(AgentTaskMode::Plan, &FunctionPlugins::default());
     let find = |tools: &[Value], name: &str| {
@@ -2743,13 +2916,7 @@ async fn pause_reports_paused_while_waiting_for_an_answer() {
         )]),
         finish_response("answered"),
     ];
-    let (fixture, task) = setup(
-        responses,
-        "ambiguous task",
-        AgentTaskMode::Build,
-        AgentLimits::default(),
-    )
-    .await;
+    let (fixture, task) = setup_ask_user(responses, "ambiguous task", AgentTaskMode::Build).await;
 
     timeout(Duration::from_secs(5), async {
         loop {

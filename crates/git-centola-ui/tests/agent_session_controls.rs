@@ -2277,6 +2277,66 @@ fn implementation_follow_up_send_is_aligned_to_the_right_of_the_input() {
 }
 
 #[test]
+fn pending_question_card_stays_visible_above_a_long_conversation() {
+    let question = git_centola_types::AgentQuestion {
+        id: "q1".to_owned(),
+        tool_call_id: "call_0".to_owned(),
+        prompt: "which option?".to_owned(),
+        options: vec![
+            git_centola_types::AgentOption {
+                label: "keep".to_owned(),
+                description: Some("keep the current behaviour".to_owned()),
+            },
+            git_centola_types::AgentOption {
+                label: "drop".to_owned(),
+                description: None,
+            },
+        ],
+        allow_free_text: true,
+    };
+    let mut job = agent_job(
+        "agent-1",
+        AgentJobState::AwaitingInput {
+            question: question.clone(),
+        },
+    );
+    job.history_count = 40;
+    let mut harness = implementation_harness(job);
+    let history: Vec<git_centola_types::AgentTurn> = (0..40)
+        .map(|index| git_centola_types::AgentTurn {
+            role: git_centola_types::AgentTurnRole::Assistant,
+            text: format!("turn {index}"),
+            step: index,
+            at: 0,
+        })
+        .collect();
+    harness.state_mut().0.sessions[0]
+        .coder
+        .as_mut()
+        .expect("agent state")
+        .history = history;
+    harness.run_steps(2);
+
+    let prompt = harness
+        .query_by_label("which option?")
+        .expect("the pending question must be visible even after a long conversation");
+    let option = harness
+        .query_by_label("keep")
+        .map(|node| node.rect())
+        .expect("keep option");
+    let header = harness.get_by_label("Needs your answer").rect();
+    assert!(
+        prompt.rect().bottom() <= option.top() + 0.5,
+        "the prompt should sit above its options: prompt={:?} option={option:?}",
+        prompt.rect()
+    );
+    assert!(
+        header.bottom() <= prompt.rect().top() + 0.5,
+        "the question caption should sit above the card: header={header:?}"
+    );
+}
+
+#[test]
 fn implementation_finish_status_lives_in_the_conversation() {
     let job = agent_job(
         "agent-1",

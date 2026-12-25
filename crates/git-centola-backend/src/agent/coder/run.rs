@@ -165,11 +165,11 @@ pub(super) async fn run_agent_loop(
     let mut messages = checkpoint
         .as_ref()
         .map(|checkpoint| checkpoint.messages.clone())
-        .unwrap_or_else(|| fresh_messages(config));
+        .unwrap_or_else(|| fresh_messages(config, plugins));
     if let Some(system) = messages.first_mut()
         && system.role == "system"
     {
-        system.content = system_prompt(config);
+        system.content = system_prompt(config, plugins);
     }
     let mut step = checkpoint.as_ref().map_or(0, |checkpoint| checkpoint.step);
     let mut llm_ms = checkpoint
@@ -310,7 +310,7 @@ pub(super) async fn run_agent_loop(
             if let Some(system) = messages.first_mut()
                 && system.role == "system"
             {
-                system.content = system_prompt(config);
+                system.content = system_prompt(config, plugins);
             }
             context_budget = coder_prompt_budget(
                 provider,
@@ -673,16 +673,16 @@ pub(super) async fn run_agent_loop(
             for (index, call) in calls.iter().enumerate() {
                 let duplicate = !seen_calls.insert(call_key(call));
                 let tool_started = Instant::now();
-                let text = if limit_ask && call.name != "finish" {
+                let text = if limit_ask && !allowed_at_round_limit(&call.name, plugins) {
                     match current.mode {
                         AgentTaskMode::Plan => {
-                            "(round limit: only finish is executable — call finish with the implementation plan.)"
+                            "(round limit: only finish and ask_user are executable — call finish with the implementation plan, or ask_user if a decision blocks it.)"
                         }
                         AgentTaskMode::Ask => {
-                            "(round limit: only finish is executable — call finish with the answer.)"
+                            "(round limit: only finish and ask_user are executable — call finish with the answer, or ask_user if a decision blocks it.)"
                         }
                         AgentTaskMode::Build => {
-                            "(round limit: only finish is executable — call finish with a summary of the work.)"
+                            "(round limit: only finish and ask_user are executable — call finish with a summary of the work, or ask_user if a decision blocks it.)"
                         }
                     }
                     .to_owned()

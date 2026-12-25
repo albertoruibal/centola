@@ -168,8 +168,9 @@ The composer shows the session's current task mode (`/plan`, `/ask`, or `/build`
 | `Plan` | Read-only investigation and planning: bash is for inspection only, and builds, tests, installs, and dependency fetches are refused. File-edit and commit tools are unavailable and finish does not commit. Plan runs are capped at 24 rounds or 5 minutes, and repeated timeouts, background commands, or log polling switch to finish-only mode. Finish with an implementation plan. |
 
 `Plan` restricts the model to `list_files`, `read_file`, `search_code`,
-`git_log`, `show_commit`, `bash`, `todo_write`, `ask_user`, and `finish`
-(`agent/coder/loop_helpers.rs`).
+`git_log`, `show_commit`, `bash`, `todo_write`, and `finish`
+(`agent/coder/loop_helpers.rs`), plus any enabled plugin function such as
+`ask_user`.
 
 ### Coder-only tools
 
@@ -179,9 +180,27 @@ The coder composes its catalogue from `common_tool_definitions()` plus:
 | --- | --- | --- |
 | `scratch_commit` | `message` | Stage all changes and commit on the scratch branch; returns the new SHA or "nothing to commit". |
 | `todo_write` | `items` (1-20 of `text`, `status`) | Replace the visible todo list; statuses are `pending`, `in_progress`, `done`. |
-| `ask_user` | `question`, `options` (2-5 of `label`, `description?`), `allow_free_text?` | Ask the human a single-choice question and park the run in `AwaitingInput` until answered. |
 | `rebase_continue` | none | Continue an in-progress coder rebase after resolving and staging the current conflict; reports the next conflict or completes the rebase. |
 | `finish` | `summary` | End the run. The harness snapshots dirty work into a commit, records the diff, and returns `Done` with the summary and commit list. A final prose reply without tool calls also finishes the run. |
+
+### Function plugins
+
+`function_plugins.<id>.enabled` switches a plugin on; only enabled plugins are
+advertised to the models (`agent/plugins/mod.rs`). Each plugin is resolved
+independently, so one misconfigured plugin never hides the others.
+
+| Plugin | Tools | Settings key |
+| --- | --- | --- |
+| Firecrawl | `firecrawl_search`, `firecrawl_scrape`, `firecrawl_extract` | `function_plugins.firecrawl` (`enabled`, `url`, `api_key`) |
+| Skills | `skill_search`, `skill_get`, plus `skill_save` when editing is allowed | `skills` (`enabled`, `allow_editing`) |
+| Ask the user | `ask_user` | `function_plugins.ask_user` (`enabled`, default `true`) |
+
+`ask_user` takes `question`, `options` (2-5 of `label`, `description?`), and
+`allow_free_text?`. Calling it parks the coding-agent run in `AwaitingInput`
+until the human answers; the question card is pinned above the conversation
+scroll area, so it stays visible even with long history. The reviewer and
+auditor batch harnesses cannot pause for a human, so `ask_user` is filtered out
+of their plugin set (`FunctionPlugins::without`).
 
 ### Lifecycle and state
 

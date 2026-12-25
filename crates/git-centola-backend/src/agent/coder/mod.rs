@@ -35,13 +35,13 @@ use crate::error::BackendError;
 
 const CHECKPOINT_VERSION: u32 = 1;
 const DIFF_PREVIEW_CHARS: usize = 4_000;
-const ROUND_LIMIT_NUDGE: &str = "The run reached its round or time limit. Exploration is over: only finish is executable now. Call finish with a summary of what changed, which checks ran, and any remaining risk.";
+const ROUND_LIMIT_NUDGE: &str = "The run reached its round or time limit. Exploration is over: only finish and ask_user are executable now. Call finish with a summary of what changed, which checks ran, and any remaining risk; if a decision blocks you, call ask_user first.";
 const PLAN_MAX_ROUNDS: u32 = 24;
 const PLAN_MAX_LLM_MS: u64 = 5 * 60 * 1000;
-const PLAN_ROUND_LIMIT_NUDGE: &str = "The plan reached its round or time limit. Exploration is over: only finish is executable now. Call finish with the concrete implementation plan; do not run more commands.";
+const PLAN_ROUND_LIMIT_NUDGE: &str = "The plan reached its round or time limit. Exploration is over: only finish and ask_user are executable now. Call finish with the concrete implementation plan; if a decision blocks the plan, call ask_user first. Do not run more commands.";
 const ASK_MAX_ROUNDS: u32 = 24;
 const ASK_MAX_LLM_MS: u64 = 5 * 60 * 1000;
-const ASK_ROUND_LIMIT_NUDGE: &str = "The answer reached its round or time limit. Exploration is over: only finish is executable now. Call finish with the answer from what you have found; do not run more commands.";
+const ASK_ROUND_LIMIT_NUDGE: &str = "The answer reached its round or time limit. Exploration is over: only finish and ask_user are executable now. Call finish with the answer from what you have found; if a decision blocks the answer, call ask_user first. Do not run more commands.";
 const BUILD_PROGRESS_ROUNDS: usize = 24;
 const BUILD_PROGRESS_LLM_MS: u64 = 3 * 60 * 1000;
 const BUILD_PROGRESS_NUDGE: &str = "You have spent many inspection rounds without changing the worktree. Make the requested change now, or call finish if no change is needed; do not keep re-reading the same files.";

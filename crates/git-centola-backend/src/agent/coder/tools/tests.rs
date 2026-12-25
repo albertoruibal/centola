@@ -287,8 +287,26 @@ async fn todo_ask_and_finish_are_control_outcomes() {
     .expect("todo");
     assert!(matches!(outcome, AgentToolOutcome::UpdateTodos(items) if items.len() == 3));
 
+    // With the plugin off, ask_user falls through to the unknown-tool result.
     let outcome = run(
         &context,
+        "ask_user",
+        json!({ "question": "pick", "options": [{ "label": "a" }, { "label": "b" }] }),
+    )
+    .await
+    .expect("ask");
+    assert!(
+        matches!(&outcome, AgentToolOutcome::Result(text) if text.contains("unknown tool: ask_user")),
+        "{outcome:?}"
+    );
+
+    let ask_plugins = ask_user_plugins();
+    let ask_context = AgentToolContext {
+        plugins: &ask_plugins,
+        ..context
+    };
+    let outcome = run(
+        &ask_context,
         "ask_user",
         json!({ "question": "pick", "options": [{ "label": "a" }, { "label": "b" }] }),
     )
@@ -297,7 +315,7 @@ async fn todo_ask_and_finish_are_control_outcomes() {
     assert!(matches!(outcome, AgentToolOutcome::AskUser(request) if request.options.len() == 2));
 
     let error = run(
-        &context,
+        &ask_context,
         "ask_user",
         json!({ "question": "pick", "options": [{ "label": "a" }] }),
     )
@@ -311,6 +329,13 @@ async fn todo_ask_and_finish_are_control_outcomes() {
     assert!(matches!(outcome, AgentToolOutcome::Finish { summary } if summary == "done"));
 
     workspace.discard().await.expect("discard");
+}
+
+fn ask_user_plugins() -> FunctionPlugins {
+    let mut settings = crate::config::Settings::default();
+    settings.function_plugins.ask_user.enabled = true;
+    let dir = std::env::temp_dir().join("centola-coder-ask-user-tool-tests");
+    FunctionPlugins::resolve_lenient(&settings, false, &dir)
 }
 
 #[tokio::test]

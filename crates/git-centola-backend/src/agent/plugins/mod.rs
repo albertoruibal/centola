@@ -11,9 +11,11 @@ use crate::agent::tools::ToolDefinition;
 use crate::config::Settings;
 use crate::error::BackendError;
 
+mod ask_user;
 mod firecrawl;
 mod skills;
 
+pub use ask_user::AskUserPlugin;
 pub use firecrawl::FirecrawlPlugin;
 pub use skills::SkillsPlugin;
 
@@ -78,6 +80,9 @@ impl FunctionPlugins {
         if let Some(plugin) = SkillsPlugin::from_settings(settings, skills_dir) {
             plugins.push(Arc::new(plugin));
         }
+        if let Some(plugin) = AskUserPlugin::from_settings(settings) {
+            plugins.push(Arc::new(plugin));
+        }
         Ok(Self::from_plugins(plugins))
     }
 
@@ -96,7 +101,35 @@ impl FunctionPlugins {
         if let Some(plugin) = SkillsPlugin::from_settings(settings, skills_dir) {
             plugins.push(Arc::new(plugin));
         }
+        if let Some(plugin) = AskUserPlugin::from_settings(settings) {
+            plugins.push(Arc::new(plugin));
+        }
         Self::from_plugins(plugins)
+    }
+
+    /// Drop the named plugins from this collection. The reviewer and auditor
+    /// batch harnesses cannot pause for a human answer, so `ask_user` must not
+    /// reach them even when the coding-agent plugin is enabled.
+    pub fn without(self, ids: &[&str]) -> Self {
+        let mut dropped = false;
+        let kept: Vec<Arc<dyn FunctionPlugin>> = self
+            .plugins
+            .iter()
+            .filter(|plugin| {
+                if ids.contains(&plugin.id()) {
+                    dropped = true;
+                    false
+                } else {
+                    true
+                }
+            })
+            .cloned()
+            .collect();
+        if dropped {
+            Self::from_plugins(kept)
+        } else {
+            self
+        }
     }
 
     fn from_plugins(plugins: Vec<Arc<dyn FunctionPlugin>>) -> Self {

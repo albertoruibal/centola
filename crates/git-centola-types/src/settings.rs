@@ -445,8 +445,14 @@ pub struct PublicFirecrawlSettings {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PublicAskUserSettings {
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PublicFunctionPlugins {
     pub firecrawl: PublicFirecrawlSettings,
+    pub ask_user: PublicAskUserSettings,
 }
 
 /// A stored skill as exposed to the UI. The body is omitted; it is fetched on
@@ -694,9 +700,18 @@ pub struct FirecrawlPluginPatch {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
+pub struct AskUserPluginPatch {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct FunctionPluginsPatch {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub firecrawl: Option<FirecrawlPluginPatch>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ask_user: Option<AskUserPluginPatch>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

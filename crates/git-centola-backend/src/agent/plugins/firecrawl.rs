@@ -465,6 +465,7 @@ mod tests {
     #[test]
     fn lenient_resolution_skips_misconfigured_plugins() {
         let mut s = settings("https://api.firecrawl.dev", "");
+        s.function_plugins.ask_user.enabled = false;
         assert!(FunctionPlugins::resolve_lenient(&s, true, &skills_dir()).is_empty());
         s.function_plugins.firecrawl.url = "http://localhost:3002".to_owned();
         assert!(!FunctionPlugins::resolve_lenient(&s, true, &skills_dir()).is_empty());

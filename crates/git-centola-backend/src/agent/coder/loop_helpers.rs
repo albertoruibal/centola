@@ -2,14 +2,17 @@ use super::*;
 use crate::agent::plugins::FunctionPlugins;
 use crate::agent::tools::ToolCatalogue;
 
-pub(super) fn fresh_messages(config: &AgentRunConfig) -> Vec<ChatMessage> {
+pub(super) fn fresh_messages(
+    config: &AgentRunConfig,
+    plugins: &FunctionPlugins,
+) -> Vec<ChatMessage> {
     vec![
-        ChatMessage::system(system_prompt(config)),
+        ChatMessage::system(system_prompt(config, plugins)),
         ChatMessage::user(config.task.clone()),
     ]
 }
 
-pub(super) fn system_prompt(config: &AgentRunConfig) -> String {
+pub(super) fn system_prompt(config: &AgentRunConfig, plugins: &FunctionPlugins) -> String {
     let mode = match config.mode {
         AgentTaskMode::Plan => {
             "Plan mode: inspect only and produce an implementation plan with affected files/symbols, approach, risks, and checks. No edits, builds, tests, installs, or fetches; heavy bash is refused; no background commands or log polling; finish does not commit."
@@ -37,6 +40,21 @@ pub(super) fn system_prompt(config: &AgentRunConfig) -> String {
             }
         })
         .unwrap_or_default();
+    let asking = if plugins.provides("ask_user") {
+        match config.mode {
+            AgentTaskMode::Plan => {
+                " If the plan depends on a decision you cannot make from the repository, call ask_user and wait for the answer instead of guessing."
+            }
+            AgentTaskMode::Ask => {
+                " If the question cannot be answered without a decision the user has to make, call ask_user and wait for the answer."
+            }
+            AgentTaskMode::Build => {
+                " If a requirement is genuinely ambiguous or a choice is irreversible, call ask_user and wait for the answer instead of guessing."
+            }
+        }
+    } else {
+        ""
+    };
     let closing = match config.mode {
         AgentTaskMode::Plan => "Call finish with the implementation plan when ready.",
         AgentTaskMode::Ask => "Call finish with the answer when ready.",
@@ -48,8 +66,15 @@ pub(super) fn system_prompt(config: &AgentRunConfig) -> String {
         "Centola coding agent. Work only in the scratch worktree and keep it clean. \
          Workflow: inspect with read_file/search_code/list_files (batch independent calls); use bash for builds, tests, and git, not file reading; edit once you understand the code; avoid re-reading the same files; verify once, remove temp files, and finish. \
          Commands start at the repo root; /tmp is scratch; git is read-only (use scratch_commit, not git commit); network is off unless enabled; do not install unless asked. \
-         {mode} {test}{closing}"
+         {mode} {test}{asking}{closing}"
     )
+}
+
+/// Tools the round/time-limit guard still executes: `finish` always, and
+/// `ask_user` when its plugin is enabled, so a plan or answer that is blocked on
+/// a decision can still ask the user instead of guessing.
+pub(super) fn allowed_at_round_limit(name: &str, plugins: &FunctionPlugins) -> bool {
+    name == "finish" || (name == "ask_user" && plugins.provides("ask_user"))
 }
 
 #[cfg(test)]
@@ -112,11 +137,10 @@ pub(super) fn tool_allowed_in_mode(
                     | "show_commit"
                     | "bash"
                     | "todo_write"
-                    | "ask_user"
                     | "finish"
             ) || plugins.provides(name)
         }
-        AgentTaskMode::Build => true,
+        AgentTaskMode::Build => name != "ask_user" || plugins.provides(name),
     }
 }
 
@@ -196,7 +220,7 @@ pub(super) fn is_turn_guard_nudge(content: &str) -> bool {
 }
 
 const STALE_TOOL_REFUSALS: &[&str] = &[
-    "(round limit: only finish is executable",
+    "(round limit: only finish",
     "(this run does not allow file writes or commits",
     "(search budget:",
     "(read budget:",

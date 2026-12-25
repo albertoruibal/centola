@@ -27,6 +27,9 @@ expression: settings
         "enabled": false,
         "url": "https://api.firecrawl.dev",
         "has_api_key": false
+      },
+      "ask_user": {
+        "enabled": true
       }
     },
     "skills": {
