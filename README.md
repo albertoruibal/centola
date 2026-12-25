@@ -70,7 +70,8 @@ Centola uses XDG-style paths on every platform.
   sidebar once skills are enabled. The Skills page lists, enables, edits, and
   removes skills in a table, and its title bar holds New skill, Download skill
   sets (a dialog choosing a known repository or a custom GitHub URL), and
-  Manage skills. Downloading skill sets requires container network access in
+  Manage skills. New skill and Edit skill open a scrollable popup editor so a
+  long SKILL.md never pushes its Save and Cancel buttons out of the window. Downloading skill sets requires container network access in
   Settings → Sandbox.
 - Logs: `$XDG_STATE_HOME/centola/log/` (default `~/.local/state/...`).
 - UI layout: `$XDG_STATE_HOME/centola/ui-state.json`.

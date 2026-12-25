@@ -70,7 +70,6 @@ fn compare_dialog_emits_a_compare_review_action() {
     ));
 }
 
-
 #[test]
 fn compare_dialog_hides_review_with_ai_when_disabled() {
     let mut dialog = CompareDialog::default();
@@ -363,5 +362,53 @@ fn skill_download_dialog_picks_known_or_custom_repository() {
             .query_by_label("Installs from https://github.com/owner/repo")
             .is_none(),
         "no URL preview for an empty custom repository"
+    );
+}
+
+#[test]
+fn skill_editor_popup_scrolls_and_keeps_its_actions_visible() {
+    let mut dialog = git_centola_ui::dialogs::SkillEditorDialog::default();
+    dialog.start(None);
+    dialog.name = "Long skill".to_owned();
+    dialog.description = "A skill with a long body".to_owned();
+    dialog.body = (0..80)
+        .map(|index| format!("instruction line {index}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut harness = Harness::builder()
+        .with_size([720.0, 420.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui,
+             state: &mut (
+                git_centola_ui::dialogs::SkillEditorDialog,
+                Vec<DialogAction>,
+            )| {
+                state.1.extend(state.0.show(ui.ctx()));
+            },
+            (dialog, Vec::new()),
+        );
+    harness.run();
+
+    let content = harness.ctx.content_rect();
+    let close = harness.get_by_label("Close dialog").rect();
+    assert!(
+        content.contains(close.center()),
+        "close button is outside the window: content={content:?} close={close:?}"
+    );
+    for label in ["Save", "Cancel"] {
+        let button = harness.get_by_label(label).rect();
+        assert!(
+            content.contains(button.center()),
+            "{label} is outside the window: content={content:?} button={button:?}"
+        );
+    }
+    assert!(
+        harness
+            .query_all_by_role(egui::accesskit::Role::ScrollBar)
+            .map(|node| node.rect())
+            .any(|rect| rect.height() > rect.width()),
+        "an overflowing skill body must scroll inside the popup"
     );
 }

@@ -19,6 +19,7 @@ pub mod review_step;
 pub mod sandbox_rebuild;
 pub mod settings;
 pub mod skill_download;
+pub mod skill_editor;
 pub mod stash;
 pub mod submodule_log;
 pub mod sync;
@@ -27,8 +28,7 @@ pub mod worktree;
 use std::path::PathBuf;
 
 use git_centola_types::{
-    ConflictResolution, Event, ForgeKind, RebaseTodoItem, ResetMode,
-    ReviewJobState, SettingsPatch,
+    ConflictResolution, Event, ForgeKind, RebaseTodoItem, ResetMode, ReviewJobState, SettingsPatch,
 };
 
 pub use about::AboutDialog;
@@ -51,6 +51,7 @@ pub use review_log::ReviewLogDialog;
 pub use sandbox_rebuild::SandboxRebuildDialog;
 pub use settings::SettingsDialog;
 pub use skill_download::{SkillDownloadDialog, SkillRepoChoice};
+pub use skill_editor::SkillEditorDialog;
 pub use stash::StashDialog;
 pub use submodule_log::SubmoduleLogDialog;
 pub use sync::SyncDialog;
@@ -651,6 +652,7 @@ pub struct Dialogs {
     pub review_log: ReviewLogDialog,
     pub sandbox_rebuild: SandboxRebuildDialog,
     pub skill_download: SkillDownloadDialog,
+    pub skill_editor: SkillEditorDialog,
     pub prompt: PromptDialog,
 }
 
@@ -679,6 +681,7 @@ impl Dialogs {
             || self.review_log.open
             || self.sandbox_rebuild.open
             || self.skill_download.open
+            || self.skill_editor.open
             || self.prompt.open
     }
 
@@ -849,6 +852,7 @@ impl Dialogs {
         actions.extend(self.review_log.show(ctx));
         actions.extend(self.sandbox_rebuild.show(ctx));
         actions.extend(self.skill_download.show(ctx));
+        actions.extend(self.skill_editor.show(ctx));
         actions.extend(self.prompt.show(ctx));
         actions
     }

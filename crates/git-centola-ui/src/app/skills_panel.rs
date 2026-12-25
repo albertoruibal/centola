@@ -1,4 +1,4 @@
-use git_centola_types::{PublicSkill, PublicSkillDocument, SkillRepositoryInfo};
+use git_centola_types::{PublicSkill, SkillRepositoryInfo};
 
 use super::*;
 
@@ -12,41 +12,10 @@ pub(in crate::app) struct SkillsPageState {
     pub network_allowed: bool,
     /// Whether skills are enabled in Settings → Plugins.
     pub skills_enabled: bool,
-    /// Skill currently open in the editor, if any.
-    pub editor: Option<SkillEditor>,
     pub status: Option<String>,
     pub error: Option<String>,
     pub installing: Option<String>,
     pub pending_delete: Option<String>,
-}
-
-#[derive(Debug, Clone, Default)]
-pub(in crate::app) struct SkillEditor {
-    /// Existing skill id, or `None` for a new skill.
-    pub id: Option<String>,
-    pub name: String,
-    pub description: String,
-    pub body: String,
-    pub loaded: bool,
-}
-
-impl SkillEditor {
-    pub(in crate::app) fn new_skill() -> Self {
-        Self {
-            loaded: true,
-            ..Self::default()
-        }
-    }
-
-    pub(in crate::app) fn from_document(document: PublicSkillDocument) -> Self {
-        Self {
-            id: Some(document.id),
-            name: document.name,
-            description: document.description,
-            body: document.body,
-            loaded: true,
-        }
-    }
 }
 
 impl CentolaApp {
@@ -59,19 +28,11 @@ impl CentolaApp {
         }
     }
 
+    /// Opens the skill editor popup. Existing skills fetch their body first.
     pub(in crate::app) fn open_skill_editor(&mut self, id: Option<String>) {
-        match id {
-            Some(id) => {
-                self.skills.editor = Some(SkillEditor {
-                    id: Some(id.clone()),
-                    loaded: false,
-                    ..SkillEditor::default()
-                });
-                self.send(Command::GetSkill { id });
-            }
-            None => {
-                self.skills.editor = Some(SkillEditor::new_skill());
-            }
+        self.dialogs.skill_editor.start(id.clone());
+        if let Some(id) = id {
+            self.send(Command::GetSkill { id });
         }
     }
 
@@ -100,13 +61,6 @@ impl CentolaApp {
         if let Some(status) = self.skills.status.clone() {
             ui.colored_label(palette.text_muted, status);
             ui.add_space(6.0);
-        }
-
-        if let Some(editor) = self.skills.editor.clone() {
-            self.show_skill_editor(ui, &palette, editor, &mut actions);
-            ui.add_space(10.0);
-            ui.separator();
-            ui.add_space(10.0);
         }
 
         self.skills_table(ui, &palette, &mut actions);
@@ -226,68 +180,6 @@ impl CentolaApp {
                     );
                 }
             });
-    }
-
-    fn show_skill_editor(
-        &mut self,
-        ui: &mut egui::Ui,
-        palette: &theme::Palette,
-        mut editor: SkillEditor,
-        actions: &mut Vec<DialogAction>,
-    ) {
-        let title = if editor.id.is_some() {
-            "Edit skill"
-        } else {
-            "New skill"
-        };
-        ui.label(egui::RichText::new(title).strong());
-        if !editor.loaded {
-            ui.colored_label(palette.text_muted, "Loading…");
-            return;
-        }
-        ui.horizontal(|ui| {
-            ui.label("Name");
-            ui.add(egui::TextEdit::singleline(&mut editor.name).desired_width(320.0));
-        });
-        ui.horizontal(|ui| {
-            ui.label("Description");
-            ui.add(egui::TextEdit::singleline(&mut editor.description).desired_width(320.0));
-        });
-        ui.label("Instructions");
-        ui.add(
-            egui::TextEdit::multiline(&mut editor.body)
-                .desired_rows(10)
-                .desired_width(f32::INFINITY)
-                .code_editor(),
-        );
-        ui.horizontal(|ui| {
-            let can_save = !editor.name.trim().is_empty() && !editor.body.trim().is_empty();
-            if ui
-                .add_enabled(can_save, egui::Button::new("Save"))
-                .clicked()
-            {
-                actions.push(DialogAction::SaveSkill {
-                    id: editor.id.clone(),
-                    name: editor.name.clone(),
-                    description: editor.description.clone(),
-                    body: editor.body.clone(),
-                });
-            }
-            if ui.button("Close").clicked() {
-                actions.push(DialogAction::CloseSkillEditor);
-            }
-            if let Some(id) = editor.id.clone()
-                && ui.button("Remove skill").clicked()
-            {
-                actions.push(DialogAction::DeleteSkill { id });
-            }
-        });
-        // Keep the in-progress edits when the editor stays open.
-        if let Some(current) = self.skills.editor.as_mut()
-            && current.loaded
-        {
-            *current = editor;
-        }
     }
 }
 

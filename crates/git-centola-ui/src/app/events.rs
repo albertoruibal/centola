@@ -1061,13 +1061,7 @@ impl CentolaApp {
                     }
                 }
                 git_centola_types::CommandResult::SkillLoaded { skill } => {
-                    self.skills.editor = Some(match skill {
-                        Some(document) => SkillEditor::from_document(document.clone()),
-                        None => SkillEditor::new_skill(),
-                    });
-                    if skill.is_none() {
-                        self.skills.error = Some("That skill no longer exists.".to_owned());
-                    }
+                    self.dialogs.skill_editor.load(skill.clone());
                 }
                 git_centola_types::CommandResult::SkillSaved { skill } => {
                     if let Some(existing) = self
@@ -1080,22 +1074,18 @@ impl CentolaApp {
                     } else {
                         self.skills.skills.push(skill.clone());
                     }
-                    self.skills.editor = None;
                     self.skills.error = None;
                     self.skills.status = Some(format!("Saved \"{}\"", skill.name));
+                    self.dialogs
+                        .skill_editor
+                        .saved(format!("Saved \"{}\"", skill.name));
                     self.send(Command::ListSkills);
                 }
                 git_centola_types::CommandResult::SkillDeleted { id, deleted } => {
                     self.skills.skills.retain(|skill| &skill.id != id);
                     self.skills.pending_delete = None;
-                    if self
-                        .skills
-                        .editor
-                        .as_ref()
-                        .and_then(|editor| editor.id.as_deref())
-                        == Some(id.as_str())
-                    {
-                        self.skills.editor = None;
+                    if self.dialogs.skill_editor.id.as_deref() == Some(id.as_str()) {
+                        self.dialogs.skill_editor.close();
                     }
                     self.skills.status = Some(if *deleted {
                         format!("Removed \"{id}\"")
@@ -1144,6 +1134,7 @@ impl CentolaApp {
                     self.skills.status = None;
                     self.skills.error = Some(error.message.clone());
                     self.dialogs.skill_download.fail(error.message.clone());
+                    self.dialogs.skill_editor.fail(error.message.clone());
                     if self.dialogs.settings.open {
                         self.dialogs.settings.status = error.message.clone();
                     }

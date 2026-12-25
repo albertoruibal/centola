@@ -897,7 +897,7 @@ fn title_bar_shows_skills_page_actions() {
     }
     harness.get_by_label("New skill").click();
     harness.run();
-    assert!(harness.state().skills.editor.is_some());
+    assert!(harness.state().dialogs.skill_editor.open);
     harness.get_by_label("Download skill sets").click();
     harness.run();
     assert!(harness.state().dialogs.skill_download.open);

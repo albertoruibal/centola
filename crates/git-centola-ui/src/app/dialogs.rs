@@ -281,6 +281,7 @@ impl CentolaApp {
                     description,
                     body,
                 } => {
+                    self.dialogs.skill_editor.status = "Saving…".to_owned();
                     self.send(Command::SaveSkill {
                         id,
                         name,
@@ -302,7 +303,7 @@ impl CentolaApp {
                     self.send(Command::ListSkills);
                 }
                 DialogAction::CloseSkillEditor => {
-                    self.skills.editor = None;
+                    self.dialogs.skill_editor.close();
                 }
                 DialogAction::InstallSkillRepository { repo } => {
                     self.skills.installing = Some(repo.clone());
