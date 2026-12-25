@@ -208,6 +208,83 @@ const COMPACT_TRIGGER_FRACTION_EXTENDED: f64 = 0.9;
 pub(crate) const COMPACT_EXTENDED_WINDOW: usize = 32 * 1024;
 const COMPACT_RECENT_MESSAGES: usize = 8;
 const COMPACT_MIN_CHARS: usize = 200;
+const CONDENSED_TOOL_PREFIX: &str = "(earlier observation, condensed) ";
+const CONDENSED_ASSISTANT_PREFIX: &str = "(earlier assistant message, condensed) ";
+const OMITTED_TOOL_CONTENT: &str = "(tool result omitted to fit the model context)";
+const OMITTED_ASSISTANT_CONTENT: &str = "(assistant message omitted to fit the model context)";
+/// Longest string argument kept verbatim when condensing an old tool call.
+const MAX_TOOL_ARG_CHARS: usize = 120;
+/// If condensing the individual argument values still leaves a tool call larger
+/// than this, collapse the whole argument object to a one-line summary.
+const MAX_TOOL_ARGS_CHARS: usize = 512;
+
+fn condense_tool_content(message: &mut ChatMessage) {
+    if message.role == "tool"
+        && message.content.chars().count() > COMPACT_MIN_CHARS
+        && !message.content.starts_with(CONDENSED_TOOL_PREFIX)
+    {
+        message.content = format!(
+            "{CONDENSED_TOOL_PREFIX}{}",
+            summarize_result(&message.content)
+        );
+    }
+}
+
+fn condense_assistant_content(message: &mut ChatMessage) {
+    if message.role == "assistant"
+        && message.content.chars().count() > COMPACT_MIN_CHARS
+        && !message.content.starts_with(CONDENSED_ASSISTANT_PREFIX)
+    {
+        message.content = format!(
+            "{CONDENSED_ASSISTANT_PREFIX}{}",
+            summarize_result(&message.content)
+        );
+    }
+}
+
+fn condense_arg_value(value: &mut Value) {
+    match value {
+        Value::String(text) => {
+            if text.chars().count() > MAX_TOOL_ARG_CHARS {
+                *text = summarize_result(text);
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                condense_arg_value(item);
+            }
+        }
+        Value::Object(map) => {
+            for value in map.values_mut() {
+                condense_arg_value(value);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn condense_tool_args(call: &mut ToolCall) {
+    if call.args.to_string().chars().count() <= MAX_TOOL_ARG_CHARS {
+        return;
+    }
+    condense_arg_value(&mut call.args);
+    if call.args.to_string().chars().count() > MAX_TOOL_ARGS_CHARS {
+        let summary = summarize_result(&call.args.to_string());
+        call.args = json!({ "summary": summary });
+    }
+}
+
+fn condense_tool_calls(message: &mut ChatMessage) {
+    for call in &mut message.tool_calls {
+        condense_tool_args(call);
+    }
+}
+
+fn erase_tool_calls(message: &mut ChatMessage) {
+    for call in &mut message.tool_calls {
+        call.args = json!({});
+    }
+}
 
 pub(crate) fn compact_trigger_for(budget: usize, window: usize) -> usize {
     let fraction = if window >= COMPACT_EXTENDED_WINDOW {
@@ -228,22 +305,15 @@ pub(crate) fn compact_messages(messages: &mut [ChatMessage], budget: usize, wind
     }
     let cutoff = messages.len().saturating_sub(COMPACT_RECENT_MESSAGES);
     for message in messages.iter_mut().skip(1).take(cutoff.saturating_sub(1)) {
-        if message.role == "tool" && message.content.chars().count() > COMPACT_MIN_CHARS {
-            message.content = format!(
-                "(earlier observation, condensed) {}",
-                summarize_result(&message.content)
-            );
-        }
+        condense_tool_content(message);
     }
     if messages_tokens(messages) <= trigger {
         return;
     }
     for message in messages.iter_mut().skip(1).take(cutoff.saturating_sub(1)) {
-        if message.role == "assistant" && message.content.chars().count() > COMPACT_MIN_CHARS {
-            message.content = format!(
-                "(earlier assistant message, condensed) {}",
-                summarize_result(&message.content)
-            );
+        if message.role == "assistant" {
+            condense_assistant_content(message);
+            condense_tool_calls(message);
         }
     }
 }
@@ -272,7 +342,7 @@ fn pin_boundary(messages: &[ChatMessage]) -> usize {
 
 fn condense(message: &mut ChatMessage) {
     message.content = format!(
-        "(earlier observation, condensed) {}",
+        "{CONDENSED_TOOL_PREFIX}{}",
         summarize_result(&message.content)
     );
 }
@@ -280,12 +350,12 @@ fn condense(message: &mut ChatMessage) {
 /// Fit the history under `budget`; false only when even the fully-erased
 /// ladder cannot fit, which fails the run.
 ///
-/// Content survives as long as possible: short results condense first, long
-/// file-content results ([`PINNED_RESULT_CHARS`]+) stay verbatim, and the
-/// newest [`PINNED_RECENT_RESULTS`] tool results always survive every stage
-/// (they may be condensed oldest-first only when nothing cheaper remains).
-/// Erasure lands oldest-first so what the model keeps is what it inspected
-/// most recently.
+/// Content survives as long as possible: short results, assistant text, and
+/// oversized tool-call arguments condense first, long file-content results
+/// ([`PINNED_RESULT_CHARS`]+) stay verbatim, and the newest
+/// [`PINNED_RECENT_RESULTS`] tool results are only condensed or blanked
+/// oldest-first once nothing cheaper remains. Erasure lands oldest-first so
+/// what the model keeps is what it inspected most recently.
 pub(crate) fn prune_messages(messages: &mut [ChatMessage], budget: usize, window: usize) -> bool {
     compact_messages(messages, budget, window);
     if messages_tokens(messages) <= budget {
@@ -298,7 +368,8 @@ pub(crate) fn prune_messages(messages: &mut [ChatMessage], budget: usize, window
         .filter(|(index, message)| {
             message.role == "tool"
                 && (boundary == 0 || *index < boundary)
-                && message.content.chars().count() > 200
+                && message.content != OMITTED_TOOL_CONTENT
+                && message.content.chars().count() > COMPACT_MIN_CHARS
                 && message.content.chars().count() < PINNED_RESULT_CHARS
         })
         .map(|(index, _)| index)
@@ -309,6 +380,7 @@ pub(crate) fn prune_messages(messages: &mut [ChatMessage], budget: usize, window
         .filter(|(index, message)| {
             message.role == "tool"
                 && (boundary == 0 || *index < boundary)
+                && message.content != OMITTED_TOOL_CONTENT
                 && message.content.chars().count() >= PINNED_RESULT_CHARS
         })
         .map(|(index, _)| index)
@@ -321,6 +393,7 @@ pub(crate) fn prune_messages(messages: &mut [ChatMessage], budget: usize, window
             .filter(|(index, message)| {
                 message.role == "tool"
                     && *index >= boundary
+                    && message.content != OMITTED_TOOL_CONTENT
                     && message.content.chars().count() >= PINNED_RESULT_CHARS
             })
             .map(|(index, _)| index)
@@ -329,23 +402,44 @@ pub(crate) fn prune_messages(messages: &mut [ChatMessage], budget: usize, window
     let assistants: Vec<usize> = messages
         .iter()
         .enumerate()
-        .filter(|(_, message)| message.role == "assistant" && message.content.chars().count() > 200)
+        .filter(|(_, message)| {
+            message.role == "assistant"
+                && message.content.chars().count() > COMPACT_MIN_CHARS
+                && message.content != OMITTED_ASSISTANT_CONTENT
+        })
+        .map(|(index, _)| index)
+        .collect();
+    let tool_call_cutoff = if boundary == 0 {
+        messages.len().saturating_sub(COMPACT_RECENT_MESSAGES)
+    } else {
+        boundary
+    };
+    let tool_call_messages: Vec<usize> = messages
+        .iter()
+        .enumerate()
+        .filter(|(index, message)| {
+            *index > 0
+                && *index < tool_call_cutoff
+                && message.role == "assistant"
+                && !message.tool_calls.is_empty()
+        })
         .map(|(index, _)| index)
         .collect();
 
-    // Stage 1 — condense unpinned results (short first) and long assistant
-    // text to one-line summaries. Nothing is lost outright yet.
+    // Stage 1 — condense unpinned results (short first), long assistant
+    // text, and oversized tool-call arguments to one-line summaries. Nothing
+    // is lost outright yet.
     for index in short_tools.iter().copied() {
-        condense(&mut messages[index]);
+        condense_tool_content(&mut messages[index]);
     }
     if messages_tokens(messages) <= budget {
         return true;
     }
     for index in assistants.iter().copied() {
-        messages[index].content = format!(
-            "(earlier assistant message, condensed) {}",
-            summarize_result(&messages[index].content)
-        );
+        condense_assistant_content(&mut messages[index]);
+    }
+    for index in tool_call_messages.iter().copied() {
+        condense_tool_calls(&mut messages[index]);
     }
     if messages_tokens(messages) <= budget {
         return true;
@@ -360,22 +454,28 @@ pub(crate) fn prune_messages(messages: &mut [ChatMessage], budget: usize, window
     }
     // Stage 3 — erase unpinned short results oldest-first.
     for index in short_tools.iter().copied() {
-        messages[index].content = "(tool result omitted to fit the model context)".to_owned();
+        messages[index].content = OMITTED_TOOL_CONTENT.to_owned();
         if messages_tokens(messages) <= budget {
             return true;
         }
     }
     // Stage 4 — erase condensed long results oldest-first.
     for index in long_unpinned.iter().copied() {
-        messages[index].content = "(tool result omitted to fit the model context)".to_owned();
+        messages[index].content = OMITTED_TOOL_CONTENT.to_owned();
         if messages_tokens(messages) <= budget {
             return true;
         }
     }
-    // Stage 5 — erase short assistant text, then blank assistant turns
-    // outside the pinned window.
+    // Stage 5 — erase old tool-call arguments oldest-first, then blank
+    // assistant text.
+    for index in tool_call_messages.iter().copied() {
+        erase_tool_calls(&mut messages[index]);
+        if messages_tokens(messages) <= budget {
+            return true;
+        }
+    }
     for index in assistants.iter().copied() {
-        messages[index].content = "(assistant message omitted to fit the model context)".to_owned();
+        messages[index].content = OMITTED_ASSISTANT_CONTENT.to_owned();
     }
     if messages_tokens(messages) <= budget {
         return true;
@@ -390,34 +490,32 @@ pub(crate) fn prune_messages(messages: &mut [ChatMessage], budget: usize, window
             return true;
         }
     }
-    if long_pinned.len() == boundary.saturating_sub(1) {
-        // Every pinned long is condensed; erasing the rest is the last call.
-        if messages_tokens(messages) > budget {
-            return false;
-        }
-    }
     if messages_tokens(messages) <= budget {
         return true;
     }
-    // Blanking short entries that remain inside the pinned window.
-    for index in short_tools.iter().copied() {
-        if index >= boundary {
-            continue;
+    // Stage 7 — blank every remaining tool result and shrink every remaining
+    // tool call/oversized content; the pinned window is a preference, not a
+    // reason to fail the run.
+    for index in 1..messages.len() {
+        if messages[index].role == "tool" && messages[index].content != OMITTED_TOOL_CONTENT {
+            messages[index].content = OMITTED_TOOL_CONTENT.to_owned();
+            if messages_tokens(messages) <= budget {
+                return true;
+            }
         }
-        messages[index].content = "(tool result omitted to fit the model context)".to_owned();
+    }
+    for index in 1..messages.len() {
+        erase_tool_calls(&mut messages[index]);
+        if messages[index].content.chars().count() > 120 {
+            let summary = summarize_result(&messages[index].content);
+            messages[index].content = summary;
+        }
         if messages_tokens(messages) <= budget {
             return true;
         }
     }
-    // Last resort: summarize anything oversized left anywhere.
-    for message in messages.iter_mut().skip(1) {
-        if message.content.chars().count() > 120 {
-            message.content = summarize_result(&message.content);
-        }
-    }
     messages_tokens(messages) <= budget
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -604,6 +702,81 @@ mod tests {
         assert!(prune_messages(&mut messages, budget, 8192));
         assert!(messages_tokens(&messages) <= budget);
         let _ = &fill;
+    }
+
+    #[test]
+    fn condenses_and_erases_tool_call_arguments_to_fit_budget() {
+        let budget = 64 * 1024;
+        let mut messages = vec![message("system", "rules"), message("user", "task")];
+        let payload = "let x = 1;\n".repeat(120);
+        let args = json!({
+            "path": "crates/example/src/lib.rs",
+            "old_string": payload,
+            "new_string": payload,
+        });
+        for index in 0..120 {
+            messages.push(ChatMessage {
+                role: "assistant".to_owned(),
+                content: String::new(),
+                tool_call_id: None,
+                tool_calls: vec![ToolCall {
+                    id: format!("call_{index}"),
+                    name: "edit_file".to_owned(),
+                    args: args.clone(),
+                }],
+            });
+            messages.push(message(
+                "tool",
+                &format!("(earlier observation, condensed) applied edit {index}"),
+            ));
+            let len = messages.len();
+            messages[len - 1].tool_call_id = Some(format!("call_{index}"));
+        }
+        let original_args_len = args.to_string().chars().count();
+        assert!(messages_tokens(&messages) > budget);
+
+        assert!(prune_messages(&mut messages, budget, 1_048_576));
+        assert!(messages_tokens(&messages) <= budget);
+
+        for index in (2..messages.len()).step_by(2) {
+            let call = &messages[index].tool_calls[0];
+            let expected = (index - 2) / 2;
+            assert_eq!(call.id, format!("call_{expected}"));
+            assert_eq!(call.name, "edit_file");
+            assert_eq!(
+                messages[index + 1].tool_call_id.as_deref(),
+                Some(format!("call_{expected}").as_str())
+            );
+        }
+        let oldest = &messages[2].tool_calls[0].args;
+        assert!(
+            oldest.to_string().chars().count() < original_args_len / 2,
+            "old tool-call arguments must shrink"
+        );
+        let newest = &messages[messages.len() - 2].tool_calls[0].args;
+        assert_eq!(newest, &args, "recent tool-call arguments stay verbatim");
+    }
+
+    #[test]
+    fn erases_condensed_markers_when_still_over_budget() {
+        let mut messages = vec![message("system", "rules"), message("user", "task")];
+        for index in 0..40 {
+            messages.push(message(
+                "tool",
+                &format!(
+                    "(earlier observation, condensed) result {index} {}",
+                    "x".repeat(70)
+                ),
+            ));
+        }
+        let before = messages_tokens(&messages);
+        let budget = 1000;
+        assert!(before > budget);
+        assert!(messages[2].content.chars().count() < COMPACT_MIN_CHARS);
+
+        assert!(prune_messages(&mut messages, budget, 64 * 1024));
+        assert!(messages_tokens(&messages) <= budget);
+        assert_eq!(messages[2].content, OMITTED_TOOL_CONTENT);
     }
 
     #[test]
