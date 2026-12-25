@@ -180,6 +180,25 @@ pub fn paint(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
                 stroke,
             ));
         }
+        Icon::Git => {
+            // Monochrome Git mark: a diamond outline containing a branch.
+            let diamond = vec![
+                pos2(mid_x, top),
+                pos2(right, mid_y),
+                pos2(mid_x, bottom),
+                pos2(left, mid_y),
+            ];
+            painter.add(Shape::closed_line(diamond, stroke));
+            let branch_stroke = Stroke::new(stroke.width * 0.8, color);
+            let upper = pos2(left + area.width() * 0.34, top + area.height() * 0.28);
+            let lower = pos2(left + area.width() * 0.34, bottom - area.height() * 0.28);
+            let branch = pos2(right - area.width() * 0.3, mid_y);
+            painter.add(Shape::line(vec![upper, lower], branch_stroke));
+            painter.add(Shape::line(vec![pos2(upper.x, mid_y), branch], branch_stroke));
+            for node in [upper, lower, branch] {
+                painter.circle_filled(node, 1.2, color);
+            }
+        }
         Icon::Commit => {
             painter.add(Shape::line(
                 vec![pos2(left, mid_y), pos2(mid_x - 4.0, mid_y)],

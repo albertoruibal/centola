@@ -83,105 +83,18 @@ impl CentolaApp {
         ui.spacing_mut().item_spacing = egui::vec2(0.0, 4.0);
         let mut selected = None;
 
-        if !collapsed {
-            let title_center_y = TITLE_BAR_CONTENT_HEIGHT / 2.0 + TITLE_BAR_VERTICAL_MARGIN as f32;
-            let header_height = 2.0 * (title_center_y - SIDEBAR_PADDING as f32).max(0.0);
-            let title_font = egui::FontId::new(theme::CONTROL_FONT_SIZE, theme::semibold_family());
-            let header_rect = egui::Rect::from_min_size(
-                ui.cursor().min,
-                egui::vec2(ui.available_width(), header_height),
-            );
-            let history_selected = self.page == AppPage::History;
-            let header_hovered = ui.rect_contains_pointer(header_rect);
-            if history_selected {
-                ui.painter()
-                    .rect_filled(header_rect, 7.0, palette.tab_selected());
-                let bar = egui::Rect::from_min_size(
-                    egui::pos2(header_rect.left() + 4.0, header_rect.top() + 7.0),
-                    egui::vec2(2.0, header_rect.height() - 14.0),
-                );
-                ui.painter().rect_filled(bar, 1.0, palette.accent);
-            } else if header_hovered {
-                ui.painter().rect_filled(header_rect, 7.0, palette.hover);
-            }
-            if header_hovered {
-                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-            }
-            ui.allocate_ui_with_layout(
-                egui::vec2(ui.available_width(), header_height),
-                egui::Layout::left_to_right(egui::Align::Center),
-                |ui| {
-                    ui.add_space(10.0);
-                    let (logo_rect, _) =
-                        ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::hover());
-                    icons::paint_git_icon(ui.painter(), logo_rect);
-                    ui.add_space(6.0);
-                    let galley =
-                        ui.painter()
-                            .layout_no_wrap("Git".to_owned(), title_font, palette.text);
-                    let (label_rect, _) =
-                        ui.allocate_exact_size(galley.size(), egui::Sense::hover());
-                    ui.painter().galley(label_rect.min, galley, palette.text);
-                },
-            );
-            let header_response = ui
-                .interact(
-                    header_rect,
-                    ui.scope_id().with("git-nav"),
-                    egui::Sense::click(),
-                )
-                .on_hover_text("Git");
-            header_response.widget_info(|| {
-                egui::WidgetInfo::selected(
-                    egui::Role::Button,
-                    true,
-                    history_selected,
-                    "Git".to_owned(),
-                )
-            });
-            if header_response.clicked() {
-                selected = Some(AppPage::History);
-            }
-            ui.add_space(6.0);
-        } else {
-            let title_center_y = TITLE_BAR_CONTENT_HEIGHT / 2.0 + TITLE_BAR_VERTICAL_MARGIN as f32;
-            let header_height = 2.0 * (title_center_y - SIDEBAR_PADDING as f32).max(0.0);
-            let (header_rect, header_response) = ui.allocate_exact_size(
-                egui::vec2(ui.available_width(), header_height),
-                egui::Sense::click(),
-            );
-            let header_response = header_response.on_hover_text("Git");
-            let history_selected = self.page == AppPage::History;
-            header_response.widget_info(|| {
-                egui::WidgetInfo::selected(
-                    egui::Role::Button,
-                    true,
-                    history_selected,
-                    "Git".to_owned(),
-                )
-            });
-            if history_selected {
-                ui.painter()
-                    .rect_filled(header_rect, 7.0, palette.tab_selected());
-                let bar = egui::Rect::from_min_size(
-                    egui::pos2(header_rect.left() + 4.0, header_rect.top() + 7.0),
-                    egui::vec2(2.0, header_rect.height() - 14.0),
-                );
-                ui.painter().rect_filled(bar, 1.0, palette.accent);
-            } else if header_response.hovered() {
-                ui.painter().rect_filled(header_rect, 7.0, palette.hover);
-            }
-            if header_response.hovered() {
-                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-            }
-            let logo_rect =
-                egui::Rect::from_center_size(header_rect.center(), egui::vec2(18.0, 18.0));
-            icons::paint_git_icon(ui.painter(), logo_rect);
-            if header_response.clicked() {
-                selected = Some(AppPage::History);
-            }
-            ui.add_space(6.0);
+        if nav_item(
+            ui,
+            &palette,
+            "Git",
+            NavIcon::Glyph(Icon::Git),
+            self.page == AppPage::History,
+            false,
+            collapsed,
+        ) {
+            selected = Some(AppPage::History);
         }
+        ui.add_space(6.0);
 
         let max_top = (ui.available_height() - SIDEBAR_FOOTER_RESERVE).max(0.0);
         egui::ScrollArea::vertical()
