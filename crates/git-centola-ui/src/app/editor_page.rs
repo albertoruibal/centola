@@ -431,8 +431,8 @@ impl CentolaApp {
             controls::centered_empty_state(
                 ui,
                 "editor-empty-state",
-                "No files open",
-                "Open a modified file from the changes list, pick a file in the worktree tree, or edit a file in a commit.",
+                "No workspace/file open",
+                "Open a workspace or a file from Git.",
             );
             return;
         }

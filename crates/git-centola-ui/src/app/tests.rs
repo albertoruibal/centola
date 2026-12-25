@@ -5040,7 +5040,7 @@ fn closing_the_last_worktree_tab_closes_the_tree_sidebar() {
         harness.query_by_label("folder /tmp/wt").is_none(),
         "closing the last worktree tab must close the tree sidebar"
     );
-    assert!(harness.query_by_label("No files open").is_some());
+    assert!(harness.query_by_label("No workspace/file open").is_some());
 }
 
 #[test]
@@ -5842,7 +5842,7 @@ fn editor_commit_tab_saves_and_updates_commit_id() {
 }
 
 #[test]
-fn editor_page_empty_state_shows_no_files_open() {
+fn editor_page_empty_state_shows_no_workspace_or_file_open() {
     use egui_kittest::{Harness, kittest::Queryable};
 
     let mut workspace = Workspace::default();
@@ -5863,11 +5863,9 @@ fn editor_page_empty_state_shows_no_files_open() {
         );
     harness.run_steps(2);
 
-    let title = harness.get_by_label("No files open").rect();
+    let title = harness.get_by_label("No workspace/file open").rect();
     let body = harness
-        .get_by_label(
-            "Open a modified file from the changes list, pick a file in the worktree tree, or edit a file in a commit.",
-        )
+        .get_by_label("Open a workspace or a file from Git.")
         .rect();
     assert!(
         body.top() >= title.bottom(),
