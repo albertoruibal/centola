@@ -626,7 +626,7 @@ fn plugins_tab_shows_a_separate_block_per_plugin() {
     // The ask_user block sits below the fold of the scrolled body, so the
     // toggle is exercised through the patch round-trip test above; here we only
     // assert each plugin renders its own block and switch.
-    for title in ["Firecrawl", "Skills", "Ask the user"] {
+    for title in ["Skills", "Firecrawl", "Ask the user"] {
         assert!(
             harness
                 .query_by_role_and_label(egui::accesskit::Role::CheckBox, title)
@@ -634,4 +634,33 @@ fn plugins_tab_shows_a_separate_block_per_plugin() {
             "{title} is a block heading, not a toggle"
         );
     }
+}
+
+#[test]
+fn plugins_tab_places_skills_above_firecrawl() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut dialog = SettingsDialog::default();
+    dialog.start(Theme::Dark);
+    dialog.loaded = true;
+    dialog.tab = Some(SettingsTab::Plugins);
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 1400.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (SettingsDialog, Vec<DialogAction>)| {
+                state.1.extend(state.0.show(ui.ctx()));
+            },
+            (dialog, Vec::new()),
+        );
+    harness.run();
+    let skills_top = harness.get_by_label("Skills").rect().top();
+    let firecrawl_top = harness.get_by_label("Firecrawl").rect().top();
+    let ask_user_top = harness.get_by_label("Ask the user").rect().top();
+    assert!(
+        skills_top < firecrawl_top && firecrawl_top < ask_user_top,
+        "expected Skills above Firecrawl above Ask the user, got {skills_top} / \
+         {firecrawl_top} / {ask_user_top}"
+    );
 }

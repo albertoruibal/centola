@@ -12,9 +12,9 @@ impl SettingsDialog {
              the host backend; only enabled plugins are exposed to the model.",
         );
         ui.add_space(10.0);
-        self.show_firecrawl_plugin(ui);
-        ui.add_space(10.0);
         self.show_skills_plugin(ui);
+        ui.add_space(10.0);
+        self.show_firecrawl_plugin(ui);
         ui.add_space(10.0);
         self.show_ask_user_plugin(ui);
     }
