@@ -21,6 +21,9 @@ pub(super) const SIDEBAR_PADDING: i8 = 4;
 pub(super) const SIDEBAR_COLLAPSED_PADDING: i8 = 4;
 pub(super) const SIDEBAR_BORDER_WIDTH: f32 = 1.0;
 pub(super) const NAV_ROW_HEIGHT: f32 = 34.0;
+const NAV_PROGRESS_DOT_RADIUS: f32 = 3.0;
+/// Horizontal distance from the row's right edge to the expanded progress dot.
+const NAV_PROGRESS_DOT_INSET: f32 = 12.0;
 const SIDEBAR_TOGGLE_HEIGHT: f32 = 30.0;
 const SIDEBAR_FOOTER_RESERVE: f32 = 132.0;
 
@@ -503,8 +506,8 @@ fn nav_item(
             painter.circle_filled(center, radius, palette.accent);
         } else {
             painter.circle_filled(
-                egui::pos2(rect.right() - 6.0, rect.center().y),
-                3.0,
+                egui::pos2(rect.right() - NAV_PROGRESS_DOT_INSET, rect.center().y),
+                NAV_PROGRESS_DOT_RADIUS,
                 palette.accent,
             );
         }

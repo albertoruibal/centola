@@ -1714,6 +1714,70 @@ fn collapsed_sidebar_shows_agent_progress_dot() {
 }
 
 #[test]
+fn expanded_sidebar_progress_dot_sits_clear_of_the_margin() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let (mut app, _commands) = app_with_workspace(Workspace::default());
+    app.ai_available = true;
+    app.coder.add_coder_session(
+        RepoId(1),
+        Some(sample_agent_job(
+            "agent-1",
+            git_centola_types::AgentJobState::Running,
+        )),
+    );
+    app.state.repo = Some(repo("/tmp/one", 1));
+
+    let mut harness = Harness::builder()
+        .with_size([SIDEBAR_WIDTH + 16.0, 640.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, app: &mut CentolaApp| {
+                let margin = app.sidebar_margin();
+                egui::Frame::new()
+                    .inner_margin(margin)
+                    .show(ui, |ui| app.sidebar(ui));
+            },
+            app,
+        );
+    harness.run();
+
+    let palette = theme::palette(
+        theme::active_theme(&harness.ctx),
+        harness.ctx.global_style().visuals.dark_mode,
+    );
+    let row = harness.get_by_label("Coder").rect();
+    let dot = harness
+        .output()
+        .shapes
+        .iter()
+        .find_map(|clipped| match clipped.shape {
+            egui::Shape::Circle(ref circle)
+                if circle.fill == palette.accent
+                    && row.expand(2.0).contains(circle.center)
+                    && (circle.radius - 3.0).abs() < 0.1
+                    && circle.center.x > row.center().x =>
+            {
+                Some(circle.center)
+            }
+            _ => None,
+        })
+        .expect("expanded coder row should paint the progress dot");
+    let margin = harness.state().sidebar_margin();
+    let right_inset = row.right() - dot.x;
+    assert!(
+        right_inset >= i32::from(margin.right) as f32 + 8.0,
+        "the progress dot should be inset from the row edge by more than the sidebar margin: {right_inset}px (margin {}px)",
+        margin.right
+    );
+    assert!(
+        (dot.y - row.center().y).abs() < 0.1,
+        "the progress dot should stay vertically centered on the row"
+    );
+}
+
+#[test]
 fn collapsed_sidebar_hides_nested_tabs_and_actions() {
     use egui_kittest::{Harness, kittest::Queryable};
 
