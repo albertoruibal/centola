@@ -58,6 +58,11 @@ pub fn tool_definitions(mode: AgentTaskMode) -> Vec<ToolDefinition> {
             json!({ "type": "object", "properties": {} }),
         ),
         tool(
+            "continue_operation",
+            "Continue the interrupted cherry-pick, merge, revert, or rebase after resolving and staging every conflict.",
+            json!({ "type": "object", "properties": {} }),
+        ),
+        tool(
             "finish",
             match mode {
                 AgentTaskMode::Plan => {

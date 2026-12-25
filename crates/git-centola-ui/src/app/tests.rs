@@ -2901,6 +2901,103 @@ fn the_conflict_file_row_opens_the_resolver() {
 }
 
 #[test]
+fn fixing_every_conflict_with_ai_starts_a_live_coder_session() {
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, mut commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+    app.state.conflicts = vec![
+        git_centola_types::ConflictEntry {
+            path: "src/a.rs".to_owned(),
+            status: git_centola_types::StatusEntry {
+                index: 'U',
+                worktree: 'U',
+            },
+        },
+        git_centola_types::ConflictEntry {
+            path: "src/b.rs".to_owned(),
+            status: git_centola_types::StatusEntry {
+                index: 'U',
+                worktree: 'U',
+            },
+        },
+    ];
+    app.state.status = Some(git_centola_types::RepoStatus {
+        operation: Some(git_centola_types::OperationKind::CherryPick),
+        ..git_centola_types::RepoStatus::default()
+    });
+
+    app.apply_actions(vec![UiAction::FixConflictsWithAi], None);
+
+    assert_eq!(app.coder.sessions.len(), 1, "one session for every conflict");
+    let agent = app.coder.sessions[0].coder.as_ref().expect("agent state");
+    assert!(agent.starting);
+    let envelope = commands.try_recv().expect("start command");
+    assert_eq!(
+        envelope.command,
+        Command::StartAgentJob {
+            repo: RepoId(7),
+            mode: git_centola_types::AgentTaskMode::Build,
+            task: String::new(),
+            base_ref: None,
+            provider_id: None,
+            model: None,
+            network_allowed: None,
+            test_command: None,
+            merge_on_finish: false,
+            fix_conflicts: true,
+        }
+    );
+    assert_eq!(app.page, AppPage::Coder);
+}
+
+#[test]
+fn fixing_conflicts_with_ai_is_hidden_when_ai_is_disabled() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, mut commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+    app.state.conflicts = vec![git_centola_types::ConflictEntry {
+        path: "src/a.rs".to_owned(),
+        status: git_centola_types::StatusEntry {
+            index: 'U',
+            worktree: 'U',
+        },
+    }];
+    app.state.status = Some(git_centola_types::RepoStatus {
+        operation: Some(git_centola_types::OperationKind::CherryPick),
+        ..git_centola_types::RepoStatus::default()
+    });
+    app.ai_available = false;
+    app.detail_view = DetailView::Conflicts;
+
+    let mut harness = Harness::builder()
+        .with_size([420.0, 300.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.detail_panel(ui), app);
+    harness.run();
+
+    assert!(
+        harness.query_by_label("Fix conflicts with AI").is_none(),
+        "the AI conflict fix must be hidden when AI features are off"
+    );
+
+    // Turning AI features on reveals the button, and clicking it starts the
+    // session that fixes every conflicted file.
+    harness.state_mut().ai_available = true;
+    harness.run();
+    harness.get_by_label("Fix conflicts with AI").click();
+    harness.run();
+    assert!(harness.state().coder.sessions.len() == 1);
+    assert!(commands.try_recv().is_ok());
+}
+
+#[test]
 fn the_conflict_file_row_opens_a_context_menu() {
     use egui_kittest::{Harness, kittest::Queryable};
 
@@ -2931,6 +3028,7 @@ fn the_conflict_file_row_opens_a_context_menu() {
     assert!(harness.query_by_label("Open resolver…").is_some());
     assert!(harness.query_by_label("Use current file").is_some());
     assert!(harness.query_by_label("Use incoming file").is_some());
+    assert!(harness.query_by_label("Fix conflicts with AI").is_some());
     assert!(harness.query_by_label("Copy path").is_some());
 
     harness.get_by_label("Use incoming file").click();
@@ -3255,6 +3353,52 @@ fn compare_review_action_opens_a_reviewer_conversation_draft() {
 }
 
 #[test]
+fn the_conflict_dialog_action_starts_the_live_conflict_fix_session() {
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, mut commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+    app.state.status = Some(git_centola_types::RepoStatus {
+        operation: Some(git_centola_types::OperationKind::CherryPick),
+        ..git_centola_types::RepoStatus::default()
+    });
+    app.dialogs.conflict.open = true;
+
+    app.handle_dialog_actions(
+        &egui::Context::default(),
+        vec![DialogAction::FixConflictsWithAi],
+    );
+
+    assert_eq!(app.page, AppPage::Coder);
+    assert_eq!(app.coder.sessions.len(), 1);
+    assert_eq!(
+        commands.try_recv().expect("start command").command,
+        Command::StartAgentJob {
+            repo: RepoId(7),
+            mode: git_centola_types::AgentTaskMode::Build,
+            task: String::new(),
+            base_ref: None,
+            provider_id: None,
+            model: None,
+            network_allowed: None,
+            test_command: None,
+            merge_on_finish: false,
+            fix_conflicts: true,
+        }
+    );
+
+    // With AI features off the same action is a no-op.
+    app.ai_available = false;
+    app.handle_dialog_actions(
+        &egui::Context::default(),
+        vec![DialogAction::FixConflictsWithAi],
+    );
+    assert_eq!(app.coder.sessions.len(), 1);
+    assert!(commands.try_recv().is_err());
+}
+
+#[test]
 fn compare_audit_action_opens_an_auditor_prompt_draft() {
     let mut workspace = Workspace::default();
     workspace.open_path(PathBuf::from("/tmp/repo"));
@@ -3449,6 +3593,7 @@ fn implementation_session_start_does_not_reopen_the_prompt_editor() {
             network_allowed: None,
             test_command: None,
             merge_on_finish: false,
+            fix_conflicts: false,
         }
     );
     let agent = app.coder.sessions[0].coder.as_ref().expect("agent");

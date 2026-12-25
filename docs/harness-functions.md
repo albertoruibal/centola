@@ -181,7 +181,20 @@ The coder composes its catalogue from `common_tool_definitions()` plus:
 | `scratch_commit` | `message` | Stage all changes and commit on the scratch branch; returns the new SHA or "nothing to commit". |
 | `todo_write` | `items` (1-20 of `text`, `status`) | Replace the visible todo list; statuses are `pending`, `in_progress`, `done`. |
 | `rebase_continue` | none | Continue an in-progress coder rebase after resolving and staging the current conflict; reports the next conflict or completes the rebase. |
-| `finish` | `summary` | End the run. The harness snapshots dirty work into a commit, records the diff, and returns `Done` with the summary and commit list. A final prose reply without tool calls also finishes the run. |
+| `continue_operation` | none | Continue the interrupted cherry-pick, merge, revert, or rebase in the session's working tree: stages every still-unmerged file, refuses while a file still carries conflict markers, and reports the next conflict, a still-running operation, or completion. |
+| `finish` | `summary` | End the run. The harness snapshots dirty work into a commit, records the diff, and returns `Done` with the summary and commit list. A final prose reply without tool calls also finishes the run. Refused while a rebase or other git operation is still in progress. |
+
+### Conflict-fix sessions (live checkout)
+
+`StartAgentJob { fix_conflicts: true, .. }` starts a coder session that works
+in the **repository's own checkout** instead of a scratch worktree, because an
+interrupted cherry-pick, merge, rebase or revert only exists there. The
+dispatcher requires an operation in progress, builds the task from the
+operation and the conflicted paths (`CONFLICT_FIX_PROMPT`), and sets
+`AgentRunConfig::live`. A live workspace (`AgentWorkspace::live`, `branch`
+empty) is never provisioned, rebased, or discarded, and `finish` /
+`scratch_commit` are refused until `continue_operation` reports the operation
+completed. `rebase_continue` remains the scratch-branch tool.
 
 ### Function plugins
 

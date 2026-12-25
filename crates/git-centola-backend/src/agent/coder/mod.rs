@@ -57,6 +57,29 @@ pub const REBASE_BEFORE_START_PROMPT: &str = "Before implementing, rebase this s
 const REBASE_NUDGE: &str = "The rebase is still in progress. Resolve the conflict markers, call rebase_continue, and only call finish after it reports the rebase completed.";
 /// Maximum rebase -> conflict-fix -> merge attempts for one integration run.
 pub(super) const MAX_REBASE_MERGE_ATTEMPTS: u32 = 5;
+/// Prompt for a session started with `fix_conflicts`: the repository's own
+/// checkout is stopped on an interrupted merge, rebase, cherry-pick or revert.
+pub const CONFLICT_FIX_PROMPT: &str = "The {operation} in this repository stopped with merge conflicts in: {paths}. Resolve every conflict marker in every one of those files, preserving the intent of both sides and the surrounding code. Do not commit, abort, or skip the operation yourself. Run the checks you need, then call continue_operation (it stages the unmerged files for you). If more conflicts appear, resolve them and call continue_operation again until it reports the operation completed, then call finish with a summary of the conflict resolution. Do not call finish while the {operation} is still in progress.";
+/// Nudge used when a live session stopped on an unfinished operation.
+pub const CONFLICT_NUDGE: &str = "A merge, rebase, cherry-pick, or revert is still in progress. Resolve and stage every remaining conflict, call continue_operation, and only call finish after it reports the operation completed.";
+
+/// Build the conflict-fix task for an in-progress operation.
+pub fn conflict_fix_task(operation: git_centola_types::OperationKind, paths: &[String]) -> String {
+    let operation = match operation {
+        git_centola_types::OperationKind::Merge => "merge",
+        git_centola_types::OperationKind::CherryPick => "cherry-pick",
+        git_centola_types::OperationKind::Revert => "revert",
+        git_centola_types::OperationKind::Rebase => "rebase",
+    };
+    let paths = if paths.is_empty() {
+        "(run `git diff --name-only --diff-filter=U` to list them)".to_owned()
+    } else {
+        paths.join(", ")
+    };
+    CONFLICT_FIX_PROMPT
+        .replace("{operation}", operation)
+        .replace("{paths}", &paths)
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentLimits {
@@ -104,6 +127,11 @@ pub struct AgentRunConfig {
     pub dockerfile: String,
     pub network_allowed: bool,
     pub use_docker: bool,
+    /// Run in the repository's own checkout instead of a scratch worktree.
+    /// Used by conflict-fix sessions, whose in-progress operation only exists
+    /// in the live checkout.
+    #[serde(default)]
+    pub live: bool,
     #[serde(default)]
     pub runtime: SandboxRuntime,
     #[serde(default)]

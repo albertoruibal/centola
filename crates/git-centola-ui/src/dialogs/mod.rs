@@ -180,6 +180,9 @@ pub enum DialogAction {
         path: String,
         side: ConflictResolution,
     },
+    /// Start a coder session on the repository's own checkout to resolve every
+    /// conflicted file and continue the in-progress operation.
+    FixConflictsWithAi,
     SubmoduleLog {
         path: String,
     },
@@ -830,6 +833,7 @@ impl Dialogs {
 
     pub fn show_all(&mut self, ctx: &egui::Context, ai_available: bool) -> Vec<DialogAction> {
         let mut actions = Vec::new();
+        self.conflict.ai_available = ai_available;
         self.commit.suppress_dismiss = self.confirm.open;
         actions.extend(self.commit.show(ctx, ai_available));
         actions.extend(self.commit_message.show(ctx));
@@ -847,8 +851,7 @@ impl Dialogs {
         actions.extend(self.diff.show(ctx));
         actions.extend(self.compare.show(ctx, ai_available));
         actions.extend(self.code.show(ctx));
-        actions.extend(self.conflict.show(ctx));
-        actions.extend(self.submodule_log.show(ctx));
+        actions.extend(self.conflict.show(ctx));        actions.extend(self.submodule_log.show(ctx));
         actions.extend(self.review_log.show(ctx));
         actions.extend(self.sandbox_rebuild.show(ctx));
         actions.extend(self.skill_download.show(ctx));

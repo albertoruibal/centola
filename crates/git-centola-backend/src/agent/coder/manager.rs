@@ -115,17 +115,21 @@ impl AgentManager {
                 };
                 job.resumable = true;
             }
-            let root = crate::agent::workspace::worktree_root_for_restore(
-                &config.repo,
-                &config.job_id,
-                config.worktree_root.as_deref(),
-            );
-            let workspace = AgentWorkspace {
-                root,
-                repo: config.repo.clone(),
-                base_ref: config.base_ref.clone(),
-                branch: crate::agent::workspace::branch_name(&config.job_id),
-                run_id: config.job_id.clone(),
+            let workspace = if config.live {
+                AgentWorkspace::live(&config.repo, &config.base_ref, &config.job_id)
+            } else {
+                let root = crate::agent::workspace::worktree_root_for_restore(
+                    &config.repo,
+                    &config.job_id,
+                    config.worktree_root.as_deref(),
+                );
+                AgentWorkspace {
+                    root,
+                    repo: config.repo.clone(),
+                    base_ref: config.base_ref.clone(),
+                    branch: crate::agent::workspace::branch_name(&config.job_id),
+                    run_id: config.job_id.clone(),
+                }
             };
             let history = session
                 .content
@@ -162,18 +166,25 @@ impl AgentManager {
         api_key: String,
         plugins: FunctionPlugins,
     ) -> Result<AgentJob, BackendError> {
-        let workspace = AgentWorkspace::provision(
-            &config.repo,
-            &config.base_ref,
-            &config.job_id,
-            config.worktree_root.as_deref(),
-        )
-        .await?;
+        let workspace = if config.live {
+            AgentWorkspace::live(&config.repo, &config.base_ref, &config.job_id)
+        } else {
+            AgentWorkspace::provision(
+                &config.repo,
+                &config.base_ref,
+                &config.job_id,
+                config.worktree_root.as_deref(),
+            )
+            .await?
+        };
         // Freeze the resolved base commit, not a moving ref, but remember the
         // spec so a resume can re-resolve it and rebase the worktree forward.
+        // A live session has no scratch branch to rebase, so keep the ref.
         let base_spec = config.base_ref.clone();
-        config.base_ref = workspace.base_ref.clone();
-        config.base_ref_spec = Some(base_spec);
+        if !config.live {
+            config.base_ref = workspace.base_ref.clone();
+            config.base_ref_spec = Some(base_spec);
+        }
         let sandbox = match start_agent_sandbox(&config, &workspace).await {
             Ok(sandbox) => sandbox,
             Err(error) => {
@@ -312,6 +323,12 @@ impl AgentManager {
         ) {
             return Err(BackendError::InvalidInput(
                 "this agent job cannot continue; start a new run".to_owned(),
+            ));
+        }
+        if handle.workspace().is_live() {
+            return Err(BackendError::InvalidInput(
+                "this session runs on the repository's own checkout and cannot merge its work"
+                    .to_owned(),
             ));
         }
         handle.set_merge_on_finish(enabled);
@@ -503,6 +520,12 @@ impl AgentManager {
                 "the agent worktree is missing; start a new run".to_owned(),
             ));
         }
+        if handle.workspace().is_live() {
+            return Err(BackendError::Conflict(
+                "this session runs on the repository's own checkout and cannot be rebased"
+                    .to_owned(),
+            ));
+        }
         if handle.workspace().rebase_in_progress().await? {
             return Err(BackendError::Conflict(
                 "an agent rebase is already in progress".to_owned(),
@@ -525,6 +548,11 @@ impl AgentManager {
         cancel: &CancellationToken,
     ) -> Result<bool, BackendError> {
         let workspace = handle.workspace();
+        // A live session works in the user's checkout; it has no scratch
+        // branch to realign with the base.
+        if workspace.is_live() {
+            return Ok(false);
+        }
         // A rebase already stopped on conflicts belongs to the conflict-fix
         // session; do not restart it or throw the resolution away.
         if workspace.rebase_in_progress().await? {
@@ -802,7 +830,13 @@ impl AgentManager {
             ));
         }
         self.handles.lock_or_recover().remove(id);
-        let result = handle.workspace().clone().discard().await;
+        let workspace = handle.workspace().clone();
+        let result = if workspace.is_live() {
+            // The live checkout belongs to the user; only the session goes.
+            Ok(())
+        } else {
+            workspace.discard().await
+        };
         // The session file is the saved-list entry; remove it with the
         // worktree so a discarded job cannot be restored after a restart.
         sessions::delete(&self.sessions_dir, id);

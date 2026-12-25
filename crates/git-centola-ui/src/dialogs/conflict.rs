@@ -13,6 +13,9 @@ pub struct ConflictDialog {
     pub resolver: ConflictResolver,
     pub status: String,
     pub operation: Option<OperationKind>,
+    /// Mirrors the app's AI-feature switch so the footer can offer the coder
+    /// conflict fix only when AI actions are enabled.
+    pub ai_available: bool,
     pub maximize: DialogMaximize,
     just_opened: bool,
     opened_frame: Option<u64>,
@@ -101,6 +104,24 @@ impl ConflictDialog {
                             path,
                             side: ConflictResolution::Ours,
                         });
+                        self.open = false;
+                    }
+                    if self.ai_available
+                        && ui
+                            .add(
+                                egui::Button::new((
+                                    crate::icons::coder_icon(16.0),
+                                    "Fix all conflicts with AI",
+                                ))
+                                .gap(6.0),
+                            )
+                            .on_hover_text(
+                                "Start a coder session on this checkout to resolve every \
+                                 conflicted file and continue the operation",
+                            )
+                            .clicked()
+                    {
+                        actions.push(DialogAction::FixConflictsWithAi);
                         self.open = false;
                     }
                     if ui.button("Close").clicked() {

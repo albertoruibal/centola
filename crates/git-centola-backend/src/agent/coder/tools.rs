@@ -27,6 +27,14 @@ pub enum AgentToolOutcome {
         commits: Vec<String>,
         diff: String,
     },
+    /// A cherry-pick, merge, revert or rebase in the session's working tree
+    /// was continued to completion.
+    OperationFinished {
+        operation: git_centola_types::OperationKind,
+        base: String,
+        commits: Vec<String>,
+        diff: String,
+    },
 }
 
 mod definitions;

@@ -523,3 +523,47 @@ fn conflict_resolver_allows_selecting_source_text_without_toggling() {
     );
 }
 
+
+#[test]
+fn conflict_resolver_offers_the_coder_conflict_fix_only_when_ai_is_available() {
+    let sides = || ConflictSides {
+        path: "src/main.rs".to_owned(),
+        base: None,
+        ours: Some("let value = ours;\n".to_owned()),
+        theirs: Some("let value = theirs;\n".to_owned()),
+        result: "<<<<<<< HEAD\nlet value = ours;\n=======\nlet value = theirs;\n>>>>>>> branch\n"
+            .to_owned(),
+        binary: false,
+    };
+    let mut dialog = ConflictDialog::default();
+    dialog.ai_available = false;
+    dialog.start("src/main.rs".to_owned());
+    dialog.load(sides());
+    let mut harness = Harness::builder()
+        .with_size([900.0, 700.0])
+        .with_accessibility_check(false)
+        .allow_missing_glyphs()
+        .build_ui_state(
+            |ui, state: &mut (ConflictDialog, Vec<DialogAction>)| {
+                state.1.extend(state.0.show(ui.ctx()));
+            },
+            (dialog, Vec::new()),
+        );
+    harness.run();
+    assert!(
+        harness.query_by_label("Fix all conflicts with AI").is_none(),
+        "the AI conflict fix must be hidden when AI features are off"
+    );
+
+    // Turning AI features on reveals the button, and it asks the app to start
+    // the coder conflict-fix session.
+    harness.state_mut().0.ai_available = true;
+    harness.run();
+    harness.get_by_label("Fix all conflicts with AI").click();
+    harness.run();
+    assert!(matches!(
+        harness.state().1.as_slice(),
+        [DialogAction::FixConflictsWithAi]
+    ));
+    assert!(!harness.state().0.open);
+}

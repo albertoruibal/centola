@@ -637,10 +637,15 @@ fn coder_bare_build_after_a_finished_plan_starts_the_implementation() {
     harness.run_steps(2);
     assert!(harness.state().1.iter().any(|action| matches!(
         action,
-        CoderAction::SendPrompt { job_id, text, mode }
-            if job_id == "agent-plan-done"
-                && text == "Implement the plan above."
-                && *mode == Some(AgentTaskMode::Build)
+        CoderAction::SendPrompt {
+            job_id,
+            text,
+            mode,
+            ..
+        }
+        if job_id == "agent-plan-done"
+            && text == "Implement the plan above."
+            && *mode == Some(AgentTaskMode::Build)
     )));
     assert!(harness.state().0.follow_up_text.is_empty());
 }

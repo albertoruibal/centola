@@ -48,6 +48,11 @@ impl CentolaApp {
                 UiAction::ResolveConflictSide { path, side } => {
                     self.send(Command::ResolveConflictSide { repo, path, side });
                 }
+                UiAction::FixConflictsWithAi => {
+                    if self.ai_available {
+                        self.start_conflict_fix_session();
+                    }
+                }
                 UiAction::CheckoutBranch {
                     name,
                     remote,

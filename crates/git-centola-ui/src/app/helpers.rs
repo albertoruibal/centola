@@ -120,6 +120,9 @@ pub(super) enum UiAction {
         path: String,
         side: ConflictResolution,
     },
+    /// Start a coder session on the repository's own checkout to resolve every
+    /// conflicted file of the in-progress operation and continue it.
+    FixConflictsWithAi,
     CheckoutBranch {
         name: String,
         remote: bool,

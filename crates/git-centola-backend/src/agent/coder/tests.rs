@@ -345,6 +345,7 @@ async fn setup_with_plugins(
         dockerfile: String::new(),
         network_allowed: false,
         use_docker: false,
+        live: false,
         runtime: SandboxRuntime::Docker,
         memory_mb: 4096,
         exec_timeout_ms: 5_000,
@@ -438,6 +439,7 @@ async fn fixture_with(
         dockerfile: String::new(),
         network_allowed: false,
         use_docker: false,
+        live: false,
         runtime: SandboxRuntime::Docker,
         memory_mb: 4096,
         exec_timeout_ms: 5_000,
@@ -1090,6 +1092,7 @@ async fn setup_then(
         dockerfile: String::new(),
         network_allowed: false,
         use_docker: false,
+        live: false,
         runtime: SandboxRuntime::Docker,
         memory_mb: 4096,
         exec_timeout_ms: 5_000,
@@ -2265,6 +2268,7 @@ async fn live_agent_smoke() {
             dockerfile: "FROM rust:1-slim\n".to_owned(),
             network_allowed: false,
                 use_docker: true,
+                live: false,
             runtime: SandboxRuntime::Docker,
             memory_mb: 4096,
             exec_timeout_ms: 180_000,
@@ -2430,6 +2434,7 @@ async fn retries_after_context_overflow_with_the_reported_context() {
         dockerfile: String::new(),
         network_allowed: false,
         use_docker: false,
+        live: false,
         runtime: SandboxRuntime::Docker,
         memory_mb: 4096,
         exec_timeout_ms: 5_000,
@@ -2503,6 +2508,7 @@ fn system_prompt_mentions_ask_user_only_when_the_plugin_is_enabled() {
         dockerfile: String::new(),
         network_allowed: false,
         use_docker: false,
+        live: false,
         runtime: SandboxRuntime::Docker,
         memory_mb: 4096,
         exec_timeout_ms: 5_000,
@@ -3334,4 +3340,167 @@ async fn pause_reports_paused_while_waiting_for_an_answer() {
     assert!(!fixture.handle.pause());
     let state = wait_done(task).await;
     assert!(matches!(state, AgentJobState::Paused { .. }), "{state:?}");
+}
+
+/// A live session resolves every conflicted file of an interrupted
+/// cherry-pick in the repository's own checkout and continues the operation.
+/// It must not leave a snapshot commit behind, must be refused `finish` while
+/// the cherry-pick is still in progress, and must not be discarded.
+#[tokio::test]
+async fn a_live_session_resolves_every_conflicted_file_and_continues_the_cherry_pick() {
+    let repo = tempfile::tempdir().expect("repo");
+    git(repo.path(), &["init", "-q"]).await;
+    git(repo.path(), &["config", "user.email", "test@example.com"]).await;
+    git(repo.path(), &["config", "user.name", "Test"]).await;
+    fs::write(repo.path().join("a.txt"), "base a\n").expect("a");
+    fs::write(repo.path().join("b.txt"), "base b\n").expect("b");
+    git(repo.path(), &["add", "-A"]).await;
+    git(repo.path(), &["commit", "-qm", "init"]).await;
+
+    // A feature commit that touches both files.
+    git(repo.path(), &["checkout", "-q", "-b", "feature"]).await;
+    fs::write(repo.path().join("a.txt"), "feature a\n").expect("feature a");
+    fs::write(repo.path().join("b.txt"), "feature b\n").expect("feature b");
+    git(repo.path(), &["add", "-A"]).await;
+    git(repo.path(), &["commit", "-qm", "feature"]).await;
+    let picked = git_out(repo.path(), &["rev-parse", "feature"]).await;
+
+    // A main-line commit that conflicts with both files.
+    git(repo.path(), &["checkout", "-q", "-" ]).await;
+    fs::write(repo.path().join("a.txt"), "main a\n").expect("main a");
+    fs::write(repo.path().join("b.txt"), "main b\n").expect("main b");
+    git(repo.path(), &["add", "-A"]).await;
+    git(repo.path(), &["commit", "-qm", "main"]).await;
+
+    let cancel = CancellationToken::new();
+    let conflict = crate::exec::run_git(
+        repo.path(),
+        &["cherry-pick".to_owned(), picked],
+        &cancel,
+    )
+    .await
+    .expect("cherry-pick");
+    assert!(!conflict.status.success(), "cherry-pick must conflict");
+
+    let workspace = AgentWorkspace::live(repo.path(), "HEAD", "live");
+    assert_eq!(
+        workspace.conflicted_paths().await.expect("conflicts"),
+        vec!["a.txt".to_owned(), "b.txt".to_owned()]
+    );
+
+    let responses = vec![
+        // Premature finish and commit must be refused while the pick is open.
+        tool_response(vec![
+            ("finish", json!({ "summary": "premature" })),
+            ("scratch_commit", json!({ "message": "premature" })),
+        ]),
+        tool_response(vec![
+            ("write_file", json!({ "path": "a.txt", "content": "merged a\n" })),
+            ("write_file", json!({ "path": "b.txt", "content": "merged b\n" })),
+        ]),
+        // `continue_operation` stages both unmerged files for the session.
+        tool_response(vec![("continue_operation", json!({}))]),
+        finish_response("resolved both files"),
+    ];
+    let base_url = scripted_server(responses).await;
+    let provider = StoredProvider {
+        base_url,
+        model: "test".to_owned(),
+        context_window: 65_536,
+        max_tokens: 1024,
+        tool_result_chars: 4096,
+        ..StoredProvider::default()
+    };
+    let sessions = tempfile::tempdir().expect("sessions");
+    let config = AgentRunConfig {
+        job_id: "live".to_owned(),
+        repo: repo.path().to_path_buf(),
+        base_ref: "HEAD".to_owned(),
+        base_ref_spec: None,
+        mode: AgentTaskMode::Build,
+        task: conflict_fix_task(
+            git_centola_types::OperationKind::CherryPick,
+            &["a.txt".to_owned(), "b.txt".to_owned()],
+        ),
+        worktree_root: None,
+        dockerfile: String::new(),
+        network_allowed: false,
+        use_docker: false,
+        live: true,
+        runtime: SandboxRuntime::Docker,
+        memory_mb: 4096,
+        exec_timeout_ms: 5_000,
+        tool_result_chars: 4096,
+        test_command: None,
+        question_timeout_ms: 0,
+        context_budget_percent: 50,
+        provider_id: None,
+        model: None,
+        merge_on_finish: false,
+        limits: AgentLimits::default(),
+    };
+    let manager = AgentManager::new(sessions.path().to_path_buf());
+    let job = manager
+        .start(
+            config,
+            provider,
+            String::new(),
+            FunctionPlugins::default(),
+        )
+        .await
+        .expect("start live session");
+    let finished = timeout(Duration::from_secs(10), async {
+        loop {
+            let job = manager.status(&job.id).expect("job");
+            if matches!(
+                job.state,
+                AgentJobState::Done { .. } | AgentJobState::Failed { .. }
+            ) {
+                break job;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("conflict fix timed out");
+    assert!(
+        matches!(finished.state, AgentJobState::Done { .. }),
+        "{finished:?}"
+    );
+
+    // Both files resolved, the cherry-pick landed as the feature commit, and
+    // the worktree is clean: the session did not snapshot-commit the fix.
+    assert_eq!(
+        fs::read_to_string(repo.path().join("a.txt")).expect("a"),
+        "merged a\n"
+    );
+    assert_eq!(
+        fs::read_to_string(repo.path().join("b.txt")).expect("b"),
+        "merged b\n"
+    );
+    assert!(
+        workspace
+            .operation_in_progress()
+            .await
+            .expect("op")
+            .is_none()
+    );
+    assert!(
+        workspace.conflicted_paths().await.expect("conflicts").is_empty()
+    );
+    assert_eq!(git_out(repo.path(), &["log", "-1", "--format=%s"]).await, "feature");
+    let porcelain = git_out(repo.path(), &["status", "--porcelain"]).await;
+    assert!(porcelain.is_empty(), "worktree must be clean: {porcelain}");
+
+    let trace = finished.trace;
+    assert!(trace.iter().any(|step| {
+        step.tool == "finish" && step.result.contains("cherry-pick is still in progress")
+    }));
+    assert!(trace.iter().any(|step| {
+        step.tool == "scratch_commit" && step.result.contains("cherry-pick is in progress")
+    }));
+
+    // Discarding the live session must leave the user's checkout intact.
+    manager.discard(&job.id).await.expect("discard");
+    assert!(repo.path().join("a.txt").is_file());
 }

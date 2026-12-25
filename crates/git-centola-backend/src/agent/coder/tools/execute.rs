@@ -26,6 +26,17 @@ pub async fn execute(
                         .to_owned(),
                 ));
             }
+            if let Some(operation) = context
+                .workspace
+                .operation_in_progress()
+                .await
+                .unwrap_or(None)
+            {
+                return Ok(AgentToolOutcome::Result(format!(
+                    "error: a {} is still in progress; resolve and stage the conflicts and call continue_operation before finish",
+                    operation_label(operation)
+                )));
+            }
             let summary = non_empty_string(&call.args, "summary")?;
             return Ok(AgentToolOutcome::Finish {
                 summary: summary.to_owned(),
@@ -57,10 +68,50 @@ pub async fn execute(
                         .to_owned(),
                 ));
             }
+            if let Some(operation) = context.workspace.operation_in_progress().await? {
+                return Err(BackendError::Conflict(format!(
+                    "a {} is in progress; resolve and stage the conflicts and call continue_operation",
+                    operation_label(operation)
+                )));
+            }
             let message = non_empty_string(&call.args, "message")?;
             match context.workspace.commit_all(message).await? {
                 Some(sha) => format!("committed {sha}"),
                 None => "nothing to commit".to_owned(),
+            }
+        }
+        "continue_operation" => {
+            match context.workspace.continue_operation(cancel).await? {
+                crate::agent::workspace::ContinueOperationOutcome::Completed { operation } => {
+                    // Stage nothing more: the session already staged the
+                    // resolution and git recorded the operation's own commit(s).
+                    let base = context.workspace.base_ref.clone();
+                    let commits = context.workspace.commits_from(&base).await?;
+                    let diff = context.workspace.diff_from(&base).await?;
+                    return Ok(AgentToolOutcome::OperationFinished {
+                        operation,
+                        base,
+                        commits,
+                        diff,
+                    });
+                }
+                crate::agent::workspace::ContinueOperationOutcome::Conflict { paths } => {
+                    if paths.is_empty() {
+                        "conflicts remain; resolve them and call continue_operation again"
+                            .to_owned()
+                    } else {
+                        format!("conflicts remain in: {}", paths.join(", "))
+                    }
+                }
+                crate::agent::workspace::ContinueOperationOutcome::StillInProgress {
+                    operation,
+                } => format!(
+                    "the {} is still in progress; resolve and stage the remaining files and call continue_operation again",
+                    operation_label(operation)
+                ),
+                crate::agent::workspace::ContinueOperationOutcome::NothingInProgress => {
+                    "no merge, rebase, cherry-pick, or revert is in progress".to_owned()
+                }
             }
         }
         "rebase_continue" => match context.workspace.continue_rebase(cancel).await? {
@@ -87,6 +138,15 @@ pub async fn execute(
         &text,
         context.tool_result_chars,
     )))
+}
+
+fn operation_label(operation: git_centola_types::OperationKind) -> &'static str {
+    match operation {
+        git_centola_types::OperationKind::Merge => "merge",
+        git_centola_types::OperationKind::CherryPick => "cherry-pick",
+        git_centola_types::OperationKind::Revert => "revert",
+        git_centola_types::OperationKind::Rebase => "rebase",
+    }
 }
 
 fn todo_write(args: &Value) -> Result<AgentToolOutcome, BackendError> {

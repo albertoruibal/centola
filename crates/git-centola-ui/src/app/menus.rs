@@ -243,6 +243,18 @@ impl CentolaApp {
             });
             ui.close();
         }
+        let operation = self
+            .state
+            .status
+            .as_ref()
+            .and_then(|status| status.operation);
+        if self.ai_available && (!self.state.conflicts.is_empty() || operation.is_some()) {
+            ui.add_space(8.0);
+            if ui.button("Fix conflicts with AI").clicked() {
+                actions.push(UiAction::FixConflictsWithAi);
+                ui.close();
+            }
+        }
         ui.add_space(8.0);
         if ui.button("Copy path").clicked() {
             ui.ctx().copy_text(path.to_owned());

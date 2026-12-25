@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
+use git_centola_types::OperationKind;
+
 use crate::error::BackendError;
 use crate::exec::{run_git, run_git_checked, run_git_with_env};
 use crate::repo::FULL_DIFF_CONTEXT;
@@ -29,6 +31,15 @@ pub enum RebaseOutcome {
 pub enum ContinueRebaseOutcome {
     Completed { target: String },
     Conflict { paths: Vec<String> },
+}
+
+/// Result of continuing an interrupted merge, rebase, cherry-pick or revert.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ContinueOperationOutcome {
+    Completed { operation: OperationKind },
+    Conflict { paths: Vec<String> },
+    StillInProgress { operation: OperationKind },
+    NothingInProgress,
 }
 
 /// Which harness owns a scratch worktree; controls branch and directory names.
@@ -57,9 +68,11 @@ impl WorkspaceKind {
     }
 }
 
-/// A scratch git worktree an agent harness edits. The worktree lives outside
-/// the user's checkout on its own branch, so nothing touches the user's index
-/// or working tree until the human merges or discards the result.
+/// A git worktree an agent harness edits. For a coder run this is a scratch
+/// worktree on its own branch, so nothing touches the user's index or working
+/// tree until the human merges or discards the result. A *live* workspace
+/// (`branch` empty) is the repository's own checkout: conflict-fix runs work
+/// there because the in-progress operation only exists in that checkout.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentWorkspace {
@@ -71,6 +84,26 @@ pub struct AgentWorkspace {
 }
 
 impl AgentWorkspace {
+    /// A workspace rooted at the repository's own checkout. Nothing is
+    /// provisioned, rebased or discarded for it; it exists so a session can
+    /// resolve an in-progress operation (cherry-pick, merge, rebase, revert)
+    /// where git put the conflicts.
+    pub fn live(repo: &Path, base_ref: &str, run_id: &str) -> Self {
+        Self {
+            root: repo.to_path_buf(),
+            repo: repo.to_path_buf(),
+            base_ref: base_ref.to_owned(),
+            branch: String::new(),
+            run_id: run_id.to_owned(),
+        }
+    }
+
+    /// Whether this workspace is the repository's own checkout rather than a
+    /// scratch worktree. Such a workspace must never be discarded or rebased.
+    pub fn is_live(&self) -> bool {
+        self.branch.is_empty()
+    }
+
     /// Create the scratch worktree. `configured_root` is the parent directory
     /// from settings (defaults to `std::env::temp_dir()`).
     ///
@@ -347,6 +380,55 @@ impl AgentWorkspace {
         Ok(apply.exists())
     }
 
+    /// The operation an interrupted merge, rebase, cherry-pick or revert left
+    /// in the worktree, if any.
+    pub async fn operation_in_progress(&self) -> Result<Option<OperationKind>, BackendError> {
+        let cancel = CancellationToken::new();
+        crate::repo::operation_state(&self.root, &cancel).await
+    }
+
+    /// Continue the in-progress operation after the session resolved the
+    /// conflicts. Every file that git still reports as unmerged is staged
+    /// first (only those: unrelated pending changes in the checkout are left
+    /// alone), and a file that still carries conflict markers blocks the
+    /// continue so the session has to finish resolving it. A still-conflicting
+    /// operation is reported as `Conflict` rather than an error.
+    pub async fn continue_operation(
+        &self,
+        cancel: &CancellationToken,
+    ) -> Result<ContinueOperationOutcome, BackendError> {
+        let Some(operation) = self.operation_in_progress().await? else {
+            return Ok(ContinueOperationOutcome::NothingInProgress);
+        };
+        let unmerged = self.conflicted_paths().await.unwrap_or_default();
+        if !unmerged.is_empty() {
+            let markers: Vec<String> = unmerged
+                .iter()
+                .filter(|path| has_conflict_markers(&self.root.join(path)))
+                .cloned()
+                .collect();
+            if !markers.is_empty() {
+                return Ok(ContinueOperationOutcome::Conflict { paths: markers });
+            }
+            let mut args = vec!["add".to_owned(), "--".to_owned()];
+            args.extend(unmerged.iter().cloned());
+            run_git_checked(&self.root, &args, cancel).await?;
+        }
+        match crate::repo::continue_operation(&self.root, cancel).await {
+            Ok(_) => Ok(ContinueOperationOutcome::Completed { operation }),
+            Err(error) => {
+                let remaining = self.conflicted_paths().await.unwrap_or_default();
+                if !remaining.is_empty() {
+                    return Ok(ContinueOperationOutcome::Conflict { paths: remaining });
+                }
+                if self.operation_in_progress().await?.is_some() {
+                    return Ok(ContinueOperationOutcome::StillInProgress { operation });
+                }
+                Err(error)
+            }
+        }
+    }
+
     async fn pending_rebase_target(
         &self,
         cancel: &CancellationToken,
@@ -385,6 +467,10 @@ impl AgentWorkspace {
     }
 
     pub async fn abort_rebase(&self) -> Result<(), BackendError> {
+        if self.is_live() {
+            // An interrupted operation in the live checkout belongs to the user.
+            return Ok(());
+        }
         if !self.rebase_in_progress().await? {
             return Ok(());
         }
@@ -409,6 +495,12 @@ impl AgentWorkspace {
         abort_on_conflict: bool,
         cancel: &CancellationToken,
     ) -> Result<RebaseOutcome, BackendError> {
+        if self.is_live() {
+            return Err(BackendError::InvalidInput(
+                "this session runs on the repository's own checkout and cannot rebase it"
+                    .to_owned(),
+            ));
+        }
         let args = vec![
             "rebase".to_owned(),
             "--onto".to_owned(),
@@ -482,6 +574,11 @@ impl AgentWorkspace {
     /// Synchronous best-effort variant used by session pruning, which runs on
     /// non-async persistence paths.
     pub fn discard_blocking(&self) {
+        if self.is_live() {
+            // The live checkout belongs to the user; there is no scratch
+            // worktree or branch to remove.
+            return;
+        }
         if let Ok(root_arg) = path_arg(&self.root) {
             let _ = std::process::Command::new("git")
                 .current_dir(&self.repo)
@@ -498,8 +595,12 @@ impl AgentWorkspace {
     }
 
     /// Remove the worktree and its branch. Best-effort: git failures are
-    /// ignored, but a directory that cannot be removed is reported.
+    /// ignored, but a directory that cannot be removed is reported. A live
+    /// workspace has nothing of its own to remove.
     pub async fn discard(self) -> Result<(), BackendError> {
+        if self.is_live() {
+            return Ok(());
+        }
         let cancel = CancellationToken::new();
         let _ = self.abort_rebase().await;
         if let Ok(root_arg) = path_arg(&self.root) {
@@ -516,6 +617,18 @@ impl AgentWorkspace {
         .await;
         Ok(())
     }
+}
+
+/// Whether a file still carries git conflict markers on their own lines.
+fn has_conflict_markers(path: &Path) -> bool {
+    let Ok(bytes) = std::fs::read(path) else {
+        return false;
+    };
+    let text = String::from_utf8_lossy(&bytes);
+    text.lines().any(|line| {
+        let line = line.trim_end();
+        line.starts_with("<<<<<<< ") || line.starts_with("=======") || line.starts_with(">>>>>>> ")
+    })
 }
 
 async fn configured_value(repo: &Path, key: &str, cancel: &CancellationToken) -> Option<String> {
@@ -980,6 +1093,120 @@ mod tests {
         assert!(diff.contains("+dirty"));
 
         workspace.discard().await.expect("discard");
+    }
+
+    #[tokio::test]
+    async fn a_live_workspace_is_the_checkout_and_is_never_discarded() {
+        let repo = fixture().await;
+        let workspace = AgentWorkspace::live(repo.path(), "HEAD", "live-run");
+        assert!(workspace.is_live());
+        assert_eq!(workspace.root, repo.path());
+
+        // Discarding a live workspace must leave the user's checkout alone.
+        workspace.clone().discard().await.expect("discard");
+        workspace.discard_blocking();
+        let cancel = CancellationToken::new();
+        let still_there = run_git(
+            repo.path(),
+            &["rev-parse".to_owned(), "--is-inside-work-tree".to_owned()],
+            &cancel,
+        )
+        .await
+        .expect("rev-parse");
+        assert!(still_there.status.success());
+        assert!(repo.path().join("file.txt").is_file());
+        // And a live session cannot have its checkout rebased.
+        let error = workspace
+            .rebase_onto("HEAD", "HEAD", true, &cancel)
+            .await
+            .expect_err("live rebase");
+        assert!(matches!(error, BackendError::InvalidInput(_)), "{error:?}");
+    }
+
+    #[tokio::test]
+    async fn a_live_workspace_continues_an_interrupted_cherry_pick() {
+        let repo = fixture().await;
+        git(repo.path(), &["branch", "feature"]).await;
+        git(repo.path(), &["checkout", "-q", "feature"]).await;
+        fs::write(repo.path().join("file.txt"), "feature\n").expect("feature side");
+        git(repo.path(), &["add", "-A"]).await;
+        git(repo.path(), &["commit", "-qm", "feature"]).await;
+        git(repo.path(), &["checkout", "-q", "-"]).await;
+        fs::write(repo.path().join("file.txt"), "main\n").expect("main side");
+        git(repo.path(), &["add", "-A"]).await;
+        git(repo.path(), &["commit", "-qm", "main"]).await;
+        let cancel = CancellationToken::new();
+        let picked = run_git_checked(
+            repo.path(),
+            &["rev-parse".to_owned(), "feature".to_owned()],
+            &cancel,
+        )
+        .await
+        .expect("rev-parse")
+        .stdout
+        .trim()
+        .to_owned();
+
+        let workspace = AgentWorkspace::live(repo.path(), "HEAD", "live-pick");
+        assert!(workspace.operation_in_progress().await.expect("op").is_none());
+        assert_eq!(
+            workspace
+                .continue_operation(&cancel)
+                .await
+                .expect("continue"),
+            ContinueOperationOutcome::NothingInProgress
+        );
+
+        let conflict = run_git(
+            repo.path(),
+            &["cherry-pick".to_owned(), picked.clone()],
+            &cancel,
+        )
+        .await
+        .expect("cherry-pick");
+        assert!(!conflict.status.success());
+        assert_eq!(
+            workspace.operation_in_progress().await.expect("op"),
+            Some(OperationKind::CherryPick)
+        );
+
+        // Markers still on disk block the continue and name the file.
+        assert_eq!(
+            workspace
+                .continue_operation(&cancel)
+                .await
+                .expect("continue"),
+            ContinueOperationOutcome::Conflict {
+                paths: vec!["file.txt".to_owned()]
+            }
+        );
+
+        // Resolving the file (without staging it) lets the tool stage and
+        // finish the cherry-pick.
+        fs::write(repo.path().join("file.txt"), "merged\n").expect("resolve");
+        assert_eq!(
+            workspace
+                .continue_operation(&cancel)
+                .await
+                .expect("continue"),
+            ContinueOperationOutcome::Completed {
+                operation: OperationKind::CherryPick
+            }
+        );
+        assert!(workspace.operation_in_progress().await.expect("op").is_none());
+        assert_eq!(
+            fs::read_to_string(repo.path().join("file.txt")).expect("read"),
+            "merged\n"
+        );
+        let head = run_git_checked(
+            repo.path(),
+            &["log".to_owned(), "-1".to_owned(), "--format=%s".to_owned()],
+            &cancel,
+        )
+        .await
+        .expect("log")
+        .stdout;
+        assert_eq!(head.trim(), "feature");
     }
 
     #[tokio::test]

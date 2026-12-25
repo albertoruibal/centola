@@ -866,6 +866,7 @@ impl CoderState {
                             job_id: job.id.clone(),
                             text: IMPLEMENT_PLAN_PROMPT.to_owned(),
                             mode: Some(mode),
+                            merge_on_finish: None,
                         });
                         return;
                     }

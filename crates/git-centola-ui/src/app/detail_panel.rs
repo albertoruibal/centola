@@ -42,6 +42,27 @@ impl CentolaApp {
                             actions.push(UiAction::AbortOperation);
                         }
                     });
+                    if self.ai_available && !conflicts.is_empty() {
+                        ui.add_space(4.0);
+                        ui.horizontal(|ui| {
+                            if ui
+                                .add(
+                                    egui::Button::new((
+                                        icons::coder_icon(16.0),
+                                        "Fix conflicts with AI",
+                                    ))
+                                    .gap(6.0),
+                                )
+                                .on_hover_text(
+                                    "Start a coder session on this checkout to resolve every \
+                                     conflicted file and continue the operation",
+                                )
+                                .clicked()
+                            {
+                                actions.push(UiAction::FixConflictsWithAi);
+                            }
+                        });
+                    }
                 });
         }
 

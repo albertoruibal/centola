@@ -116,6 +116,7 @@ impl CentolaApp {
                                 network_allowed: None,
                                 test_command: None,
                                 merge_on_finish,
+                                fix_conflicts: false,
                             },
                             Some(PendingTarget::CoderWindow { key }),
                         );

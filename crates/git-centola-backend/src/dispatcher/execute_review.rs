@@ -1,6 +1,6 @@
 use super::*;
 
-use git_centola_types::{AuditRule, AuditScope, SandboxBackend};
+use git_centola_types::{AgentTaskMode, AuditRule, AuditScope, SandboxBackend};
 
 use crate::StoredProvider;
 use crate::agent::engine::RunSandboxConfig as ReviewSandboxConfig;
@@ -242,10 +242,31 @@ impl Backend {
                 network_allowed,
                 test_command,
                 merge_on_finish,
+                fix_conflicts,
             } => {
                 let info = self.registry.get(repo)?.clone();
                 let (task, merge_command) = git_centola_types::strip_merge_command(&task);
                 let merge_on_finish = merge_on_finish || merge_command;
+                // Validate the conflict-fix request first so a missing
+                // provider is not reported when there is nothing to fix.
+                let conflict_fix = if fix_conflicts {
+                    let operation = crate::repo::operation_state(&info.path, cancel)
+                        .await?
+                        .ok_or_else(|| {
+                            BackendError::InvalidInput(
+                                "no merge, rebase, cherry-pick, or revert is in progress"
+                                    .to_owned(),
+                            )
+                        })?;
+                    let paths = crate::repo::conflicts(&info.path, cancel)
+                        .await?
+                        .into_iter()
+                        .map(|entry| entry.path)
+                        .collect::<Vec<_>>();
+                    Some((operation, paths))
+                } else {
+                    None
+                };
                 let (provider, api_key) =
                     self.resolve_ai_provider(provider_id.as_deref(), model.as_deref())?;
                 let runtime = resolve_runtime(self.settings.sandbox_backend).await;
@@ -255,6 +276,14 @@ impl Backend {
                     network_allowed,
                     &self.paths.skills_dir(),
                 );
+                let (mode, task, live) = match conflict_fix {
+                    Some((operation, paths)) => (
+                        AgentTaskMode::Build,
+                        crate::agent::coder::conflict_fix_task(operation, &paths),
+                        true,
+                    ),
+                    None => (mode, task, false),
+                };
                 self.next_agent_id = self.next_agent_id.wrapping_add(1);
                 let config = AgentRunConfig {
                     job_id: format!(
@@ -275,6 +304,7 @@ impl Backend {
                     dockerfile: self.settings.dockerfile.clone(),
                     network_allowed,
                     use_docker: true,
+                    live,
                     runtime,
                     memory_mb: self.settings.sandbox_memory_mb,
                     exec_timeout_ms: self.settings.exec_timeout_ms,
@@ -284,7 +314,8 @@ impl Backend {
                     context_budget_percent: self.settings.agent.context_budget_percent,
                     provider_id: Some(provider.id.clone()),
                     model: (!provider.model.trim().is_empty()).then(|| provider.model.clone()),
-                    merge_on_finish,
+                    // A live session has no scratch branch to rebase or merge.
+                    merge_on_finish: merge_on_finish && !live,
                     limits: AgentLimits::default(),
                 };
                 let job = match self

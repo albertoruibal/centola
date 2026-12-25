@@ -13,9 +13,42 @@ impl CentolaApp {
             .status
             .as_ref()
             .and_then(|status| status.operation);
+        self.dialogs.conflict.ai_available = self.ai_available;
         self.dialogs.conflict.start(path.clone());
         if let Some(repo) = self.repo_id() {
             self.send(Command::ConflictSides { repo, path });
+        }
+    }
+
+    /// Start a coder session that resolves every conflicted file of the
+    /// in-progress operation in the repository's own checkout and continues
+    /// it. The backend builds the task from the operation and its conflicts.
+    pub(in crate::app) fn start_conflict_fix_session(&mut self) {
+        let Some(repo) = self.repo_id() else {
+            return;
+        };
+        let key = self.coder.add_coder_session(repo, None);
+        if let Some(index) = self.coder.index_of_key(key) {
+            if let Some(agent) = self.coder.sessions[index].coder.as_mut() {
+                agent.starting = true;
+                agent.status.set_info("Starting conflict-fix session…");
+            }
+            self.send_with(
+                Command::StartAgentJob {
+                    repo,
+                    mode: git_centola_types::AgentTaskMode::Build,
+                    task: String::new(),
+                    base_ref: None,
+                    provider_id: None,
+                    model: None,
+                    network_allowed: None,
+                    test_command: None,
+                    merge_on_finish: false,
+                    fix_conflicts: true,
+                },
+                Some(PendingTarget::CoderWindow { key }),
+            );
+            self.show_agent_page(AppPage::Coder);
         }
     }
 
@@ -363,6 +396,11 @@ impl CentolaApp {
                 DialogAction::ResolveSide { path, side } => {
                     if let Some(repo) = repo {
                         self.send(Command::ResolveConflictSide { repo, path, side });
+                    }
+                }
+                DialogAction::FixConflictsWithAi => {
+                    if self.ai_available {
+                        self.start_conflict_fix_session();
                     }
                 }
                 DialogAction::SubmoduleLog { path } => {

@@ -155,7 +155,10 @@ pub fn prune(dir: &Path, repo_path: &Path) {
                     serde_json::from_value::<crate::agent::coder::AgentRunConfig>(value.clone())
                         .ok()
                 })
+                && !config.live
             {
+                // A live session runs in the user's own checkout, so pruned
+                // saved entries must not remove any worktree or branch.
                 let workspace = crate::agent::workspace::AgentWorkspace {
                     root: crate::agent::workspace::worktree_root_for_restore(
                         &config.repo,

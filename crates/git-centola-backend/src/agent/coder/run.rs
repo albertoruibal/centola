@@ -513,6 +513,28 @@ pub(super) async fn run_agent_loop(
                 );
                 continue;
             }
+            if workspace
+                .operation_in_progress()
+                .await
+                .unwrap_or(None)
+                .is_some()
+            {
+                messages.push(ChatMessage::user(CONFLICT_NUDGE));
+                set_checkpoint(
+                    handle,
+                    step,
+                    turn_start_step,
+                    &messages,
+                    llm_ms,
+                    turn_start_llm_ms,
+                    questions_asked,
+                    capped_rounds,
+                    pending_question.clone(),
+                    &todos,
+                    last_commit.clone(),
+                );
+                continue;
+            }
             if !limit_ask && !truncated && !result.content.trim().is_empty() {
                 let summary = result.content.clone();
                 mark_todos_done(&mut todos);
@@ -766,6 +788,27 @@ pub(super) async fn run_agent_loop(
                                 commits.len()
                             )
                         }
+                        Ok(AgentToolOutcome::OperationFinished {
+                            operation,
+                            base,
+                            commits,
+                            diff,
+                        }) => {
+                            config.base_ref = base.clone();
+                            handle.apply_rebased(&base, &commits, &diff);
+                            last_commit = commits.last().cloned();
+                            made_progress = true;
+                            format!(
+                                "{} completed; {} new commit(s) since {base}",
+                                match operation {
+                                    git_centola_types::OperationKind::Merge => "merge",
+                                    git_centola_types::OperationKind::CherryPick => "cherry-pick",
+                                    git_centola_types::OperationKind::Revert => "revert",
+                                    git_centola_types::OperationKind::Rebase => "rebase",
+                                },
+                                commits.len()
+                            )
+                        }
                         Ok(AgentToolOutcome::Finish { summary }) => {
                             handle.push_trace(ReviewTraceStep {
                                 batch_index: 0,
@@ -970,6 +1013,7 @@ pub(super) async fn run_agent_loop(
                 continue;
             }
             let should_merge = !handle.mode().is_read_only()
+                && !workspace.is_live()
                 && (handle.merge_in_progress()
                     || (handle.merge_on_finish() && !state_commits(&state).is_empty()));
             if !should_merge {
@@ -1173,7 +1217,7 @@ fn bash_command(call: &crate::agent::tools::ToolCall) -> &str {
 fn is_progress_tool(name: &str) -> bool {
     matches!(
         name,
-        "write_file" | "edit_file" | "scratch_commit" | "rebase_continue"
+        "write_file" | "edit_file" | "scratch_commit" | "rebase_continue" | "continue_operation"
     )
 }
 

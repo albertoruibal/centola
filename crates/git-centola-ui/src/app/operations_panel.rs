@@ -64,6 +64,13 @@ impl CentolaApp {
             {
                 actions.push(UiAction::AbortOperation);
             }
+            if self.ai_available
+                && operation.is_some()
+                && !self.state.conflicts.is_empty()
+                && ui.button("Fix conflicts with AI").clicked()
+            {
+                actions.push(UiAction::FixConflictsWithAi);
+            }
         });
         self.apply_actions(actions, None);
     }

@@ -488,8 +488,14 @@ pub enum Command {
         model: Option<String>,
         network_allowed: Option<bool>,
         test_command: Option<String>,
+        /// Automatically rebase and merge the finished branch into HEAD.
         #[serde(default)]
         merge_on_finish: bool,
+        /// Run the session on the repository's own working tree (not a scratch
+        /// worktree) with a task built from the in-progress operation, so the
+        /// coder resolves every conflicted file and continues the operation.
+        #[serde(default)]
+        fix_conflicts: bool,
     },
     ReviewStatus {
         repo: RepoId,

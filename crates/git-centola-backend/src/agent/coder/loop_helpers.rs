@@ -21,7 +21,11 @@ pub(super) fn system_prompt(config: &AgentRunConfig, plugins: &FunctionPlugins) 
             "Ask mode: answer the question about the project from the repository source. Inspect with read_file/search_code/list_files (and read-only bash); cite the files and symbols you relied on. No edits, builds, tests, installs, or fetches; heavy bash is refused; no background commands or log polling; finish does not commit."
         }
         AgentTaskMode::Build => {
-            "Build mode: the scratch branch is rebased onto the current base before you start, so implement on top of it; diagnose or implement the change following repo patterns; add tests when useful and commit completed work with scratch_commit."
+            if config.live {
+                "Build mode in the live checkout: resolve every conflict and continue the operation with continue_operation; do not commit, abort, or skip it yourself."
+            } else {
+                "Build mode: the scratch branch is rebased onto the current base before you start, so implement on top of it; diagnose or implement the change following repo patterns; add tests when useful and commit completed work with scratch_commit."
+            }
         }
     };
     let test = config
@@ -63,10 +67,15 @@ pub(super) fn system_prompt(config: &AgentRunConfig, plugins: &FunctionPlugins) 
         }
     };
     format!(
-        "Centola coding agent. Work only in the scratch worktree and keep it clean. \
+        "Centola coding agent. {location} \
          Workflow: inspect with read_file/search_code/list_files (batch independent calls); use bash for builds, tests, and git, not file reading; edit once you understand the code; avoid re-reading the same files; verify once, remove temp files, and finish. \
          Commands start at the repo root; /tmp is scratch; git is read-only (use scratch_commit, not git commit); network is off unless enabled; do not install unless asked. \
-         {mode} {test}{asking}{closing}"
+         {mode} {test}{asking}{closing}",
+        location = if config.live {
+            "You are working in the repository's own checkout because an operation stopped on conflicts; keep it clean and never abort the operation.\n"
+        } else {
+            "Work only in the scratch worktree and keep it clean.\n"
+        }
     )
 }
 
@@ -213,6 +222,7 @@ const TURN_GUARD_NUDGES: &[&str] = &[
     BUILD_POLL_GUARD_NUDGE,
     TEXT_NUDGE,
     REBASE_NUDGE,
+    CONFLICT_NUDGE,
 ];
 
 pub(super) fn is_turn_guard_nudge(content: &str) -> bool {
@@ -305,6 +315,13 @@ async fn terminal_artifact(
         (Vec::new(), String::new())
     } else if workspace.rebase_in_progress().await.unwrap_or(false) {
         (handle.status().commits, String::new())
+    } else if workspace.is_live() {
+        // Never commit the user's checkout on a session's behalf: an
+        // in-progress merge/cherry-pick must be continued by the human or the
+        // tool, and a live conflict session must not add a snapshot commit.
+        let commits = workspace.commits_from(base).await.unwrap_or_default();
+        let diff = workspace.diff_from(base).await.unwrap_or_default();
+        (commits, diff)
     } else {
         snapshot_artifact(workspace, base, message).await
     }
