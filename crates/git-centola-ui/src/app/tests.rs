@@ -4984,6 +4984,104 @@ fn editor_title_tabs_show_worktree_tabs_and_can_close_them() {
         harness.state().state.explorer.active_worktree,
         Some(PathBuf::from("/tmp/wt"))
     );
+
+    harness
+        .state_mut()
+        .close_worktree_tab(std::path::Path::new("/tmp/wt"));
+    harness.run();
+    assert!(
+        harness.state().state.explorer.open_worktrees.is_empty(),
+        "closing the last worktree tab leaves no open worktree"
+    );
+    assert_eq!(harness.state().state.explorer.active_worktree, None);
+    assert!(
+        harness.query_by_label("feature").is_none(),
+        "the last worktree tab is gone from the title strip"
+    );
+}
+
+#[test]
+fn closing_the_last_worktree_tab_closes_the_tree_sidebar() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut workspace = Workspace::default();
+    workspace.open_repo(repo("/tmp/wt", 7));
+    let (mut app, _commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/wt", 7));
+    app.state.worktrees = vec![explorer_worktree("/tmp/wt", "feature")];
+    app.state.explorer.open_worktrees = vec![PathBuf::from("/tmp/wt")];
+    app.state.explorer.active_worktree = Some(PathBuf::from("/tmp/wt"));
+    app.state
+        .explorer
+        .listings
+        .insert((PathBuf::from("/tmp/wt"), String::new()), Vec::new());
+    app.page = AppPage::Editor;
+    let mut harness = Harness::builder()
+        .with_size([900.0, 600.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, app: &mut CentolaApp| {
+                egui::CentralPanel::default().show(ui, |ui| app.page_content(ui));
+            },
+            app,
+        );
+    harness.run();
+    assert!(
+        harness.query_by_label("folder /tmp/wt").is_some(),
+        "the tree sidebar shows the active worktree while its tab is open"
+    );
+
+    harness
+        .state_mut()
+        .close_worktree_tab(std::path::Path::new("/tmp/wt"));
+    harness.run();
+    assert!(
+        harness.query_by_label("folder /tmp/wt").is_none(),
+        "closing the last worktree tab must close the tree sidebar"
+    );
+    assert!(harness.query_by_label("No files open").is_some());
+}
+
+#[test]
+fn sidebar_editor_item_reopens_the_tree_after_the_last_worktree_tab_is_closed() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut workspace = Workspace::default();
+    workspace.open_repo(repo("/tmp/wt", 7));
+    let (mut app, _commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/wt", 7));
+    app.state.worktrees = vec![explorer_worktree("/tmp/wt", "feature")];
+    app.state.explorer.open_worktrees = vec![PathBuf::from("/tmp/wt")];
+    app.state.explorer.active_worktree = Some(PathBuf::from("/tmp/wt"));
+    app.page = AppPage::Editor;
+    app.close_worktree_tab(std::path::Path::new("/tmp/wt"));
+    assert_eq!(app.state.explorer.active_worktree, None);
+
+    let mut harness = Harness::builder()
+        .with_size([240.0, 640.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, app: &mut CentolaApp| {
+                egui::Frame::new()
+                    .inner_margin(egui::Margin::same(8))
+                    .show(ui, |ui| app.sidebar(ui));
+            },
+            app,
+        );
+    harness.run();
+    harness.get_by_label("Editor").click();
+    harness.run();
+    assert_eq!(
+        harness.state().state.explorer.open_worktrees,
+        vec![PathBuf::from("/tmp/wt")],
+        "re-picking the Editor row reopens the default worktree tab"
+    );
+    assert_eq!(
+        harness.state().state.explorer.active_worktree,
+        Some(PathBuf::from("/tmp/wt"))
+    );
 }
 
 #[test]

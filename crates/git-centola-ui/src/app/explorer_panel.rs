@@ -109,23 +109,40 @@ impl CentolaApp {
             .active_worktree
             .as_ref()
             .is_some_and(|active| {
-                self.state
-                    .explorer
-                    .open_worktrees
-                    .iter()
-                    .any(|path| same_path(path, active))
+                worktrees.iter().any(|wt| same_path(&wt.path, active))
+                    && self
+                        .state
+                        .explorer
+                        .open_worktrees
+                        .iter()
+                        .any(|path| same_path(path, active))
             });
         if keep_active {
             return;
         }
-        let next = self
+        let next = self.state.explorer.open_worktrees.first().cloned();
+        self.state.explorer.active_worktree = next;
+    }
+
+    /// The worktree whose tree the Editor panel shows: the active one when it
+    /// still has an open tab, otherwise the first open tab. Closing the last
+    /// worktree tab leaves no active worktree, so the tree panel closes too.
+    pub(in crate::app) fn active_open_worktree(&self) -> Option<PathBuf> {
+        let worktrees = self.explorer_worktrees();
+        let open: Vec<&PathBuf> = self
             .state
             .explorer
             .open_worktrees
-            .first()
+            .iter()
+            .filter(|path| worktrees.iter().any(|wt| same_path(&wt.path, path)))
+            .collect();
+        self.state
+            .explorer
+            .active_worktree
+            .as_ref()
+            .and_then(|active| open.iter().copied().find(|path| same_path(path, active)))
+            .or_else(|| open.first().copied())
             .cloned()
-            .or_else(|| self.default_explorer_worktree(&worktrees));
-        self.state.explorer.active_worktree = next;
     }
 
     /// Entering the Editor page is on demand: it opens only the current
@@ -200,13 +217,9 @@ impl CentolaApp {
             );
             return;
         }
-        let active = self
-            .state
-            .explorer
-            .active_worktree
-            .clone()
-            .filter(|path| worktrees.iter().any(|wt| same_path(&wt.path, path)))
-            .unwrap_or_else(|| worktrees[0].path.clone());
+        let Some(active) = self.active_open_worktree() else {
+            return;
+        };
         self.state.explorer.active_worktree = Some(active.clone());
 
         let root_key = (active.clone(), String::new());

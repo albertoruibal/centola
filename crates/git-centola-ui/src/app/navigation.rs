@@ -37,6 +37,11 @@ enum NavIcon {
 impl CentolaApp {
     pub(in crate::app) fn navigate_to(&mut self, page: AppPage) {
         if self.page == page {
+            if page == AppPage::Editor {
+                // Picking Editor again reopens the default worktree tab when
+                // the last one was closed, which shows the tree panel again.
+                self.open_editor_page();
+            }
             return;
         }
         if self.page == AppPage::Settings {

@@ -408,22 +408,24 @@ impl CentolaApp {
             .ctx()
             .input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
 
-        let sidebar_default = (ui.available_width() * 0.25).clamp(180.0, 320.0);
-        let sidebar_max = (ui.available_width() - 160.0).max(180.0);
-        egui::Panel::left(ui.scope_id().with("editor-worktrees"))
-            .resizable(true)
-            .default_size(sidebar_default)
-            .min_size(140.0)
-            .max_size(sidebar_max)
-            .frame(
-                egui::Frame::new()
-                    .fill(palette.panel)
-                    .inner_margin(egui::Margin::same(6))
-                    .stroke(egui::Stroke::new(1.0, palette.border)),
-            )
-            .show(ui, |ui| {
-                self.worktree_tree_panel(ui);
-            });
+        if self.active_open_worktree().is_some() {
+            let sidebar_default = (ui.available_width() * 0.25).clamp(180.0, 320.0);
+            let sidebar_max = (ui.available_width() - 160.0).max(180.0);
+            egui::Panel::left(ui.scope_id().with("editor-worktrees"))
+                .resizable(true)
+                .default_size(sidebar_default)
+                .min_size(140.0)
+                .max_size(sidebar_max)
+                .frame(
+                    egui::Frame::new()
+                        .fill(palette.panel)
+                        .inner_margin(egui::Margin::same(6))
+                        .stroke(egui::Stroke::new(1.0, palette.border)),
+                )
+                .show(ui, |ui| {
+                    self.worktree_tree_panel(ui);
+                });
+        }
 
         if self.editor.active_tab().is_none() {
             controls::centered_empty_state(
