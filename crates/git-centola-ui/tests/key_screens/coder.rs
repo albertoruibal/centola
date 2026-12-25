@@ -91,7 +91,7 @@ fn coder_subtabs_switch_between_conversation_and_diff() {
     let mut job = agent_job(
         "agent-3",
         AgentJobState::Done {
-            commits: Vec::new(),
+            commits: vec!["abc".to_owned()],
         },
     );
     job.history_count = 2;
@@ -762,7 +762,7 @@ fn coder_conversation_offers_a_jump_to_bottom_when_scrolled_up() {
     let mut job = agent_job(
         "agent-jump",
         AgentJobState::Done {
-            commits: Vec::new(),
+            commits: vec!["abc".to_owned()],
         },
     );
     job.history_count = 30;

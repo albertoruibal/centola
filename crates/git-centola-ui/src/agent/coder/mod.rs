@@ -277,12 +277,18 @@ impl CoderState {
             actions.push(CoderAction::Poll(job.id.clone()));
         }
 
+        let show_diff = self.has_diff(&job);
         ui.horizontal(|ui| {
             ui.selectable_value(&mut self.panel, CoderPanel::Conversation, "Conversation");
-            ui.selectable_value(&mut self.panel, CoderPanel::Diff, "Diff");
+            if show_diff {
+                ui.selectable_value(&mut self.panel, CoderPanel::Diff, "Diff");
+            }
         });
         ui.add_space(8.0);
 
+        if !show_diff {
+            self.panel = CoderPanel::Conversation;
+        }
         if self.panel == CoderPanel::Diff {
             self.focus_prompt = false;
         }
@@ -371,6 +377,22 @@ impl CoderState {
         }
 
         actions
+    }
+
+    /// Whether the diff tab has anything to show. While the agent is still
+    /// running (or waiting on an answer) changes may still appear, so the tab
+    /// stays available. Once the run is over, hide it when there are neither
+    /// commits nor a recorded diff.
+    fn has_diff(&self, job: &AgentJob) -> bool {
+        match &job.state {
+            AgentJobState::Running | AgentJobState::AwaitingInput { .. } => true,
+            AgentJobState::Done { commits }
+            | AgentJobState::Paused { commits, .. }
+            | AgentJobState::Cancelled { commits } => {
+                !commits.is_empty() || !job.commits.is_empty() || job.diff_bytes > 0
+            }
+            AgentJobState::Failed { .. } => !job.commits.is_empty() || job.diff_bytes > 0,
+        }
     }
 
     fn show_conversation(

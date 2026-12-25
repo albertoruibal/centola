@@ -538,11 +538,13 @@ impl AgentSession {
         };
 
         match &job.state {
-            AgentJobState::Done { .. } => {
+            AgentJobState::Done { commits } => {
                 if run_control_button(ui, RunControl::Discard, "the agent worktree", compact) {
                     actions.push(CoderAction::Discard(job.id.clone()));
                 }
-                if run_control_button(ui, RunControl::Merge, "the agent result", compact) {
+                if !commits.is_empty()
+                    && run_control_button(ui, RunControl::Merge, "the agent result", compact)
+                {
                     actions.push(CoderAction::Merge(job.id.clone()));
                 }
                 if run_control_button(
@@ -657,8 +659,13 @@ impl AgentSession {
             return 0.0;
         };
         let controls: Vec<RunControl> = match &job.state {
-            AgentJobState::Done { .. } => {
-                vec![RunControl::Discard, RunControl::Merge, RunControl::Rebase]
+            AgentJobState::Done { commits } => {
+                let mut controls = vec![RunControl::Discard];
+                if !commits.is_empty() {
+                    controls.push(RunControl::Merge);
+                }
+                controls.push(RunControl::Rebase);
+                controls
             }
             AgentJobState::Paused { .. } => {
                 vec![RunControl::Discard, RunControl::Resume, RunControl::Rebase]

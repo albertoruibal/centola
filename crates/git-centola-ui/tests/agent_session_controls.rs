@@ -2152,7 +2152,7 @@ fn implementation_composer_lives_in_the_conversation_tab() {
     let job = agent_job(
         "agent-1",
         AgentJobState::Done {
-            commits: Vec::new(),
+            commits: vec!["abc".to_owned()],
         },
     );
     let mut harness = implementation_harness(job);
@@ -2173,6 +2173,41 @@ fn implementation_composer_lives_in_the_conversation_tab() {
     harness.get_by_label("Conversation").click();
     harness.run_steps(2);
     assert!(harness.query_by_label("Send and continue").is_some());
+}
+
+#[test]
+fn implementation_diff_tab_is_hidden_without_changes() {
+    let job = agent_job(
+        "agent-1",
+        AgentJobState::Done {
+            commits: Vec::new(),
+        },
+    );
+    let harness = implementation_harness(job);
+    assert!(harness.query_by_label("Conversation").is_some());
+    assert!(
+        harness.query_by_label("Diff").is_none(),
+        "a finished run with no commits or diff should not offer a diff tab"
+    );
+
+    let mut with_diff = agent_job(
+        "agent-2",
+        AgentJobState::Done {
+            commits: Vec::new(),
+        },
+    );
+    with_diff.diff_bytes = 12;
+    let harness = implementation_harness(with_diff);
+    assert!(
+        harness.query_by_label("Diff").is_some(),
+        "a finished run with a recorded diff should keep the diff tab"
+    );
+
+    let harness = implementation_harness(agent_job("agent-3", AgentJobState::Running));
+    assert!(
+        harness.query_by_label("Diff").is_some(),
+        "a running run may still produce changes, so the diff tab stays visible"
+    );
 }
 
 #[test]
@@ -2419,7 +2454,7 @@ fn implementation_top_bar_holds_the_job_actions() {
     let job = agent_job(
         "agent-1",
         AgentJobState::Done {
-            commits: Vec::new(),
+            commits: vec!["abc".to_owned()],
         },
     );
     let mut window = AgentWindowState::default();
@@ -2447,6 +2482,46 @@ fn implementation_top_bar_holds_the_job_actions() {
         assert!(
             rect.top() < 60.0 && rect.right() > content.center().x,
             "{label} should be in the top bar: content={content:?} button={rect:?}"
+        );
+    }
+}
+
+#[test]
+fn implementation_top_bar_hides_merge_without_commits() {
+    let job = agent_job(
+        "agent-1",
+        AgentJobState::Done {
+            commits: Vec::new(),
+        },
+    );
+    let mut window = AgentWindowState::default();
+    window.open = true;
+    window.add_coder_session(RepoId(1), Some(job));
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (AgentWindowState, DiffViewer)| {
+                let _ = show_with_top_bar(
+                    ui,
+                    &mut state.0,
+                    &mut state.1,
+                    &git_centola_types::PublicAiSettings::default(),
+                );
+            },
+            (window, DiffViewer::default()),
+        );
+    harness.run_steps(2);
+    assert!(
+        harness.query_by_label("Merge…").is_none(),
+        "merge must not be offered when the branch has no commits"
+    );
+    for label in ["Discard", "Rebase…"] {
+        let rect = harness.get_by_label(label).rect();
+        assert!(
+            rect.top() < 60.0,
+            "{label} should still be in the top bar: {rect:?}"
         );
     }
 }
