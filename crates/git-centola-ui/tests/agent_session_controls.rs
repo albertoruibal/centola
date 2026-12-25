@@ -2280,7 +2280,7 @@ fn implementation_follow_up_send_is_aligned_to_the_right_of_the_input() {
 }
 
 #[test]
-fn pending_question_card_stays_visible_above_a_long_conversation() {
+fn pending_question_card_sits_between_the_conversation_and_the_composer() {
     let question = git_centola_types::AgentQuestion {
         id: "q1".to_owned(),
         tool_call_id: "call_0".to_owned(),
@@ -2328,6 +2328,11 @@ fn pending_question_card_stays_visible_above_a_long_conversation() {
         .map(|node| node.rect())
         .expect("keep option");
     let header = harness.get_by_label("Needs your answer").rect();
+    let composer = harness
+        .query_by_label("Queue prompt")
+        .map(|node| node.rect())
+        .expect("follow-up composer");
+    let conversation = harness.get_by_label("Conversation").rect();
     assert!(
         prompt.rect().bottom() <= option.top() + 0.5,
         "the prompt should sit above its options: prompt={:?} option={option:?}",
@@ -2336,6 +2341,14 @@ fn pending_question_card_stays_visible_above_a_long_conversation() {
     assert!(
         header.bottom() <= prompt.rect().top() + 0.5,
         "the question caption should sit above the card: header={header:?}"
+    );
+    assert!(
+        option.bottom() <= composer.top() + 0.5,
+        "the question card should sit above the follow-up input: option={option:?} composer={composer:?}"
+    );
+    assert!(
+        header.top() > conversation.bottom(),
+        "the question card should sit at the bottom of the session, below the tabs: header={header:?} conversation={conversation:?}"
     );
 }
 

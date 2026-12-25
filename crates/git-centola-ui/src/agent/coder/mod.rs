@@ -346,15 +346,15 @@ impl CoderState {
                         .show(ui, |ui| {
                             let mut inner = Vec::new();
                             super::controls::conversation_column(ui, |ui| {
+                                self.show_pending_question(ui, &job, &mut actions);
+                            });
+                            super::controls::conversation_column(ui, |ui| {
                                 inner = self.show_follow_up_composer(ui, ai_available, repo_name);
                             });
                             inner
                         })
                         .inner;
                 actions.extend(composer_actions);
-                super::controls::conversation_column(ui, |ui| {
-                    self.show_pending_question(ui, &job, &mut actions);
-                });
                 let scroll_output = egui::ScrollArea::vertical()
                     .id_salt(ui.scope_id().with("agent-conversation"))
                     .auto_shrink([false, false])
@@ -438,9 +438,11 @@ impl CoderState {
         }
     }
 
-    /// The pending question is actionable, so it is pinned above the
-    /// conversation scroll area: with `stick_to_bottom(true)` a card at the top
-    /// of the transcript scrolls out of view as soon as there is history.
+    /// The pending question is actionable, so it is pinned at the bottom of the
+    /// body, right above the follow-up composer: with `stick_to_bottom(true)` a
+    /// card at the top of the transcript scrolls out of view as soon as there
+    /// is history. Being in the bottom panel, it may push the transcript's tail
+    /// (including the todo list) out of view while it waits for an answer.
     fn show_pending_question(
         &mut self,
         ui: &mut egui::Ui,
