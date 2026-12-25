@@ -130,6 +130,9 @@ impl CentolaApp {
                     prompt: text,
                     mode,
                 },
+                CoderAction::SetMode { job_id, mode } => {
+                    Command::SetAgentMode { repo, job_id, mode }
+                }
                 CoderAction::OpenLog { job, prompts } => {
                     self.dialogs
                         .review_log

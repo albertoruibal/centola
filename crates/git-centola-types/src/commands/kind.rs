@@ -124,6 +124,7 @@ pub enum CommandKind {
     AgentDiff,
     AgentHistory,
     SendAgentPrompt,
+    SetAgentMode,
     PauseAgent,
     ResumeAgent,
     AnswerAgentQuestion,
@@ -281,6 +282,7 @@ impl CommandKind {
         Self::AgentDiff,
         Self::AgentHistory,
         Self::SendAgentPrompt,
+        Self::SetAgentMode,
         Self::PauseAgent,
         Self::ResumeAgent,
         Self::AnswerAgentQuestion,
@@ -438,6 +440,7 @@ impl CommandKind {
             Self::AgentDiff => "agent diff",
             Self::AgentHistory => "agent history",
             Self::SendAgentPrompt => "send agent prompt",
+            Self::SetAgentMode => "set agent mode",
             Self::PauseAgent => "pause agent",
             Self::ResumeAgent => "resume agent",
             Self::AnswerAgentQuestion => "answer agent question",
@@ -540,6 +543,7 @@ impl CommandKind {
                 | Self::StartCompareReview
                 | Self::StartAgentJob
                 | Self::SendAgentPrompt
+                | Self::SetAgentMode
                 | Self::PauseReview
                 | Self::ResumeReview
                 | Self::ResumeReviewAtStep

@@ -288,6 +288,7 @@ impl Backend {
             | Command::ReviewStatus { .. }
             | Command::SaveReviewSessionComments { .. }
             | Command::SendAgentPrompt { .. }
+            | Command::SetAgentMode { .. }
             | Command::StartAgentJob { .. }
             | Command::StartCommitReview { .. }
             | Command::StartCompareReview { .. }

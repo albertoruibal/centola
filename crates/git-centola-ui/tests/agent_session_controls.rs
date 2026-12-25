@@ -594,16 +594,24 @@ fn running_coder_session_keeps_showing_the_repo_name_below_the_composer() {
         );
     harness.run_steps(2);
 
+    let mode = harness
+        .query_by_label("/build")
+        .expect("the current mode is shown under the composer input");
     let repo = harness
         .query_by_label("alpha-repo")
         .expect("the selected repo name stays visible under the composer");
+    let mode_rect = mode.rect();
     let repo_rect = repo.rect();
     let input = harness
         .get_by_role(egui::accesskit::Role::MultilineTextInput)
         .rect();
     assert!(
-        repo_rect.top() >= input.bottom() - 0.5 && repo_rect.left() <= input.left() + 0.5,
-        "the repo name should sit at the bottom left under the input: repo={repo_rect:?} input={input:?}"
+        mode_rect.top() >= input.bottom() - 0.5 && mode_rect.left() <= input.left() + 0.5,
+        "the mode should sit at the bottom left under the input: mode={mode_rect:?} input={input:?}"
+    );
+    assert!(
+        repo_rect.top() >= input.bottom() - 0.5 && repo_rect.left() >= mode_rect.right(),
+        "the repo name should sit next to the mode under the input: repo={repo_rect:?} mode={mode_rect:?}"
     );
 }
 

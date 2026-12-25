@@ -109,6 +109,46 @@ async fn recording_server(responses: Vec<Value>) -> (String, Arc<Mutex<Vec<Strin
     (format!("http://{address}"), requests)
 }
 
+/// Like `recording_server`, but holds the first response until the gate is
+/// signalled, so a test can switch the mode while the loop is mid-run.
+async fn gated_server(
+    responses: Vec<Value>,
+    gate: tokio::sync::oneshot::Receiver<()>,
+) -> (String, Arc<Mutex<Vec<String>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let address = listener.local_addr().expect("addr");
+    let requests: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let recorded = requests.clone();
+    tokio::spawn(async move {
+        let mut gate = Some(gate);
+        let mut index = 0usize;
+        loop {
+            let Ok((mut socket, _)) = listener.accept().await else {
+                break;
+            };
+            let request = read_request(&mut socket).await;
+            recorded.lock().unwrap().push(request);
+            if let Some(receiver) = gate.take() {
+                let _ = receiver.await;
+            }
+            let body = responses
+                .get(index)
+                .or_else(|| responses.last())
+                .cloned()
+                .unwrap_or_else(|| finish_response("done"))
+                .to_string();
+            index += 1;
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = socket.write_all(response.as_bytes()).await;
+        }
+    });
+    (format!("http://{address}"), requests)
+}
+
 /// Read one whole HTTP request: headers plus the body announced by
 /// `Content-Length`. A single `read` is not enough because a long agent history
 /// exceeds one socket buffer.
@@ -289,6 +329,95 @@ async fn setup_seeded_with_context(
     let deps = AgentDeps {
         config: config.clone(),
         provider: provider.clone(),
+        api_key: String::new(),
+        workspace: workspace.clone(),
+        sandbox: None,
+        checkpoint: None,
+        handle: handle.clone(),
+        plugins: FunctionPlugins::default(),
+    };
+    let task = tokio::spawn(run_agent_job(deps));
+    (
+        Fixture {
+            _repo: repo,
+            _parent: parent,
+            _sessions: sessions,
+            workspace,
+            handle,
+        },
+        task,
+    )
+}
+
+/// Like `setup`, but takes the provider directly so the caller can also keep
+/// the request recorder.
+async fn fixture_with(
+    provider: StoredProvider,
+    task: &str,
+    mode: AgentTaskMode,
+    seed: impl FnOnce(&AgentWorkspace),
+) -> (Fixture, tokio::task::JoinHandle<AgentJobState>) {
+    let repo = tempfile::tempdir().expect("repo");
+    git(repo.path(), &["init", "-q"]).await;
+    git(repo.path(), &["config", "user.email", "test@example.com"]).await;
+    git(repo.path(), &["config", "user.name", "Test"]).await;
+    fs::write(repo.path().join("tracked.txt"), "tracked\n").expect("fixture");
+    git(repo.path(), &["add", "-A"]).await;
+    git(repo.path(), &["commit", "-qm", "init"]).await;
+    let parent = tempfile::tempdir().expect("parent");
+    let workspace = AgentWorkspace::provision(repo.path(), "HEAD", "job", Some(parent.path()))
+        .await
+        .expect("workspace");
+    seed(&workspace);
+    let config = AgentRunConfig {
+        job_id: "job".to_owned(),
+        repo: repo.path().to_path_buf(),
+        base_ref: workspace.base_ref.clone(),
+        base_ref_spec: Some("HEAD".to_owned()),
+        mode,
+        task: task.to_owned(),
+        worktree_root: Some(parent.path().to_path_buf()),
+        dockerfile: String::new(),
+        network_allowed: false,
+        use_docker: false,
+        runtime: SandboxRuntime::Docker,
+        memory_mb: 4096,
+        exec_timeout_ms: 5_000,
+        tool_result_chars: 4096,
+        test_command: None,
+        question_timeout_ms: 0,
+        context_budget_percent: 50,
+        provider_id: None,
+        model: None,
+        limits: AgentLimits::default(),
+    };
+    let sessions = tempfile::tempdir().expect("sessions");
+    let job = AgentJob {
+        id: config.job_id.clone(),
+        title: String::new(),
+        mode,
+        state: AgentJobState::Running,
+        todos: Vec::new(),
+        commits: Vec::new(),
+        resumable: false,
+        prompt_count: 0,
+        history_count: 0,
+        llm_duration_ms: 0,
+        trace: Vec::new(),
+        diff_bytes: 0,
+        diff_preview: String::new(),
+        error: None,
+        context_usage: None,
+    };
+    let handle = Arc::new(AgentHandle::new(
+        job,
+        config.clone(),
+        workspace.clone(),
+        sessions.path().to_path_buf(),
+    ));
+    let deps = AgentDeps {
+        config,
+        provider,
         api_key: String::new(),
         workspace: workspace.clone(),
         sandbox: None,
@@ -2404,6 +2533,202 @@ async fn plan_round_limit_nudge_does_not_leak_into_a_follow_up_prompt() {
         "the previous turn's wrap-up nudge must not leak into the follow-up: {first}"
     );
     assert!(fixture.workspace.root.join("implemented.txt").is_file());
+}
+
+#[tokio::test]
+async fn switching_mode_mid_run_applies_to_the_next_request() {
+    let responses = vec![
+        tool_response(vec![(
+            "ask_user",
+            json!({
+                "question": "which option?",
+                "options": [{ "label": "a" }, { "label": "b" }]
+            }),
+        )]),
+        tool_response(vec![(
+            "write_file",
+            json!({ "path": "live.txt", "content": "written" }),
+        )]),
+        finish_response("done"),
+    ];
+    let (fixture, task) = setup(
+        responses,
+        "ambiguous task",
+        AgentTaskMode::Build,
+        AgentLimits::default(),
+    )
+    .await;
+
+    // Wait until the loop parks on the question, then switch to Plan.
+    timeout(Duration::from_secs(5), async {
+        loop {
+            if matches!(
+                fixture.handle.status().state,
+                AgentJobState::AwaitingInput { .. }
+            ) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("waiting for question");
+
+    fixture.handle.set_mode(AgentTaskMode::Plan);
+    assert_eq!(fixture.handle.status().mode, AgentTaskMode::Plan);
+
+    assert!(fixture.handle.answer(AgentAnswer {
+        option: Some("b".to_owned()),
+        free_text: None,
+    }));
+    let state = wait_done(task).await;
+    assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
+
+    // The write was refused because Plan took effect, and the system prompt
+    // and tool catalogue were refreshed.
+    assert!(!fixture.workspace.root.join("live.txt").exists());
+    let trace = fixture.handle.status().trace;
+    let write = trace
+        .iter()
+        .find(|step| step.tool == "write_file")
+        .expect("write_file trace");
+    assert!(
+        write.result_summary.contains("does not allow file writes"),
+        "{trace:?}"
+    );
+    let messages = fixture.handle.messages();
+    let system = messages.first().expect("system message");
+    assert!(
+        system.content.contains("Plan mode:"),
+        "system prompt must follow the new mode: {}",
+        system.content
+    );
+}
+
+#[tokio::test]
+async fn queued_prompt_can_switch_mode_mid_run() {
+    let responses = vec![
+        tool_response(vec![
+            ("read_file", json!({ "path": "tracked.txt" })),
+            ("bash", json!({ "command": "touch refused.txt" })),
+        ]),
+        tool_response(vec![(
+            "write_file",
+            json!({ "path": "queued.txt", "content": "written" }),
+        )]),
+        finish_response("done"),
+    ];
+    let (gate_tx, gate_rx) = tokio::sync::oneshot::channel::<()>();
+    let (base_url, requests) = gated_server(responses, gate_rx).await;
+    let provider = StoredProvider {
+        base_url,
+        model: "test".to_owned(),
+        context_window: 65_536,
+        max_tokens: 1024,
+        tool_result_chars: 4096,
+        ..StoredProvider::default()
+    };
+    let (fixture, task) =
+        fixture_with(provider, "plan the change", AgentTaskMode::Plan, |_| {}).await;
+
+    // Wait until the loop is parked on the first model request, then switch
+    // the mode and queue a prompt while the run is live.
+    timeout(Duration::from_secs(5), async {
+        loop {
+            if !requests.lock().unwrap().is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("first request");
+    {
+        let requests = requests.lock().unwrap();
+        let first = requests.first().expect("first request");
+        assert!(
+            first.contains("Plan mode:") && first.contains("\"name\":\"ask_user\""),
+            "the first request must use the Plan catalogue: {first}"
+        );
+        assert!(
+            !first.contains("\"name\":\"write_file\""),
+            "Plan must not offer write_file: {first}"
+        );
+    }
+    fixture.handle.set_mode(AgentTaskMode::Build);
+    fixture
+        .handle
+        .append_user_turn("implement it".to_owned(), 1);
+    fixture.handle.enqueue_prompt("implement it".to_owned());
+    fixture.handle.persist();
+    let _ = gate_tx.send(());
+
+    let state = wait_done(task).await;
+    assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
+    assert_eq!(fixture.handle.status().mode, AgentTaskMode::Build);
+    assert!(fixture.workspace.root.join("queued.txt").is_file());
+    assert!(!fixture.workspace.root.join("refused.txt").exists());
+
+    let requests = requests.lock().unwrap();
+    let second = requests.get(1).expect("second request");
+    assert!(
+        second.contains("implement it"),
+        "the queued prompt must reach the next request: {second}"
+    );
+    assert!(
+        second.contains("Build mode:"),
+        "the system prompt must follow the new mode: {second}"
+    );
+    assert!(
+        second.contains("\"name\":\"write_file\""),
+        "Build must offer write_file: {second}"
+    );
+}
+
+#[tokio::test]
+async fn set_mode_accepts_any_live_or_finished_state_and_rejects_ended_runs() {
+    let responses = vec![finish_response("ready")];
+    let (fixture, task) = setup(
+        responses,
+        "do work",
+        AgentTaskMode::Build,
+        AgentLimits::default(),
+    )
+    .await;
+    let state = wait_done(task).await;
+    assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
+
+    let manager = AgentManager::new(fixture._sessions.path().to_path_buf());
+    manager.restore().expect("restore");
+    let job = manager
+        .set_mode("job", AgentTaskMode::Plan)
+        .expect("switch to plan");
+    assert_eq!(job.mode, AgentTaskMode::Plan);
+    let job = manager
+        .set_mode("job", AgentTaskMode::Ask)
+        .expect("switch to ask");
+    assert_eq!(job.mode, AgentTaskMode::Ask);
+    let job = manager
+        .set_mode("job", AgentTaskMode::Build)
+        .expect("switch back to build");
+    assert_eq!(job.mode, AgentTaskMode::Build);
+
+    let restore = AgentManager::new(fixture._sessions.path().to_path_buf());
+    restore.restore().expect("restore");
+    assert_eq!(
+        restore.status("job").expect("restored").mode,
+        AgentTaskMode::Build
+    );
+
+    manager.cancel("job");
+    let error = manager
+        .set_mode("job", AgentTaskMode::Plan)
+        .expect_err("cancelled runs cannot switch");
+    assert!(matches!(error, BackendError::InvalidInput(_)), "{error:?}");
+    let error = manager
+        .set_mode("missing", AgentTaskMode::Plan)
+        .expect_err("unknown jobs are rejected");
+    assert!(matches!(error, BackendError::InvalidInput(_)), "{error:?}");
 }
 
 #[tokio::test]

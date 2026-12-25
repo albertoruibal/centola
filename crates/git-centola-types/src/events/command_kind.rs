@@ -122,6 +122,7 @@ impl CommandKind {
             Self::AgentDiff => ResultKind::AgentDiff,
             Self::AgentHistory => ResultKind::AgentHistory,
             Self::SendAgentPrompt => ResultKind::AgentPromptQueued,
+            Self::SetAgentMode => ResultKind::AgentStatus,
             Self::PauseAgent => ResultKind::AgentPaused,
             Self::ResumeAgent => ResultKind::AgentResumed,
             Self::AnswerAgentQuestion => ResultKind::AgentAnswered,

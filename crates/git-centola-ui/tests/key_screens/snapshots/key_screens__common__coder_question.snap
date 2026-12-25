@@ -1,6 +1,5 @@
 ---
 source: crates/git-centola-ui/tests/key_screens/common.rs
-assertion_line: 25
 expression: tree
 ---
 {
@@ -48,6 +47,16 @@ expression: tree
                                         },
                                         {
                                           "children": [
+                                            {
+                                              "children": [
+                                                {
+                                                  "role": "TextRun",
+                                                  "value": "/build"
+                                                }
+                                              ],
+                                              "role": "Label",
+                                              "value": "/build"
+                                            },
                                             {
                                               "children": [
                                                 {

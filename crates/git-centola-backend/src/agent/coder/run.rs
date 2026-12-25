@@ -112,6 +112,43 @@ pub async fn run_agent_job(deps: AgentDeps) -> AgentJobState {
     state
 }
 
+/// Mode-dependent loop parameters. Rebuilt whenever the session's task mode
+/// changes so a live switch takes effect on the next model request.
+struct ModeContext {
+    mode: AgentTaskMode,
+    max_rounds: u32,
+    max_llm_ms: u64,
+    round_limit_nudge: &'static str,
+    tools: crate::agent::tools::ToolCatalogue,
+}
+
+impl ModeContext {
+    fn new(mode: AgentTaskMode, limits: &AgentLimits, plugins: &FunctionPlugins) -> Self {
+        let max_rounds = match mode {
+            AgentTaskMode::Plan => limits.max_rounds.min(PLAN_MAX_ROUNDS),
+            AgentTaskMode::Ask => limits.max_rounds.min(ASK_MAX_ROUNDS),
+            AgentTaskMode::Build => limits.max_rounds,
+        };
+        let max_llm_ms = match mode {
+            AgentTaskMode::Plan => limits.max_llm_ms.min(PLAN_MAX_LLM_MS),
+            AgentTaskMode::Ask => limits.max_llm_ms.min(ASK_MAX_LLM_MS),
+            AgentTaskMode::Build => limits.max_llm_ms,
+        };
+        let round_limit_nudge = match mode {
+            AgentTaskMode::Plan => PLAN_ROUND_LIMIT_NUDGE,
+            AgentTaskMode::Ask => ASK_ROUND_LIMIT_NUDGE,
+            AgentTaskMode::Build => ROUND_LIMIT_NUDGE,
+        };
+        Self {
+            mode,
+            max_rounds,
+            max_llm_ms,
+            round_limit_nudge,
+            tools: tool_catalogue(mode, plugins),
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn run_agent_loop(
     handle: &AgentHandle,
@@ -123,24 +160,8 @@ pub(super) async fn run_agent_loop(
     checkpoint: Option<AgentCheckpoint>,
     plugins: &FunctionPlugins,
 ) -> AgentJobState {
-    let limits = &config.limits;
-    let mode = config.mode;
-    let read_only = mode.is_read_only();
-    let max_rounds = match mode {
-        AgentTaskMode::Plan => limits.max_rounds.min(PLAN_MAX_ROUNDS),
-        AgentTaskMode::Ask => limits.max_rounds.min(ASK_MAX_ROUNDS),
-        AgentTaskMode::Build => limits.max_rounds,
-    };
-    let max_llm_ms = match mode {
-        AgentTaskMode::Plan => limits.max_llm_ms.min(PLAN_MAX_LLM_MS),
-        AgentTaskMode::Ask => limits.max_llm_ms.min(ASK_MAX_LLM_MS),
-        AgentTaskMode::Build => limits.max_llm_ms,
-    };
-    let round_limit_nudge = match mode {
-        AgentTaskMode::Plan => PLAN_ROUND_LIMIT_NUDGE,
-        AgentTaskMode::Ask => ASK_ROUND_LIMIT_NUDGE,
-        AgentTaskMode::Build => ROUND_LIMIT_NUDGE,
-    };
+    let limits = config.limits.clone();
+    let mut current = ModeContext::new(config.mode, &limits, plugins);
     let mut messages = checkpoint
         .as_ref()
         .map(|checkpoint| checkpoint.messages.clone())
@@ -245,7 +266,6 @@ pub(super) async fn run_agent_loop(
         }
     }
 
-    let tools = tool_catalogue(config.mode, plugins);
     let mut loop_detector = LoopDetector::default();
     let mut seen_calls: HashSet<String> = HashSet::new();
     let mut empty_searches = 0usize;
@@ -261,8 +281,11 @@ pub(super) async fn run_agent_loop(
     let mut progress_nudged = false;
     let mut forced_mutation = false;
     let (progress_rounds, progress_llm_budget) = build_progress_limits(provider);
-    let mut context_budget =
-        coder_prompt_budget(provider, tools.tokens(), config.context_budget_percent);
+    let mut context_budget = coder_prompt_budget(
+        provider,
+        current.tools.tokens(),
+        config.context_budget_percent,
+    );
     let mut token_drift = 1.0f64;
     let mut overflow_retries = 0usize;
     let cancel = handle.cancel_token();
@@ -273,6 +296,45 @@ pub(super) async fn run_agent_loop(
         }
         if handle.is_paused() {
             return paused_state(handle, workspace, &config.base_ref, "paused by user").await;
+        }
+
+        // The mode can be switched at any time, including while the run is
+        // live. Pick the change up before the next model request: refresh the
+        // mode-dependent limits and tools, the system prompt, and the context
+        // budget, and start a fresh turn so the new mode's limits apply from
+        // here.
+        let requested_mode = handle.mode();
+        if requested_mode != config.mode {
+            config.mode = requested_mode;
+            current = ModeContext::new(requested_mode, &limits, plugins);
+            if let Some(system) = messages.first_mut()
+                && system.role == "system"
+            {
+                system.content = system_prompt(config);
+            }
+            context_budget = coder_prompt_budget(
+                provider,
+                current.tools.tokens(),
+                config.context_budget_percent,
+            );
+            token_drift = 1.0;
+            turn_start_step = step;
+            turn_start_llm_ms = llm_ms;
+            capped_rounds = 0;
+            loop_detector.clear();
+            seen_calls.clear();
+            empty_searches = 0;
+            typo_reads = 0;
+            nudges = 0;
+            last_round_limit_nudge = false;
+            forced_wrapup = false;
+            bash_timeouts = 0;
+            background_polls = 0;
+            build_poll_guard = false;
+            progress_step = step;
+            progress_llm_ms = llm_ms;
+            progress_nudged = false;
+            forced_mutation = false;
         }
 
         let prompts = handle.drain_prompts();
@@ -315,15 +377,17 @@ pub(super) async fn run_agent_loop(
 
         let turn_step = step.saturating_sub(turn_start_step) as u32;
         let turn_llm_ms = llm_ms.saturating_sub(turn_start_llm_ms);
-        let limit_ask = forced_wrapup || turn_step >= max_rounds || turn_llm_ms >= max_llm_ms;
+        let limit_ask =
+            forced_wrapup || turn_step >= current.max_rounds || turn_llm_ms >= current.max_llm_ms;
         if limit_ask && capped_rounds >= limits.max_capped_rounds {
             return paused_state(handle, workspace, &config.base_ref, "round limit reached").await;
         }
         if limit_ask
             && !last_round_limit_nudge
-            && messages.last().map(|message| message.content.as_str()) != Some(round_limit_nudge)
+            && messages.last().map(|message| message.content.as_str())
+                != Some(current.round_limit_nudge)
         {
-            messages.push(ChatMessage::user(round_limit_nudge));
+            messages.push(ChatMessage::user(current.round_limit_nudge));
             last_round_limit_nudge = true;
         }
 
@@ -353,7 +417,7 @@ pub(super) async fn run_agent_loop(
         let mut stream_retries = 0u32;
         let (request, result, segments, duration_ms) = loop {
             let request =
-                build_request_with_tools(provider, &messages, limit_ask, streaming, &tools);
+                build_request_with_tools(provider, &messages, limit_ask, streaming, &current.tools);
             let started = Instant::now();
             let response = complete_once(provider, api_key, &request, &cancel).await;
             let duration_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
@@ -386,7 +450,7 @@ pub(super) async fn run_agent_loop(
                             details,
                             estimate,
                             overflow_retries,
-                            tools.tokens(),
+                            current.tools.tokens(),
                             0.7,
                         );
                         context_budget = budget;
@@ -528,7 +592,7 @@ pub(super) async fn run_agent_loop(
             && !calls.is_empty()
             && calls.iter().all(|call| {
                 is_parallel_read_tool(&call.name)
-                    && tool_allowed_in_mode(config.mode, &call.name, plugins)
+                    && tool_allowed_in_mode(current.mode, &call.name, plugins)
             })
             && empty_searches.saturating_add(
                 calls
@@ -546,7 +610,7 @@ pub(super) async fn run_agent_loop(
                 plugins,
                 exec_timeout_ms: config.exec_timeout_ms,
                 tool_result_chars: config.tool_result_chars,
-                mode: Some(config.mode),
+                mode: Some(current.mode),
             };
             let duplicates: Vec<bool> = calls
                 .iter()
@@ -575,7 +639,7 @@ pub(super) async fn run_agent_loop(
                         text = adjust_bash_result(
                             call,
                             text,
-                            mode,
+                            current.mode,
                             &mut bash_timeouts,
                             &mut background_polls,
                         );
@@ -610,7 +674,7 @@ pub(super) async fn run_agent_loop(
                 let duplicate = !seen_calls.insert(call_key(call));
                 let tool_started = Instant::now();
                 let text = if limit_ask && call.name != "finish" {
-                    match mode {
+                    match current.mode {
                         AgentTaskMode::Plan => {
                             "(round limit: only finish is executable — call finish with the implementation plan.)"
                         }
@@ -622,8 +686,8 @@ pub(super) async fn run_agent_loop(
                         }
                     }
                     .to_owned()
-                } else if !tool_allowed_in_mode(config.mode, &call.name, plugins) {
-                    match mode {
+                } else if !tool_allowed_in_mode(current.mode, &call.name, plugins) {
+                    match current.mode {
                         AgentTaskMode::Ask => {
                             "(this run does not allow file writes or commits; inspect the repository and call finish with the answer.)"
                         }
@@ -656,7 +720,7 @@ pub(super) async fn run_agent_loop(
                         plugins,
                         exec_timeout_ms: config.exec_timeout_ms,
                         tool_result_chars: config.tool_result_chars,
-                        mode: Some(config.mode),
+                        mode: Some(current.mode),
                     };
                     match crate::agent::coder::tools::execute(&context, call, &cancel).await {
                         Ok(AgentToolOutcome::Result(mut text)) => {
@@ -676,7 +740,7 @@ pub(super) async fn run_agent_loop(
                             text = adjust_bash_result(
                                 call,
                                 text,
-                                mode,
+                                current.mode,
                                 &mut bash_timeouts,
                                 &mut background_polls,
                             );
@@ -837,14 +901,18 @@ pub(super) async fn run_agent_loop(
             forced_mutation = false;
         }
         if !forced_wrapup && (bash_timeouts >= 2 || background_polls >= 2) {
-            if read_only {
+            if current.mode.is_read_only() {
                 forced_wrapup = true;
             } else if !build_poll_guard {
                 build_poll_guard = true;
                 messages.push(ChatMessage::user(BUILD_POLL_GUARD_NUDGE));
             }
         }
-        if !read_only && !limit_ask && finish_summary.is_none() && !build_poll_guard {
+        if !current.mode.is_read_only()
+            && !limit_ask
+            && finish_summary.is_none()
+            && !build_poll_guard
+        {
             if made_progress {
                 progress_step = step;
                 progress_llm_ms = llm_ms;

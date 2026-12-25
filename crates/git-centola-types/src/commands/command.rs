@@ -549,6 +549,13 @@ pub enum Command {
         #[serde(default)]
         mode: Option<AgentTaskMode>,
     },
+    /// Switch a coder session's task mode without sending a prompt. Allowed in
+    /// any state where the session can still continue, including while it runs.
+    SetAgentMode {
+        repo: RepoId,
+        job_id: String,
+        mode: AgentTaskMode,
+    },
     PauseAgent {
         repo: RepoId,
         job_id: String,
@@ -810,6 +817,7 @@ impl Command {
             Self::AgentDiff { .. } => CommandKind::AgentDiff,
             Self::AgentHistory { .. } => CommandKind::AgentHistory,
             Self::SendAgentPrompt { .. } => CommandKind::SendAgentPrompt,
+            Self::SetAgentMode { .. } => CommandKind::SetAgentMode,
             Self::PauseAgent { .. } => CommandKind::PauseAgent,
             Self::ResumeAgent { .. } => CommandKind::ResumeAgent,
             Self::AnswerAgentQuestion { .. } => CommandKind::AnswerAgentQuestion,

@@ -125,6 +125,7 @@ command cannot land without an entry here.
 | `agent diff` | AgentDiff |
 | `agent history` | AgentHistory |
 | `send agent prompt` | SendAgentPrompt |
+| `set agent mode` | SetAgentMode |
 | `pause agent` | PauseAgent |
 | `resume agent` | ResumeAgent |
 | `answer agent question` | AnswerAgentQuestion |

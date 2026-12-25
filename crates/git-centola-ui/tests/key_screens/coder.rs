@@ -301,7 +301,7 @@ fn coder_enter_starts_an_ask_task() {
 }
 
 #[test]
-fn coder_live_build_follow_up_rejects_ask_command() {
+fn coder_live_follow_up_can_switch_mode() {
     let mut state = CoderState::default();
     state.jobs = vec![agent_job("agent-live-ask", AgentJobState::Running)];
     state.selected = Some("agent-live-ask".to_owned());
@@ -314,14 +314,17 @@ fn coder_live_build_follow_up_rejects_ask_command() {
         (state, Vec::new()),
     );
     harness.run();
-    assert!(
-        harness
-            .query_by_label("Pause or finish the session to switch modes.")
-            .is_some()
-    );
+    // The mode indicator previews the requested mode.
+    assert!(harness.query_by_label("/ask").is_some());
     harness.get_by_label("Queue prompt").click();
     harness.run_steps(2);
-    assert!(harness.state().1.is_empty());
+    assert!(harness.state().1.iter().any(|action| matches!(
+        action,
+        CoderAction::SendPrompt { job_id, text, mode }
+            if job_id == "agent-live-ask"
+                && text == "why does this fail?"
+                && *mode == Some(AgentTaskMode::Ask)
+    )));
 }
 
 #[test]
@@ -345,6 +348,7 @@ fn coder_ask_command_selects_ask_follow_up() {
         (state, Vec::new()),
     );
     harness.run();
+    assert!(harness.query_by_label("/ask").is_some());
     harness.get_by_label("Send and continue").click();
     harness.run_steps(2);
     assert!(harness.state().1.iter().any(|action| matches!(
@@ -357,7 +361,7 @@ fn coder_ask_command_selects_ask_follow_up() {
 }
 
 #[test]
-fn coder_ask_follow_up_defaults_to_implement() {
+fn coder_ask_follow_up_keeps_ask_mode_until_build_command() {
     let mut job = agent_job(
         "agent-ask",
         AgentJobState::Done {
@@ -377,15 +381,16 @@ fn coder_ask_follow_up_defaults_to_implement() {
         (state, Vec::new()),
     );
     harness.run();
-    assert!(harness.query_by_label("Implement answer").is_some());
-    harness.get_by_label("Implement answer").click();
+    // No command: the sticky Ask mode stays active, even with build wording.
+    assert!(harness.query_by_label("/ask").is_some());
+    harness.get_by_label("Send and continue").click();
     harness.run_steps(2);
     assert!(harness.state().1.iter().any(|action| matches!(
         action,
         CoderAction::SendPrompt { job_id, text, mode }
             if job_id == "agent-ask"
                 && text == "implement it"
-                && *mode == Some(AgentTaskMode::Build)
+                && *mode == Some(AgentTaskMode::Ask)
     )));
 }
 
@@ -467,6 +472,7 @@ fn coder_live_plan_follow_up_queues_without_command() {
         (state, Vec::new()),
     );
     harness.run();
+    assert!(harness.query_by_label("/plan").is_some());
     harness.get_by_label("Queue prompt").click();
     harness.run_steps(2);
     assert!(harness.state().1.iter().any(|action| matches!(
@@ -474,12 +480,12 @@ fn coder_live_plan_follow_up_queues_without_command() {
         CoderAction::SendPrompt { job_id, text, mode }
             if job_id == "agent-live-plan"
                 && text == "keep investigating"
-                && mode.is_none()
+                && *mode == Some(AgentTaskMode::Plan)
     )));
 }
 
 #[test]
-fn coder_live_build_follow_up_rejects_plan_command() {
+fn coder_live_build_follow_up_queues_plan_switch() {
     let mut state = CoderState::default();
     state.jobs = vec![agent_job("agent-live-build", AgentJobState::Running)];
     state.selected = Some("agent-live-build".to_owned());
@@ -492,14 +498,16 @@ fn coder_live_build_follow_up_rejects_plan_command() {
         (state, Vec::new()),
     );
     harness.run();
-    assert!(
-        harness
-            .query_by_label("Pause or finish the session to switch modes.")
-            .is_some()
-    );
+    assert!(harness.query_by_label("/plan").is_some());
     harness.get_by_label("Queue prompt").click();
     harness.run_steps(2);
-    assert!(harness.state().1.is_empty());
+    assert!(harness.state().1.iter().any(|action| matches!(
+        action,
+        CoderAction::SendPrompt { job_id, text, mode }
+            if job_id == "agent-live-build"
+                && text == "investigate"
+                && *mode == Some(AgentTaskMode::Plan)
+    )));
 }
 
 #[test]
@@ -523,7 +531,7 @@ fn coder_plan_command_selects_plan_follow_up() {
         (state, Vec::new()),
     );
     harness.run();
-    assert!(harness.query_by_label("Implement plan").is_none());
+    assert!(harness.query_by_label("/plan").is_some());
     harness.get_by_label("Send and continue").click();
     harness.run_steps(2);
     assert!(harness.state().1.iter().any(|action| matches!(
@@ -536,7 +544,7 @@ fn coder_plan_command_selects_plan_follow_up() {
 }
 
 #[test]
-fn coder_plan_follow_up_defaults_to_implement() {
+fn coder_plan_follow_up_switches_to_build_with_command() {
     let mut job = agent_job(
         "agent-plan",
         AgentJobState::Done {
@@ -547,7 +555,7 @@ fn coder_plan_follow_up_defaults_to_implement() {
     let mut state = CoderState::default();
     state.jobs = vec![job];
     state.selected = Some("agent-plan".to_owned());
-    state.follow_up_text = "implement it".to_owned();
+    state.follow_up_text = "/build implement it".to_owned();
 
     let mut harness = Harness::builder().allow_missing_glyphs().build_ui_state(
         |ui, (state, actions): &mut (CoderState, Vec<CoderAction>)| {
@@ -556,8 +564,8 @@ fn coder_plan_follow_up_defaults_to_implement() {
         (state, Vec::new()),
     );
     harness.run();
-    assert!(harness.query_by_label("Implement plan").is_some());
-    harness.get_by_label("Implement plan").click();
+    assert!(harness.query_by_label("/build").is_some());
+    harness.get_by_label("Switch and send").click();
     harness.run_steps(2);
     assert!(harness.state().1.iter().any(|action| matches!(
         action,
@@ -565,6 +573,82 @@ fn coder_plan_follow_up_defaults_to_implement() {
             if job_id == "agent-plan"
                 && text == "implement it"
                 && *mode == Some(AgentTaskMode::Build)
+    )));
+}
+
+#[test]
+fn coder_bare_mode_command_switches_without_sending() {
+    let mut job = agent_job(
+        "agent-mode",
+        AgentJobState::Done {
+            commits: Vec::new(),
+        },
+    );
+    job.mode = AgentTaskMode::Plan;
+    let mut state = CoderState::default();
+    state.jobs = vec![job];
+    state.selected = Some("agent-mode".to_owned());
+    state.follow_up_text = "/ask".to_owned();
+
+    let mut harness = Harness::builder().allow_missing_glyphs().build_ui_state(
+        |ui, (state, actions): &mut (CoderState, Vec<CoderAction>)| {
+            actions.extend(state.show_follow_up_composer(ui, true, None));
+        },
+        (state, Vec::new()),
+    );
+    harness.run();
+    assert!(harness.query_by_label("/ask").is_some());
+    harness.get_by_label("Switch mode").click();
+    harness.run_steps(2);
+    assert!(harness.state().1.iter().any(|action| matches!(
+        action,
+        CoderAction::SetMode { job_id, mode }
+            if job_id == "agent-mode" && *mode == AgentTaskMode::Ask
+    )));
+    assert!(harness.state().0.follow_up_text.is_empty());
+}
+
+#[test]
+fn coder_draft_composer_shows_the_sticky_mode() {
+    let state = CoderState::default();
+    let mut harness = Harness::builder()
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, (state, actions): &mut (CoderState, Vec<CoderAction>)| {
+                actions.extend(state.show_composer(
+                    ui,
+                    true,
+                    &git_centola_types::PublicAiSettings::default(),
+                    &mut RepoId(1),
+                    &[(RepoId(1), "repo".to_owned())],
+                ));
+            },
+            (state, Vec::new()),
+        );
+    harness.run_steps(2);
+    assert!(harness.query_by_label("/build").is_some());
+
+    // A bare /plan switches the draft mode without starting a job.
+    harness.state_mut().0.task = "/plan".to_owned();
+    harness.run_steps(2);
+    assert!(harness.query_by_label("/plan").is_some());
+    harness.get_by_label("Switch mode").click();
+    harness.run_steps(2);
+    assert!(harness.state().1.is_empty());
+    assert_eq!(harness.state().0.mode, AgentTaskMode::Plan);
+    assert!(harness.state().0.task.is_empty());
+
+    // A following prompt without a command starts in the sticky Plan mode.
+    harness.state_mut().0.task = "investigate the bug".to_owned();
+    harness.run_steps(2);
+    assert!(harness.query_by_label("/plan").is_some());
+    harness.get_by_label("Start").click();
+    harness.run_steps(2);
+    assert!(harness.state().1.iter().any(|action| matches!(
+        action,
+        CoderAction::Start { mode, task, .. }
+            if *mode == AgentTaskMode::Plan && task == "investigate the bug"
     )));
 }
 

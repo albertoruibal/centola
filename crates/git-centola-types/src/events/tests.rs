@@ -569,6 +569,11 @@ fn sample_commands() -> Vec<Command> {
             prompt: "keep going".to_owned(),
             mode: None,
         },
+        Command::SetAgentMode {
+            repo: RepoId(1),
+            job_id: "agent".to_owned(),
+            mode: crate::agent::AgentTaskMode::Plan,
+        },
         Command::PauseAgent {
             repo: RepoId(1),
             job_id: "agent".to_owned(),
@@ -825,6 +830,7 @@ fn expected_result_kind(command: &Command) -> ResultKind {
         Command::AgentDiff { .. } => ResultKind::AgentDiff,
         Command::AgentHistory { .. } => ResultKind::AgentHistory,
         Command::SendAgentPrompt { .. } => ResultKind::AgentPromptQueued,
+        Command::SetAgentMode { .. } => ResultKind::AgentStatus,
         Command::PauseAgent { .. } => ResultKind::AgentPaused,
         Command::ResumeAgent { .. } => ResultKind::AgentResumed,
         Command::AnswerAgentQuestion { .. } => ResultKind::AgentAnswered,

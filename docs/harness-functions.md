@@ -160,7 +160,7 @@ also carries commented Rust, Java, and Node toolchain examples.
 
 ### Task modes
 
-The prompt text selects between three task modes (`crates/git-centola-ui/src/agent/coder/mod.rs`): start the prompt with `/plan` for Plan mode, `/ask` for Ask mode, or use no command for Build mode. The `/plan` or `/ask` prefix is stripped before the prompt reaches the agent. Plan and Ask are read-only (`AgentTaskMode::is_read_only`): they share the inspection tool allowlist and refuse heavy bash commands; Plan produces an implementation plan while Ask answers a question about the project.
+The composer shows the session's current task mode (`/plan`, `/ask`, or `/build`) directly under the input box. Modes are sticky: a prompt without a command keeps the current mode, and a leading `/plan`, `/ask`, or `/build` switches to that mode from any other and is stripped before the prompt reaches the agent (`crates/git-centola-types/src/agent/AgentTaskMode::parse_command`). A bare mode command only switches the mode without sending a prompt. Switching is allowed in any state that can still continue, including while a job is running or waiting for an answer: the live loop picks the new mode up at its next step (system prompt, tool catalogue, limits, and context budget are refreshed), and the UI sends the change with `SetAgentMode` (also available as `mode` on `SendAgentPrompt`). Plan and Ask are read-only (`AgentTaskMode::is_read_only`): they share the inspection tool allowlist and refuse heavy bash commands; Plan produces an implementation plan while Ask answers a question about the project.
 
 | Mode | Focus |
 | --- | --- |

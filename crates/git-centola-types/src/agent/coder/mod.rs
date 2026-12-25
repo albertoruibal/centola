@@ -27,6 +27,34 @@ impl AgentTaskMode {
             Self::Build => "Build",
         }
     }
+
+    /// The slash command that selects this mode in a coder prompt.
+    pub fn command(self) -> &'static str {
+        match self {
+            Self::Plan => "/plan",
+            Self::Ask => "/ask",
+            Self::Build => "/build",
+        }
+    }
+
+    /// Every mode, in the order the composer hints list them.
+    pub const ALL: &'static [Self] = &[Self::Plan, Self::Ask, Self::Build];
+
+    /// Parse a leading slash command (`/plan`, `/ask`, `/build`) followed by
+    /// whitespace or the end of the text. Returns the mode and the remaining
+    /// prompt text. Near misses like `/planning` are not commands.
+    pub fn parse_command(text: &str) -> Option<(Self, &str)> {
+        let trimmed = text.trim();
+        for mode in Self::ALL {
+            let Some(rest) = trimmed.strip_prefix(mode.command()) else {
+                continue;
+            };
+            if rest.is_empty() || rest.starts_with(char::is_whitespace) {
+                return Some((*mode, rest.trim_start()));
+            }
+        }
+        None
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -216,6 +244,31 @@ mod tests {
             .as_wire(),
             "error"
         );
+    }
+
+    #[test]
+    fn mode_commands_round_trip_and_reject_near_misses() {
+        assert_eq!(AgentTaskMode::Plan.command(), "/plan");
+        assert_eq!(AgentTaskMode::Ask.command(), "/ask");
+        assert_eq!(AgentTaskMode::Build.command(), "/build");
+        for mode in AgentTaskMode::ALL {
+            assert_eq!(
+                AgentTaskMode::parse_command(&format!("  {}  do it  ", mode.command())),
+                Some((*mode, "do it"))
+            );
+            assert_eq!(
+                AgentTaskMode::parse_command(mode.command()),
+                Some((*mode, ""))
+            );
+        }
+        assert_eq!(
+            AgentTaskMode::parse_command("  /build\nnext line "),
+            Some((AgentTaskMode::Build, "next line"))
+        );
+        assert_eq!(AgentTaskMode::parse_command("/planning the work"), None);
+        assert_eq!(AgentTaskMode::parse_command("/builder"), None);
+        assert_eq!(AgentTaskMode::parse_command("please /plan this"), None);
+        assert_eq!(AgentTaskMode::parse_command(""), None);
     }
 
     #[test]

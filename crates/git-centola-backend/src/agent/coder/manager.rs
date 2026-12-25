@@ -265,6 +265,25 @@ impl AgentManager {
         Ok(handle.status())
     }
 
+    /// Switch a session's task mode without sending a prompt. Any state that
+    /// can still continue accepts a switch, including a live run: a running
+    /// loop picks the new mode up at its next step.
+    pub fn set_mode(&self, id: &str, mode: AgentTaskMode) -> Result<AgentJob, BackendError> {
+        let handle = self
+            .handle(id)
+            .ok_or_else(|| BackendError::InvalidInput(format!("unknown agent job {id}")))?;
+        if matches!(
+            handle.status().state,
+            AgentJobState::Cancelled { .. } | AgentJobState::Failed { .. }
+        ) {
+            return Err(BackendError::InvalidInput(
+                "this agent job cannot continue; start a new run".to_owned(),
+            ));
+        }
+        handle.set_mode(mode);
+        Ok(handle.status())
+    }
+
     /// Add a prompt to a live job or continue a paused/finished one. Running
     /// and awaiting-input jobs queue the prompt for their next safe point;
     /// paused and done jobs re-enter the loop with their checkpoint.
@@ -292,10 +311,9 @@ impl AgentManager {
                 if let Some(mode) = mode
                     && mode != handle.config().mode
                 {
-                    return Err(BackendError::Conflict(
-                        "the agent mode can only change when the session is paused or finished"
-                            .to_owned(),
-                    ));
+                    // Switch first so the queued prompt and the rest of the
+                    // loop run in the requested mode.
+                    handle.set_mode(mode);
                 }
                 handle.append_user_turn(prompt.clone(), handle.status().prompt_count + 1);
                 handle.enqueue_prompt(prompt);

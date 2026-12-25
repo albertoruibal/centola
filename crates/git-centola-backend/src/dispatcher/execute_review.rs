@@ -524,6 +524,12 @@ impl Backend {
                     .await?;
                 Ok(CommandResult::AgentPromptQueued { job })
             }
+            Command::SetAgentMode { repo, job_id, mode } => {
+                let info = self.registry.get(repo)?.clone();
+                self.ensure_agent_job(&info.path, &job_id)?;
+                let job = self.agents.set_mode(&job_id, mode)?;
+                Ok(CommandResult::AgentStatus { job })
+            }
             Command::PauseAgent { repo, job_id } => {
                 let info = self.registry.get(repo)?.clone();
                 self.ensure_agent_job(&info.path, &job_id)?;

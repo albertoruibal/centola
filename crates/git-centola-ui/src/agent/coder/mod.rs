@@ -34,6 +34,10 @@ pub struct CoderState {
     pub starting: bool,
     pub loaded: bool,
     pub answer_text: String,
+    /// Sticky task mode of the draft composer. It only changes through a
+    /// `/plan`, `/ask`, or `/build` command, so prompts without a command keep
+    /// the current mode.
+    pub mode: AgentTaskMode,
     poll: super::controls::PollState,
     log_loading: bool,
     diff_loading: bool,
@@ -68,6 +72,7 @@ impl Default for CoderState {
             starting: false,
             loaded: false,
             answer_text: String::new(),
+            mode: AgentTaskMode::Build,
             poll: super::controls::PollState::default(),
             log_loading: false,
             diff_loading: false,
@@ -100,6 +105,10 @@ pub enum CoderAction {
         job_id: String,
         text: String,
         mode: Option<AgentTaskMode>,
+    },
+    SetMode {
+        job_id: String,
+        mode: AgentTaskMode,
     },
     OpenLog {
         job: Box<AgentJob>,
@@ -645,13 +654,14 @@ impl CoderState {
         if !ai_available || !self.jobs.is_empty() {
             return actions;
         }
+        let (mode, task, bare) = parse_sticky_prompt(&self.task, self.mode);
         let response = ui.add(
             egui::TextEdit::multiline(&mut self.task)
                 .id_salt("coding-agent-task")
                 .desired_rows(3)
                 .desired_width(f32::INFINITY)
                 .hint_text(
-                    "Describe the task (fix a bug, add a feature, write tests…). Start with /plan for Plan mode or /ask to answer questions about the project.",
+                    "Describe the task (fix a bug, add a feature, write tests…). Start with /plan, /ask, or /build to switch modes.",
                 )
                 .return_key(egui::KeyboardShortcut::new(
                     egui::Modifiers::SHIFT,
@@ -662,9 +672,9 @@ impl CoderState {
             response.request_focus();
         }
         let enter_pressed = response.has_focus() && plain_enter_pressed(ui);
-        let (mode, task) = parse_prompt(&self.task);
-        let can_submit = !self.starting && !task.is_empty();
+        let can_submit = !self.starting && (!task.is_empty() || bare);
         ui.horizontal(|ui| {
+            show_mode_indicator(ui, mode);
             let repo_caption = ui.label("Repo");
             egui::ComboBox::from_id_salt("coding-agent-repo")
                 .selected_text(repo_label(*repo, repos))
@@ -676,17 +686,36 @@ impl CoderState {
                 .response
                 .labelled_by(repo_caption.id);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let start_clicked = crate::widgets::controls::primary_icon_button(
-                    ui,
-                    crate::icons::Icon::Play,
-                    "Start",
-                    "Start the agent",
-                    can_submit,
-                )
-                .clicked();
+                let start_clicked = if bare {
+                    ui.add_enabled(
+                        can_submit,
+                        egui::Button::new(if mode == self.mode {
+                            "Mode unchanged"
+                        } else {
+                            "Switch mode"
+                        })
+                        .min_size(egui::vec2(0.0, 30.0)),
+                    )
+                    .clicked()
+                } else {
+                    crate::widgets::controls::primary_icon_button(
+                        ui,
+                        crate::icons::Icon::Play,
+                        "Start",
+                        "Start the agent",
+                        can_submit,
+                    )
+                    .clicked()
+                };
                 let model =
                     super::controls::model_combo(ui, "coding-agent-model", &mut self.model, ai);
                 if (start_clicked || enter_pressed) && can_submit {
+                    // The mode is sticky: it follows the last command sent.
+                    self.mode = mode;
+                    if bare {
+                        self.task.clear();
+                        return;
+                    }
                     self.starting = true;
                     self.status.set_info("Starting…");
                     self.selected = None;
@@ -730,21 +759,19 @@ impl CoderState {
             ui.weak("Start a new run to continue this session.");
             return actions;
         }
-        let can_change_mode = matches!(
+        let live = matches!(
             job.state,
-            AgentJobState::Paused { .. } | AgentJobState::Done { .. }
+            AgentJobState::Running | AgentJobState::AwaitingInput { .. }
         );
-        let (parsed_mode, prompt) = parse_prompt(&self.follow_up_text);
-        let mode_requested = leading_mode_command(&self.follow_up_text).is_some();
-        let mode_conflict = !can_change_mode && mode_requested && job.mode != parsed_mode;
-        let can_submit = !self.starting && !prompt.is_empty() && !mode_conflict;
+        let (mode, prompt, bare) = parse_sticky_prompt(&self.follow_up_text, job.mode);
+        let can_submit = !self.starting && (!prompt.is_empty() || bare);
         let response = ui.add(
             egui::TextEdit::multiline(&mut self.follow_up_text)
                 .id_salt(("coding-agent-follow-up", job.id.as_str()))
                 .desired_rows(2)
                 .desired_width(f32::INFINITY)
                 .hint_text(
-                    "Add another prompt to this session… (/plan for Plan mode, /ask for Ask mode)",
+                    "Add another prompt to this session… (/plan, /ask, or /build to switch modes)",
                 )
                 .return_key(egui::KeyboardShortcut::new(
                     egui::Modifiers::SHIFT,
@@ -756,6 +783,7 @@ impl CoderState {
         }
         let enter_pressed = response.has_focus() && plain_enter_pressed(ui);
         ui.horizontal(|ui| {
+            show_mode_indicator(ui, mode);
             if let Some(repo) = repo {
                 ui.add(
                     egui::Label::new(
@@ -766,19 +794,18 @@ impl CoderState {
                     .truncate(),
                 );
             }
-            if mode_conflict {
-                ui.weak("Pause or finish the session to switch modes.");
-            }
-            let label = if can_change_mode {
-                match (job.mode, parsed_mode) {
-                    (AgentTaskMode::Plan, AgentTaskMode::Build) => "Implement plan",
-                    (AgentTaskMode::Ask, AgentTaskMode::Build) => "Implement answer",
-                    (_, AgentTaskMode::Ask) if job.mode != AgentTaskMode::Ask => "Ask question",
-                    (_, AgentTaskMode::Plan) if job.mode != AgentTaskMode::Plan => "Switch to Plan",
-                    _ => "Send and continue",
-                }
-            } else {
+            let label = if live {
                 "Queue prompt"
+            } else if bare {
+                if mode == job.mode {
+                    "Mode unchanged"
+                } else {
+                    "Switch mode"
+                }
+            } else if mode == job.mode {
+                "Send and continue"
+            } else {
+                "Switch and send"
             };
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let clicked = ui
@@ -789,14 +816,25 @@ impl CoderState {
                     .clicked();
                 if (clicked || enter_pressed) && can_submit {
                     self.starting = true;
-                    self.status.set_info("Sending prompt…");
-                    // Sending a message always brings the transcript back to
-                    // the newest turn, even if the user had scrolled up.
                     self.scroll_to_bottom = true;
+                    if bare {
+                        self.follow_up_text.clear();
+                        if mode != job.mode {
+                            self.status.set_info(format!("{} mode", mode.label()));
+                            actions.push(CoderAction::SetMode {
+                                job_id: job.id.clone(),
+                                mode,
+                            });
+                        } else {
+                            self.starting = false;
+                        }
+                        return;
+                    }
+                    self.status.set_info("Sending prompt…");
                     actions.push(CoderAction::SendPrompt {
                         job_id: job.id.clone(),
                         text: prompt,
-                        mode: can_change_mode.then_some(parsed_mode),
+                        mode: Some(mode),
                     });
                     self.follow_up_text.clear();
                 }
@@ -822,7 +860,10 @@ impl CoderState {
                     .as_ref()
                     .is_some_and(|state| matches!(state, AgentJobState::Failed { .. }));
                 let state_changed = previous_state.as_ref() != Some(&job.state);
-                let pending_status = matches!(self.status.text(), "Starting…" | "Sending prompt…");
+                let pending_status = matches!(
+                    self.status.text(),
+                    "Starting…" | "Sending prompt…" | "Plan mode" | "Ask mode" | "Build mode"
+                );
                 self.upsert(job.clone());
                 self.selected = Some(job.id.clone());
                 self.starting = false;
@@ -1159,28 +1200,38 @@ fn repo_label(
     repo_name(repo, repos).unwrap_or_else(|| format!("Repository {}", repo.0))
 }
 
-fn mode_command_body<'a>(text: &'a str, command: &str) -> Option<&'a str> {
-    let trimmed = text.trim();
-    let rest = trimmed.strip_prefix(command)?;
-    (rest.is_empty() || rest.starts_with(char::is_whitespace)).then_some(rest.trim_start())
+/// Resolve the prompt text against the sticky mode: a leading `/plan`, `/ask`,
+/// or `/build` selects that mode and is stripped; otherwise the mode stays as
+/// it was and the text is kept.
+fn resolve_prompt(text: &str, sticky: AgentTaskMode) -> (AgentTaskMode, String) {
+    match AgentTaskMode::parse_command(text) {
+        Some((mode, rest)) => (mode, rest.to_owned()),
+        None => (sticky, text.trim().to_owned()),
+    }
 }
 
-/// Recognises a leading `/plan` or `/ask` command.
-fn leading_mode_command(text: &str) -> Option<(AgentTaskMode, &str)> {
-    if let Some(rest) = mode_command_body(text, "/plan") {
-        return Some((AgentTaskMode::Plan, rest));
-    }
-    if let Some(rest) = mode_command_body(text, "/ask") {
-        return Some((AgentTaskMode::Ask, rest));
-    }
-    None
+/// Like [`resolve_prompt`], plus whether the text is a bare mode command with
+/// no prompt after it.
+fn parse_sticky_prompt(text: &str, sticky: AgentTaskMode) -> (AgentTaskMode, String, bool) {
+    let (mode, prompt) = resolve_prompt(text, sticky);
+    let bare = prompt.is_empty() && AgentTaskMode::parse_command(text).is_some();
+    (mode, prompt, bare)
 }
 
-fn parse_prompt(text: &str) -> (AgentTaskMode, String) {
-    if let Some((mode, rest)) = leading_mode_command(text) {
-        return (mode, rest.to_owned());
-    }
-    (AgentTaskMode::Build, text.trim().to_owned())
+/// Small caption under the composer showing the mode the next prompt uses.
+fn show_mode_indicator(ui: &mut egui::Ui, mode: AgentTaskMode) {
+    ui.add(
+        egui::Label::new(
+            egui::RichText::new(mode.command())
+                .font(super::controls::conversation_label_font())
+                .color(ui.visuals().weak_text_color()),
+        )
+        .truncate(),
+    )
+    .on_hover_text(format!(
+        "{} mode. It stays active until you switch with /plan, /ask, or /build.",
+        mode.label()
+    ));
 }
 
 fn plain_enter_pressed(ui: &egui::Ui) -> bool {
@@ -1256,50 +1307,96 @@ mod tests {
     }
 
     #[test]
-    fn plan_command_selects_plan_mode_and_is_stripped() {
+    fn mode_commands_switch_mode_and_are_stripped() {
         assert_eq!(
-            parse_prompt("  /plan investigate the bug\nwith detail  "),
+            resolve_prompt(
+                "  /plan investigate the bug\nwith detail  ",
+                AgentTaskMode::Build
+            ),
             (
                 AgentTaskMode::Plan,
                 "investigate the bug\nwith detail".to_owned()
             )
         );
-        assert_eq!(parse_prompt("/plan"), (AgentTaskMode::Plan, String::new()));
-    }
-
-    #[test]
-    fn ask_command_selects_ask_mode_and_is_stripped() {
         assert_eq!(
-            parse_prompt("  /ask where is the agent loop implemented?\nwith detail  "),
+            resolve_prompt("/plan", AgentTaskMode::Build),
+            (AgentTaskMode::Plan, String::new())
+        );
+        assert_eq!(
+            resolve_prompt(
+                "  /ask where is the agent loop implemented?\nwith detail  ",
+                AgentTaskMode::Plan
+            ),
             (
                 AgentTaskMode::Ask,
                 "where is the agent loop implemented?\nwith detail".to_owned()
             )
         );
-        assert_eq!(parse_prompt("/ask"), (AgentTaskMode::Ask, String::new()));
+        assert_eq!(
+            resolve_prompt("/build", AgentTaskMode::Ask),
+            (AgentTaskMode::Build, String::new())
+        );
+        assert_eq!(
+            resolve_prompt("  /build  fix the test  ", AgentTaskMode::Plan),
+            (AgentTaskMode::Build, "fix the test".to_owned())
+        );
     }
 
     #[test]
-    fn regular_prompt_uses_build_mode() {
+    fn prompts_without_a_command_keep_the_sticky_mode() {
+        for mode in AgentTaskMode::ALL {
+            assert_eq!(
+                resolve_prompt("  fix the test  ", *mode),
+                (*mode, "fix the test".to_owned())
+            );
+        }
         assert_eq!(
-            parse_prompt("  fix the test  "),
-            (AgentTaskMode::Build, "fix the test".to_owned())
+            resolve_prompt("/planning the work", AgentTaskMode::Ask),
+            (AgentTaskMode::Ask, "/planning the work".to_owned())
         );
         assert_eq!(
-            parse_prompt("/planning the work"),
-            (AgentTaskMode::Build, "/planning the work".to_owned())
+            resolve_prompt("please /plan this", AgentTaskMode::Ask),
+            (AgentTaskMode::Ask, "please /plan this".to_owned())
         );
         assert_eq!(
-            parse_prompt("please /plan this"),
-            (AgentTaskMode::Build, "please /plan this".to_owned())
+            resolve_prompt("/asking the work", AgentTaskMode::Plan),
+            (AgentTaskMode::Plan, "/asking the work".to_owned())
         );
         assert_eq!(
-            parse_prompt("/asking the work"),
-            (AgentTaskMode::Build, "/asking the work".to_owned())
+            resolve_prompt("please /ask this", AgentTaskMode::Plan),
+            (AgentTaskMode::Plan, "please /ask this".to_owned())
+        );
+    }
+
+    #[test]
+    fn any_mode_switches_to_any_other() {
+        for from in AgentTaskMode::ALL {
+            for to in AgentTaskMode::ALL {
+                assert_eq!(
+                    resolve_prompt(&format!("{} do it", to.command()), *from),
+                    (*to, "do it".to_owned())
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn bare_mode_command_is_detected() {
+        assert_eq!(
+            parse_sticky_prompt("/plan", AgentTaskMode::Build),
+            (AgentTaskMode::Plan, String::new(), true)
         );
         assert_eq!(
-            parse_prompt("please /ask this"),
-            (AgentTaskMode::Build, "please /ask this".to_owned())
+            parse_sticky_prompt("  /build  ", AgentTaskMode::Ask),
+            (AgentTaskMode::Build, String::new(), true)
+        );
+        assert_eq!(
+            parse_sticky_prompt("/plan fix it", AgentTaskMode::Build),
+            (AgentTaskMode::Plan, "fix it".to_owned(), false)
+        );
+        assert_eq!(
+            parse_sticky_prompt("fix it", AgentTaskMode::Ask),
+            (AgentTaskMode::Ask, "fix it".to_owned(), false)
         );
     }
 
