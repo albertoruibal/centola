@@ -212,14 +212,33 @@ pub(super) fn toggle_row_plain(ui: &mut egui::Ui, label: &str, value: &mut bool)
     toggle_row_inner(ui, label, value, false);
 }
 
-fn toggle_row_inner(ui: &mut egui::Ui, label: &str, value: &mut bool, show_icon: bool) {
+/// Like [`toggle_row_plain`] but the check and label are disabled when
+/// `enabled` is false. Returns the checkbox response for hover text.
+pub(super) fn toggle_row_plain_enabled(
+    ui: &mut egui::Ui,
+    label: &str,
+    value: &mut bool,
+    enabled: bool,
+) -> egui::Response {
+    ui.add_enabled_ui(enabled, |ui| toggle_row_inner(ui, label, value, false))
+        .inner
+}
+
+fn toggle_row_inner(
+    ui: &mut egui::Ui,
+    label: &str,
+    value: &mut bool,
+    show_icon: bool,
+) -> egui::Response {
     ui.horizontal(|ui| {
         let label = ui.label(label);
         if show_icon {
             ui.add(egui::WidgetAtom::new(crate::icons::agent_icon(16.0)));
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.checkbox(value, "").labelled_by(label.id);
-        });
-    });
+            ui.checkbox(value, "").labelled_by(label.id)
+        })
+        .inner
+    })
+    .inner
 }

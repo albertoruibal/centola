@@ -497,10 +497,15 @@ fn plugins_tab_shows_skills_and_firecrawl_controls() {
             "Allow agents to edit skills",
         )
         .rect();
-    let label = harness.get_by_label("Allow agents to edit skills").rect();
+    let label = harness
+        .get_by_role_and_label(
+            egui::accesskit::Role::Label,
+            "Allow agents to edit skills",
+        )
+        .rect();
     assert!(
-        checkbox.left() <= label.left(),
-        "the edit-skills checkbox should sit to the left of its label"
+        checkbox.left() >= label.right() - 1.0,
+        "the edit-skills checkbox should sit to the right of its label: checkbox={checkbox:?} label={label:?}"
     );
 }
 

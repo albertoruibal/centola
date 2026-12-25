@@ -94,15 +94,13 @@ impl SettingsDialog {
                 self.skills_allow_editing = false;
             }
             ui.add_space(4.0);
-            let editing_allowed = ui
-                .add_enabled_ui(self.skills_enabled, |ui| {
-                    ui.add(egui::Checkbox::new(
-                        &mut self.skills_allow_editing,
-                        "Allow agents to edit skills",
-                    ))
-                })
-                .inner;
-            editing_allowed.on_hover_text(
+            toggle_row_plain_enabled(
+                ui,
+                "Allow agents to edit skills",
+                &mut self.skills_allow_editing,
+                self.skills_enabled,
+            )
+            .on_hover_text(
                 "Adds skill_save so models can create and overwrite skills that persist across runs.",
             );
             if self.skills_enabled && self.skills_allow_editing {
