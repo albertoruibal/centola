@@ -681,9 +681,16 @@ fn append_text(
 ) {
     let visuals = ui.visuals();
     let mut format = if style.code {
+        let monospace = TextStyle::Monospace.resolve(ui.style());
+        // Match the surrounding text size so code scales with headings and bold text.
+        let font_id = FontId::new(base_font.size, monospace.family);
+        // Share the surrounding text's line box so both baselines stay aligned:
+        // without an explicit line height epaint bottom-aligns the shorter section.
+        let line_height = ui.ctx().fonts_mut(|fonts| fonts.row_height(base_font));
         egui::TextFormat {
-            font_id: TextStyle::Monospace.resolve(ui.style()),
+            font_id,
             color: base_color,
+            line_height: Some(line_height),
             background: visuals.code.bg_color,
             background_margin: egui::Margin::symmetric(2, 0),
             background_corner_radius: egui::CornerRadius::same(3),
@@ -878,5 +885,55 @@ mod tests {
                 section.format.font_id.family == crate::theme::semibold_family()
             })
         );
+    }
+
+    #[test]
+    fn inline_code_matches_body_line_box_and_size() {
+        let job = inline("text `code` text");
+        let body_row = {
+            let mut height = 0.0;
+            egui::__run_test_ui(|ui| {
+                height = ui
+                    .ctx()
+                    .fonts_mut(|fonts| fonts.row_height(&TextStyle::Body.resolve(ui.style())));
+            });
+            height
+        };
+        let code = job
+            .sections
+            .iter()
+            .find(|section| section.format.font_id.family == egui::FontFamily::Monospace)
+            .expect("code section");
+        assert_eq!(code.format.font_id.size, 13.0);
+        assert_eq!(code.format.line_height, Some(body_row));
+    }
+
+    #[test]
+    fn inline_code_keeps_the_body_baseline() {
+        // The real Inter and JetBrains Mono fonts differ in ascent ratio and row height.
+        let mut baselines = Vec::new();
+        egui::__run_test_ui(|ui| {
+            crate::theme::apply(ui.ctx(), git_centola_backend::Theme::Dark);
+            let mut job = egui::text::LayoutJob::default();
+            append_inline(
+                &mut job,
+                ui,
+                "text `code`",
+                &TextStyle::Body.resolve(ui.style()),
+                ui.visuals().text_color(),
+                InlineStyle::default(),
+            );
+            let galley = ui.ctx().fonts_mut(|fonts| fonts.layout_job(job));
+            let glyphs = &galley.rows[0].row.glyphs;
+            let body = glyphs.iter().find(|glyph| glyph.chr == 't').expect("body");
+            let code = glyphs.iter().find(|glyph| glyph.chr == 'c').expect("code");
+            assert_ne!(
+                body.font_face_height, code.font_face_height,
+                "expected different fonts"
+            );
+            baselines = vec![body.pos.y, code.pos.y];
+        });
+        let delta = (baselines[0] - baselines[1]).abs();
+        assert!(delta < 0.1, "baselines off by {delta}");
     }
 }
