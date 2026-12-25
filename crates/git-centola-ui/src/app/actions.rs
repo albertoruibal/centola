@@ -20,8 +20,7 @@ impl CentolaApp {
     ) {
         for action in actions {
             if let UiAction::OpenExplorerWorktree(path) = action {
-                self.state.explorer.active_worktree = Some(path);
-                self.navigate_to(AppPage::Worktrees);
+                self.open_worktree_tab(path);
             }
         }
     }
@@ -197,8 +196,7 @@ impl CentolaApp {
                     self.open_worktree_file(path);
                 }
                 UiAction::OpenExplorerWorktree(path) => {
-                    self.state.explorer.active_worktree = Some(path);
-                    self.navigate_to(AppPage::Worktrees);
+                    self.open_worktree_tab(path);
                 }
                 UiAction::RefreshExplorer { worktree } => {
                     self.state
@@ -206,6 +204,11 @@ impl CentolaApp {
                         .listings
                         .retain(|(wt, _), _| wt != &worktree);
                     self.state.explorer.failed.retain(|(wt, _)| wt != &worktree);
+                    self.state
+                        .explorer
+                        .loading
+                        .retain(|(wt, _)| wt != &worktree);
+                    self.request_explorer_listing(worktree.clone(), String::new());
                 }
                 UiAction::RefreshExplorerDir { worktree, path } => {
                     self.request_explorer_listing(worktree, path);

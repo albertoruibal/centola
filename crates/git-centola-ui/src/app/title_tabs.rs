@@ -1,10 +1,12 @@
 use super::*;
 use crate::workspace::{TITLE_TAB_HEIGHT, TabIcon, paint_title_tab_ghost, title_tab_width};
+use std::path::Path;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::app) enum TitleTabKey {
     Repo(RepoKey),
     Editor(crate::editor::EditorKey),
+    Worktree(PathBuf),
     Agent(AgentWindowKind, AgentKey),
     SettingsTab(crate::dialogs::settings::SettingsTab),
 }
@@ -19,19 +21,21 @@ pub(in crate::app) struct TitleTab {
     pub draggable: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::app) enum ClosableTitleTabKey {
     Repo(RepoKey),
     Editor(crate::editor::EditorKey),
+    Worktree(PathBuf),
     Agent(AgentWindowKind, AgentKey),
 }
 
 impl ClosableTitleTabKey {
-    fn from_title_tab_key(key: TitleTabKey) -> Option<Self> {
+    fn from_title_tab_key(key: &TitleTabKey) -> Option<Self> {
         match key {
-            TitleTabKey::Repo(key) => Some(Self::Repo(key)),
-            TitleTabKey::Editor(key) => Some(Self::Editor(key)),
-            TitleTabKey::Agent(kind, key) => Some(Self::Agent(kind, key)),
+            TitleTabKey::Repo(key) => Some(Self::Repo(*key)),
+            TitleTabKey::Editor(key) => Some(Self::Editor(*key)),
+            TitleTabKey::Worktree(path) => Some(Self::Worktree(path.clone())),
+            TitleTabKey::Agent(kind, key) => Some(Self::Agent(*kind, *key)),
             TitleTabKey::SettingsTab(_) => None,
         }
     }
@@ -121,15 +125,15 @@ pub(in crate::app) fn title_tab_strip(
                     );
                     let response = response.on_hover_text(&tab.label);
                     if tab.draggable && (response.drag_started() || response.dragged()) {
-                        *dragging = Some(tab.key);
+                        *dragging = Some(tab.key.clone());
                     }
                     if close_clicked {
-                        action = ClosableTitleTabKey::from_title_tab_key(tab.key)
+                        action = ClosableTitleTabKey::from_title_tab_key(&tab.key)
                             .map(TitleTabAction::Close);
                     } else if response.clicked() {
-                        action = Some(TitleTabAction::Activate(tab.key));
+                        action = Some(TitleTabAction::Activate(tab.key.clone()));
                     }
-                    rects.push((tab.key, response.rect));
+                    rects.push((tab.key.clone(), response.rect));
                 }
             });
         });
@@ -151,29 +155,29 @@ pub(in crate::app) fn title_tab_strip(
     }
     ui.data_mut(|data| data.insert_temp(offset_id, offset));
 
-    if let Some(dragged) = *dragging {
+    if let Some(dragged) = dragging.clone() {
         if !rects.iter().any(|(key, _)| *key == dragged) {
             *dragging = None;
         } else if pointer_released {
             *dragging = None;
             if let Some(pos) = pointer_pos {
-                let (from, target) = drop_target(&rects, dragged, pos);
+                let (from, target) = drop_target(&rects, &dragged, pos);
                 if target != from
-                    && let Some(key) = ClosableTitleTabKey::from_title_tab_key(dragged)
+                    && let Some(key) = ClosableTitleTabKey::from_title_tab_key(&dragged)
                 {
                     action = Some(TitleTabAction::Reorder { key, target });
                 }
             }
         } else if let Some(pos) = pointer_pos {
             let palette = *theme::active_palette(ui);
-            let (from, target) = drop_target(&rects, dragged, pos);
+            let (from, target) = drop_target(&rects, &dragged, pos);
             let layer = egui::LayerId::new(
                 egui::Order::Tooltip,
                 ui.scope_id().with(("title-tab-drag", id_salt)),
             );
             let painter = ui.ctx().layer_painter(layer);
             if target != from
-                && let Some(marker_x) = insertion_x(&rects, target, dragged)
+                && let Some(marker_x) = insertion_x(&rects, target, &dragged)
                 && let Some(row_rect) = rects
                     .iter()
                     .map(|(_, rect)| *rect)
@@ -239,12 +243,12 @@ fn title_scroll_arrow(
 
 fn drop_target(
     rects: &[(TitleTabKey, egui::Rect)],
-    dragged: TitleTabKey,
+    dragged: &TitleTabKey,
     pointer: egui::Pos2,
 ) -> (usize, usize) {
     let from = rects
         .iter()
-        .position(|(key, _)| *key == dragged)
+        .position(|(key, _)| key == dragged)
         .unwrap_or(0);
     let insertion = rects
         .iter()
@@ -261,9 +265,9 @@ fn drop_target(
 fn insertion_x(
     rects: &[(TitleTabKey, egui::Rect)],
     target: usize,
-    dragged: TitleTabKey,
+    dragged: &TitleTabKey,
 ) -> Option<f32> {
-    let from = rects.iter().position(|(key, _)| *key == dragged)?;
+    let from = rects.iter().position(|(key, _)| key == dragged)?;
     let insertion = if target >= from { target + 1 } else { target };
     let spacing = crate::workspace::REPO_TAB_SPACING;
     if insertion == 0 {
@@ -291,10 +295,7 @@ impl CentolaApp {
     }
 
     pub(in crate::app) fn title_tabs(&mut self, ui: &mut egui::Ui, max_width: f32) {
-        if matches!(
-            self.page,
-            AppPage::About | AppPage::Skills | AppPage::Worktrees
-        ) {
+        if matches!(self.page, AppPage::About | AppPage::Skills) {
             self.title_tab_drag = None;
             return;
         }
@@ -306,7 +307,6 @@ impl CentolaApp {
             AppPage::Auditor => "title-auditor-tabs",
             AppPage::Settings => "title-settings-tabs",
             AppPage::Skills => "title-skills-tabs",
-            AppPage::Worktrees => "title-worktrees-tabs",
             AppPage::About => unreachable!(),
         };
         let tabs = self.title_tab_items();
@@ -341,24 +341,50 @@ impl CentolaApp {
                     })
                     .collect()
             }
-            AppPage::Editor => self
-                .editor
-                .tabs
-                .iter()
-                .enumerate()
-                .map(|(index, tab)| TitleTab {
-                    key: TitleTabKey::Editor(tab.key),
-                    icon: match &tab.source {
-                        crate::editor::EditorSource::Worktree => TabIcon::Icon(Icon::Document),
-                        crate::editor::EditorSource::Commit { .. } => TabIcon::Icon(Icon::Commit),
-                    },
-                    label: super::navigation::editor_tab_label(tab),
-                    selected: self.editor.active == Some(index),
-                    busy: false,
-                    closable: true,
-                    draggable: true,
-                })
-                .collect(),
+            AppPage::Editor => {
+                let worktrees = self.explorer_worktrees();
+                let mut tabs: Vec<TitleTab> = self
+                    .open_worktree_paths()
+                    .iter()
+                    .map(|path| TitleTab {
+                        key: TitleTabKey::Worktree(path.clone()),
+                        icon: TabIcon::Icon(Icon::Folder),
+                        label: explorer_panel::worktree_label(&worktrees, path),
+                        selected: self
+                            .state
+                            .explorer
+                            .active_worktree
+                            .as_ref()
+                            .is_some_and(|active| same_path(active, path)),
+                        busy: false,
+                        closable: true,
+                        draggable: true,
+                    })
+                    .collect();
+                tabs.extend(
+                    self.editor
+                        .tabs
+                        .iter()
+                        .enumerate()
+                        .map(|(index, tab)| TitleTab {
+                            key: TitleTabKey::Editor(tab.key),
+                            icon: match &tab.source {
+                                crate::editor::EditorSource::Worktree => {
+                                    TabIcon::Icon(Icon::Document)
+                                }
+                                crate::editor::EditorSource::Commit { .. } => {
+                                    TabIcon::Icon(Icon::Commit)
+                                }
+                            },
+                            label: super::navigation::editor_tab_label(tab),
+                            selected: self.editor.active == Some(index),
+                            busy: false,
+                            closable: true,
+                            draggable: true,
+                        }),
+                );
+                tabs
+            }
             AppPage::Coder => self.agent_title_tabs(AgentWindowKind::Coder),
             AppPage::Reviewer => self.agent_title_tabs(AgentWindowKind::Reviewer),
             AppPage::Auditor => self.agent_title_tabs(AgentWindowKind::Auditor),
@@ -383,7 +409,7 @@ impl CentolaApp {
                     })
                     .collect()
             }
-            AppPage::About | AppPage::Skills | AppPage::Worktrees => Vec::new(),
+            AppPage::About | AppPage::Skills => Vec::new(),
         }
     }
 
@@ -448,6 +474,33 @@ impl CentolaApp {
                 self.editor.focus(key);
                 self.persist_workspace();
             }
+            TitleTabAction::Activate(TitleTabKey::Worktree(path)) => {
+                self.state.explorer.active_worktree = Some(path);
+            }
+            TitleTabAction::Close(ClosableTitleTabKey::Worktree(path)) => {
+                self.close_worktree_tab(&path);
+            }
+            TitleTabAction::Reorder {
+                key: ClosableTitleTabKey::Worktree(path),
+                target,
+            } => {
+                if let Some(from) = self
+                    .state
+                    .explorer
+                    .open_worktrees
+                    .iter()
+                    .position(|open| same_path(open, &path))
+                {
+                    let last = self.state.explorer.open_worktrees.len() - 1;
+                    // Worktree tabs come first in the Editor strip; the editor
+                    // file tabs that follow are not part of this list.
+                    let target = target.min(last);
+                    if from != target {
+                        let path = self.state.explorer.open_worktrees.remove(from);
+                        self.state.explorer.open_worktrees.insert(target, path);
+                    }
+                }
+            }
             TitleTabAction::Close(ClosableTitleTabKey::Editor(key)) => {
                 self.request_close_editor_tab(key);
             }
@@ -455,6 +508,9 @@ impl CentolaApp {
                 key: ClosableTitleTabKey::Editor(key),
                 target,
             } => {
+                // Worktree tabs come first in the Editor strip.
+                let offset = self.open_worktree_paths().len();
+                let target = target.saturating_sub(offset);
                 if self.editor.move_tab_to(key, target) {
                     self.persist_workspace();
                 }
@@ -488,6 +544,43 @@ impl CentolaApp {
                 self.dialogs.settings.tab = Some(tab);
             }
         }
+    }
+
+    /// Close a worktree tab, activating its right neighbor (or the left one
+    /// at the end of the strip) so the panel never loses its worktree while
+    /// other tabs remain.
+    pub(in crate::app) fn close_worktree_tab(&mut self, path: &Path) {
+        let Some(index) = self
+            .state
+            .explorer
+            .open_worktrees
+            .iter()
+            .position(|open| same_path(open, path))
+        else {
+            return;
+        };
+        self.state.explorer.open_worktrees.remove(index);
+        let was_active = self
+            .state
+            .explorer
+            .active_worktree
+            .as_ref()
+            .is_some_and(|active| same_path(active, path));
+        if was_active {
+            let next = self
+                .state
+                .explorer
+                .open_worktrees
+                .get(index)
+                .or_else(|| {
+                    index
+                        .checked_sub(1)
+                        .and_then(|prev| self.state.explorer.open_worktrees.get(prev))
+                })
+                .cloned();
+            self.state.explorer.active_worktree = next;
+        }
+        self.select_active_explorer_worktree();
     }
 
     fn agent_window(&self, kind: AgentWindowKind) -> &AgentWindowState {

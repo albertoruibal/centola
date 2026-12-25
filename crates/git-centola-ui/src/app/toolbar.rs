@@ -146,7 +146,7 @@ impl CentolaApp {
                     0.0
                 }
             }
-            AppPage::Settings | AppPage::About | AppPage::Worktrees => 0.0,
+            AppPage::Settings | AppPage::About => 0.0,
         }
     }
 
@@ -158,7 +158,7 @@ impl CentolaApp {
             AppPage::Reviewer => self.agent_top_bar(bar, AppPage::Reviewer),
             AppPage::Auditor => self.agent_top_bar(bar, AppPage::Auditor),
             AppPage::Skills => self.skills_top_bar(bar),
-            AppPage::Settings | AppPage::About | AppPage::Worktrees => {}
+            AppPage::Settings | AppPage::About => {}
         }
     }
 
@@ -208,38 +208,86 @@ impl CentolaApp {
     }
 
     fn editor_top_bar_width(&self, ui: &egui::Ui, compact: bool) -> f32 {
-        if self.editor.active_tab().is_none() {
-            return 0.0;
-        }
         let spacing = ui.spacing().item_spacing.x;
-        let items = ["Blame", "Replace", "Find", "Reload", "Save"];
+        let (items, count): (&[&str], usize) = if self.editor.active_tab().is_none() {
+            (&["Refresh"], 1)
+        } else {
+            (
+                &["Refresh", "Blame", "Replace", "Find", "Reload", "Save"],
+                6,
+            )
+        };
         let widths: f32 = items
             .iter()
             .map(|label| controls::toolbar_button_width(ui, label, compact))
             .sum();
-        widths + (items.len() as f32 - 1.0) * spacing
+        widths + (count as f32 - 1.0) * spacing
     }
 
     fn editor_top_bar(&mut self, bar: &mut TopBar<'_>) {
-        let Some(tab) = self.editor.active_tab() else {
-            return;
-        };
-        let key = tab.key;
-        let loaded = tab.loaded;
-        let binary = tab.binary;
-        let blocker = !tab.blocker.is_empty();
-        let dirty = tab.dirty();
-        let loading = tab.loading;
-        let search_open = tab.search_open;
-        let replace_open = tab.replace_open;
-        let show_blame = tab.show_blame;
         let compact = bar.compact();
+        let active = self.editor.active_tab().map(|tab| {
+            (
+                tab.key,
+                tab.loaded,
+                tab.binary,
+                !tab.blocker.is_empty(),
+                tab.dirty(),
+                tab.loading,
+                tab.search_open,
+                tab.replace_open,
+                tab.show_blame,
+            )
+        });
+        let worktree = self.state.explorer.active_worktree.clone();
         let ui = bar.ui();
         let mut save = false;
         let mut reload = false;
         let mut find = false;
         let mut replace = false;
         let mut blame = false;
+        let mut refresh_worktree = false;
+
+        if compact {
+            if controls::compact_toolbar_button(
+                ui,
+                Icon::Refresh,
+                "Refresh",
+                "Reload the worktree files",
+                worktree.is_some(),
+            )
+            .clicked()
+            {
+                refresh_worktree = true;
+            }
+        } else if controls::toolbar_button(
+            ui,
+            Icon::Refresh,
+            "Refresh",
+            "Reload the worktree files",
+            worktree.is_some(),
+        )
+        .clicked()
+        {
+            refresh_worktree = true;
+        }
+        if refresh_worktree && let Some(worktree) = worktree {
+            self.apply_actions(vec![UiAction::RefreshExplorer { worktree }], None);
+        }
+        let Some((
+            key,
+            loaded,
+            binary,
+            blocker,
+            dirty,
+            loading,
+            search_open,
+            replace_open,
+            show_blame,
+        )) = active
+        else {
+            return;
+        };
 
         if compact {
             if controls::compact_toolbar_toggle_button(
@@ -407,11 +455,7 @@ impl CentolaApp {
     fn title_management_count(&self) -> usize {
         match self.page {
             AppPage::History | AppPage::Coder | AppPage::Reviewer | AppPage::Auditor => 1,
-            AppPage::Editor
-            | AppPage::Settings
-            | AppPage::About
-            | AppPage::Skills
-            | AppPage::Worktrees => 0,
+            AppPage::Editor | AppPage::Settings | AppPage::About | AppPage::Skills => 0,
         }
     }
 
@@ -504,9 +548,6 @@ impl CentolaApp {
                 }
             }
             AppPage::Editor | AppPage::Settings | AppPage::About | AppPage::Skills => {
-                ui.spacing_mut().item_spacing.x = spacing;
-            }
-            AppPage::Worktrees => {
                 ui.spacing_mut().item_spacing.x = spacing;
             }
         }

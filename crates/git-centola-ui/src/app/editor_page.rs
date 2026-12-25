@@ -17,6 +17,7 @@ impl CentolaApp {
         let Some(repo_path) = self.repo_path_for(repo) else {
             return;
         };
+        self.focus_worktree(repo_path.clone(), Some(path.as_str()));
         let key = self.open_editor_tab(repo, repo_path, path, EditorSource::Worktree, true);
         if self
             .editor
@@ -407,12 +408,29 @@ impl CentolaApp {
             .ctx()
             .input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
 
+        let sidebar_default = (ui.available_width() * 0.25).clamp(180.0, 320.0);
+        let sidebar_max = (ui.available_width() - 160.0).max(180.0);
+        egui::Panel::left(ui.scope_id().with("editor-worktrees"))
+            .resizable(true)
+            .default_size(sidebar_default)
+            .min_size(140.0)
+            .max_size(sidebar_max)
+            .frame(
+                egui::Frame::new()
+                    .fill(palette.panel)
+                    .inner_margin(egui::Margin::same(6))
+                    .stroke(egui::Stroke::new(1.0, palette.border)),
+            )
+            .show(ui, |ui| {
+                self.worktree_tree_panel(ui);
+            });
+
         if self.editor.active_tab().is_none() {
             controls::centered_empty_state(
                 ui,
                 "editor-empty-state",
                 "No files open",
-                "Open a modified file from the changes list or edit a file in a commit.",
+                "Open a modified file from the changes list, pick a file in the worktree tree, or edit a file in a commit.",
             );
             return;
         }

@@ -66,7 +66,7 @@ mod dialog_open;
 mod dialogs;
 mod editor_page;
 mod events;
-mod explorer_panel;
+pub(super) mod explorer_panel;
 mod history;
 mod menus;
 mod merge_requests_panel;

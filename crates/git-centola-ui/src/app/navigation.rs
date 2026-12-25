@@ -4,7 +4,6 @@ use super::*;
 pub(in crate::app) enum AppPage {
     #[default]
     History,
-    Worktrees,
     Editor,
     Coder,
     Reviewer,
@@ -49,8 +48,8 @@ impl CentolaApp {
         if page == AppPage::Skills {
             self.open_skills_page();
         }
-        if page == AppPage::Worktrees {
-            self.open_worktrees_page();
+        if page == AppPage::Editor {
+            self.open_editor_page();
         }
         self.page = page;
         if page == AppPage::Coder {
@@ -113,18 +112,6 @@ impl CentolaApp {
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing = egui::vec2(0.0, 4.0);
                 ui.set_min_width(ui.available_width());
-
-                if nav_item(
-                    ui,
-                    &palette,
-                    "Worktrees",
-                    NavIcon::Glyph(Icon::Folder),
-                    self.page == AppPage::Worktrees,
-                    false,
-                    collapsed,
-                ) {
-                    selected = Some(AppPage::Worktrees);
-                }
 
                 if nav_item(
                     ui,
@@ -492,7 +479,6 @@ impl CentolaApp {
         let margin = if matches!(
             page,
             AppPage::Editor
-                | AppPage::Worktrees
                 | AppPage::Coder
                 | AppPage::Reviewer
                 | AppPage::Auditor
@@ -507,7 +493,6 @@ impl CentolaApp {
             match page {
                 AppPage::History => {}
                 AppPage::Editor => self.editor_page(ui),
-                AppPage::Worktrees => self.worktrees_explorer_page(ui),
                 AppPage::Coder => {
                     let repo = self.repo_id();
                     let response =

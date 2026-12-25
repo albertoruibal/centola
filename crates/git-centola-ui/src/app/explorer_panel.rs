@@ -53,37 +53,144 @@ impl CentolaApp {
         self.send(Command::OpenRepo { path: worktree });
     }
 
-    /// Opening the Worktrees page is on demand: it selects the current
-    /// repository's worktree but loads no directory listing until the page is
-    /// actually rendered.
-    pub(in crate::app) fn open_worktrees_page(&mut self) {
+    /// Worktree tabs that are still valid, in tab order.
+    pub(in crate::app) fn open_worktree_paths(&self) -> Vec<PathBuf> {
+        let worktrees = self.explorer_worktrees();
+        self.state
+            .explorer
+            .open_worktrees
+            .iter()
+            .filter(|path| worktrees.iter().any(|wt| same_path(&wt.path, path)))
+            .cloned()
+            .collect()
+    }
+
+    /// Worktrees that can be browsed: bare and prunable entries are skipped.
+    pub(in crate::app) fn explorer_worktrees(&self) -> Vec<WorktreeInfo> {
+        self.state
+            .worktrees
+            .iter()
+            .filter(|worktree| !worktree.bare && worktree.prunable.is_none())
+            .cloned()
+            .collect()
+    }
+
+    /// The worktree selected when the Editor page has no open worktree tab
+    /// yet: the active repository's worktree, or the first one available.
+    fn default_explorer_worktree(&self, worktrees: &[WorktreeInfo]) -> Option<PathBuf> {
         let current = self
             .state
             .repo
             .as_ref()
             .map(|repo| repo.path.clone())
             .or_else(|| self.workspace.active_path());
-        if let Some(path) = current
-            && self
-                .state
-                .explorer
-                .active_worktree
-                .as_ref()
-                .is_none_or(|active| !same_path(active, &path))
+        current
+            .filter(|path| worktrees.iter().any(|wt| same_path(&wt.path, path)))
+            .or_else(|| worktrees.first().map(|wt| wt.path.clone()))
+    }
+
+    /// Drop tabs for worktrees that disappeared (removed, pruned or bare).
+    fn prune_open_worktrees(&mut self, worktrees: &[WorktreeInfo]) {
+        if worktrees.is_empty() {
+            return;
+        }
+        self.state
+            .explorer
+            .open_worktrees
+            .retain(|path| worktrees.iter().any(|wt| same_path(&wt.path, path)));
+    }
+
+    /// Keep the active worktree tab valid after the tab list changed.
+    pub(in crate::app) fn select_active_explorer_worktree(&mut self) {
+        let worktrees = self.explorer_worktrees();
+        let keep_active = self
+            .state
+            .explorer
+            .active_worktree
+            .as_ref()
+            .is_some_and(|active| {
+                self.state
+                    .explorer
+                    .open_worktrees
+                    .iter()
+                    .any(|path| same_path(path, active))
+            });
+        if keep_active {
+            return;
+        }
+        let next = self
+            .state
+            .explorer
+            .open_worktrees
+            .first()
+            .cloned()
+            .or_else(|| self.default_explorer_worktree(&worktrees));
+        self.state.explorer.active_worktree = next;
+    }
+
+    /// Entering the Editor page is on demand: it opens only the current
+    /// repository's worktree tab and loads no directory listing until the
+    /// tree panel actually renders.
+    pub(in crate::app) fn open_editor_page(&mut self) {
+        let worktrees = self.explorer_worktrees();
+        self.prune_open_worktrees(&worktrees);
+        if self.state.explorer.open_worktrees.is_empty()
+            && let Some(path) = self.default_explorer_worktree(&worktrees)
         {
+            self.state.explorer.open_worktrees.push(path.clone());
             self.state.explorer.active_worktree = Some(path);
+        }
+        self.select_active_explorer_worktree();
+    }
+
+    /// Focus a worktree editor tab, opening it when it is not open yet.
+    pub(in crate::app) fn open_worktree_tab(&mut self, path: PathBuf) {
+        if !self
+            .state
+            .explorer
+            .open_worktrees
+            .iter()
+            .any(|open| same_path(open, &path))
+        {
+            self.state.explorer.open_worktrees.push(path.clone());
+        }
+        self.state.explorer.active_worktree = Some(path);
+        self.navigate_to(AppPage::Editor);
+    }
+
+    /// Show `worktree` in the Editor page's left panel. The directory listings
+    /// needed to reveal an opened file are requested when the panel renders,
+    /// not here, so opening a file does not queue speculative listings.
+    pub(in crate::app) fn focus_worktree(&mut self, worktree: PathBuf, file_path: Option<&str>) {
+        if !self
+            .state
+            .explorer
+            .open_worktrees
+            .iter()
+            .any(|open| same_path(open, &worktree))
+        {
+            self.state.explorer.open_worktrees.push(worktree.clone());
+        }
+        self.state.explorer.active_worktree = Some(worktree.clone());
+        let Some(file_path) = file_path else {
+            return;
+        };
+        let mut ancestors = Vec::new();
+        let mut current = file_path;
+        while let Some((parent, _)) = current.rsplit_once('/') {
+            ancestors.push(parent.to_owned());
+            current = parent;
+        }
+        for dir in ancestors {
+            self.state.explorer.expanded.insert((worktree.clone(), dir));
         }
     }
 
-    pub(in crate::app) fn worktrees_explorer_page(&mut self, ui: &mut egui::Ui) {
+    /// The left panel of the Editor page: the active worktree's file tree with
+    /// an always-expanded root node that hosts the root create actions.
+    pub(in crate::app) fn worktree_tree_panel(&mut self, ui: &mut egui::Ui) {
         let mut actions = Vec::new();
-        let worktrees: Vec<WorktreeInfo> = self
-            .state
-            .worktrees
-            .iter()
-            .filter(|worktree| !worktree.bare && worktree.prunable.is_none())
-            .cloned()
-            .collect();
+        let worktrees = self.explorer_worktrees();
         if worktrees.is_empty() {
             controls::panel_empty_state(
                 ui,
@@ -93,61 +200,14 @@ impl CentolaApp {
             );
             return;
         }
-
         let active = self
             .state
             .explorer
             .active_worktree
             .clone()
             .filter(|path| worktrees.iter().any(|wt| same_path(&wt.path, path)))
-            .or_else(|| {
-                self.state
-                    .repo
-                    .as_ref()
-                    .map(|repo| repo.path.clone())
-                    .filter(|path| worktrees.iter().any(|wt| same_path(&wt.path, path)))
-            })
             .unwrap_or_else(|| worktrees[0].path.clone());
         self.state.explorer.active_worktree = Some(active.clone());
-
-        egui::ScrollArea::horizontal()
-            .id_salt("explorer-tabs")
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    for worktree in &worktrees {
-                        let selected = same_path(&worktree.path, &active);
-                        let label = explorer_tab_label(worktree);
-                        let response = ui
-                            .selectable_label(selected, label)
-                            .on_hover_text(worktree.path.display().to_string());
-                        if response.clicked() && !selected {
-                            actions.push(UiAction::OpenExplorerWorktree(worktree.path.clone()));
-                        }
-                    }
-                });
-            });
-
-        ui.horizontal(|ui| {
-            if ui.small_button("New file").clicked() {
-                actions.push(UiAction::NewExplorerEntry {
-                    worktree: active.clone(),
-                    parent: String::new(),
-                    is_dir: false,
-                });
-            }
-            if ui.small_button("New folder").clicked() {
-                actions.push(UiAction::NewExplorerEntry {
-                    worktree: active.clone(),
-                    parent: String::new(),
-                    is_dir: true,
-                });
-            }
-            if ui.small_button("Refresh").clicked() {
-                actions.push(UiAction::RefreshExplorer {
-                    worktree: active.clone(),
-                });
-            }
-        });
 
         let root_key = (active.clone(), String::new());
         if !self.state.explorer.listings.contains_key(&root_key)
@@ -159,24 +219,73 @@ impl CentolaApp {
                 path: String::new(),
             });
         }
+        // Expanded directories (including the ancestors of an opened file)
+        // whose listing is not cached yet are loaded lazily as they render.
+        let mut missing: Vec<String> = self
+            .state
+            .explorer
+            .expanded
+            .iter()
+            .filter(|(wt, dir)| {
+                same_path(wt, &active)
+                    && !dir.is_empty()
+                    && !self
+                        .state
+                        .explorer
+                        .listings
+                        .contains_key(&(wt.clone(), dir.clone()))
+                    && !self
+                        .state
+                        .explorer
+                        .loading
+                        .contains(&(wt.clone(), dir.clone()))
+                    && !self
+                        .state
+                        .explorer
+                        .failed
+                        .contains(&(wt.clone(), dir.clone()))
+            })
+            .map(|(_, dir)| dir.clone())
+            .collect();
+        missing.sort();
+        for dir in missing {
+            actions.push(UiAction::RefreshExplorerDir {
+                worktree: active.clone(),
+                path: dir,
+            });
+        }
 
+        let root_label = worktree_label(&worktrees, &active);
+        let listing_ready = self.state.explorer.listings.contains_key(&root_key);
+        let failed = self.state.explorer.failed.contains(&root_key);
         egui::ScrollArea::vertical()
             .id_salt("explorer-tree")
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                if self.state.explorer.listings.contains_key(&root_key) {
+                let root_response = explorer_row(
+                    ui,
+                    &root_label,
+                    &active.display().to_string(),
+                    true,
+                    Some(true),
+                    0.0,
+                );
+                theme::context_menu(&root_response, |ui| {
+                    explorer_root_menu(ui, &active, &mut actions);
+                });
+                if listing_ready {
                     render_explorer_dir(
                         ui,
                         &self.state.explorer,
                         &active,
                         String::new(),
-                        0.0,
+                        1.0,
                         &mut actions,
                     );
-                } else if self.state.explorer.failed.contains(&root_key) {
-                    ui.weak("Unable to read this folder.");
+                } else if failed {
+                    explorer_indented_note(ui, 1.0, "Unable to read this folder.");
                 } else {
-                    ui.weak("Loading…");
+                    explorer_indented_note(ui, 1.0, "Loading…");
                 }
             });
 
@@ -322,6 +431,16 @@ impl CentolaApp {
     }
 }
 
+pub(in crate::app) fn worktree_label(worktrees: &[WorktreeInfo], path: &Path) -> String {
+    if let Some(worktree) = worktrees.iter().find(|wt| same_path(&wt.path, path)) {
+        return explorer_tab_label(worktree);
+    }
+    path.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| path.display().to_string())
+}
+
 fn explorer_tab_label(worktree: &WorktreeInfo) -> String {
     if let Some(branch) = &worktree.branch {
         return branch.clone();
@@ -332,6 +451,40 @@ fn explorer_tab_label(worktree: &WorktreeInfo) -> String {
         .map(|name| name.to_string_lossy().into_owned())
         .filter(|name| !name.is_empty())
         .unwrap_or_else(|| worktree.path.display().to_string())
+}
+
+/// Context menu of the always-expanded root node: the only place root-level
+/// files and folders are created from.
+fn explorer_root_menu(ui: &mut egui::Ui, worktree: &Path, actions: &mut Vec<UiAction>) {
+    theme::menu_title(ui, worktree.display().to_string());
+    if ui.button("New file…").clicked() {
+        actions.push(UiAction::NewExplorerEntry {
+            worktree: worktree.to_path_buf(),
+            parent: String::new(),
+            is_dir: false,
+        });
+        ui.close();
+    }
+    if ui.button("New folder…").clicked() {
+        actions.push(UiAction::NewExplorerEntry {
+            worktree: worktree.to_path_buf(),
+            parent: String::new(),
+            is_dir: true,
+        });
+        ui.close();
+    }
+    ui.separator();
+    if ui.button("Copy path").clicked() {
+        ui.ctx().copy_text(worktree.display().to_string());
+        ui.close();
+    }
+}
+
+fn explorer_indented_note(ui: &mut egui::Ui, depth: f32, text: &str) {
+    ui.horizontal(|ui| {
+        ui.add_space(depth * 12.0 + 14.0);
+        ui.weak(text);
+    });
 }
 
 fn explorer_entry_menu(
@@ -389,7 +542,9 @@ fn explorer_entry_menu(
 
 fn explorer_row(
     ui: &mut egui::Ui,
-    entry: &FileNodeInfo,
+    name: &str,
+    accessible_path: &str,
+    is_dir: bool,
     expanded: Option<bool>,
     indent: f32,
 ) -> egui::Response {
@@ -403,12 +558,12 @@ fn explorer_row(
             true,
             format!(
                 "{} {}",
-                if entry.is_dir { "folder" } else { "file" },
-                entry.path
+                if is_dir { "folder" } else { "file" },
+                accessible_path
             ),
         )
     });
-    let response = response.on_hover_text(entry.path.clone());
+    let response = response.on_hover_text(accessible_path.to_owned());
     if response.hovered() {
         ui.painter().rect_filled(rect, 4.0, palette.hover);
     }
@@ -428,12 +583,8 @@ fn explorer_row(
     x += 16.0;
     let icon_rect =
         egui::Rect::from_center_size(egui::pos2(x + 7.0, rect.center().y), egui::vec2(14.0, 14.0));
-    let icon = if entry.is_dir {
-        Icon::Folder
-    } else {
-        Icon::Document
-    };
-    let icon_color = if entry.is_dir {
+    let icon = if is_dir { Icon::Folder } else { Icon::Document };
+    let icon_color = if is_dir {
         palette.accent
     } else {
         palette.text_muted
@@ -443,7 +594,7 @@ fn explorer_row(
     let font = egui::TextStyle::Body.resolve(ui.style());
     let galley = ui
         .painter()
-        .layout_no_wrap(entry.name.clone(), font, palette.text);
+        .layout_no_wrap(name.to_owned(), font, palette.text);
     ui.painter().galley(
         egui::pos2(x, rect.center().y - galley.size().y / 2.0),
         galley,
@@ -466,17 +617,21 @@ fn render_explorer_dir(
     };
     let entries = entries.clone();
     if entries.is_empty() {
-        ui.horizontal(|ui| {
-            ui.add_space(depth * 12.0 + 14.0);
-            ui.weak("Empty");
-        });
+        explorer_indented_note(ui, depth, "Empty");
         return;
     }
     for entry in entries {
         let expanded = explorer
             .expanded
             .contains(&(worktree.to_path_buf(), entry.path.clone()));
-        let response = explorer_row(ui, &entry, entry.is_dir.then_some(expanded), depth * 12.0);
+        let response = explorer_row(
+            ui,
+            &entry.name,
+            &entry.path,
+            entry.is_dir,
+            entry.is_dir.then_some(expanded),
+            depth * 12.0,
+        );
         if response.clicked() {
             if entry.is_dir {
                 actions.push(UiAction::ToggleExplorerDir {
@@ -511,10 +666,7 @@ fn render_explorer_dir(
                         path: entry.path.clone(),
                     });
                 }
-                ui.horizontal(|ui| {
-                    ui.add_space((depth + 1.0) * 12.0 + 14.0);
-                    ui.weak("Loading…");
-                });
+                explorer_indented_note(ui, depth + 1.0, "Loading…");
             }
         }
     }

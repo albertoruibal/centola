@@ -1432,19 +1432,14 @@ fn sidebar_git_item_aligns_with_the_editor_row() {
         harness.run();
 
         let git = harness.get_by_label("Git").rect();
-        let worktrees = harness.get_by_label("Worktrees").rect();
         let editor = harness.get_by_label("Editor").rect();
         assert!(
-            git.bottom() <= worktrees.top(),
-            "the Git row should sit above the Worktrees row (collapsed={collapsed}): {git:?} vs {worktrees:?}"
+            git.bottom() <= editor.top(),
+            "the Git row should sit above the Editor row (collapsed={collapsed}): {git:?} vs {editor:?}"
         );
         assert!(
-            worktrees.bottom() <= editor.top(),
-            "the Worktrees row should sit above the Editor row (collapsed={collapsed}): {worktrees:?} vs {editor:?}"
-        );
-        assert!(
-            (worktrees.height() - editor.height()).abs() < 0.5,
-            "the Worktrees row should match the Editor row height (collapsed={collapsed}): {worktrees:?} vs {editor:?}"
+            harness.query_by_label("Worktrees").is_none(),
+            "the Editor row hosts the worktrees now"
         );
         assert!(
             (git.height() - editor.height()).abs() < 0.5,
@@ -1560,14 +1555,7 @@ fn sidebar_switches_pages_and_opens_about_from_footer() {
     harness.run();
 
     for label in [
-        "Git",
-        "Worktrees",
-        "Editor",
-        "Coder",
-        "Reviewer",
-        "Auditor",
-        "Settings",
-        "About",
+        "Git", "Editor", "Coder", "Reviewer", "Auditor", "Settings", "About",
     ] {
         assert!(harness.query_by_label(label).is_some(), "missing {label}");
     }
@@ -2386,13 +2374,7 @@ fn sidebar_icons_stay_in_place_when_collapsed() {
     harness.state_mut().state.status = Some(status);
     harness.run();
     let labels = [
-        "Worktrees",
-        "Editor",
-        "Coder",
-        "Reviewer",
-        "Auditor",
-        "Settings",
-        "About",
+        "Editor", "Coder", "Reviewer", "Auditor", "Settings", "About",
     ];
     let expanded: Vec<egui::Rect> = labels
         .iter()
@@ -4655,13 +4637,13 @@ fn explorer_worktree(path: &str, branch: &str) -> WorktreeInfo {
 }
 
 #[test]
-fn worktrees_explorer_page_lists_worktree_tabs_and_requests_the_root_listing() {
-    use egui_kittest::Harness;
-    use egui_kittest::kittest::Queryable;
+fn worktree_tree_panel_shows_the_root_node_and_loads_children() {
+    use egui_kittest::{Harness, kittest::Queryable};
 
     let (mut app, mut commands) = app_with_workspace(Workspace::default());
     app.state.repo = Some(repo("/tmp/wt", 7));
     app.state.explorer.active_worktree = Some(PathBuf::from("/tmp/wt"));
+    app.state.explorer.open_worktrees = vec![PathBuf::from("/tmp/wt")];
     app.state.worktrees = vec![
         explorer_worktree("/tmp/wt", "feature"),
         explorer_worktree("/tmp/other", "main"),
@@ -4691,29 +4673,66 @@ fn worktrees_explorer_page_lists_worktree_tabs_and_requests_the_root_listing() {
         .with_size([320.0, 480.0])
         .allow_missing_glyphs()
         .with_accessibility_check(false)
-        .build_ui_state(
-            |ui, app: &mut CentolaApp| app.worktrees_explorer_page(ui),
-            app,
-        );
+        .build_ui_state(|ui, app: &mut CentolaApp| app.worktree_tree_panel(ui), app);
     harness.run();
 
-    assert!(harness.query_by_label("feature").is_some());
-    assert!(harness.query_by_label("main").is_some());
-    assert!(harness.query_by_label("New file").is_some());
-    assert!(harness.query_by_label("New folder").is_some());
-    assert!(harness.query_by_label("file src/main.rs").is_some());
+    assert!(
+        harness.query_by_label("folder /tmp/wt").is_some(),
+        "the root node is always present and expanded"
+    );
     assert!(harness.query_by_label("folder src").is_some());
+    assert!(harness.query_by_label("file src/main.rs").is_some());
+    assert!(harness.query_by_label("New file").is_none());
+    assert!(harness.query_by_label("New folder").is_none());
+    assert!(harness.query_by_label("Refresh").is_none());
     assert!(commands.try_recv().is_err(), "listing is already cached");
 }
 
 #[test]
-fn worktrees_explorer_page_requests_expanded_directories_and_opens_files() {
-    use egui_kittest::Harness;
-    use egui_kittest::kittest::Queryable;
+fn worktree_root_menu_creates_entries_at_the_root() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let (mut app, _commands) = app_with_workspace(Workspace::default());
+    app.state.repo = Some(repo("/tmp/wt", 7));
+    app.state.explorer.active_worktree = Some(PathBuf::from("/tmp/wt"));
+    app.state.explorer.open_worktrees = vec![PathBuf::from("/tmp/wt")];
+    app.state.worktrees = vec![explorer_worktree("/tmp/wt", "feature")];
+    app.state
+        .explorer
+        .listings
+        .insert((PathBuf::from("/tmp/wt"), String::new()), Vec::new());
+    let mut harness = Harness::builder()
+        .with_size([320.0, 480.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.worktree_tree_panel(ui), app);
+    harness.run();
+
+    harness.get_by_label("folder /tmp/wt").click_secondary();
+    harness.run();
+    assert!(harness.query_by_label("New file…").is_some());
+    assert!(harness.query_by_label("New folder…").is_some());
+    harness.get_by_label("New file…").click();
+    harness.run();
+    assert!(harness.state().dialogs.prompt.open);
+    assert!(matches!(
+        harness.state().dialogs.prompt.intent,
+        Some(PromptIntent::CreateExplorerEntry {
+            ref parent,
+            is_dir: false,
+            ..
+        }) if parent.is_empty()
+    ));
+}
+
+#[test]
+fn worktree_tree_panel_requests_expanded_directories_and_opens_files() {
+    use egui_kittest::{Harness, kittest::Queryable};
 
     let (mut app, mut commands) = app_with_workspace(Workspace::default());
     app.state.repo = Some(repo("/tmp/wt", 7));
     app.state.explorer.active_worktree = Some(PathBuf::from("/tmp/wt"));
+    app.state.explorer.open_worktrees = vec![PathBuf::from("/tmp/wt")];
     app.state.worktrees = vec![explorer_worktree("/tmp/wt", "feature")];
     app.state.explorer.listings.insert(
         (PathBuf::from("/tmp/wt"), String::new()),
@@ -4735,10 +4754,7 @@ fn worktrees_explorer_page_requests_expanded_directories_and_opens_files() {
         .with_size([320.0, 480.0])
         .allow_missing_glyphs()
         .with_accessibility_check(false)
-        .build_ui_state(
-            |ui, app: &mut CentolaApp| app.worktrees_explorer_page(ui),
-            app,
-        );
+        .build_ui_state(|ui, app: &mut CentolaApp| app.worktree_tree_panel(ui), app);
     harness.run();
 
     harness.get_by_label("folder src").click();
@@ -4796,7 +4812,7 @@ fn explorer_mutations_clear_the_parent_listing_and_update_editor_paths() {
 }
 
 #[test]
-fn sidebar_worktrees_item_opens_the_explorer_page_on_demand() {
+fn sidebar_editor_item_opens_the_worktree_panel_on_demand() {
     use egui_kittest::{Harness, kittest::Queryable};
 
     let mut workspace = Workspace::default();
@@ -4804,7 +4820,10 @@ fn sidebar_worktrees_item_opens_the_explorer_page_on_demand() {
     workspace.set_active(0);
     let (mut app, mut commands) = app_with_workspace(workspace);
     app.state.repo = Some(repo("/tmp/wt", 7));
-    app.state.worktrees = vec![explorer_worktree("/tmp/wt", "feature")];
+    app.state.worktrees = vec![
+        explorer_worktree("/tmp/wt", "feature"),
+        explorer_worktree("/tmp/other", "main"),
+    ];
     let mut harness = Harness::builder()
         .with_size([240.0, 640.0])
         .allow_missing_glyphs()
@@ -4820,12 +4839,17 @@ fn sidebar_worktrees_item_opens_the_explorer_page_on_demand() {
     harness.run();
     assert_eq!(harness.state().page, AppPage::History);
 
-    harness.get_by_label("Worktrees").click();
+    harness.get_by_label("Editor").click();
     harness.run();
-    assert_eq!(harness.state().page, AppPage::Worktrees);
+    assert_eq!(harness.state().page, AppPage::Editor);
     assert_eq!(
         harness.state().state.explorer.active_worktree,
         Some(PathBuf::from("/tmp/wt"))
+    );
+    assert_eq!(
+        harness.state().state.explorer.open_worktrees,
+        vec![PathBuf::from("/tmp/wt")],
+        "only the current repository's worktree opens by default"
     );
     assert!(
         commands.try_recv().is_err(),
@@ -4834,16 +4858,152 @@ fn sidebar_worktrees_item_opens_the_explorer_page_on_demand() {
 }
 
 #[test]
-fn worktree_explorer_actions_navigate_to_the_worktrees_page() {
+fn worktree_explorer_actions_open_a_worktree_tab_on_the_editor_page() {
     let (mut app, _commands) = app_with_workspace(Workspace::default());
     app.apply_actions(
         vec![UiAction::OpenExplorerWorktree(PathBuf::from("/tmp/other"))],
         None,
     );
-    assert_eq!(app.page, AppPage::Worktrees);
+    assert_eq!(app.page, AppPage::Editor);
     assert_eq!(
         app.state.explorer.active_worktree,
         Some(PathBuf::from("/tmp/other"))
+    );
+    assert_eq!(
+        app.state.explorer.open_worktrees,
+        vec![PathBuf::from("/tmp/other")]
+    );
+}
+
+#[test]
+fn opening_a_worktree_file_reveals_its_worktree_in_the_left_panel() {
+    let mut workspace = Workspace::default();
+    workspace.open_repo(repo("/tmp/wt", 7));
+    workspace.open_repo(repo("/tmp/other", 8));
+    workspace.set_active(0);
+    let (mut app, mut commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/wt", 7));
+    app.state.worktrees = vec![
+        explorer_worktree("/tmp/wt", "feature"),
+        explorer_worktree("/tmp/other", "main"),
+    ];
+    app.page = AppPage::History;
+    app.open_worktree_file("src/app/main.rs".to_owned());
+    assert_eq!(app.page, AppPage::Editor);
+    assert_eq!(
+        app.state.explorer.active_worktree,
+        Some(PathBuf::from("/tmp/wt"))
+    );
+    assert!(
+        app.state
+            .explorer
+            .open_worktrees
+            .contains(&PathBuf::from("/tmp/wt"))
+    );
+    assert!(
+        app.state
+            .explorer
+            .expanded
+            .contains(&(PathBuf::from("/tmp/wt"), "src".to_owned()))
+    );
+    assert!(
+        app.state
+            .explorer
+            .expanded
+            .contains(&(PathBuf::from("/tmp/wt"), "src/app".to_owned()))
+    );
+    let mut listed = Vec::new();
+    while let Ok(envelope) = commands.try_recv() {
+        if let Command::ListDirectory { path, .. } = envelope.command {
+            listed.push(path);
+        }
+    }
+    assert!(
+        listed.is_empty(),
+        "opening a file must not queue directory listings: {listed:?}"
+    );
+}
+
+#[test]
+fn editor_title_bar_refresh_reloads_the_active_worktree() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let (mut app, mut commands) = app_with_workspace(Workspace::default());
+    app.state.repo = Some(repo("/tmp/wt", 7));
+    app.state.explorer.active_worktree = Some(PathBuf::from("/tmp/wt"));
+    app.state.explorer.open_worktrees = vec![PathBuf::from("/tmp/wt")];
+    app.state.worktrees = vec![explorer_worktree("/tmp/wt", "feature")];
+    app.page = AppPage::Editor;
+    app.state
+        .explorer
+        .listings
+        .insert((PathBuf::from("/tmp/wt"), String::new()), Vec::new());
+    let mut harness = Harness::builder()
+        .with_size([1100.0, 120.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.toolbar(ui), app);
+    harness.run();
+
+    harness.get_by_label("Refresh").click();
+    harness.run();
+    assert!(
+        !harness
+            .state()
+            .state
+            .explorer
+            .listings
+            .contains_key(&(PathBuf::from("/tmp/wt"), String::new()))
+    );
+    assert!(matches!(
+        commands.try_recv().expect("refresh root").command,
+        Command::ListDirectory { path, .. } if path.is_empty()
+    ));
+}
+
+#[test]
+fn editor_title_tabs_show_worktree_tabs_and_can_close_them() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut workspace = Workspace::default();
+    workspace.open_repo(repo("/tmp/wt", 7));
+    let (mut app, _commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/wt", 7));
+    app.state.worktrees = vec![
+        explorer_worktree("/tmp/wt", "feature"),
+        explorer_worktree("/tmp/other", "main"),
+    ];
+    app.state.explorer.open_worktrees = vec![PathBuf::from("/tmp/wt"), PathBuf::from("/tmp/other")];
+    app.state.explorer.active_worktree = Some(PathBuf::from("/tmp/wt"));
+    app.page = AppPage::Editor;
+    let mut harness = Harness::builder()
+        .with_size([1100.0, 120.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.toolbar(ui), app);
+    harness.run();
+
+    assert!(harness.query_by_label("feature").is_some());
+    assert!(harness.query_by_label("main").is_some());
+
+    harness.get_by_label("main").click();
+    harness.run();
+    assert_eq!(
+        harness.state().state.explorer.active_worktree,
+        Some(PathBuf::from("/tmp/other"))
+    );
+
+    harness
+        .state_mut()
+        .close_worktree_tab(std::path::Path::new("/tmp/other"));
+    harness.run();
+    assert_eq!(
+        harness.state().state.explorer.open_worktrees,
+        vec![PathBuf::from("/tmp/wt")]
+    );
+    assert_eq!(
+        harness.state().state.explorer.active_worktree,
+        Some(PathBuf::from("/tmp/wt"))
     );
 }
 
@@ -5628,7 +5788,9 @@ fn editor_page_empty_state_shows_no_files_open() {
 
     let title = harness.get_by_label("No files open").rect();
     let body = harness
-        .get_by_label("Open a modified file from the changes list or edit a file in a commit.")
+        .get_by_label(
+            "Open a modified file from the changes list, pick a file in the worktree tree, or edit a file in a commit.",
+        )
         .rect();
     assert!(
         body.top() >= title.bottom(),
