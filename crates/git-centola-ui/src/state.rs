@@ -1,11 +1,23 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 
 use crate::status::StatusMessage;
 use git_centola_types::{
-    ActivitySnapshot, Commit, CommitDetails, ConflictEntry, ConflictSides, Event, LogLevel,
-    OperationKind, RefInfo, RemoteInfo, RemoteStatus, RepoInfo, RepoStatus, RequestId, ResetMode,
-    StashEntry, SubmoduleInfo, WorktreeInfo,
+    ActivitySnapshot, Commit, CommitDetails, ConflictEntry, ConflictSides, Event, FileNodeInfo,
+    LogLevel, OperationKind, RefInfo, RemoteInfo, RemoteStatus, RepoInfo, RepoStatus, RequestId,
+    ResetMode, StashEntry, SubmoduleInfo, WorktreeInfo,
 };
+
+/// Sidebar worktree explorer state: the selected worktree tab, which folders
+/// are expanded, and cached directory listings keyed by `(worktree, path)`.
+#[derive(Default)]
+pub struct ExplorerState {
+    pub active_worktree: Option<PathBuf>,
+    pub expanded: HashSet<(PathBuf, String)>,
+    pub listings: HashMap<(PathBuf, String), Vec<FileNodeInfo>>,
+    pub loading: HashSet<(PathBuf, String)>,
+    pub failed: HashSet<(PathBuf, String)>,
+}
 
 #[derive(Default)]
 pub struct AppState {
@@ -24,6 +36,7 @@ pub struct AppState {
     pub remote_force_with_lease: bool,
     pub submodules: Vec<SubmoduleInfo>,
     pub worktrees: Vec<WorktreeInfo>,
+    pub explorer: ExplorerState,
     pub submodule_log: Option<(String, Vec<Commit>)>,
     pub activity: Option<ActivitySnapshot>,
     pub error: Option<String>,
@@ -90,6 +103,7 @@ impl AppState {
         self.selected_remote.clear();
         self.submodules.clear();
         self.worktrees.clear();
+        self.explorer.active_worktree = None;
         self.submodule_log = None;
         self.commit_details = None;
         self.diff = None;
@@ -510,6 +524,23 @@ impl AppState {
                     self.set_notice(format!("aborted {operation:?}"));
                     self.needs_refresh = true;
                 }
+                git_centola_types::CommandResult::DirectoryListing { .. } => {}
+                git_centola_types::CommandResult::FileCreated { path, is_dir } => {
+                    self.set_notice(if is_dir {
+                        format!("created folder {path}")
+                    } else {
+                        format!("created file {path}")
+                    });
+                    self.needs_refresh = true;
+                }
+                git_centola_types::CommandResult::PathRenamed { path, to } => {
+                    self.set_notice(format!("renamed {path} to {to}"));
+                    self.needs_refresh = true;
+                }
+                git_centola_types::CommandResult::PathDeleted { path } => {
+                    self.set_notice(format!("deleted {path}"));
+                    self.needs_refresh = true;
+                }
                 git_centola_types::CommandResult::Activity { activity } => {
                     self.activity = Some(activity);
                 }
@@ -713,6 +744,33 @@ mod tests {
             },
         ));
         assert_eq!(state.commits.len(), 1);
+    }
+
+    #[test]
+    fn explorer_mutations_report_a_notice_and_schedule_a_refresh() {
+        let mut state = AppState::default();
+        state.apply_event(completed(CommandResult::FileCreated {
+            path: "notes.txt".to_owned(),
+            is_dir: false,
+        }));
+        assert!(state.needs_refresh);
+        assert_eq!(state.notice.as_deref(), Some("created file notes.txt"));
+
+        state.apply_event(completed(CommandResult::PathRenamed {
+            path: "notes.txt".to_owned(),
+            to: "todo.txt".to_owned(),
+        }));
+        assert!(state.needs_refresh);
+        assert_eq!(
+            state.notice.as_deref(),
+            Some("renamed notes.txt to todo.txt")
+        );
+
+        state.apply_event(completed(CommandResult::PathDeleted {
+            path: "todo.txt".to_owned(),
+        }));
+        assert!(state.needs_refresh);
+        assert_eq!(state.notice.as_deref(), Some("deleted todo.txt"));
     }
 
     #[test]

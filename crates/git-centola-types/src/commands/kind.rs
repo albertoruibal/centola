@@ -80,6 +80,10 @@ pub enum CommandKind {
     AbortOperation,
     ReadFile,
     WriteFile,
+    ListDirectory,
+    CreateFile,
+    RenamePath,
+    DeletePath,
     GetSettings,
     UpdateSettings,
     ListSkills,
@@ -235,6 +239,10 @@ impl CommandKind {
         Self::AbortOperation,
         Self::ReadFile,
         Self::WriteFile,
+        Self::ListDirectory,
+        Self::CreateFile,
+        Self::RenamePath,
+        Self::DeletePath,
         Self::GetSettings,
         Self::UpdateSettings,
         Self::ListSkills,
@@ -390,6 +398,10 @@ impl CommandKind {
             Self::AbortOperation => "abort operation",
             Self::ReadFile => "read file",
             Self::WriteFile => "write file",
+            Self::ListDirectory => "list directory",
+            Self::CreateFile => "create file",
+            Self::RenamePath => "rename path",
+            Self::DeletePath => "delete path",
             Self::GetSettings => "get settings",
             Self::ListSkills => "list skills",
             Self::GetSkill => "get skill",
@@ -521,6 +533,10 @@ impl CommandKind {
                 | Self::EditCommitFile
                 | Self::AbortOperation
                 | Self::WriteFile
+                | Self::ListDirectory
+                | Self::CreateFile
+                | Self::RenamePath
+                | Self::DeletePath
                 | Self::UpdateSettings
                 | Self::RebuildSandboxImage
                 | Self::SaveSession

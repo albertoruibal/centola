@@ -68,6 +68,11 @@ impl CentolaApp {
             let _ = dock.main_surface_mut().remove_tab((node, tab));
         }
         self.reveal_detail_panel(&mut dock);
+        if let Some(panel) = self.reveal_sidebar.take()
+            && let Some((node, tab)) = dock.main_surface().find_tab(&panel)
+        {
+            let _ = dock.main_surface_mut().set_active_tab(node, tab);
+        }
         let has_terminal = dock.main_surface().find_tab(&PanelKind::Terminal).is_some();
         self.workspace.tabs_mut()[index].dock = dock;
         if had_terminal && !has_terminal {

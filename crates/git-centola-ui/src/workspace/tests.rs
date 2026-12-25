@@ -62,6 +62,18 @@ fn default_layout_contains_the_history_and_sidebar_panels() {
 }
 
 #[test]
+fn explorer_is_a_sidebar_panel() {
+    assert!(PanelKind::SIDEBAR_PANELS.contains(&PanelKind::Explorer));
+    assert_eq!(PanelKind::Explorer.title(), "Explorer");
+    assert!(
+        default_dock()
+            .main_surface()
+            .find_tab(&PanelKind::Explorer)
+            .is_some()
+    );
+}
+
+#[test]
 fn merge_requests_is_the_last_sidebar_tab_by_default() {
     assert_eq!(
         PanelKind::SIDEBAR_PANELS.last(),

@@ -90,6 +90,8 @@ fn app_with_workspace(workspace: Workspace) -> (CentolaApp, mpsc::Receiver<Comma
         refresh_pending: false,
         last_refresh: None,
         reveal_detail: false,
+        reveal_sidebar: None,
+        pending_open_file: None,
         detail_view: DetailView::default(),
         editor_restore: Vec::new(),
         editor_restore_active: None,
@@ -4569,6 +4571,153 @@ fn submodule_update_all_checks_out_recorded_commits() {
             init: true,
         }
     );
+}
+
+fn explorer_worktree(path: &str, branch: &str) -> WorktreeInfo {
+    WorktreeInfo {
+        path: PathBuf::from(path),
+        head: Some("0123456789abcdef".to_owned()),
+        branch: Some(branch.to_owned()),
+        bare: false,
+        detached: false,
+        locked: None,
+        prunable: None,
+    }
+}
+
+#[test]
+fn explorer_panel_lists_worktree_tabs_and_requests_the_root_listing() {
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::Queryable;
+
+    let (mut app, mut commands) = app_with_workspace(Workspace::default());
+    app.state.repo = Some(repo("/tmp/wt", 7));
+    app.state.explorer.active_worktree = Some(PathBuf::from("/tmp/wt"));
+    app.state.worktrees = vec![
+        explorer_worktree("/tmp/wt", "feature"),
+        explorer_worktree("/tmp/other", "main"),
+    ];
+    app.state.explorer.listings.insert(
+        (PathBuf::from("/tmp/wt"), "src".to_owned()),
+        vec![git_centola_types::FileNodeInfo {
+            path: "src/main.rs".to_owned(),
+            name: "main.rs".to_owned(),
+            is_dir: false,
+        }],
+    );
+    app.state.explorer.listings.insert(
+        (PathBuf::from("/tmp/wt"), String::new()),
+        vec![git_centola_types::FileNodeInfo {
+            path: "src".to_owned(),
+            name: "src".to_owned(),
+            is_dir: true,
+        }],
+    );
+    app.state
+        .explorer
+        .expanded
+        .insert((PathBuf::from("/tmp/wt"), "src".to_owned()));
+
+    let mut harness = Harness::builder()
+        .with_size([320.0, 480.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.explorer_panel(ui), app);
+    harness.run();
+
+    assert!(harness.query_by_label("feature").is_some());
+    assert!(harness.query_by_label("main").is_some());
+    assert!(harness.query_by_label("New file").is_some());
+    assert!(harness.query_by_label("New folder").is_some());
+    assert!(harness.query_by_label("file src/main.rs").is_some());
+    assert!(harness.query_by_label("folder src").is_some());
+    assert!(commands.try_recv().is_err(), "listing is already cached");
+}
+
+#[test]
+fn explorer_panel_requests_expanded_directories_and_opens_files() {
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::Queryable;
+
+    let (mut app, mut commands) = app_with_workspace(Workspace::default());
+    app.state.repo = Some(repo("/tmp/wt", 7));
+    app.state.explorer.active_worktree = Some(PathBuf::from("/tmp/wt"));
+    app.state.worktrees = vec![explorer_worktree("/tmp/wt", "feature")];
+    app.state.explorer.listings.insert(
+        (PathBuf::from("/tmp/wt"), String::new()),
+        vec![
+            git_centola_types::FileNodeInfo {
+                path: "src".to_owned(),
+                name: "src".to_owned(),
+                is_dir: true,
+            },
+            git_centola_types::FileNodeInfo {
+                path: "README.md".to_owned(),
+                name: "README.md".to_owned(),
+                is_dir: false,
+            },
+        ],
+    );
+
+    let mut harness = Harness::builder()
+        .with_size([320.0, 480.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.explorer_panel(ui), app);
+    harness.run();
+
+    harness.get_by_label("folder src").click();
+    harness.run();
+    assert!(matches!(
+        commands.try_recv().expect("list command").command,
+        Command::ListDirectory { path, .. } if path == "src"
+    ));
+
+    harness.get_by_label("file README.md").click();
+    harness.run();
+    assert!(matches!(
+        commands.try_recv().expect("file command").command,
+        Command::FileContents { ref path, .. } if path == "README.md"
+    ));
+}
+
+#[test]
+fn explorer_mutations_clear_the_parent_listing_and_update_editor_paths() {
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/wt"));
+    let (mut app, _commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/wt", 7));
+    let worktree = PathBuf::from("/tmp/wt");
+    app.state.explorer.listings.insert(
+        (worktree.clone(), "src".to_owned()),
+        vec![git_centola_types::FileNodeInfo {
+            path: "src/main.rs".to_owned(),
+            name: "main.rs".to_owned(),
+            is_dir: false,
+        }],
+    );
+    app.state
+        .explorer
+        .expanded
+        .insert((worktree.clone(), "src".to_owned()));
+
+    app.rename_explorer_path(&worktree, "src", "lib");
+    assert!(
+        app.state
+            .explorer
+            .listings
+            .contains_key(&(worktree.clone(), "lib".to_owned()))
+    );
+    assert!(
+        app.state
+            .explorer
+            .expanded
+            .contains(&(worktree.clone(), "lib".to_owned()))
+    );
+
+    app.forget_explorer_path(&worktree, "lib");
+    assert!(app.state.explorer.listings.is_empty());
+    assert!(app.state.explorer.expanded.is_empty());
 }
 
 #[test]

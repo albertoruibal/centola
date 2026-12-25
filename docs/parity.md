@@ -88,6 +88,10 @@ command cannot land without an entry here.
 | `abort operation` | AbortOperation |
 | `read file` | ReadFile |
 | `write file` | WriteFile |
+| `list directory` | ListDirectory |
+| `create file` | CreateFile |
+| `rename path` | RenamePath |
+| `delete path` | DeletePath |
 | `get settings` | GetSettings |
 | `update settings` | UpdateSettings |
 | `list skills` | ListSkills |

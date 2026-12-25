@@ -200,6 +200,7 @@ impl CentolaApp {
             }
             self.handle_skills_event(&event);
             self.handle_editor_event(&event, pending.as_ref());
+            self.handle_explorer_event(&event, pending.as_ref());
             self.route_review_event(&event, pending);
             self.dialogs.handle_event(&event);
             if !stale && !workspace_repo {
@@ -327,6 +328,13 @@ impl CentolaApp {
                 && let Some(repo) = self.repo_id()
             {
                 self.send(Command::CommitDetails { repo, id });
+            }
+            if let Some((expected, path)) = self.pending_open_file.take() {
+                if same_path(&expected, &repo.path) {
+                    self.open_worktree_file(path);
+                } else {
+                    self.pending_open_file = Some((expected, path));
+                }
             }
             self.persist_workspace();
         }

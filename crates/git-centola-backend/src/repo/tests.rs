@@ -343,3 +343,98 @@ fn builds_anchored_gitignore_patterns() {
         "/a\\?b\\*c\\[d\\].txt"
     );
 }
+
+fn worktree_root() -> tempfile::TempDir {
+    let directory = tempfile::tempdir().expect("tempdir");
+    fs::create_dir(directory.path().join(".git")).expect(".git marker");
+    fs::create_dir_all(directory.path().join("src")).expect("src dir");
+    fs::write(directory.path().join("src/main.rs"), "fn main() {}\n").expect("source file");
+    fs::write(directory.path().join("README.md"), "hello\n").expect("readme");
+    directory
+}
+
+#[test]
+fn lists_directories_before_files_and_skips_git() {
+    let root = worktree_root();
+    let entries = list_directory(root.path(), "").expect("listing");
+    let names: Vec<&str> = entries.iter().map(|entry| entry.name.as_str()).collect();
+    assert_eq!(names, ["src", "README.md"]);
+    assert!(entries[0].is_dir);
+    assert_eq!(entries[0].path, "src");
+
+    let nested = list_directory(root.path(), "src").expect("nested listing");
+    assert_eq!(nested.len(), 1);
+    assert_eq!(nested[0].path, "src/main.rs");
+}
+
+#[test]
+fn creates_renames_and_deletes_entries() {
+    let root = worktree_root();
+    create_entry(root.path(), "notes.txt", false).expect("create file");
+    assert!(root.path().join("notes.txt").is_file());
+    create_entry(root.path(), "docs", true).expect("create dir");
+    assert!(root.path().join("docs").is_dir());
+
+    let error = create_entry(root.path(), "notes.txt", false).expect_err("duplicate");
+    assert!(matches!(error, BackendError::InvalidInput(_)));
+
+    let to = rename_entry(root.path(), "notes.txt", "todo.txt").expect("rename");
+    assert_eq!(to, "todo.txt");
+    assert!(!root.path().join("notes.txt").exists());
+    assert!(root.path().join("todo.txt").is_file());
+
+    let to = rename_entry(root.path(), "docs", "papers").expect("rename dir");
+    assert_eq!(to, "papers");
+
+    delete_entry(root.path(), "todo.txt", false).expect("delete file");
+    delete_entry(root.path(), "papers", false).expect("delete empty dir");
+    assert!(!root.path().join("todo.txt").exists());
+    assert!(!root.path().join("papers").exists());
+}
+
+#[test]
+fn delete_requires_recursive_for_non_empty_directories() {
+    let root = worktree_root();
+    let error = delete_entry(root.path(), "src", false).expect_err("non-empty dir");
+    assert!(matches!(error, BackendError::Io(_)), "{error:?}");
+    delete_entry(root.path(), "src", true).expect("recursive delete");
+    assert!(!root.path().join("src").exists());
+}
+
+#[test]
+fn rejects_escaping_or_git_paths_and_invalid_names() {
+    let root = worktree_root();
+    assert!(matches!(
+        list_directory(root.path(), "../").expect_err("escape"),
+        BackendError::InvalidInput(_)
+    ));
+    assert!(matches!(
+        create_entry(root.path(), "../evil.txt", false).expect_err("escape"),
+        BackendError::InvalidInput(_)
+    ));
+    assert!(matches!(
+        create_entry(root.path(), ".git/config", false).expect_err("gitdir"),
+        BackendError::InvalidInput(_)
+    ));
+    assert!(matches!(
+        create_entry(root.path(), "bad/../name", false).expect_err("parent"),
+        BackendError::InvalidInput(_)
+    ));
+    for bad in ["", ".", "..", "a/b", "a\\b"] {
+        assert!(
+            matches!(
+                rename_entry(root.path(), "README.md", bad).expect_err("bad name"),
+                BackendError::InvalidInput(_)
+            ),
+            "{bad:?} must be rejected"
+        );
+    }
+    assert!(matches!(
+        delete_entry(root.path(), "", true).expect_err("root"),
+        BackendError::InvalidInput(_)
+    ));
+    assert!(matches!(
+        rename_entry(root.path(), "README.md", "../escape").expect_err("escape"),
+        BackendError::InvalidInput(_)
+    ));
+}

@@ -148,7 +148,75 @@ impl Backend {
                 repo::move_worktree(&info.path, &path, &to, cancel).await?;
                 Ok(CommandResult::WorktreeMoved { path, to })
             }
+            Command::ListDirectory {
+                repo,
+                worktree,
+                path,
+            } => {
+                let root = self.resolve_worktree_root(repo, &worktree, cancel).await?;
+                let entries = repo::list_directory(&root, &path)?;
+                Ok(CommandResult::DirectoryListing { path, entries })
+            }
+            Command::CreateFile {
+                repo,
+                worktree,
+                path,
+                is_dir,
+            } => {
+                let root = self.resolve_worktree_root(repo, &worktree, cancel).await?;
+                repo::create_entry(&root, &path, is_dir)?;
+                Ok(CommandResult::FileCreated { path, is_dir })
+            }
+            Command::RenamePath {
+                repo,
+                worktree,
+                path,
+                new_name,
+            } => {
+                let root = self.resolve_worktree_root(repo, &worktree, cancel).await?;
+                let to = repo::rename_entry(&root, &path, &new_name)?;
+                Ok(CommandResult::PathRenamed { path, to })
+            }
+            Command::DeletePath {
+                repo,
+                worktree,
+                path,
+                recursive,
+            } => {
+                let root = self.resolve_worktree_root(repo, &worktree, cancel).await?;
+                repo::delete_entry(&root, &path, recursive)?;
+                Ok(CommandResult::PathDeleted { path })
+            }
             _ => unreachable!("command routed to execute_worktrees"),
         }
+    }
+
+    /// Validate that `worktree` is the repository root or one of its linked
+    /// worktrees, returning the canonical directory to operate in.
+    async fn resolve_worktree_root(
+        &self,
+        repo: git_centola_types::RepoId,
+        worktree: &Path,
+        cancel: &CancellationToken,
+    ) -> Result<std::path::PathBuf, BackendError> {
+        let info = self.registry.get(repo)?.clone();
+        let canonical = std::fs::canonicalize(worktree)?;
+        let repo_root = std::fs::canonicalize(&info.path)?;
+        if canonical == repo_root {
+            return Ok(canonical);
+        }
+        let worktrees = repo::worktrees(&info.path, cancel).await?;
+        let known = worktrees.iter().any(|entry| {
+            std::fs::canonicalize(&entry.path)
+                .map(|path| path == canonical)
+                .unwrap_or(false)
+        });
+        if !known {
+            return Err(BackendError::InvalidInput(format!(
+                "{} is not a worktree of this repository",
+                worktree.display()
+            )));
+        }
+        Ok(canonical)
     }
 }

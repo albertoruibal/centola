@@ -56,6 +56,11 @@ pub enum ConfirmIntent {
     CloseEditorTab {
         key: crate::editor::EditorKey,
     },
+    DeleteExplorerEntry {
+        worktree: PathBuf,
+        path: String,
+        is_dir: bool,
+    },
     Generic,
 }
 

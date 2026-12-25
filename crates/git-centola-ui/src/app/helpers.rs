@@ -93,6 +93,17 @@ pub(super) fn pending_action_label(command: &Command) -> Option<String> {
         }
         Command::LockWorktree { path, .. } => format!("locking worktree {}", path.display()),
         Command::UnlockWorktree { path, .. } => format!("unlocking worktree {}", path.display()),
+        Command::CreateFile { path, is_dir, .. } => {
+            if *is_dir {
+                format!("creating folder {path}")
+            } else {
+                format!("creating file {path}")
+            }
+        }
+        Command::RenamePath { path, new_name, .. } => {
+            format!("renaming {path} to {new_name}")
+        }
+        Command::DeletePath { path, .. } => format!("deleting {path}"),
         _ => kind.as_str().to_owned(),
     })
 }
@@ -151,6 +162,37 @@ pub(super) enum UiAction {
         old_path: Option<String>,
     },
     OpenWorktreeFile(String),
+    OpenExplorerFile {
+        worktree: PathBuf,
+        path: String,
+    },
+    RevealExplorer(PathBuf),
+    OpenExplorerWorktree(PathBuf),
+    RefreshExplorer {
+        worktree: PathBuf,
+    },
+    ToggleExplorerDir {
+        worktree: PathBuf,
+        path: String,
+    },
+    RefreshExplorerDir {
+        worktree: PathBuf,
+        path: String,
+    },
+    NewExplorerEntry {
+        worktree: PathBuf,
+        parent: String,
+        is_dir: bool,
+    },
+    RenameExplorerEntry {
+        worktree: PathBuf,
+        path: String,
+    },
+    DeleteExplorerEntry {
+        worktree: PathBuf,
+        path: String,
+        is_dir: bool,
+    },
     StagePaths(Vec<String>),
     UnstagePaths(Vec<String>),
     AddToGitignore(Vec<String>),
@@ -249,6 +291,14 @@ pub(super) enum PendingTarget {
     CopyComment,
     WorkspaceRepo,
     CompareDialog,
+    ExplorerListing {
+        worktree: PathBuf,
+        path: String,
+    },
+    ExplorerMutation {
+        worktree: PathBuf,
+        parent: String,
+    },
     EditorLoad {
         key: crate::editor::EditorKey,
     },

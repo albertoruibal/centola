@@ -186,7 +186,11 @@ impl Backend {
             | Command::UnlockWorktree { .. }
             | Command::UpdateRemote { .. }
             | Command::UpdateSubmodule { .. }
-            | Command::Worktrees { .. } => self.execute_worktrees(command, cancel).await,
+            | Command::Worktrees { .. }
+            | Command::ListDirectory { .. }
+            | Command::CreateFile { .. }
+            | Command::RenamePath { .. }
+            | Command::DeletePath { .. } => self.execute_worktrees(command, cancel).await,
             Command::AbortOperation { .. }
             | Command::CheckoutBranch { .. }
             | Command::CherryPick { .. }

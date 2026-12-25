@@ -66,6 +66,7 @@ mod dialog_open;
 mod dialogs;
 mod editor_page;
 mod events;
+mod explorer_panel;
 mod history;
 mod menus;
 mod merge_requests_panel;
@@ -139,6 +140,8 @@ pub struct CentolaApp {
     refresh_pending: bool,
     last_refresh: Option<std::time::Instant>,
     reveal_detail: bool,
+    reveal_sidebar: Option<PanelKind>,
+    pending_open_file: Option<(PathBuf, String)>,
     detail_view: DetailView,
     editor_restore: Vec<PersistedEditorTab>,
     editor_restore_active: Option<PersistedEditorTab>,

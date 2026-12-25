@@ -247,6 +247,21 @@ pub enum CommandResult {
     FileSaved {
         path: String,
     },
+    DirectoryListing {
+        path: String,
+        entries: Vec<crate::models::FileNodeInfo>,
+    },
+    FileCreated {
+        path: String,
+        is_dir: bool,
+    },
+    PathRenamed {
+        path: String,
+        to: String,
+    },
+    PathDeleted {
+        path: String,
+    },
     SettingsLoaded {
         settings: PublicSettings,
     },
@@ -540,6 +555,10 @@ impl CommandResult {
             Self::OperationAborted { .. } => ResultKind::OperationAborted,
             Self::FileContent { .. } => ResultKind::FileContent,
             Self::FileSaved { .. } => ResultKind::FileSaved,
+            Self::DirectoryListing { .. } => ResultKind::DirectoryListing,
+            Self::FileCreated { .. } => ResultKind::FileCreated,
+            Self::PathRenamed { .. } => ResultKind::PathRenamed,
+            Self::PathDeleted { .. } => ResultKind::PathDeleted,
             Self::SettingsLoaded { .. } => ResultKind::SettingsLoaded,
             Self::SettingsUpdated { .. } => ResultKind::SettingsUpdated,
             Self::Skills { .. } => ResultKind::Skills,

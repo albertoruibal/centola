@@ -185,6 +185,89 @@ impl CentolaApp {
                 UiAction::OpenWorktreeFile(path) => {
                     self.open_worktree_file(path);
                 }
+                UiAction::RevealExplorer(path) | UiAction::OpenExplorerWorktree(path) => {
+                    self.state.explorer.active_worktree = Some(path);
+                    self.reveal_sidebar = Some(PanelKind::Explorer);
+                }
+                UiAction::RefreshExplorer { worktree } => {
+                    self.state
+                        .explorer
+                        .listings
+                        .retain(|(wt, _), _| wt != &worktree);
+                    self.state.explorer.failed.retain(|(wt, _)| wt != &worktree);
+                }
+                UiAction::RefreshExplorerDir { worktree, path } => {
+                    self.request_explorer_listing(worktree, path);
+                }
+                UiAction::ToggleExplorerDir { worktree, path } => {
+                    let key = (worktree.clone(), path.clone());
+                    if self.state.explorer.expanded.remove(&key) {
+                        // Collapsed; nothing to load.
+                    } else {
+                        self.state.explorer.expanded.insert(key);
+                        if !self
+                            .state
+                            .explorer
+                            .listings
+                            .contains_key(&(worktree.clone(), path.clone()))
+                        {
+                            self.request_explorer_listing(worktree, path);
+                        }
+                    }
+                }
+                UiAction::OpenExplorerFile { worktree, path } => {
+                    self.open_explorer_file(worktree, path);
+                }
+                UiAction::NewExplorerEntry {
+                    worktree,
+                    parent,
+                    is_dir,
+                } => {
+                    let title = if is_dir { "New folder" } else { "New file" };
+                    let label = if is_dir { "Folder name" } else { "File name" };
+                    self.dialogs.prompt.start(
+                        title,
+                        label,
+                        "",
+                        PromptIntent::CreateExplorerEntry {
+                            worktree,
+                            parent,
+                            is_dir,
+                        },
+                    );
+                }
+                UiAction::RenameExplorerEntry { worktree, path } => {
+                    let name = path.rsplit('/').next().unwrap_or(path.as_str());
+                    self.dialogs.prompt.start(
+                        "Rename",
+                        "New name",
+                        name.to_owned(),
+                        PromptIntent::RenameExplorerEntry { worktree, path },
+                    );
+                }
+                UiAction::DeleteExplorerEntry {
+                    worktree,
+                    path,
+                    is_dir,
+                } => {
+                    let message = if is_dir {
+                        format!("Delete folder {path} and everything inside it?")
+                    } else {
+                        format!("Delete file {path}?")
+                    };
+                    self.dialogs.confirm.ask(
+                        "Delete entry?",
+                        message,
+                        "Delete",
+                        true,
+                        Some("This permanently removes it from the worktree.".to_owned()),
+                        ConfirmIntent::DeleteExplorerEntry {
+                            worktree,
+                            path,
+                            is_dir,
+                        },
+                    );
+                }
                 UiAction::StagePaths(paths) => {
                     self.send(Command::StagePaths { repo, paths });
                 }

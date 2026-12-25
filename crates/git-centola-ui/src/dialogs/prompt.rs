@@ -6,11 +6,31 @@ use super::{DialogAction, header};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PromptIntent {
-    RenameBranch { name: String },
-    RenameRemoteBranch { remote: String, name: String },
-    MoveWorktree { path: PathBuf },
-    LockWorktree { path: PathBuf },
-    EditCommitFile { id: String },
+    RenameBranch {
+        name: String,
+    },
+    RenameRemoteBranch {
+        remote: String,
+        name: String,
+    },
+    MoveWorktree {
+        path: PathBuf,
+    },
+    LockWorktree {
+        path: PathBuf,
+    },
+    EditCommitFile {
+        id: String,
+    },
+    CreateExplorerEntry {
+        worktree: PathBuf,
+        parent: String,
+        is_dir: bool,
+    },
+    RenameExplorerEntry {
+        worktree: PathBuf,
+        path: String,
+    },
 }
 
 #[derive(Debug, Default)]

@@ -73,7 +73,10 @@ pub use status::{dirty_guard, status, status_with_stats};
 pub use submodules::{
     add_submodule, deinit_submodule, submodule_log, submodules, sync_submodules, update_submodule,
 };
-pub use working_tree::{current_branch, origin_url, read_working_file, write_working_file};
+pub use working_tree::{
+    create_entry, current_branch, delete_entry, list_directory, origin_url, read_working_file,
+    rename_entry, write_working_file,
+};
 pub use worktrees::{
     add_worktree, lock_worktree, move_worktree, prune_worktrees, remove_worktree, unlock_worktree,
     worktrees,

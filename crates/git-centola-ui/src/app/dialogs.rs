@@ -628,6 +628,26 @@ impl CentolaApp {
                         ConfirmIntent::CloseEditorTab { key } => {
                             self.close_editor_tab(key);
                         }
+                        ConfirmIntent::DeleteExplorerEntry {
+                            worktree,
+                            path,
+                            is_dir,
+                        } => {
+                            let parent = path
+                                .rsplit_once('/')
+                                .map(|(parent, _)| parent.to_owned())
+                                .unwrap_or_default();
+                            self.send_with_repo(
+                                Some(repo),
+                                Command::DeletePath {
+                                    repo,
+                                    worktree: worktree.clone(),
+                                    path,
+                                    recursive: is_dir,
+                                },
+                                Some(PendingTarget::ExplorerMutation { worktree, parent }),
+                            );
+                        }
                         ConfirmIntent::Generic => {}
                     }
                 }
@@ -667,6 +687,47 @@ impl CentolaApp {
                         }
                         PromptIntent::EditCommitFile { id } => {
                             self.open_edit_commit_file(id, value);
+                        }
+                        PromptIntent::CreateExplorerEntry {
+                            worktree,
+                            parent,
+                            is_dir,
+                        } => {
+                            let path = if parent.is_empty() {
+                                value.clone()
+                            } else {
+                                format!("{parent}/{value}")
+                            };
+                            let parent_key = parent.clone();
+                            self.send_with_repo(
+                                Some(repo),
+                                Command::CreateFile {
+                                    repo,
+                                    worktree: worktree.clone(),
+                                    path,
+                                    is_dir,
+                                },
+                                Some(PendingTarget::ExplorerMutation {
+                                    worktree,
+                                    parent: parent_key,
+                                }),
+                            );
+                        }
+                        PromptIntent::RenameExplorerEntry { worktree, path } => {
+                            let parent = path
+                                .rsplit_once('/')
+                                .map(|(parent, _)| parent.to_owned())
+                                .unwrap_or_default();
+                            self.send_with_repo(
+                                Some(repo),
+                                Command::RenamePath {
+                                    repo,
+                                    worktree: worktree.clone(),
+                                    path,
+                                    new_name: value,
+                                },
+                                Some(PendingTarget::ExplorerMutation { worktree, parent }),
+                            );
                         }
                     }
                 }
