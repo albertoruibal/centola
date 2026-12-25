@@ -408,7 +408,7 @@ impl CentolaApp {
             .ctx()
             .input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
 
-        if self.active_open_worktree().is_some() {
+        if self.active_editor_worktree().is_some() {
             let sidebar_default = (ui.available_width() * 0.25).clamp(180.0, 320.0);
             let sidebar_max = (ui.available_width() - 160.0).max(180.0);
             egui::Panel::left(ui.scope_id().with("editor-worktrees"))

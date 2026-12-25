@@ -162,9 +162,6 @@ impl CentolaApp {
                                 );
                             },
                         );
-                        if response.double_clicked() {
-                            actions.push(UiAction::OpenExplorerWorktree(worktree.path.clone()));
-                        }
                         theme::context_menu(&response, |ui| {
                             self.worktree_menu(ui, worktree, &mut actions);
                         });

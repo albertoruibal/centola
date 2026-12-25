@@ -7,22 +7,9 @@ impl CentolaApp {
         context: Option<&egui::Context>,
     ) {
         let Some(repo) = self.repo_id() else {
-            self.apply_actions_without_repo(actions, context);
             return;
         };
         self.apply_actions_with_repo(repo, actions, context);
-    }
-
-    fn apply_actions_without_repo(
-        &mut self,
-        actions: Vec<UiAction>,
-        _context: Option<&egui::Context>,
-    ) {
-        for action in actions {
-            if let UiAction::OpenExplorerWorktree(path) = action {
-                self.open_worktree_tab(path);
-            }
-        }
     }
 
     fn apply_actions_with_repo(
@@ -199,9 +186,6 @@ impl CentolaApp {
                 }
                 UiAction::OpenWorktreeFile(path) => {
                     self.open_worktree_file(path);
-                }
-                UiAction::OpenExplorerWorktree(path) => {
-                    self.open_worktree_tab(path);
                 }
                 UiAction::RefreshExplorer { worktree } => {
                     self.state

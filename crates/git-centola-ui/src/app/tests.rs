@@ -2951,7 +2951,11 @@ fn fixing_every_conflict_with_ai_starts_a_live_coder_session() {
 
     app.apply_actions(vec![UiAction::FixConflictsWithAi], None);
 
-    assert_eq!(app.coder.sessions.len(), 1, "one session for every conflict");
+    assert_eq!(
+        app.coder.sessions.len(),
+        1,
+        "one session for every conflict"
+    );
     let agent = app.coder.sessions[0].coder.as_ref().expect("agent state");
     assert!(agent.starting);
     let envelope = commands.try_recv().expect("start command");
@@ -3771,10 +3775,12 @@ fn coder_rebase_merge_action_asks_and_dispatches_one_command() {
     );
     app.handle_dialog_actions(
         &egui::Context::default(),
-        vec![DialogAction::Confirm(ConfirmIntent::RebaseMergeAgentSession {
-            key,
-            job_id: "agent-1".to_owned(),
-        })],
+        vec![DialogAction::Confirm(
+            ConfirmIntent::RebaseMergeAgentSession {
+                key,
+                job_id: "agent-1".to_owned(),
+            },
+        )],
     );
     assert_eq!(
         commands.try_recv().expect("rebase merge command").command,
@@ -4790,18 +4796,30 @@ fn explorer_worktree(path: &str, branch: &str) -> WorktreeInfo {
     }
 }
 
+/// Open a worktree editor tab on `worktree` without loading its contents.
+fn open_editor_file(app: &mut CentolaApp, worktree: &str, path: &str) -> crate::editor::EditorKey {
+    let key = app.editor.alloc_key();
+    app.editor.open(
+        key,
+        RepoId(7),
+        PathBuf::from(worktree),
+        path.to_owned(),
+        crate::editor::EditorSource::Worktree,
+    );
+    key
+}
+
 #[test]
 fn worktree_tree_panel_shows_the_root_node_and_loads_children() {
     use egui_kittest::{Harness, kittest::Queryable};
 
     let (mut app, mut commands) = app_with_workspace(Workspace::default());
     app.state.repo = Some(repo("/tmp/wt", 7));
-    app.state.explorer.active_worktree = Some(PathBuf::from("/tmp/wt"));
-    app.state.explorer.open_worktrees = vec![PathBuf::from("/tmp/wt")];
     app.state.worktrees = vec![
         explorer_worktree("/tmp/wt", "feature"),
         explorer_worktree("/tmp/other", "main"),
     ];
+    open_editor_file(&mut app, "/tmp/wt", "src/main.rs");
     app.state.explorer.listings.insert(
         (PathBuf::from("/tmp/wt"), "src".to_owned()),
         vec![git_centola_types::FileNodeInfo {
@@ -4848,9 +4866,8 @@ fn worktree_root_menu_creates_entries_at_the_root() {
 
     let (mut app, _commands) = app_with_workspace(Workspace::default());
     app.state.repo = Some(repo("/tmp/wt", 7));
-    app.state.explorer.active_worktree = Some(PathBuf::from("/tmp/wt"));
-    app.state.explorer.open_worktrees = vec![PathBuf::from("/tmp/wt")];
     app.state.worktrees = vec![explorer_worktree("/tmp/wt", "feature")];
+    open_editor_file(&mut app, "/tmp/wt", "README.md");
     app.state
         .explorer
         .listings
@@ -4885,9 +4902,8 @@ fn worktree_tree_panel_requests_expanded_directories_and_opens_files() {
 
     let (mut app, mut commands) = app_with_workspace(Workspace::default());
     app.state.repo = Some(repo("/tmp/wt", 7));
-    app.state.explorer.active_worktree = Some(PathBuf::from("/tmp/wt"));
-    app.state.explorer.open_worktrees = vec![PathBuf::from("/tmp/wt")];
     app.state.worktrees = vec![explorer_worktree("/tmp/wt", "feature")];
+    open_editor_file(&mut app, "/tmp/wt", "src/main.rs");
     app.state.explorer.listings.insert(
         (PathBuf::from("/tmp/wt"), String::new()),
         vec![
@@ -4966,7 +4982,7 @@ fn explorer_mutations_clear_the_parent_listing_and_update_editor_paths() {
 }
 
 #[test]
-fn sidebar_editor_item_opens_the_worktree_panel_on_demand() {
+fn sidebar_editor_item_opens_the_editor_page_without_a_worktree_sidebar() {
     use egui_kittest::{Harness, kittest::Queryable};
 
     let mut workspace = Workspace::default();
@@ -4997,35 +5013,13 @@ fn sidebar_editor_item_opens_the_worktree_panel_on_demand() {
     harness.run();
     assert_eq!(harness.state().page, AppPage::Editor);
     assert_eq!(
-        harness.state().state.explorer.active_worktree,
-        Some(PathBuf::from("/tmp/wt"))
-    );
-    assert_eq!(
-        harness.state().state.explorer.open_worktrees,
-        vec![PathBuf::from("/tmp/wt")],
-        "only the current repository's worktree opens by default"
+        harness.state().active_editor_worktree(),
+        None,
+        "no file is open, so the Editor sidebar shows no worktree"
     );
     assert!(
         commands.try_recv().is_err(),
         "opening the page must not load the root listing before it renders"
-    );
-}
-
-#[test]
-fn worktree_explorer_actions_open_a_worktree_tab_on_the_editor_page() {
-    let (mut app, _commands) = app_with_workspace(Workspace::default());
-    app.apply_actions(
-        vec![UiAction::OpenExplorerWorktree(PathBuf::from("/tmp/other"))],
-        None,
-    );
-    assert_eq!(app.page, AppPage::Editor);
-    assert_eq!(
-        app.state.explorer.active_worktree,
-        Some(PathBuf::from("/tmp/other"))
-    );
-    assert_eq!(
-        app.state.explorer.open_worktrees,
-        vec![PathBuf::from("/tmp/other")]
     );
 }
 
@@ -5044,16 +5038,7 @@ fn opening_a_worktree_file_reveals_its_worktree_in_the_left_panel() {
     app.page = AppPage::History;
     app.open_worktree_file("src/app/main.rs".to_owned());
     assert_eq!(app.page, AppPage::Editor);
-    assert_eq!(
-        app.state.explorer.active_worktree,
-        Some(PathBuf::from("/tmp/wt"))
-    );
-    assert!(
-        app.state
-            .explorer
-            .open_worktrees
-            .contains(&PathBuf::from("/tmp/wt"))
-    );
+    assert_eq!(app.active_editor_worktree(), Some(PathBuf::from("/tmp/wt")));
     assert!(
         app.state
             .explorer
@@ -5084,9 +5069,8 @@ fn editor_title_bar_refresh_reloads_the_active_worktree() {
 
     let (mut app, mut commands) = app_with_workspace(Workspace::default());
     app.state.repo = Some(repo("/tmp/wt", 7));
-    app.state.explorer.active_worktree = Some(PathBuf::from("/tmp/wt"));
-    app.state.explorer.open_worktrees = vec![PathBuf::from("/tmp/wt")];
     app.state.worktrees = vec![explorer_worktree("/tmp/wt", "feature")];
+    open_editor_file(&mut app, "/tmp/wt", "src/main.rs");
     app.page = AppPage::Editor;
     app.state
         .explorer
@@ -5116,7 +5100,7 @@ fn editor_title_bar_refresh_reloads_the_active_worktree() {
 }
 
 #[test]
-fn editor_title_tabs_show_worktree_tabs_and_can_close_them() {
+fn editor_title_tabs_only_show_file_tabs() {
     use egui_kittest::{Harness, kittest::Queryable};
 
     let mut workspace = Workspace::default();
@@ -5127,8 +5111,8 @@ fn editor_title_tabs_show_worktree_tabs_and_can_close_them() {
         explorer_worktree("/tmp/wt", "feature"),
         explorer_worktree("/tmp/other", "main"),
     ];
-    app.state.explorer.open_worktrees = vec![PathBuf::from("/tmp/wt"), PathBuf::from("/tmp/other")];
-    app.state.explorer.active_worktree = Some(PathBuf::from("/tmp/wt"));
+    open_editor_file(&mut app, "/tmp/wt", "src/main.rs");
+    open_editor_file(&mut app, "/tmp/other", "src/lib.rs");
     app.page = AppPage::Editor;
     let mut harness = Harness::builder()
         .with_size([1100.0, 120.0])
@@ -5137,46 +5121,20 @@ fn editor_title_tabs_show_worktree_tabs_and_can_close_them() {
         .build_ui_state(|ui, app: &mut CentolaApp| app.toolbar(ui), app);
     harness.run();
 
-    assert!(harness.query_by_label("feature").is_some());
-    assert!(harness.query_by_label("main").is_some());
-
-    harness.get_by_label("main").click();
-    harness.run();
-    assert_eq!(
-        harness.state().state.explorer.active_worktree,
-        Some(PathBuf::from("/tmp/other"))
-    );
-
-    harness
-        .state_mut()
-        .close_worktree_tab(std::path::Path::new("/tmp/other"));
-    harness.run();
-    assert_eq!(
-        harness.state().state.explorer.open_worktrees,
-        vec![PathBuf::from("/tmp/wt")]
-    );
-    assert_eq!(
-        harness.state().state.explorer.active_worktree,
-        Some(PathBuf::from("/tmp/wt"))
-    );
-
-    harness
-        .state_mut()
-        .close_worktree_tab(std::path::Path::new("/tmp/wt"));
-    harness.run();
-    assert!(
-        harness.state().state.explorer.open_worktrees.is_empty(),
-        "closing the last worktree tab leaves no open worktree"
-    );
-    assert_eq!(harness.state().state.explorer.active_worktree, None);
+    assert!(harness.query_by_label("main.rs").is_some());
+    assert!(harness.query_by_label("lib.rs").is_some());
     assert!(
         harness.query_by_label("feature").is_none(),
-        "the last worktree tab is gone from the title strip"
+        "worktrees must not get tabs"
+    );
+    assert!(
+        harness.query_by_label("main").is_none(),
+        "worktrees must not get tabs"
     );
 }
 
 #[test]
-fn closing_the_last_worktree_tab_closes_the_tree_sidebar() {
+fn closing_a_file_tab_hides_the_tree_sidebar_when_no_file_remains() {
     use egui_kittest::{Harness, kittest::Queryable};
 
     let mut workspace = Workspace::default();
@@ -5184,8 +5142,7 @@ fn closing_the_last_worktree_tab_closes_the_tree_sidebar() {
     let (mut app, _commands) = app_with_workspace(workspace);
     app.state.repo = Some(repo("/tmp/wt", 7));
     app.state.worktrees = vec![explorer_worktree("/tmp/wt", "feature")];
-    app.state.explorer.open_worktrees = vec![PathBuf::from("/tmp/wt")];
-    app.state.explorer.active_worktree = Some(PathBuf::from("/tmp/wt"));
+    let key = open_editor_file(&mut app, "/tmp/wt", "src/main.rs");
     app.state
         .explorer
         .listings
@@ -5204,58 +5161,62 @@ fn closing_the_last_worktree_tab_closes_the_tree_sidebar() {
     harness.run();
     assert!(
         harness.query_by_label("folder /tmp/wt").is_some(),
-        "the tree sidebar shows the active worktree while its tab is open"
+        "the tree sidebar shows the active file's worktree"
     );
 
-    harness
-        .state_mut()
-        .close_worktree_tab(std::path::Path::new("/tmp/wt"));
+    harness.state_mut().close_editor_tab(key);
     harness.run();
     assert!(
         harness.query_by_label("folder /tmp/wt").is_none(),
-        "closing the last worktree tab must close the tree sidebar"
+        "closing the last file must close the tree sidebar"
     );
     assert!(harness.query_by_label("No workspace/file open").is_some());
 }
 
 #[test]
-fn sidebar_editor_item_reopens_the_tree_after_the_last_worktree_tab_is_closed() {
+fn editor_tree_sidebar_follows_the_active_file_worktree() {
     use egui_kittest::{Harness, kittest::Queryable};
 
     let mut workspace = Workspace::default();
     workspace.open_repo(repo("/tmp/wt", 7));
+    workspace.open_repo(repo("/tmp/other", 8));
     let (mut app, _commands) = app_with_workspace(workspace);
     app.state.repo = Some(repo("/tmp/wt", 7));
-    app.state.worktrees = vec![explorer_worktree("/tmp/wt", "feature")];
-    app.state.explorer.open_worktrees = vec![PathBuf::from("/tmp/wt")];
-    app.state.explorer.active_worktree = Some(PathBuf::from("/tmp/wt"));
+    app.state.worktrees = vec![
+        explorer_worktree("/tmp/wt", "feature"),
+        explorer_worktree("/tmp/other", "main"),
+    ];
+    let main = open_editor_file(&mut app, "/tmp/wt", "src/main.rs");
+    open_editor_file(&mut app, "/tmp/other", "src/lib.rs");
+    app.state
+        .explorer
+        .listings
+        .insert((PathBuf::from("/tmp/other"), String::new()), Vec::new());
+    app.state
+        .explorer
+        .listings
+        .insert((PathBuf::from("/tmp/wt"), String::new()), Vec::new());
     app.page = AppPage::Editor;
-    app.close_worktree_tab(std::path::Path::new("/tmp/wt"));
-    assert_eq!(app.state.explorer.active_worktree, None);
-
     let mut harness = Harness::builder()
-        .with_size([240.0, 640.0])
+        .with_size([900.0, 600.0])
         .allow_missing_glyphs()
         .with_accessibility_check(false)
         .build_ui_state(
             |ui, app: &mut CentolaApp| {
-                egui::Frame::new()
-                    .inner_margin(egui::Margin::same(8))
-                    .show(ui, |ui| app.sidebar(ui));
+                egui::CentralPanel::default().show(ui, |ui| app.page_content(ui));
             },
             app,
         );
     harness.run();
-    harness.get_by_label("Editor").click();
+    assert!(harness.query_by_label("folder /tmp/other").is_some());
+    assert!(harness.query_by_label("folder /tmp/wt").is_none());
+
+    harness.state_mut().editor.focus(main);
     harness.run();
-    assert_eq!(
-        harness.state().state.explorer.open_worktrees,
-        vec![PathBuf::from("/tmp/wt")],
-        "re-picking the Editor row reopens the default worktree tab"
-    );
-    assert_eq!(
-        harness.state().state.explorer.active_worktree,
-        Some(PathBuf::from("/tmp/wt"))
+    assert!(harness.query_by_label("folder /tmp/wt").is_some());
+    assert!(
+        harness.query_by_label("folder /tmp/other").is_none(),
+        "only the active file's worktree is shown"
     );
 }
 
@@ -5285,6 +5246,7 @@ fn worktree_row_opens_a_context_menu_on_right_click() {
     harness.run();
 
     assert!(harness.query_by_label("Open").is_some());
+    assert!(harness.query_by_label("Open in explorer").is_none());
     assert!(harness.query_by_label("Copy path").is_some());
     assert!(harness.query_by_label("Remove").is_some());
     assert!(harness.query_by_label("Force remove").is_none());

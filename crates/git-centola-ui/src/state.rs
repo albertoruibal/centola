@@ -8,13 +8,11 @@ use git_centola_types::{
     ResetMode, StashEntry, SubmoduleInfo, WorktreeInfo,
 };
 
-/// Editor worktree explorer state: the worktree tabs the user opened, which
-/// one is active, which folders are expanded, and cached directory listings
-/// keyed by `(worktree, path)`.
+/// Editor worktree explorer state: which folders are expanded and cached
+/// directory listings keyed by `(worktree, path)`. The worktree shown by the
+/// Editor sidebar is always the one of the active editor file.
 #[derive(Default)]
 pub struct ExplorerState {
-    pub active_worktree: Option<PathBuf>,
-    pub open_worktrees: Vec<PathBuf>,
     pub expanded: HashSet<(PathBuf, String)>,
     pub listings: HashMap<(PathBuf, String), Vec<FileNodeInfo>>,
     pub loading: HashSet<(PathBuf, String)>,
@@ -105,8 +103,6 @@ impl AppState {
         self.selected_remote.clear();
         self.submodules.clear();
         self.worktrees.clear();
-        self.explorer.active_worktree = None;
-        self.explorer.open_worktrees.clear();
         self.submodule_log = None;
         self.commit_details = None;
         self.diff = None;

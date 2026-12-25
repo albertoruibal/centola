@@ -239,7 +239,7 @@ impl CentolaApp {
                 tab.show_blame,
             )
         });
-        let worktree = self.state.explorer.active_worktree.clone();
+        let worktree = self.active_editor_worktree();
         let ui = bar.ui();
         let mut save = false;
         let mut reload = false;

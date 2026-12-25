@@ -53,18 +53,6 @@ impl CentolaApp {
         self.send(Command::OpenRepo { path: worktree });
     }
 
-    /// Worktree tabs that are still valid, in tab order.
-    pub(in crate::app) fn open_worktree_paths(&self) -> Vec<PathBuf> {
-        let worktrees = self.explorer_worktrees();
-        self.state
-            .explorer
-            .open_worktrees
-            .iter()
-            .filter(|path| worktrees.iter().any(|wt| same_path(&wt.path, path)))
-            .cloned()
-            .collect()
-    }
-
     /// Worktrees that can be browsed: bare and prunable entries are skipped.
     pub(in crate::app) fn explorer_worktrees(&self) -> Vec<WorktreeInfo> {
         self.state
@@ -75,120 +63,25 @@ impl CentolaApp {
             .collect()
     }
 
-    /// The worktree selected when the Editor page has no open worktree tab
-    /// yet: the active repository's worktree, or the first one available.
-    fn default_explorer_worktree(&self, worktrees: &[WorktreeInfo]) -> Option<PathBuf> {
-        let current = self
-            .state
-            .repo
-            .as_ref()
-            .map(|repo| repo.path.clone())
-            .or_else(|| self.workspace.active_path());
-        current
-            .filter(|path| worktrees.iter().any(|wt| same_path(&wt.path, path)))
-            .or_else(|| worktrees.first().map(|wt| wt.path.clone()))
-    }
-
-    /// Drop tabs for worktrees that disappeared (removed, pruned or bare).
-    fn prune_open_worktrees(&mut self, worktrees: &[WorktreeInfo]) {
-        if worktrees.is_empty() {
-            return;
+    /// The worktree whose tree the Editor sidebar shows: the one that holds
+    /// the file open in the active editor tab. Files opened from a commit are
+    /// not part of a worktree, so they show no sidebar at all.
+    pub(in crate::app) fn active_editor_worktree(&self) -> Option<PathBuf> {
+        let tab = self.editor.active_tab()?;
+        if tab.source != crate::editor::EditorSource::Worktree {
+            return None;
         }
-        self.state
-            .explorer
-            .open_worktrees
-            .retain(|path| worktrees.iter().any(|wt| same_path(&wt.path, path)));
-    }
-
-    /// Keep the active worktree tab valid after the tab list changed.
-    pub(in crate::app) fn select_active_explorer_worktree(&mut self) {
-        let worktrees = self.explorer_worktrees();
-        let keep_active = self
-            .state
-            .explorer
-            .active_worktree
-            .as_ref()
-            .is_some_and(|active| {
-                worktrees.iter().any(|wt| same_path(&wt.path, active))
-                    && self
-                        .state
-                        .explorer
-                        .open_worktrees
-                        .iter()
-                        .any(|path| same_path(path, active))
-            });
-        if keep_active {
-            return;
-        }
-        let next = self.state.explorer.open_worktrees.first().cloned();
-        self.state.explorer.active_worktree = next;
-    }
-
-    /// The worktree whose tree the Editor panel shows: the active one when it
-    /// still has an open tab, otherwise the first open tab. Closing the last
-    /// worktree tab leaves no active worktree, so the tree panel closes too.
-    pub(in crate::app) fn active_open_worktree(&self) -> Option<PathBuf> {
-        let worktrees = self.explorer_worktrees();
-        let open: Vec<&PathBuf> = self
-            .state
-            .explorer
-            .open_worktrees
+        let path = tab.repo_path.clone();
+        self.explorer_worktrees()
             .iter()
-            .filter(|path| worktrees.iter().any(|wt| same_path(&wt.path, path)))
-            .collect();
-        self.state
-            .explorer
-            .active_worktree
-            .as_ref()
-            .and_then(|active| open.iter().copied().find(|path| same_path(path, active)))
-            .or_else(|| open.first().copied())
-            .cloned()
+            .any(|worktree| same_path(&worktree.path, &path))
+            .then_some(path)
     }
 
-    /// Entering the Editor page is on demand: it opens only the current
-    /// repository's worktree tab and loads no directory listing until the
-    /// tree panel actually renders.
-    pub(in crate::app) fn open_editor_page(&mut self) {
-        let worktrees = self.explorer_worktrees();
-        self.prune_open_worktrees(&worktrees);
-        if self.state.explorer.open_worktrees.is_empty()
-            && let Some(path) = self.default_explorer_worktree(&worktrees)
-        {
-            self.state.explorer.open_worktrees.push(path.clone());
-            self.state.explorer.active_worktree = Some(path);
-        }
-        self.select_active_explorer_worktree();
-    }
-
-    /// Focus a worktree editor tab, opening it when it is not open yet.
-    pub(in crate::app) fn open_worktree_tab(&mut self, path: PathBuf) {
-        if !self
-            .state
-            .explorer
-            .open_worktrees
-            .iter()
-            .any(|open| same_path(open, &path))
-        {
-            self.state.explorer.open_worktrees.push(path.clone());
-        }
-        self.state.explorer.active_worktree = Some(path);
-        self.navigate_to(AppPage::Editor);
-    }
-
-    /// Show `worktree` in the Editor page's left panel. The directory listings
-    /// needed to reveal an opened file are requested when the panel renders,
-    /// not here, so opening a file does not queue speculative listings.
+    /// Reveal `file_path` in the tree of `worktree` by expanding the folders
+    /// leading to it. Listings are requested when the panel renders, not here,
+    /// so opening a file does not queue speculative listings.
     pub(in crate::app) fn focus_worktree(&mut self, worktree: PathBuf, file_path: Option<&str>) {
-        if !self
-            .state
-            .explorer
-            .open_worktrees
-            .iter()
-            .any(|open| same_path(open, &worktree))
-        {
-            self.state.explorer.open_worktrees.push(worktree.clone());
-        }
-        self.state.explorer.active_worktree = Some(worktree.clone());
         let Some(file_path) = file_path else {
             return;
         };
@@ -203,8 +96,8 @@ impl CentolaApp {
         }
     }
 
-    /// The left panel of the Editor page: the active worktree's file tree with
-    /// an always-expanded root node that hosts the root create actions.
+    /// The left panel of the Editor page: the active file's worktree tree
+    /// with an always-expanded root node that hosts the root create actions.
     pub(in crate::app) fn worktree_tree_panel(&mut self, ui: &mut egui::Ui) {
         let mut actions = Vec::new();
         let worktrees = self.explorer_worktrees();
@@ -217,10 +110,9 @@ impl CentolaApp {
             );
             return;
         }
-        let Some(active) = self.active_open_worktree() else {
+        let Some(active) = self.active_editor_worktree() else {
             return;
         };
-        self.state.explorer.active_worktree = Some(active.clone());
 
         let root_key = (active.clone(), String::new());
         if !self.state.explorer.listings.contains_key(&root_key)
