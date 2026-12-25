@@ -2798,7 +2798,7 @@ fn implementation_conversation_uses_a_centered_limited_column() {
         .get_by_role(egui::accesskit::Role::MultilineTextInput)
         .rect();
     assert!(
-        input.width() <= 880.0,
+        input.width() <= 1040.0,
         "conversation column should be limited: {input:?}"
     );
     // The conversation column should not hug the left edge of a wide dock.

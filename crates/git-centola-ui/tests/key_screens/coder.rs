@@ -819,3 +819,67 @@ fn coder_conversation_offers_a_jump_to_bottom_when_scrolled_up() {
     assert!(harness.query_by_label("Jump to bottom").is_none());
     assert!(harness.query_by_label_contains("turn 29").is_some());
 }
+
+#[test]
+fn sending_a_prompt_scrolls_the_conversation_to_the_bottom() {
+    let mut job = agent_job(
+        "agent-send-scroll",
+        AgentJobState::Done {
+            commits: vec!["abc".to_owned()],
+        },
+    );
+    job.history_count = 30;
+    let mut state = CoderState::default();
+    state.jobs = vec![job];
+    state.selected = Some("agent-send-scroll".to_owned());
+    state.history = (0..30)
+        .map(|index| AgentTurn {
+            role: AgentTurnRole::Assistant,
+            text: format!("turn {index} with enough text to wrap across the conversation pane"),
+            step: index,
+            at: 0,
+        })
+        .collect();
+
+    let mut harness = Harness::builder()
+        .with_size([560.0, 380.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut CoderState| {
+                let _ = state.show_in_session(ui, true);
+            },
+            state,
+        );
+    harness.run_steps(2);
+
+    // Scroll away from the newest turn first.
+    let last = harness.get_by_label_contains("turn 29").rect();
+    harness
+        .input_mut()
+        .events
+        .push(egui::Event::PointerMoved(last.center()));
+    harness.input_mut().events.push(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, 2000.0),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Unknown,
+        modifiers: egui::Modifiers::NONE,
+    });
+    harness.run_steps(3);
+    assert!(
+        harness.query_by_label("Jump to bottom").is_some(),
+        "the test should start scrolled away from the bottom"
+    );
+
+    harness.state_mut().follow_up_text = "please continue".to_owned();
+    harness.run_steps(2);
+    harness.get_by_label("Send and continue").click();
+    harness.run_steps(60);
+
+    assert!(
+        harness.query_by_label("Jump to bottom").is_none(),
+        "sending a prompt should return to the bottom of the conversation"
+    );
+    assert!(harness.query_by_label_contains("turn 29").is_some());
+}

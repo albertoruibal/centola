@@ -758,6 +758,9 @@ impl CoderState {
                 if (clicked || enter_pressed) && can_submit {
                     self.starting = true;
                     self.status.set_info("Sending prompt…");
+                    // Sending a message always brings the transcript back to
+                    // the newest turn, even if the user had scrolled up.
+                    self.scroll_to_bottom = true;
                     actions.push(CoderAction::SendPrompt {
                         job_id: job.id.clone(),
                         text: prompt,
@@ -907,6 +910,7 @@ impl CoderState {
                 }
                 self.prompts.clear();
                 self.history.clear();
+                self.scroll_to_bottom = false;
                 self.diff = None;
                 self.diff_for = None;
                 true

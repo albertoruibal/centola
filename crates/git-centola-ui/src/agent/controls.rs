@@ -48,7 +48,7 @@ impl PollState {
 /// Maximum width of a conversation column. Chat transcripts read better when
 /// the text does not span an entire wide dock, so both the coder and the
 /// reviewer center their transcript in a column this wide.
-pub(super) const CONVERSATION_MAX_WIDTH: f32 = 880.0;
+pub(super) const CONVERSATION_MAX_WIDTH: f32 = 1040.0;
 
 /// Width of the centered conversation column for the available space, plus the
 /// left inset that centers it.
