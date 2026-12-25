@@ -166,7 +166,6 @@ pub(super) enum UiAction {
         worktree: PathBuf,
         path: String,
     },
-    RevealExplorer(PathBuf),
     OpenExplorerWorktree(PathBuf),
     RefreshExplorer {
         worktree: PathBuf,

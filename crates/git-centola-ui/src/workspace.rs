@@ -36,6 +36,8 @@ pub enum PanelKind {
     Remotes,
     Submodules,
     Worktrees,
+    /// Legacy panel kept so older `ui-state.json` files still deserialize.
+    /// The worktree explorer is a full page in the left sidebar now.
     Explorer,
     Stashes,
     Operations,
@@ -48,7 +50,7 @@ pub enum PanelKind {
 }
 
 impl PanelKind {
-    pub const ALL: [PanelKind; 14] = [
+    pub const ALL: [PanelKind; 13] = [
         PanelKind::History,
         PanelKind::Commit,
         PanelKind::Status,
@@ -58,7 +60,6 @@ impl PanelKind {
         PanelKind::Remotes,
         PanelKind::Submodules,
         PanelKind::Worktrees,
-        PanelKind::Explorer,
         PanelKind::Stashes,
         PanelKind::Operations,
         PanelKind::Terminal,
@@ -67,14 +68,13 @@ impl PanelKind {
 
     const MAIN_PANELS: [PanelKind; 1] = [PanelKind::History];
 
-    pub const SIDEBAR_PANELS: [PanelKind; 8] = [
+    pub const SIDEBAR_PANELS: [PanelKind; 7] = [
         PanelKind::Commit,
         PanelKind::Branches,
         PanelKind::Tags,
         PanelKind::Remotes,
         PanelKind::Submodules,
         PanelKind::Worktrees,
-        PanelKind::Explorer,
         PanelKind::MergeRequests,
     ];
 

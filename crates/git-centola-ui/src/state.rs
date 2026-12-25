@@ -8,7 +8,7 @@ use git_centola_types::{
     ResetMode, StashEntry, SubmoduleInfo, WorktreeInfo,
 };
 
-/// Sidebar worktree explorer state: the selected worktree tab, which folders
+/// Worktree explorer page state: the selected worktree tab, which folders
 /// are expanded, and cached directory listings keyed by `(worktree, path)`.
 #[derive(Default)]
 pub struct ExplorerState {

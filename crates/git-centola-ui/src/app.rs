@@ -140,7 +140,6 @@ pub struct CentolaApp {
     refresh_pending: bool,
     last_refresh: Option<std::time::Instant>,
     reveal_detail: bool,
-    reveal_sidebar: Option<PanelKind>,
     pending_open_file: Option<(PathBuf, String)>,
     detail_view: DetailView,
     editor_restore: Vec<PersistedEditorTab>,

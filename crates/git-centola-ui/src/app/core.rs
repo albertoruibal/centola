@@ -91,7 +91,6 @@ impl CentolaApp {
             refresh_pending: false,
             last_refresh: None,
             reveal_detail: false,
-            reveal_sidebar: None,
             pending_open_file: None,
             detail_view: DetailView::default(),
             editor_restore,

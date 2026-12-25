@@ -101,12 +101,12 @@ impl TabViewer for RepoDockViewer<'_> {
             PanelKind::Remotes => self.app.remotes_panel(ui),
             PanelKind::Submodules => self.app.submodules_panel(ui),
             PanelKind::Worktrees => self.app.worktrees_panel(ui),
-            PanelKind::Explorer => self.app.explorer_panel(ui),
             PanelKind::Stashes => self.app.stashes_panel(ui),
             PanelKind::Operations => self.app.operations_panel(ui),
             PanelKind::Terminal => self.app.terminal_panel(ui, self.tab_index),
-            // Legacy panel; agent tasks live in the Centola Coder window.
-            PanelKind::Agent => {}
+            // Legacy panels: agent tasks live in the Centola Coder window and
+            // the worktree explorer is a full page now.
+            PanelKind::Agent | PanelKind::Explorer => {}
             PanelKind::MergeRequests => self.app.merge_requests_panel(ui, self.tab_index),
         }
     }

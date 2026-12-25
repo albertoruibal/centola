@@ -8,8 +8,31 @@ impl CentolaApp {
         context: Option<&egui::Context>,
     ) {
         let Some(repo) = self.repo_id() else {
+            self.apply_actions_without_repo(actions, context);
             return;
         };
+        self.apply_actions_with_repo(repo, actions, context);
+    }
+
+    fn apply_actions_without_repo(
+        &mut self,
+        actions: Vec<UiAction>,
+        _context: Option<&egui::Context>,
+    ) {
+        for action in actions {
+            if let UiAction::OpenExplorerWorktree(path) = action {
+                self.state.explorer.active_worktree = Some(path);
+                self.navigate_to(AppPage::Worktrees);
+            }
+        }
+    }
+
+    fn apply_actions_with_repo(
+        &mut self,
+        repo: RepoId,
+        actions: Vec<UiAction>,
+        context: Option<&egui::Context>,
+    ) {
         for action in actions {
             match action {
                 UiAction::ContinueOperation => {
@@ -185,9 +208,9 @@ impl CentolaApp {
                 UiAction::OpenWorktreeFile(path) => {
                     self.open_worktree_file(path);
                 }
-                UiAction::RevealExplorer(path) | UiAction::OpenExplorerWorktree(path) => {
+                UiAction::OpenExplorerWorktree(path) => {
                     self.state.explorer.active_worktree = Some(path);
-                    self.reveal_sidebar = Some(PanelKind::Explorer);
+                    self.navigate_to(AppPage::Worktrees);
                 }
                 UiAction::RefreshExplorer { worktree } => {
                     self.state

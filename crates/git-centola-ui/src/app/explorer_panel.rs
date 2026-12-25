@@ -53,7 +53,29 @@ impl CentolaApp {
         self.send(Command::OpenRepo { path: worktree });
     }
 
-    pub(in crate::app) fn explorer_panel(&mut self, ui: &mut egui::Ui) {
+    /// Opening the Worktrees page is on demand: it selects the current
+    /// repository's worktree but loads no directory listing until the page is
+    /// actually rendered.
+    pub(in crate::app) fn open_worktrees_page(&mut self) {
+        let current = self
+            .state
+            .repo
+            .as_ref()
+            .map(|repo| repo.path.clone())
+            .or_else(|| self.workspace.active_path());
+        if let Some(path) = current
+            && self
+                .state
+                .explorer
+                .active_worktree
+                .as_ref()
+                .is_none_or(|active| !same_path(active, &path))
+        {
+            self.state.explorer.active_worktree = Some(path);
+        }
+    }
+
+    pub(in crate::app) fn worktrees_explorer_page(&mut self, ui: &mut egui::Ui) {
         let mut actions = Vec::new();
         let worktrees: Vec<WorktreeInfo> = self
             .state
@@ -99,7 +121,7 @@ impl CentolaApp {
                             .selectable_label(selected, label)
                             .on_hover_text(worktree.path.display().to_string());
                         if response.clicked() && !selected {
-                            actions.push(UiAction::RevealExplorer(worktree.path.clone()));
+                            actions.push(UiAction::OpenExplorerWorktree(worktree.path.clone()));
                         }
                     }
                 });

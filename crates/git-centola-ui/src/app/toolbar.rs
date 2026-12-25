@@ -138,7 +138,7 @@ impl CentolaApp {
                     0.0
                 }
             }
-            AppPage::Settings | AppPage::About | AppPage::Skills => 0.0,
+            AppPage::Settings | AppPage::About | AppPage::Skills | AppPage::Worktrees => 0.0,
         }
     }
 
@@ -149,7 +149,7 @@ impl CentolaApp {
             AppPage::Coder => self.agent_top_bar(bar, AppPage::Coder),
             AppPage::Reviewer => self.agent_top_bar(bar, AppPage::Reviewer),
             AppPage::Auditor => self.agent_top_bar(bar, AppPage::Auditor),
-            AppPage::Settings | AppPage::About | AppPage::Skills => {}
+            AppPage::Settings | AppPage::About | AppPage::Skills | AppPage::Worktrees => {}
         }
     }
 
@@ -353,7 +353,11 @@ impl CentolaApp {
     fn title_management_count(&self) -> usize {
         match self.page {
             AppPage::History | AppPage::Coder | AppPage::Reviewer | AppPage::Auditor => 1,
-            AppPage::Editor | AppPage::Settings | AppPage::About | AppPage::Skills => 0,
+            AppPage::Editor
+            | AppPage::Settings
+            | AppPage::About
+            | AppPage::Skills
+            | AppPage::Worktrees => 0,
         }
     }
 
@@ -446,6 +450,9 @@ impl CentolaApp {
                 }
             }
             AppPage::Editor | AppPage::Settings | AppPage::About | AppPage::Skills => {
+                ui.spacing_mut().item_spacing.x = spacing;
+            }
+            AppPage::Worktrees => {
                 ui.spacing_mut().item_spacing.x = spacing;
             }
         }

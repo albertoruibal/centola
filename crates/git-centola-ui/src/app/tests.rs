@@ -90,7 +90,6 @@ fn app_with_workspace(workspace: Workspace) -> (CentolaApp, mpsc::Receiver<Comma
         refresh_pending: false,
         last_refresh: None,
         reveal_detail: false,
-        reveal_sidebar: None,
         pending_open_file: None,
         detail_view: DetailView::default(),
         editor_restore: Vec::new(),
@@ -1356,10 +1355,19 @@ fn sidebar_git_item_aligns_with_the_editor_row() {
         harness.run();
 
         let git = harness.get_by_label("Git").rect();
+        let worktrees = harness.get_by_label("Worktrees").rect();
         let editor = harness.get_by_label("Editor").rect();
         assert!(
-            git.bottom() <= editor.top(),
-            "the Git row should sit above the Editor row (collapsed={collapsed}): {git:?} vs {editor:?}"
+            git.bottom() <= worktrees.top(),
+            "the Git row should sit above the Worktrees row (collapsed={collapsed}): {git:?} vs {worktrees:?}"
+        );
+        assert!(
+            worktrees.bottom() <= editor.top(),
+            "the Worktrees row should sit above the Editor row (collapsed={collapsed}): {worktrees:?} vs {editor:?}"
+        );
+        assert!(
+            (worktrees.height() - editor.height()).abs() < 0.5,
+            "the Worktrees row should match the Editor row height (collapsed={collapsed}): {worktrees:?} vs {editor:?}"
         );
         assert!(
             (git.height() - editor.height()).abs() < 0.5,
@@ -1475,7 +1483,14 @@ fn sidebar_switches_pages_and_opens_about_from_footer() {
     harness.run();
 
     for label in [
-        "Git", "Editor", "Coder", "Reviewer", "Auditor", "Settings", "About",
+        "Git",
+        "Worktrees",
+        "Editor",
+        "Coder",
+        "Reviewer",
+        "Auditor",
+        "Settings",
+        "About",
     ] {
         assert!(harness.query_by_label(label).is_some(), "missing {label}");
     }
@@ -2294,7 +2309,13 @@ fn sidebar_icons_stay_in_place_when_collapsed() {
     harness.state_mut().state.status = Some(status);
     harness.run();
     let labels = [
-        "Editor", "Coder", "Reviewer", "Auditor", "Settings", "About",
+        "Worktrees",
+        "Editor",
+        "Coder",
+        "Reviewer",
+        "Auditor",
+        "Settings",
+        "About",
     ];
     let expanded: Vec<egui::Rect> = labels
         .iter()
@@ -4619,7 +4640,7 @@ fn explorer_worktree(path: &str, branch: &str) -> WorktreeInfo {
 }
 
 #[test]
-fn explorer_panel_lists_worktree_tabs_and_requests_the_root_listing() {
+fn worktrees_explorer_page_lists_worktree_tabs_and_requests_the_root_listing() {
     use egui_kittest::Harness;
     use egui_kittest::kittest::Queryable;
 
@@ -4655,7 +4676,10 @@ fn explorer_panel_lists_worktree_tabs_and_requests_the_root_listing() {
         .with_size([320.0, 480.0])
         .allow_missing_glyphs()
         .with_accessibility_check(false)
-        .build_ui_state(|ui, app: &mut CentolaApp| app.explorer_panel(ui), app);
+        .build_ui_state(
+            |ui, app: &mut CentolaApp| app.worktrees_explorer_page(ui),
+            app,
+        );
     harness.run();
 
     assert!(harness.query_by_label("feature").is_some());
@@ -4668,7 +4692,7 @@ fn explorer_panel_lists_worktree_tabs_and_requests_the_root_listing() {
 }
 
 #[test]
-fn explorer_panel_requests_expanded_directories_and_opens_files() {
+fn worktrees_explorer_page_requests_expanded_directories_and_opens_files() {
     use egui_kittest::Harness;
     use egui_kittest::kittest::Queryable;
 
@@ -4696,7 +4720,10 @@ fn explorer_panel_requests_expanded_directories_and_opens_files() {
         .with_size([320.0, 480.0])
         .allow_missing_glyphs()
         .with_accessibility_check(false)
-        .build_ui_state(|ui, app: &mut CentolaApp| app.explorer_panel(ui), app);
+        .build_ui_state(
+            |ui, app: &mut CentolaApp| app.worktrees_explorer_page(ui),
+            app,
+        );
     harness.run();
 
     harness.get_by_label("folder src").click();
@@ -4751,6 +4778,58 @@ fn explorer_mutations_clear_the_parent_listing_and_update_editor_paths() {
     app.forget_explorer_path(&worktree, "lib");
     assert!(app.state.explorer.listings.is_empty());
     assert!(app.state.explorer.expanded.is_empty());
+}
+
+#[test]
+fn sidebar_worktrees_item_opens_the_explorer_page_on_demand() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/wt"));
+    workspace.set_active(0);
+    let (mut app, mut commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/wt", 7));
+    app.state.worktrees = vec![explorer_worktree("/tmp/wt", "feature")];
+    let mut harness = Harness::builder()
+        .with_size([240.0, 640.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, app: &mut CentolaApp| {
+                egui::Frame::new()
+                    .inner_margin(egui::Margin::same(8))
+                    .show(ui, |ui| app.sidebar(ui));
+            },
+            app,
+        );
+    harness.run();
+    assert_eq!(harness.state().page, AppPage::History);
+
+    harness.get_by_label("Worktrees").click();
+    harness.run();
+    assert_eq!(harness.state().page, AppPage::Worktrees);
+    assert_eq!(
+        harness.state().state.explorer.active_worktree,
+        Some(PathBuf::from("/tmp/wt"))
+    );
+    assert!(
+        commands.try_recv().is_err(),
+        "opening the page must not load the root listing before it renders"
+    );
+}
+
+#[test]
+fn worktree_explorer_actions_navigate_to_the_worktrees_page() {
+    let (mut app, _commands) = app_with_workspace(Workspace::default());
+    app.apply_actions(
+        vec![UiAction::OpenExplorerWorktree(PathBuf::from("/tmp/other"))],
+        None,
+    );
+    assert_eq!(app.page, AppPage::Worktrees);
+    assert_eq!(
+        app.state.explorer.active_worktree,
+        Some(PathBuf::from("/tmp/other"))
+    );
 }
 
 #[test]

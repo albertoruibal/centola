@@ -180,7 +180,7 @@ impl CentolaApp {
         }
         if !worktree.bare && worktree.prunable.is_none() && ui.button("Open in explorer").clicked()
         {
-            actions.push(UiAction::RevealExplorer(path.clone()));
+            actions.push(UiAction::OpenExplorerWorktree(path.clone()));
             ui.close();
         }
         if ui.button("Copy path").clicked() {

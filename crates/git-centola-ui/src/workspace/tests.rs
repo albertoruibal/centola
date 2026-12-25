@@ -62,15 +62,25 @@ fn default_layout_contains_the_history_and_sidebar_panels() {
 }
 
 #[test]
-fn explorer_is_a_sidebar_panel() {
-    assert!(PanelKind::SIDEBAR_PANELS.contains(&PanelKind::Explorer));
-    assert_eq!(PanelKind::Explorer.title(), "Explorer");
+fn the_worktree_explorer_is_not_a_sidebar_panel() {
+    assert!(!PanelKind::SIDEBAR_PANELS.contains(&PanelKind::Explorer));
+    assert!(!PanelKind::ALL.contains(&PanelKind::Explorer));
     assert!(
         default_dock()
             .main_surface()
             .find_tab(&PanelKind::Explorer)
-            .is_some()
+            .is_none()
     );
+}
+
+#[test]
+fn the_explorer_dock_panel_is_only_a_legacy_state_variant() {
+    assert_eq!(PanelKind::Explorer.title(), "Explorer");
+    let panels: Vec<PanelKind> = serde_json::from_str(r#"["worktrees", "explorer", "terminal"]"#)
+        .expect("legacy panels deserialize");
+    assert!(panels.contains(&PanelKind::Explorer));
+    assert!(panels.contains(&PanelKind::Worktrees));
+    assert!(panels.contains(&PanelKind::Terminal));
 }
 
 #[test]
