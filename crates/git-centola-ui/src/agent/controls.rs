@@ -134,17 +134,37 @@ pub(super) fn show_compact_rows(ui: &mut egui::Ui, add_contents: impl FnOnce(&mu
     });
 }
 
-/// A user/answer turn, framed so it stands apart from the agent's prose.
+/// Small, tight role label ("You", "Agent", …) above a turn's text, right
+/// aligned so it sits over a right-aligned user bubble.
+pub(super) fn show_user_role_label(ui: &mut egui::Ui, label: &str, color: egui::Color32) {
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::TOP), |ui| {
+        show_role_label(ui, label, color);
+    });
+}
+
+/// How much of the conversation column a user bubble may take, so right-aligned
+/// user turns read as bubbles instead of spanning the whole transcript.
+const USER_BUBBLE_MAX_WIDTH_FRACTION: f32 = 0.8;
+
+/// A user/answer turn, framed so it stands apart from the agent's prose and
+/// aligned to the right edge of the conversation column.
 pub(super) fn show_user_turn(ui: &mut egui::Ui, text: &str) {
     let palette = crate::theme::active_palette(ui);
-    egui::Frame::new()
-        .fill(palette.panel)
-        .stroke(egui::Stroke::new(1.0, palette.border))
-        .corner_radius(egui::CornerRadius::same(6))
-        .inner_margin(egui::Margin::symmetric(10, 6))
-        .show(ui, |ui| {
-            ui.add(egui::Label::new(text).wrap());
-        });
+    let max_bubble = (ui.available_width() * USER_BUBBLE_MAX_WIDTH_FRACTION).max(160.0);
+    // Right-to-left places the frame (which shrinks to its text) at the right
+    // edge of the column; the max width inside keeps long prompts wrapping
+    // before they reach the column's left side.
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::TOP), |ui| {
+        egui::Frame::new()
+            .fill(palette.panel)
+            .stroke(egui::Stroke::new(1.0, palette.border))
+            .corner_radius(egui::CornerRadius::same(6))
+            .inner_margin(egui::Margin::symmetric(10, 6))
+            .show(ui, |ui| {
+                ui.set_max_width(max_bubble);
+                ui.add(egui::Label::new(text).wrap());
+            });
+    });
 }
 
 pub(super) fn show_assistant_turn(ui: &mut egui::Ui, text: &str) {

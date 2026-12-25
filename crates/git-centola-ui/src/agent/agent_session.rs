@@ -983,7 +983,7 @@ impl AgentSession {
             self.review_prompt.clone()
         };
         if !prompt.trim().is_empty() {
-            super::controls::show_role_label(ui, "You", ui.visuals().strong_text_color());
+            super::controls::show_user_role_label(ui, "You", ui.visuals().strong_text_color());
             super::controls::show_user_turn(ui, &prompt);
             ui.add_space(6.0);
         }

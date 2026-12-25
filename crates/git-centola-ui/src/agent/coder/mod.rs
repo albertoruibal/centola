@@ -480,10 +480,12 @@ impl CoderState {
                 AgentTurnRole::Assistant => ("Agent", ui.visuals().weak_text_color()),
                 AgentTurnRole::Question => ("Agent question", ui.visuals().weak_text_color()),
             };
-            super::controls::show_role_label(ui, label, color);
-            if matches!(turn.role, AgentTurnRole::User | AgentTurnRole::Answer) {
+            let user_turn = matches!(turn.role, AgentTurnRole::User | AgentTurnRole::Answer);
+            if user_turn {
+                super::controls::show_user_role_label(ui, label, color);
                 super::controls::show_user_turn(ui, &turn.text);
             } else {
+                super::controls::show_role_label(ui, label, color);
                 super::controls::show_assistant_turn(ui, &turn.text);
             }
 

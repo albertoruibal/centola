@@ -724,6 +724,63 @@ fn coder_tool_calls_are_interleaved_between_turns() {
 }
 
 #[test]
+fn coder_user_turns_are_right_aligned() {
+    let mut job = agent_job(
+        "agent-align",
+        AgentJobState::Done {
+            commits: Vec::new(),
+        },
+    );
+    job.history_count = 2;
+    let mut state = CoderState::default();
+    state.jobs = vec![job];
+    state.selected = Some("agent-align".to_owned());
+    state.history = vec![
+        AgentTurn {
+            role: AgentTurnRole::User,
+            text: "fix the test".to_owned(),
+            step: 0,
+            at: 0,
+        },
+        AgentTurn {
+            role: AgentTurnRole::Assistant,
+            text: "short reply".to_owned(),
+            step: 1,
+            at: 0,
+        },
+    ];
+
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut CoderState| {
+                let _ = state.show_in_session(ui, true);
+            },
+            state,
+        );
+    harness.run();
+    let user = harness.get_by_label("fix the test").rect();
+    let label = harness.get_by_label("You").rect();
+    let reply = harness.get_by_label("short reply").rect();
+    assert!(
+        user.right() > reply.right() + 100.0,
+        "user turn should sit right of the agent reply: user={user:?} reply={reply:?}"
+    );
+    assert!(
+        user.left() > reply.left(),
+        "user turn should be pushed towards the right edge: user={user:?} reply={reply:?}"
+    );
+    // The label is pushed to the column's right edge; the bubble's frame sits
+    // just inside it (its text rect is inset by the frame's margin and stroke).
+    assert!(
+        label.right() >= user.right() && label.right() - user.right() <= 16.0,
+        "the user role label should sit over the right-aligned turn: label={label:?} user={user:?}"
+    );
+}
+
+#[test]
 fn coder_follow_up_send_sits_under_the_input() {
     let mut state = CoderState::default();
     state.jobs = vec![agent_job(
