@@ -351,6 +351,14 @@ impl AppState {
                     self.set_notice(format!("reverted {} files", paths.len()));
                     self.needs_refresh = true;
                 }
+                git_centola_types::CommandResult::GitignoreUpdated { paths } => {
+                    if paths.is_empty() {
+                        self.set_notice("already in .gitignore".to_owned());
+                    } else {
+                        self.set_notice(format!("ignored {} paths", paths.len()));
+                    }
+                    self.needs_refresh = true;
+                }
                 git_centola_types::CommandResult::CommitMessageEdited { id } => {
                     self.set_notice(format!("commit message updated: {id}"));
                     self.selected_commit = None;

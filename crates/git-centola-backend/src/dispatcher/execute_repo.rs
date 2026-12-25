@@ -142,6 +142,11 @@ impl Backend {
                 repo::revert_paths(&info.path, &paths, cancel).await?;
                 Ok(CommandResult::PathsReverted { paths })
             }
+            Command::AddToGitignore { repo, paths } => {
+                let info = self.registry.get(repo)?.clone();
+                let added = repo::add_to_gitignore(&info.path, &paths, cancel).await?;
+                Ok(CommandResult::GitignoreUpdated { paths: added })
+            }
             Command::Conflicts { repo } => {
                 let info = self.registry.get(repo)?.clone();
                 let conflicts = repo::conflicts(&info.path, cancel).await?;

@@ -128,6 +128,11 @@ impl CentolaApp {
                         ConfirmIntent::RevertPaths { paths },
                     );
                 }
+                DialogAction::AddToGitignore { paths } => {
+                    if let Some(repo) = repo {
+                        self.send(Command::AddToGitignore { repo, paths });
+                    }
+                }
                 DialogAction::GenerateCommitMessage { paths } => {
                     if !self.ai_available {
                         continue;

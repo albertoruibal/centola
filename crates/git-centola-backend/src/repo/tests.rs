@@ -266,3 +266,74 @@ fn detects_unmerged_status_pairs() {
         .is_unmerged()
     );
 }
+
+#[tokio::test]
+async fn adds_paths_to_gitignore_once() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let root = directory.path();
+    let cancel = CancellationToken::new();
+
+    let added = add_to_gitignore(root, &["notes.txt".to_owned()], &cancel)
+        .await
+        .expect("add");
+    assert_eq!(added, vec!["/notes.txt".to_owned()]);
+    assert_eq!(
+        fs::read_to_string(root.join(".gitignore")).expect("read"),
+        "/notes.txt\n"
+    );
+
+    let again = add_to_gitignore(root, &["notes.txt".to_owned()], &cancel)
+        .await
+        .expect("add again");
+    assert!(again.is_empty());
+    assert_eq!(
+        fs::read_to_string(root.join(".gitignore")).expect("read"),
+        "/notes.txt\n"
+    );
+}
+
+#[tokio::test]
+async fn appends_to_existing_gitignore_without_trailing_newline() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let root = directory.path();
+    fs::write(root.join(".gitignore"), "target").expect("write");
+
+    let added = add_to_gitignore(
+        root,
+        &["build/".to_owned(), "weird[1]*.log".to_owned()],
+        &CancellationToken::new(),
+    )
+    .await
+    .expect("add");
+
+    assert_eq!(
+        added,
+        vec!["/build/".to_owned(), "/weird\\[1\\]\\*.log".to_owned()]
+    );
+    assert_eq!(
+        fs::read_to_string(root.join(".gitignore")).expect("read"),
+        "target\n/build/\n/weird\\[1\\]\\*.log\n"
+    );
+}
+
+#[tokio::test]
+async fn rejects_gitignore_paths_outside_the_repository() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let error = add_to_gitignore(
+        directory.path(),
+        &["../escape.txt".to_owned()],
+        &CancellationToken::new(),
+    )
+    .await
+    .expect_err("must reject parent dir");
+    assert!(matches!(error, BackendError::InvalidInput(_)));
+    assert!(!directory.path().join(".gitignore").exists());
+}
+
+#[test]
+fn builds_anchored_gitignore_patterns() {
+    assert_eq!(gitignore::gitignore_pattern("dir/file.txt"), "/dir/file.txt");
+    assert_eq!(gitignore::gitignore_pattern("dist/"), "/dist/");
+    assert_eq!(gitignore::gitignore_pattern("./a b.txt"), "/a b.txt");
+    assert_eq!(gitignore::gitignore_pattern("a?b*c[d].txt"), "/a\\?b\\*c\\[d\\].txt");
+}

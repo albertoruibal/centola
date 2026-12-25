@@ -33,6 +33,7 @@ pub struct CheckoutOutcome {
 mod branches;
 mod conflicts;
 mod discover;
+mod gitignore;
 mod history;
 mod operations;
 mod parse;
@@ -52,6 +53,7 @@ pub use branches::{
 };
 pub use conflicts::{conflict_sides, conflicts, resolve_conflict, resolve_conflict_side};
 pub use discover::{discover, init};
+pub use gitignore::add_to_gitignore;
 pub use history::{
     blame, commit_details, commit_message, diff, file_contents, log, log_page, recent_subjects,
     selected_worktree_diffs, worktree_patch,

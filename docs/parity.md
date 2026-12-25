@@ -34,6 +34,7 @@ command cannot land without an entry here.
 | `stage paths` | StagePaths |
 | `unstage paths` | UnstagePaths |
 | `revert paths` | RevertPaths |
+| `add to gitignore` | AddToGitignore |
 | `conflicts` | Conflicts |
 | `conflict sides` | ConflictSides |
 | `resolve conflict` | ResolveConflict |

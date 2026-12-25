@@ -21,6 +21,9 @@ pub(super) enum Action {
     Unstage {
         paths: Vec<String>,
     },
+    Ignore {
+        paths: Vec<String>,
+    },
     Conflicts,
     ConflictSides {
         path: String,
@@ -317,6 +320,9 @@ pub(super) fn parse_invocation(
         },
         "unstage" => Action::Unstage {
             paths: required_paths(args, "unstage requires at least one path")?,
+        },
+        "ignore" => Action::Ignore {
+            paths: required_paths(args, "ignore requires at least one path")?,
         },
         "conflicts" => Action::Conflicts,
         "conflict-sides" => Action::ConflictSides {

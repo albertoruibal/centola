@@ -21,6 +21,21 @@ pub(super) fn can_unstage(status: git_centola_types::StatusEntry) -> bool {
     !matches!(status.index, ' ' | '?')
 }
 
+/// The paths to act on for a status entry: both sides of a rename, otherwise
+/// just the file path.
+pub(super) fn status_paths(file: &git_centola_types::StatusFile) -> Vec<String> {
+    let mut paths = Vec::new();
+    if let Some(old_path) = &file.old_path
+        && old_path != &file.path
+    {
+        paths.push(old_path.clone());
+    }
+    if !paths.contains(&file.path) {
+        paths.push(file.path.clone());
+    }
+    paths
+}
+
 pub(super) fn pending_action_label(command: &Command) -> Option<String> {
     let kind = command.kind();
     if !kind.is_user_initiated() {
@@ -36,6 +51,7 @@ pub(super) fn pending_action_label(command: &Command) -> Option<String> {
         Command::Fetch { .. } => "fetching remote branches".to_owned(),
         Command::Commit { .. } => "committing".to_owned(),
         Command::RevertPaths { paths, .. } => format!("reverting {} files", paths.len()),
+        Command::AddToGitignore { paths, .. } => format!("ignoring {} files", paths.len()),
         Command::MergeBranch { branch, .. } => format!("merging {branch}"),
         Command::Rebase { upstream, .. } => format!("rebasing onto {upstream}"),
         Command::ExecuteRebase { onto, .. } => format!("rebasing onto {onto}"),
@@ -137,6 +153,7 @@ pub(super) enum UiAction {
     OpenWorktreeFile(String),
     StagePaths(Vec<String>),
     UnstagePaths(Vec<String>),
+    AddToGitignore(Vec<String>),
     StashApply(String),
     StashPop(String),
     StashDrop(String),

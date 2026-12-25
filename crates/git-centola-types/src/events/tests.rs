@@ -89,6 +89,10 @@ fn sample_commands() -> Vec<Command> {
             repo: RepoId(1),
             paths: vec!["README.md".to_owned()],
         },
+        Command::AddToGitignore {
+            repo: RepoId(1),
+            paths: vec!["README.md".to_owned()],
+        },
         Command::Conflicts { repo: RepoId(1) },
         Command::ConflictSides {
             repo: RepoId(1),
@@ -684,6 +688,7 @@ fn expected_result_kind(command: &Command) -> ResultKind {
         Command::StagePaths { .. } => ResultKind::PathsStaged,
         Command::UnstagePaths { .. } => ResultKind::PathsUnstaged,
         Command::RevertPaths { .. } => ResultKind::PathsReverted,
+        Command::AddToGitignore { .. } => ResultKind::GitignoreUpdated,
         Command::Conflicts { .. } => ResultKind::Conflicts,
         Command::ConflictSides { .. } => ResultKind::ConflictSides,
         Command::ResolveConflict { .. } => ResultKind::ConflictResolved,

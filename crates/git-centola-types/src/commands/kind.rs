@@ -26,6 +26,7 @@ pub enum CommandKind {
     StagePaths,
     UnstagePaths,
     RevertPaths,
+    AddToGitignore,
     Conflicts,
     ConflictSides,
     ResolveConflict,
@@ -173,6 +174,7 @@ impl CommandKind {
         Self::StagePaths,
         Self::UnstagePaths,
         Self::RevertPaths,
+        Self::AddToGitignore,
         Self::Conflicts,
         Self::ConflictSides,
         Self::ResolveConflict,
@@ -320,6 +322,7 @@ impl CommandKind {
             Self::StagePaths => "stage paths",
             Self::UnstagePaths => "unstage paths",
             Self::RevertPaths => "revert paths",
+            Self::AddToGitignore => "add to gitignore",
             Self::Conflicts => "conflicts",
             Self::ConflictSides => "conflict sides",
             Self::ResolveConflict => "resolve conflict",
@@ -466,6 +469,7 @@ impl CommandKind {
                 | Self::StagePaths
                 | Self::UnstagePaths
                 | Self::RevertPaths
+                | Self::AddToGitignore
                 | Self::ResolveConflict
                 | Self::ResolveConflictSide
                 | Self::ProposeConflictFix

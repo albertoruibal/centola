@@ -377,3 +377,45 @@ fn commit_dialog_file_context_menu_reverts_the_file() {
             if paths == &vec!["src/old.rs".to_owned(), "src/new.rs".to_owned()]
     ));
 }
+
+#[test]
+fn commit_dialog_file_context_menu_adds_the_file_to_gitignore() {
+    let mut dialog = CommitDialog::default();
+    dialog.open(vec![StatusFile {
+        path: "src/new.rs".to_owned(),
+        old_path: Some("src/old.rs".to_owned()),
+        status: StatusEntry {
+            index: 'R',
+            worktree: ' ',
+        },
+        additions: 0,
+        deletions: 0,
+        binary: false,
+    }]);
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 800.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (CommitDialog, Vec<DialogAction>)| {
+                state.1.extend(state.0.show(ui.ctx(), false));
+            },
+            (dialog, Vec::new()),
+        );
+    harness.run();
+
+    harness
+        .query_all_by_label_contains("src/new.rs")
+        .next()
+        .expect("file row")
+        .click_secondary();
+    harness.run();
+
+    harness.get_by_label("Add to .gitignore").click();
+    harness.run();
+    assert!(matches!(
+        harness.state().1.as_slice(),
+        [DialogAction::AddToGitignore { paths }]
+            if paths == &vec!["src/old.rs".to_owned(), "src/new.rs".to_owned()]
+    ));
+}

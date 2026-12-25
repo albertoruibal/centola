@@ -163,6 +163,7 @@ impl Backend {
             | Command::StagePaths { .. }
             | Command::Stashes { .. }
             | Command::RevertPaths { .. }
+            | Command::AddToGitignore { .. }
             | Command::Status { .. }
             | Command::UnstagePaths { .. }
             | Command::WorktreeDiff { .. } => self.execute_repo(command, cancel).await,

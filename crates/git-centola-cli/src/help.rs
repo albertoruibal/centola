@@ -11,6 +11,7 @@ pub(super) fn print_help() {
            stashes <path>\n\
            stage <path> <file>...\n\
            unstage <path> <file>...\n\
+           ignore <path> <file>...\n\
            conflicts <path>\n\
            conflict-sides <path> <file>\n\
            resolve-conflict <path> <file> <content>\n\

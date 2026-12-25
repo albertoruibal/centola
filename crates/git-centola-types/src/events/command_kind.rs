@@ -25,6 +25,7 @@ impl CommandKind {
             Self::StagePaths => ResultKind::PathsStaged,
             Self::UnstagePaths => ResultKind::PathsUnstaged,
             Self::RevertPaths => ResultKind::PathsReverted,
+            Self::AddToGitignore => ResultKind::GitignoreUpdated,
             Self::Conflicts => ResultKind::Conflicts,
             Self::ConflictSides => ResultKind::ConflictSides,
             Self::ResolveConflict => ResultKind::ConflictResolved,

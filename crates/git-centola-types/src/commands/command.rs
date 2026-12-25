@@ -96,6 +96,10 @@ pub enum Command {
         repo: RepoId,
         paths: Vec<String>,
     },
+    AddToGitignore {
+        repo: RepoId,
+        paths: Vec<String>,
+    },
     Conflicts {
         repo: RepoId,
     },
@@ -677,6 +681,7 @@ impl Command {
             Self::StagePaths { .. } => CommandKind::StagePaths,
             Self::UnstagePaths { .. } => CommandKind::UnstagePaths,
             Self::RevertPaths { .. } => CommandKind::RevertPaths,
+            Self::AddToGitignore { .. } => CommandKind::AddToGitignore,
             Self::Conflicts { .. } => CommandKind::Conflicts,
             Self::ConflictSides { .. } => CommandKind::ConflictSides,
             Self::ResolveConflict { .. } => CommandKind::ResolveConflict,

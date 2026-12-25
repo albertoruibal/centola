@@ -67,6 +67,10 @@ pub(super) async fn run(
             repo: repo.id,
             paths,
         },
+        Action::Ignore { paths } => Command::AddToGitignore {
+            repo: repo.id,
+            paths,
+        },
         Action::Conflicts => Command::Conflicts { repo: repo.id },
         Action::ConflictSides { path } => Command::ConflictSides {
             repo: repo.id,

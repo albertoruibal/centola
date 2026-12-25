@@ -378,6 +378,12 @@ fn show_changes(
                                     });
                                     ui.close();
                                 }
+                                if ui.button("Add to .gitignore").clicked() {
+                                    actions.push(DialogAction::AddToGitignore {
+                                        paths: file_revert_paths(file),
+                                    });
+                                    ui.close();
+                                }
                                 ui.separator();
                                 if ui.button("Copy path").clicked() {
                                     ui.ctx().copy_text(file.path.clone());
@@ -415,6 +421,8 @@ fn show_changes(
     actions
 }
 
+/// The paths to act on for a status entry: both sides of a rename, otherwise
+/// just the file path.
 fn file_revert_paths(file: &StatusFile) -> Vec<String> {
     let mut paths = Vec::new();
     if let Some(old_path) = &file.old_path

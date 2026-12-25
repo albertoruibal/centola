@@ -92,6 +92,9 @@ pub enum DialogAction {
     RevertPaths {
         paths: Vec<String>,
     },
+    AddToGitignore {
+        paths: Vec<String>,
+    },
     Stash {
         message: String,
         include_untracked: bool,

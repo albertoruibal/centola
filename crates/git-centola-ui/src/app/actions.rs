@@ -194,6 +194,9 @@ impl CentolaApp {
                 UiAction::RevertPaths(paths) => {
                     self.send(Command::RevertPaths { repo, paths });
                 }
+                UiAction::AddToGitignore(paths) => {
+                    self.send(Command::AddToGitignore { repo, paths });
+                }
                 UiAction::StashApply(selector) => {
                     self.send(Command::StashApply { repo, selector });
                 }
