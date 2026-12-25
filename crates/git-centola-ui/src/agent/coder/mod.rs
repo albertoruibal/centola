@@ -294,6 +294,8 @@ impl CoderState {
         }
         super::controls::session_content(ui, |ui| match self.panel {
             CoderPanel::Conversation => {
+                let repo_name = repo_name(*repo, repos);
+                let repo_name = repo_name.as_deref();
                 let background = crate::theme::active_palette(ui).panel;
                 let composer_actions =
                     egui::Panel::bottom(ui.scope_id().with("agent-follow-up-composer"))
@@ -306,7 +308,7 @@ impl CoderState {
                         .show(ui, |ui| {
                             let mut inner = Vec::new();
                             super::controls::conversation_column(ui, |ui| {
-                                inner = self.show_follow_up_composer(ui, ai_available);
+                                inner = self.show_follow_up_composer(ui, ai_available, repo_name);
                             });
                             inner
                         })
@@ -676,6 +678,7 @@ impl CoderState {
         &mut self,
         ui: &mut egui::Ui,
         ai_available: bool,
+        repo: Option<&str>,
     ) -> Vec<CoderAction> {
         let mut actions = Vec::new();
         if !ai_available || self.jobs.is_empty() {
@@ -721,6 +724,16 @@ impl CoderState {
         }
         let enter_pressed = response.has_focus() && plain_enter_pressed(ui);
         ui.horizontal(|ui| {
+            if let Some(repo) = repo {
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(repo)
+                            .font(super::controls::conversation_label_font())
+                            .color(ui.visuals().weak_text_color()),
+                    )
+                    .truncate(),
+                );
+            }
             if mode_conflict {
                 ui.weak("Pause or finish the session to switch modes.");
             }
@@ -1080,15 +1093,21 @@ fn unquote_path(path: &str) -> String {
         .to_owned()
 }
 
-fn repo_label(
+fn repo_name(
     repo: git_centola_types::RepoId,
     repos: &[(git_centola_types::RepoId, String)],
-) -> String {
+) -> Option<String> {
     repos
         .iter()
         .find(|(id, _)| *id == repo)
         .map(|(_, name)| name.clone())
-        .unwrap_or_else(|| format!("Repository {}", repo.0))
+}
+
+fn repo_label(
+    repo: git_centola_types::RepoId,
+    repos: &[(git_centola_types::RepoId, String)],
+) -> String {
+    repo_name(repo, repos).unwrap_or_else(|| format!("Repository {}", repo.0))
 }
 
 fn mode_command_body<'a>(text: &'a str, command: &str) -> Option<&'a str> {

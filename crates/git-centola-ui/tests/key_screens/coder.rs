@@ -215,7 +215,7 @@ fn coder_follow_up_composer_emits_a_prompt() {
 
     let mut harness = Harness::builder().allow_missing_glyphs().build_ui_state(
         |ui, (state, actions): &mut (CoderState, Vec<CoderAction>)| {
-            actions.extend(state.show_follow_up_composer(ui, true));
+            actions.extend(state.show_follow_up_composer(ui, true, None));
         },
         (state, Vec::new()),
     );
@@ -309,7 +309,7 @@ fn coder_live_build_follow_up_rejects_ask_command() {
 
     let mut harness = Harness::builder().allow_missing_glyphs().build_ui_state(
         |ui, (state, actions): &mut (CoderState, Vec<CoderAction>)| {
-            actions.extend(state.show_follow_up_composer(ui, true));
+            actions.extend(state.show_follow_up_composer(ui, true, None));
         },
         (state, Vec::new()),
     );
@@ -340,7 +340,7 @@ fn coder_ask_command_selects_ask_follow_up() {
 
     let mut harness = Harness::builder().allow_missing_glyphs().build_ui_state(
         |ui, (state, actions): &mut (CoderState, Vec<CoderAction>)| {
-            actions.extend(state.show_follow_up_composer(ui, true));
+            actions.extend(state.show_follow_up_composer(ui, true, None));
         },
         (state, Vec::new()),
     );
@@ -372,7 +372,7 @@ fn coder_ask_follow_up_defaults_to_implement() {
 
     let mut harness = Harness::builder().allow_missing_glyphs().build_ui_state(
         |ui, (state, actions): &mut (CoderState, Vec<CoderAction>)| {
-            actions.extend(state.show_follow_up_composer(ui, true));
+            actions.extend(state.show_follow_up_composer(ui, true, None));
         },
         (state, Vec::new()),
     );
@@ -401,7 +401,7 @@ fn coder_enter_sends_a_follow_up() {
     state.selected = Some("agent-enter".to_owned());
     let mut harness = Harness::builder().allow_missing_glyphs().build_ui_state(
         |ui, (state, actions): &mut (CoderState, Vec<CoderAction>)| {
-            actions.extend(state.show_follow_up_composer(ui, true));
+            actions.extend(state.show_follow_up_composer(ui, true, None));
         },
         (state, Vec::new()),
     );
@@ -462,7 +462,7 @@ fn coder_live_plan_follow_up_queues_without_command() {
 
     let mut harness = Harness::builder().allow_missing_glyphs().build_ui_state(
         |ui, (state, actions): &mut (CoderState, Vec<CoderAction>)| {
-            actions.extend(state.show_follow_up_composer(ui, true));
+            actions.extend(state.show_follow_up_composer(ui, true, None));
         },
         (state, Vec::new()),
     );
@@ -487,7 +487,7 @@ fn coder_live_build_follow_up_rejects_plan_command() {
 
     let mut harness = Harness::builder().allow_missing_glyphs().build_ui_state(
         |ui, (state, actions): &mut (CoderState, Vec<CoderAction>)| {
-            actions.extend(state.show_follow_up_composer(ui, true));
+            actions.extend(state.show_follow_up_composer(ui, true, None));
         },
         (state, Vec::new()),
     );
@@ -518,7 +518,7 @@ fn coder_plan_command_selects_plan_follow_up() {
 
     let mut harness = Harness::builder().allow_missing_glyphs().build_ui_state(
         |ui, (state, actions): &mut (CoderState, Vec<CoderAction>)| {
-            actions.extend(state.show_follow_up_composer(ui, true));
+            actions.extend(state.show_follow_up_composer(ui, true, None));
         },
         (state, Vec::new()),
     );
@@ -551,7 +551,7 @@ fn coder_plan_follow_up_defaults_to_implement() {
 
     let mut harness = Harness::builder().allow_missing_glyphs().build_ui_state(
         |ui, (state, actions): &mut (CoderState, Vec<CoderAction>)| {
-            actions.extend(state.show_follow_up_composer(ui, true));
+            actions.extend(state.show_follow_up_composer(ui, true, None));
         },
         (state, Vec::new()),
     );
@@ -736,7 +736,7 @@ fn coder_follow_up_send_sits_under_the_input() {
 
     let mut harness = Harness::builder().allow_missing_glyphs().build_ui_state(
         |ui, state: &mut CoderState| {
-            let _ = state.show_follow_up_composer(ui, true);
+            let _ = state.show_follow_up_composer(ui, true, None);
         },
         state,
     );

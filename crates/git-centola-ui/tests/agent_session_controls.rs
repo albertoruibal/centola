@@ -569,6 +569,45 @@ fn running_agent_status_is_not_duplicated_in_the_status_bar() {
 }
 
 #[test]
+fn running_coder_session_keeps_showing_the_repo_name_below_the_composer() {
+    let mut window = AgentWindowState::default();
+    window.open = true;
+    window.open_repos = vec![repo_info(1, "alpha-repo")];
+    window.add_coder_session(
+        RepoId(1),
+        Some(agent_job("agent-1", AgentJobState::Running)),
+    );
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (AgentWindowState, DiffViewer)| {
+                let _ = state.0.show(
+                    ui.ctx(),
+                    &mut state.1,
+                    Some(RepoId(1)),
+                    &git_centola_types::PublicAiSettings::default(),
+                );
+            },
+            (window, DiffViewer::default()),
+        );
+    harness.run_steps(2);
+
+    let repo = harness
+        .query_by_label("alpha-repo")
+        .expect("the selected repo name stays visible under the composer");
+    let repo_rect = repo.rect();
+    let input = harness
+        .get_by_role(egui::accesskit::Role::MultilineTextInput)
+        .rect();
+    assert!(
+        repo_rect.top() >= input.bottom() - 0.5 && repo_rect.left() <= input.left() + 0.5,
+        "the repo name should sit at the bottom left under the input: repo={repo_rect:?} input={input:?}"
+    );
+}
+
+#[test]
 fn saved_sessions_dialog_lists_sessions_in_a_table() {
     let mut harness = saved_sessions_harness(true);
     harness.run_steps(2);
