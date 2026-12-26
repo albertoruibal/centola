@@ -217,16 +217,7 @@ impl eframe::App for CentolaApp {
 
         let _title_bar = egui::Panel::top("toolbar")
             .exact_size(TITLE_BAR_CONTENT_HEIGHT + 2.0 * TITLE_BAR_VERTICAL_MARGIN as f32)
-            .frame(
-                egui::Frame::new()
-                    .fill(palette.canvas)
-                    .inner_margin(egui::Margin {
-                        left: 0,
-                        right: if cfg!(target_os = "macos") { 10 } else { 0 },
-                        top: TITLE_BAR_VERTICAL_MARGIN,
-                        bottom: TITLE_BAR_VERTICAL_MARGIN,
-                    }),
-            )
+            .frame(title_bar_frame(palette))
             .show(ui, |ui| {
                 self.toolbar(ui);
             });

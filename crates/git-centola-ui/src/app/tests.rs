@@ -6100,7 +6100,7 @@ fn render_shell(ui: &mut egui::Ui, app: &mut CentolaApp) {
         .show(ui, |_| {});
     egui::Panel::top("toolbar")
         .exact_size(40.0)
-        .frame(egui::Frame::new().fill(palette.canvas))
+        .frame(egui::Frame::new().fill(palette.panel))
         .show(ui, |_| {});
     egui::CentralPanel::default()
         .frame(egui::Frame::new().fill(palette.canvas))
@@ -7081,6 +7081,7 @@ fn main_window_status_bars_match_the_sidebar_background() {
     let palette = theme::DARK;
     let sidebar = egui::Frame::new().fill(palette.panel);
     assert_eq!(controls::status_bar_frame(&palette).fill, sidebar.fill);
+    assert_eq!(title_bar_frame(&palette).fill, sidebar.fill);
     assert_eq!(sidebar.fill, palette.panel);
 }
 
@@ -7096,7 +7097,7 @@ fn agent_and_git_status_bars_share_the_same_geometry() {
             .show(ui, |_| {});
         egui::Panel::top("toolbar")
             .exact_size(40.0)
-            .frame(egui::Frame::new().fill(palette.canvas))
+            .frame(title_bar_frame(&palette))
             .show(ui, |_| {});
         if app.page == AppPage::History {
             egui::Panel::bottom("status-bar")

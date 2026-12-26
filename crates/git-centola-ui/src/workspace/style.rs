@@ -137,7 +137,7 @@ pub(crate) fn title_tab_button(
         egui::Vec2::splat(TAB_CLOSE_SLOT),
     );
     let close_hovered = closable && hovered && pointer.is_some_and(|pos| close_rect.contains(pos));
-    let (bg_fill, text_color) = tab_colors(&palette, palette.canvas, selected, hovered);
+    let (bg_fill, text_color) = tab_colors(&palette, palette.panel, selected, hovered);
     let painter = ui.painter();
     painter.rect_filled(rect, egui::CornerRadius::same(TAB_CORNER_RADIUS), bg_fill);
     let content_left = rect.left() + TAB_HORIZONTAL_PADDING;

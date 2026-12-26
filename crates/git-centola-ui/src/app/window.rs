@@ -10,6 +10,21 @@ pub(super) const WINDOW_RESIZE_BORDER: f32 = 5.0;
 /// Thickness of the visible outline around the whole window.
 pub(super) const WINDOW_BORDER_WIDTH: f32 = 1.0;
 
+/// Frame styling for the combined title bar / toolbar row.
+///
+/// Uses the same `panel` background as the sidebar and status bars so the
+/// whole window chrome reads as one surface.
+pub(super) fn title_bar_frame(palette: &theme::Palette) -> egui::Frame {
+    egui::Frame::new()
+        .fill(palette.panel)
+        .inner_margin(egui::Margin {
+            left: 0,
+            right: if cfg!(target_os = "macos") { 10 } else { 0 },
+            top: TITLE_BAR_VERTICAL_MARGIN,
+            bottom: TITLE_BAR_VERTICAL_MARGIN,
+        })
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct ResizeBand {
     pub(super) rect: egui::Rect,
