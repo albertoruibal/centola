@@ -2882,6 +2882,66 @@ fn the_detail_panel_renders_commit_metadata() {
 }
 
 #[test]
+fn the_detail_panel_commit_file_menu_edits_in_commit_or_workspace() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut workspace = Workspace::default();
+    workspace.open_repo(repo("/tmp/repo", 7));
+    workspace.set_active(0);
+    let (mut app, mut commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+    app.state.worktrees = vec![explorer_worktree("/tmp/repo", "main")];
+    let commit = commit("abc123");
+    app.state.selected_commit = Some(commit.id.clone());
+    app.state.commit_details = Some(git_centola_types::CommitDetails {
+        commit,
+        message: "Selected commit summary".to_owned(),
+        files: vec![git_centola_types::ChangedFile {
+            path: "src/a.rs".to_owned(),
+            additions: 1,
+            deletions: 1,
+            binary: false,
+        }],
+    });
+    app.detail_view = DetailView::Commit;
+
+    let mut harness = Harness::builder()
+        .with_size([420.0, 400.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.detail_panel(ui), app);
+    harness.run();
+
+    harness.get_by_label("+1 -1 src/a.rs").click_secondary();
+    harness.run();
+
+    assert!(harness.query_by_label("Open diff").is_some());
+    assert!(harness.query_by_label("Edit file in commit…").is_some());
+    assert!(harness.query_by_label("Edit file in workspace").is_some());
+    assert!(harness.query_by_label("Copy path").is_some());
+
+    harness.get_by_label("Edit file in workspace").click();
+    harness.run();
+
+    let app = harness.state();
+    assert_eq!(app.page, AppPage::Editor);
+    let tab = app.editor.active_tab().expect("editor tab");
+    assert_eq!(tab.path, "src/a.rs");
+    assert_eq!(tab.source, crate::editor::EditorSource::Worktree);
+    let envelope = commands.try_recv().expect("file contents command");
+    assert_eq!(
+        envelope.command,
+        Command::FileContents {
+            repo: RepoId(7),
+            hash: None,
+            path: "src/a.rs".to_owned(),
+            old_path: None,
+        }
+    );
+    assert!(commands.try_recv().is_err());
+}
+
+#[test]
 fn the_detail_panel_conflict_button_opens_the_resolver() {
     let mut workspace = Workspace::default();
     workspace.open_path(PathBuf::from("/tmp/repo"));

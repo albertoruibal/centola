@@ -465,6 +465,10 @@ impl CentolaApp {
                             });
                             ui.close();
                         }
+                        if ui.button("Edit file in workspace").clicked() {
+                            actions.push(UiAction::OpenWorktreeFile(file.path.clone()));
+                            ui.close();
+                        }
                         if ui.button("Copy path").clicked() {
                             ui.ctx().copy_text(file.path.clone());
                             ui.close();
