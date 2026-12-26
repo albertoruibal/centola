@@ -74,6 +74,7 @@ Centola uses XDG-style paths on every platform.
   long SKILL.md never pushes its Save and Cancel buttons out of the window. Downloading skill sets requires container network access in
   Settings → Sandbox.
 - Logs: `$XDG_STATE_HOME/centola/log/` (default `~/.local/state/...`).
+- Scratch worktrees: `$XDG_STATE_HOME/centola/worktrees/` (default `~/.local/state/...`).
 - UI layout: `$XDG_STATE_HOME/centola/ui-state.json`.
 - Agent sandbox (coder, reviewer, and auditor bash): all agents share one
   Containerfile, runtime, network setting, shell timeout, and worktree root under Settings → Sandbox. The

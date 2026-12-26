@@ -81,15 +81,15 @@ impl SettingsDialog {
         field_row(ui, "Worktree root", |ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut self.worktree_root)
-                    .hint_text("System temp dir")
+                    .hint_text("~/.local/state/centola/worktrees")
                     .desired_width(FIELD_WIDTH),
             );
         });
         hint(
             ui,
             "Parent directory for scratch worktrees shared by the coder, reviewer, and auditor. \
-             Leave empty for the system temp dir; choose a persistent, shared path if /tmp is \
-             cleaned or not visible to Docker.",
+             Leave empty for ~/.local/state/centola/worktrees (or $XDG_STATE_HOME/centola/worktrees); \
+             choose another persistent, shared path if needed.",
         );
         ui.add_space(10.0);
         ui.label("Containerfile (Dockerfile syntax)");

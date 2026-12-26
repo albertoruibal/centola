@@ -8,6 +8,7 @@ use git_centola_types::OperationKind;
 
 use crate::error::BackendError;
 use crate::exec::{run_git, run_git_checked, run_git_with_env};
+use crate::paths::AppPaths;
 use crate::repo::FULL_DIFF_CONTEXT;
 
 const CODER_BRANCH_PREFIX: &str = "centola/coder-";
@@ -112,7 +113,8 @@ impl AgentWorkspace {
     }
 
     /// Create the scratch worktree. `configured_root` is the parent directory
-    /// from settings (defaults to `std::env::temp_dir()`).
+    /// from settings (defaults to `$XDG_STATE_HOME/centola/worktrees`, or
+    /// `~/.local/state/centola/worktrees`).
     ///
     /// Recovers from a crashed previous run by pruning stale worktree
     /// metadata, removing a leftover directory, and deleting an existing
@@ -714,16 +716,33 @@ pub(crate) fn repo_key(repo: &Path) -> String {
         .collect()
 }
 
-/// Stable parent directory holding all scratch worktrees for one repository.
-pub(crate) fn repo_worktree_parent(repo: &Path, configured_root: Option<&Path>) -> PathBuf {
+fn default_worktree_root() -> PathBuf {
+    default_worktree_root_from(|key| std::env::var_os(key))
+}
+
+fn default_worktree_root_from<F>(get: F) -> PathBuf
+where
+    F: FnMut(&str) -> Option<std::ffi::OsString>,
+{
+    AppPaths::from_env(get)
+        .map(|paths| paths.worktrees_dir())
+        .unwrap_or_else(|_| std::env::temp_dir())
+}
+
+fn configured_worktree_root(configured_root: Option<&Path>) -> PathBuf {
     configured_root
         .map(Path::to_path_buf)
-        .unwrap_or_else(std::env::temp_dir)
+        .unwrap_or_else(default_worktree_root)
+}
+
+/// Stable parent directory holding all scratch worktrees for one repository.
+pub(crate) fn repo_worktree_parent(repo: &Path, configured_root: Option<&Path>) -> PathBuf {
+    configured_worktree_root(configured_root)
         .join(format!("{REPO_WORKTREE_PREFIX}{}", repo_key(repo)))
 }
 
 /// The full coder worktree path for `run_id` under the configured root (or the
-/// system temp directory).
+/// default home state directory).
 pub fn worktree_root_for(repo: &Path, run_id: &str, configured_root: Option<&Path>) -> PathBuf {
     worktree_root_for_kind(repo, run_id, configured_root, WorkspaceKind::Coder)
 }
@@ -743,10 +762,7 @@ fn legacy_worktree_root_for_kind(
     configured_root: Option<&Path>,
     kind: WorkspaceKind,
 ) -> PathBuf {
-    configured_root
-        .map(Path::to_path_buf)
-        .unwrap_or_else(std::env::temp_dir)
-        .join(format!("{}{run_id}", kind.worktree_prefix()))
+    configured_worktree_root(configured_root).join(format!("{}{run_id}", kind.worktree_prefix()))
 }
 
 fn migrate_legacy_worktree(repo: &Path, legacy: &Path, target: &Path) -> bool {
@@ -770,6 +786,9 @@ fn migrate_legacy_worktree(repo: &Path, legacy: &Path, target: &Path) -> bool {
 
 /// Resolve a persisted worktree root, migrating the pre-2026-12-20 path
 /// (`<root>/centola-coder-<run>`) into the per-repository parent when found.
+///
+/// Sessions saved before the default root moved out of `/tmp` are located
+/// read-only in the system temp directory; those worktrees are never moved.
 pub(crate) fn worktree_root_for_restore(
     repo: &Path,
     run_id: &str,
@@ -779,12 +798,27 @@ pub(crate) fn worktree_root_for_restore(
     if root.is_dir() {
         return root;
     }
+    if configured_root.is_none() {
+        let temp_root = std::env::temp_dir();
+        let previous = worktree_root_for(repo, run_id, Some(temp_root.as_path()));
+        if previous.is_dir() {
+            return previous;
+        }
+    }
     let legacy = legacy_worktree_root_for_kind(run_id, configured_root, WorkspaceKind::Coder);
     if legacy.is_dir() {
-        if migrate_legacy_worktree(repo, &legacy, &root) {
+        if configured_root.is_some() && migrate_legacy_worktree(repo, &legacy, &root) {
             return root;
         }
         return legacy;
+    }
+    if configured_root.is_none() {
+        let temp_root = std::env::temp_dir();
+        let legacy =
+            legacy_worktree_root_for_kind(run_id, Some(temp_root.as_path()), WorkspaceKind::Coder);
+        if legacy.is_dir() {
+            return legacy;
+        }
     }
     root
 }
@@ -1177,7 +1211,13 @@ mod tests {
         .to_owned();
 
         let workspace = AgentWorkspace::live(repo.path(), "HEAD", "live-pick");
-        assert!(workspace.operation_in_progress().await.expect("op").is_none());
+        assert!(
+            workspace
+                .operation_in_progress()
+                .await
+                .expect("op")
+                .is_none()
+        );
         assert_eq!(
             workspace
                 .continue_operation(&cancel)
@@ -1498,6 +1538,75 @@ mod tests {
         );
 
         workspace.discard().await.expect("discard");
+    }
+
+    #[test]
+    fn default_worktree_root_uses_home_state_directory() {
+        let root = default_worktree_root_from(|key| match key {
+            "HOME" => Some("/home/test".into()),
+            "XDG_STATE_HOME" => Some("/home/test/state".into()),
+            _ => None,
+        });
+        assert_eq!(root, PathBuf::from("/home/test/state/centola/worktrees"));
+    }
+
+    #[test]
+    fn default_worktree_root_falls_back_to_temp_without_home() {
+        let root = default_worktree_root_from(|_| None);
+        assert_eq!(root, std::env::temp_dir());
+    }
+
+    #[tokio::test]
+    async fn restores_worktree_from_previous_temp_root_without_moving_it() {
+        let repo = fixture().await;
+        let cancel = CancellationToken::new();
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let run_id = format!("temp-fallback-{nanos}");
+        let temp_root = std::env::temp_dir();
+        let old = worktree_root_for(repo.path(), &run_id, Some(temp_root.as_path()));
+        if let Some(parent) = old.parent() {
+            fs::create_dir_all(parent).expect("old root parent");
+        }
+        let branch = branch_name(&run_id);
+        git(
+            repo.path(),
+            &[
+                "worktree",
+                "add",
+                "-b",
+                &branch,
+                old.to_str().expect("old path"),
+                "HEAD",
+            ],
+        )
+        .await;
+        let restored = worktree_root_for_restore(repo.path(), &run_id, None);
+        assert_eq!(restored, old);
+        assert!(old.is_dir());
+        let new_default = worktree_root_for(repo.path(), &run_id, None);
+        if new_default != old {
+            assert!(!new_default.exists());
+        }
+        let _ = run_git(
+            repo.path(),
+            &[
+                "worktree".to_owned(),
+                "remove".to_owned(),
+                "--force".to_owned(),
+                old.to_str().expect("old path").to_owned(),
+            ],
+            &cancel,
+        )
+        .await;
+        let _ = run_git(
+            repo.path(),
+            &["branch".to_owned(), "-D".to_owned(), branch],
+            &cancel,
+        )
+        .await;
     }
 
     #[tokio::test]

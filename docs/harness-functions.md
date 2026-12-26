@@ -30,7 +30,8 @@ Each harness provisions a scratch git worktree outside the user's checkout
 | Auditor | `centola/audit-<run-id>` | `<worktree root>/centola-repo-<repo-key>/centola-audit-<run-id>` | Audit revision or diff head |
 
 The worktree root comes from the shared `worktree_root` sandbox setting
-(default: the system temp directory). All shared file, search, and git tools operate on the
+(default: `$XDG_STATE_HOME/centola/worktrees`, or
+`~/.local/state/centola/worktrees`). All shared file, search, and git tools operate on the
 worktree, including uncommitted edits, and `bash` mounts the repository's
 worktree parent at `/workspaces` plus the repository's `.git` read-only.
 

@@ -86,6 +86,10 @@ impl AppPaths {
         self.state_dir().join("log")
     }
 
+    pub fn worktrees_dir(&self) -> PathBuf {
+        self.state_dir().join("worktrees")
+    }
+
     pub fn ensure(&self) -> io::Result<()> {
         for directory in [
             self.config_dir(),
@@ -162,6 +166,10 @@ mod tests {
         );
         assert_eq!(paths.log_dir(), state_home.join("centola").join("log"));
         assert_eq!(
+            paths.worktrees_dir(),
+            state_home.join("centola").join("worktrees")
+        );
+        assert_eq!(
             paths.skills_dir(),
             config_home.join("centola").join("skills")
         );
@@ -209,6 +217,14 @@ mod tests {
                 .join("state")
                 .join("centola")
                 .join("log")
+        );
+        assert_eq!(
+            paths.worktrees_dir(),
+            home_path()
+                .join(".local")
+                .join("state")
+                .join("centola")
+                .join("worktrees")
         );
     }
 

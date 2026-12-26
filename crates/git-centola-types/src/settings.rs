@@ -201,7 +201,9 @@ pub struct AgentSettings {
     pub question_timeout_ms: u64,
     /// Maximum share of the model context window the coder may fill, 1–100.
     pub context_budget_percent: u32,
-    /// Parent directory for scratch worktrees; `None` = system temp dir.
+    /// Parent directory for scratch worktrees; `None` =
+    /// `$XDG_STATE_HOME/centola/worktrees` (default
+    /// `~/.local/state/centola/worktrees`).
     pub worktree_root: Option<PathBuf>,
 }
 
