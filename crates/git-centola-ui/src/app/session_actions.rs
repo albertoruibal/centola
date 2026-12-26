@@ -94,6 +94,7 @@ impl CentolaApp {
                     task,
                     model,
                     merge_on_finish,
+                    main_worktree,
                 } => {
                     if self.ai_available {
                         let base_ref = self.coder.sessions[index]
@@ -117,6 +118,7 @@ impl CentolaApp {
                                 test_command: None,
                                 merge_on_finish,
                                 fix_conflicts: false,
+                                main_worktree,
                             },
                             Some(PendingTarget::CoderWindow { key }),
                         );

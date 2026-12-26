@@ -1059,6 +1059,7 @@ mod tests {
             context_usage: None,
             merged: false,
             live: false,
+            main_worktree: false,
             merge_on_finish: false,
             merge_in_progress: false,
         };
@@ -1104,6 +1105,7 @@ mod tests {
             context_usage: None,
             merged: false,
             live: false,
+            main_worktree: false,
             merge_on_finish: false,
             merge_in_progress: false,
         };
@@ -1173,6 +1175,7 @@ mod tests {
             context_usage: Some(usage),
             merged: false,
             live: false,
+            main_worktree: false,
             merge_on_finish: false,
             merge_in_progress: false,
         };

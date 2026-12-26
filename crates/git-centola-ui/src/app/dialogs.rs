@@ -45,6 +45,7 @@ impl CentolaApp {
                     test_command: None,
                     merge_on_finish: false,
                     fix_conflicts: true,
+                    main_worktree: true,
                 },
                 Some(PendingTarget::CoderWindow { key }),
             );

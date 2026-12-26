@@ -24,6 +24,7 @@ fn agent_job(id: &str, state: AgentJobState) -> AgentJob {
         context_usage: None,
         merged: false,
         live: false,
+        main_worktree: false,
         merge_on_finish: false,
         merge_in_progress: false,
     }
@@ -693,6 +694,111 @@ fn coder_draft_composer_shows_the_sticky_mode() {
         CoderAction::Start { mode, task, .. }
             if *mode == AgentTaskMode::Plan && task == "investigate the bug"
     )));
+}
+
+#[test]
+fn coder_draft_main_worktree_hides_merge_on_finish() {
+    let state = CoderState::default();
+    let mut harness = Harness::builder()
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, (state, actions): &mut (CoderState, Vec<CoderAction>)| {
+                actions.extend(state.show_composer(
+                    ui,
+                    true,
+                    &git_centola_types::PublicAiSettings::default(),
+                    &mut RepoId(1),
+                    &[(RepoId(1), "repo".to_owned())],
+                ));
+            },
+            (state, Vec::new()),
+        );
+    harness.run_steps(2);
+    assert!(harness.query_by_label("Merge on finish").is_some());
+    assert!(
+        harness
+            .query_by_label("Run in main worktree (git write access)")
+            .is_some()
+    );
+    let merge = harness.get_by_label("Merge on finish").rect();
+    let text = harness
+        .get_by_role(egui::accesskit::Role::MultilineTextInput)
+        .rect();
+    assert!(
+        merge.top() >= text.bottom(),
+        "options belong under the text box"
+    );
+
+    harness.state_mut().0.task = "build it".to_owned();
+    harness.run_steps(2);
+    harness
+        .get_by_label("Run in main worktree (git write access)")
+        .click();
+    harness.run_steps(2);
+    assert!(harness.query_by_label("Merge on finish").is_none());
+    harness.get_by_label("Start").click();
+    harness.run_steps(2);
+    assert!(harness.state().1.iter().any(|action| matches!(
+        action,
+        CoderAction::Start {
+            main_worktree: true,
+            merge_on_finish: false,
+            ..
+        }
+    )));
+}
+
+#[test]
+fn coder_follow_up_merge_on_finish_is_toggled_in_the_composer() {
+    let mut state = CoderState::default();
+    state.jobs = vec![agent_job(
+        "agent-merge-toggle",
+        AgentJobState::Done {
+            commits: Vec::new(),
+        },
+    )];
+    state.selected = Some("agent-merge-toggle".to_owned());
+
+    let mut harness = Harness::builder().allow_missing_glyphs().build_ui_state(
+        |ui, (state, actions): &mut (CoderState, Vec<CoderAction>)| {
+            actions.extend(state.show_follow_up_composer(ui, true, None));
+        },
+        (state, Vec::new()),
+    );
+    harness.run();
+    let merge = harness.get_by_label("Merge on finish").rect();
+    assert!(merge.top() > 0.0);
+    harness.get_by_label("Merge on finish").click();
+    harness.run_steps(2);
+    assert!(harness.state().1.iter().any(|action| matches!(
+        action,
+        CoderAction::SetMergeOnFinish { job_id, enabled: true }
+            if job_id == "agent-merge-toggle"
+    )));
+}
+
+#[test]
+fn coder_follow_up_hides_merge_in_main_worktree() {
+    let mut job = agent_job(
+        "agent-main",
+        AgentJobState::Done {
+            commits: Vec::new(),
+        },
+    );
+    job.main_worktree = true;
+    let mut state = CoderState::default();
+    state.jobs = vec![job];
+    state.selected = Some("agent-main".to_owned());
+
+    let mut harness = Harness::builder().allow_missing_glyphs().build_ui_state(
+        |ui, (state, actions): &mut (CoderState, Vec<CoderAction>)| {
+            actions.extend(state.show_follow_up_composer(ui, true, None));
+        },
+        (state, Vec::new()),
+    );
+    harness.run();
+    assert!(harness.query_by_label("Merge on finish").is_none());
 }
 
 #[test]

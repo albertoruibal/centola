@@ -538,25 +538,9 @@ impl AgentSession {
             return actions;
         };
 
-        // "Merge on finish" belongs in the title bar for both drafts and
-        // running/finished jobs.
         let Some(job) = agent.selected_job().or_else(|| agent.jobs.last()).cloned() else {
-            ui.add(egui::Checkbox::new(
-                &mut agent.merge_on_finish,
-                "Merge on finish",
-            ));
             return actions;
         };
-        if !job.live {
-            let mut merge_on_finish = job.merge_on_finish;
-            let checkbox = ui.add(egui::Checkbox::new(&mut merge_on_finish, "Merge on finish"));
-            if checkbox.changed() {
-                actions.push(CoderAction::SetMergeOnFinish {
-                    job_id: job.id.clone(),
-                    enabled: merge_on_finish,
-                });
-            }
-        }
 
         match &job.state {
             AgentJobState::Done { commits } => {
@@ -676,9 +660,8 @@ impl AgentSession {
         let Some(agent) = &self.coder else {
             return 0.0;
         };
-        let checkbox = crate::widgets::controls::checkbox_width(ui, "Merge on finish");
         let Some(job) = agent.selected_job().or_else(|| agent.jobs.last()) else {
-            return checkbox;
+            return 0.0;
         };
         let controls: Vec<RunControl> = match &job.state {
             AgentJobState::Done { commits } => {
@@ -713,12 +696,11 @@ impl AgentSession {
                 crate::widgets::controls::toolbar_button_width(ui, label, compact)
             })
             .sum();
-        let checkbox = if job.live { 0.0 } else { checkbox };
-        let items = controls.len() + usize::from(!job.live);
+        let items = controls.len();
         if items == 0 {
             return 0.0;
         }
-        widths + checkbox + spacing * (items.saturating_sub(1) as f32)
+        widths + spacing * (items.saturating_sub(1) as f32)
     }
 
     pub fn status_message(&self) -> &StatusMessage {

@@ -84,6 +84,7 @@ fn agent_job(id: &str) -> AgentJob {
         context_usage: None,
         merged: false,
         live: false,
+        main_worktree: false,
         merge_on_finish: false,
         merge_in_progress: false,
     }

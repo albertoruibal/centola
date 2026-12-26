@@ -177,6 +177,7 @@ fn sample_agent_job(
         context_usage: None,
         merged: false,
         live: false,
+        main_worktree: false,
         merge_on_finish: false,
         merge_in_progress: false,
     }
@@ -2987,6 +2988,7 @@ fn fixing_every_conflict_with_ai_starts_a_live_coder_session() {
             test_command: None,
             merge_on_finish: false,
             fix_conflicts: true,
+            main_worktree: true,
         }
     );
     assert_eq!(app.page, AppPage::Coder);
@@ -3425,6 +3427,7 @@ fn the_conflict_dialog_action_starts_the_live_conflict_fix_session() {
             test_command: None,
             merge_on_finish: false,
             fix_conflicts: true,
+            main_worktree: true,
         }
     );
 
@@ -3613,6 +3616,7 @@ fn implementation_session_start_does_not_reopen_the_prompt_editor() {
                     task: "build it".to_owned(),
                     model: None,
                     merge_on_finish: false,
+                    main_worktree: false,
                 },
             )],
             ..Default::default()
@@ -3634,6 +3638,7 @@ fn implementation_session_start_does_not_reopen_the_prompt_editor() {
             test_command: None,
             merge_on_finish: false,
             fix_conflicts: false,
+            main_worktree: false,
         }
     );
     let agent = app.coder.sessions[0].coder.as_ref().expect("agent");
@@ -3698,6 +3703,7 @@ fn fix_with_ai_prefills_the_coder_conversation() {
                     task: "edited fix prompt".to_owned(),
                     model: None,
                     merge_on_finish: false,
+                    main_worktree: false,
                 },
             )],
             ..Default::default()
@@ -6892,6 +6898,7 @@ fn chosen_model_is_sent_with_coder_and_reviewer_starts() {
                     task: "build it".to_owned(),
                     model: Some(model.clone()),
                     merge_on_finish: false,
+                    main_worktree: false,
                 },
             )],
             ..Default::default()

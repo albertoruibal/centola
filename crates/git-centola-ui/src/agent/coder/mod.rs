@@ -41,6 +41,9 @@ pub struct CoderState {
     /// "Merge on finish" for the draft composer; `/merge` anywhere in a prompt
     /// turns it on.
     pub merge_on_finish: bool,
+    /// Run the session in the repository's main worktree with writable git
+    /// access instead of a scratch worktree. Off by default.
+    pub main_worktree: bool,
     poll: super::controls::PollState,
     log_loading: bool,
     diff_loading: bool,
@@ -77,6 +80,7 @@ impl Default for CoderState {
             answer_text: String::new(),
             mode: AgentTaskMode::Build,
             merge_on_finish: false,
+            main_worktree: false,
             poll: super::controls::PollState::default(),
             log_loading: false,
             diff_loading: false,
@@ -98,6 +102,7 @@ pub enum CoderAction {
         task: String,
         model: Option<ModelRef>,
         merge_on_finish: bool,
+        main_worktree: bool,
     },
     Poll(String),
     LoadLog {
@@ -681,7 +686,6 @@ impl CoderState {
         }
         let (mode, task, bare) = parse_sticky_prompt(&self.task, self.mode);
         let (task, merge_command) = git_centola_types::strip_merge_command(&task);
-        let merge_on_finish = self.merge_on_finish || merge_command;
         let response = ui.add(
             egui::TextEdit::multiline(&mut self.task)
                 .id_salt("coding-agent-task")
@@ -700,6 +704,27 @@ impl CoderState {
         }
         let enter_pressed = response.has_focus() && plain_enter_pressed(ui);
         let can_submit = !self.starting && (!task.is_empty() || bare);
+        ui.horizontal(|ui| {
+            if !self.main_worktree {
+                ui.add(egui::Checkbox::new(
+                    &mut self.merge_on_finish,
+                    "Merge on finish",
+                ));
+            }
+            let main = ui
+                .add(egui::Checkbox::new(
+                    &mut self.main_worktree,
+                    "Run in main worktree (git write access)",
+                ))
+                .on_hover_text(
+                    "Work directly in the repository's checkout with writable git. Edits and commits affect your current branch.",
+                );
+            if main.changed() && self.main_worktree {
+                self.merge_on_finish = false;
+            }
+        });
+        let main_worktree = self.main_worktree;
+        let merge_on_finish = !main_worktree && (self.merge_on_finish || merge_command);
         ui.horizontal(|ui| {
             show_mode_indicator(ui, mode);
             let repo_caption = ui.label("Repo");
@@ -758,6 +783,7 @@ impl CoderState {
                         task,
                         model,
                         merge_on_finish,
+                        main_worktree,
                     });
                 }
             });
@@ -797,11 +823,6 @@ impl CoderState {
         );
         let (mode, raw_prompt, bare) = parse_sticky_prompt(&self.follow_up_text, job.mode);
         let (prompt, merge_command) = git_centola_types::strip_merge_command(&raw_prompt);
-        let merge_on_finish = if merge_command {
-            Some(true)
-        } else {
-            None
-        };
         let can_submit = !self.starting && (!prompt.is_empty() || bare);
         let response = ui.add(
             egui::TextEdit::multiline(&mut self.follow_up_text)
@@ -820,6 +841,19 @@ impl CoderState {
             response.request_focus();
         }
         let enter_pressed = response.has_focus() && plain_enter_pressed(ui);
+        if !job.live && !job.main_worktree {
+            let mut merge_on_finish = job.merge_on_finish;
+            if ui
+                .add(egui::Checkbox::new(&mut merge_on_finish, "Merge on finish"))
+                .changed()
+            {
+                actions.push(CoderAction::SetMergeOnFinish {
+                    job_id: job.id.clone(),
+                    enabled: merge_on_finish,
+                });
+            }
+        }
+        let merge_on_finish = (!job.live && !job.main_worktree && merge_command).then_some(true);
         ui.horizontal(|ui| {
             show_mode_indicator(ui, mode);
             if let Some(repo) = repo {
@@ -1369,6 +1403,7 @@ mod tests {
             context_usage: None,
             merged: false,
             live: false,
+            main_worktree: false,
             merge_on_finish: false,
             merge_in_progress: false,
         }

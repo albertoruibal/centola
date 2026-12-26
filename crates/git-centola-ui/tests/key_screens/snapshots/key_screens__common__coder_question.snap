@@ -123,6 +123,10 @@ expression: tree
                                           "value": ""
                                         },
                                         {
+                                          "label": "Merge on finish",
+                                          "role": "CheckBox"
+                                        },
+                                        {
                                           "children": [
                                             {
                                               "children": [

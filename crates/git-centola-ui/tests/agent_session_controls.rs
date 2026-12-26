@@ -772,6 +772,7 @@ fn agent_job(id: &str, state: AgentJobState) -> AgentJob {
         context_usage: None,
         merged: false,
         live: false,
+        main_worktree: false,
         merge_on_finish: false,
         merge_in_progress: false,
     }
@@ -2616,9 +2617,10 @@ fn implementation_top_bar_holds_the_job_actions() {
         harness.query_by_label("Rebase…").is_none(),
         "there must be only one rebase/merge button"
     );
+    let merge = harness.get_by_label("Merge on finish").rect();
     assert!(
-        harness.query_by_label("Merge on finish").is_some(),
-        "the title bar must expose the Merge on finish checkbox"
+        merge.top() > 60.0,
+        "Merge on finish belongs in the composer, not the title bar: {merge:?}"
     );
 }
 
@@ -2658,9 +2660,10 @@ fn implementation_top_bar_hides_merge_without_commits() {
         rect.top() < 60.0,
         "Discard should still be in the top bar: {rect:?}"
     );
+    let merge = harness.get_by_label("Merge on finish").rect();
     assert!(
-        harness.query_by_label("Merge on finish").is_some(),
-        "the title bar must expose the Merge on finish checkbox"
+        merge.top() > 60.0,
+        "Merge on finish belongs in the composer, not the title bar: {merge:?}"
     );
 }
 
