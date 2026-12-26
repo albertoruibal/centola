@@ -21,21 +21,18 @@ pub fn tool_definitions_with_git(mode: AgentTaskMode, git_write: bool) -> Vec<To
     } else if git_write && let Some(bash) = tools.iter_mut().find(|tool| tool.name == "bash") {
         bash.description = "Run a shell command in the persistent sandbox at the repo root. Use for builds, tests, and git, not file reading; git is writable and commits affect the main worktree. /tmp is scratch.".to_owned();
     }
-    let commit_description = if git_write {
-        "Commit worktree changes on the main worktree's current branch."
-    } else {
-        "Commit worktree changes on the scratch branch."
-    };
-    tools.extend([
-        tool(
+    if !git_write {
+        tools.push(tool(
             "scratch_commit",
-            commit_description,
+            "Commit worktree changes on the scratch branch.",
             json!({
                 "type": "object",
                 "properties": { "message": { "type": "string" } },
                 "required": ["message"]
             }),
-        ),
+        ));
+    }
+    tools.extend([
         tool(
             "todo_write",
             "Replace the todo list (1-20 items).",

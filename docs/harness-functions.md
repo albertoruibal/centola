@@ -57,13 +57,14 @@ checkout, freezes the starting `HEAD` for the diff, and mounts the repository's
 `.git` read-write in the sandbox. File edits, git commands, and commits affect
 the user's current branch; `finish` leaves uncommitted edits in place instead of
 creating a snapshot commit. The session cannot be rebased or merged and
-discarding it only removes the session entry.
+discarding it only removes the session entry. `scratch_commit` is unavailable
+in main-worktree sessions; use git commit through `bash` instead.
 
 Conflict-fix sessions (`fix_conflicts: true`, such as Resolve merge conflicts
 with AI) share this same main-worktree mode: they run in the repository
 checkout with the writable `.git` mount, while their conflict-resolution prompt
-keeps `finish` and `scratch_commit` blocked until `continue_operation` completes
-the operation.
+keeps `finish` blocked until `continue_operation` completes the operation and
+does not expose `scratch_commit`.
 
 ## Shared tools
 
@@ -200,7 +201,7 @@ The coder composes its catalogue from `common_tool_definitions()` plus:
 
 | Function | Arguments | Purpose |
 | --- | --- | --- |
-| `scratch_commit` | `message` | Stage all changes and commit on the scratch branch; returns the new SHA or "nothing to commit". |
+| `scratch_commit` | `message` | Stage all changes and commit on the scratch branch; returns the new SHA or "nothing to commit". Not available in main-worktree sessions. |
 | `todo_write` | `items` (1-20 of `text`, `status`) | Replace the visible todo list; statuses are `pending`, `in_progress`, `done`. |
 | `rebase_continue` | none | Continue an in-progress coder rebase after resolving and staging the current conflict; reports the next conflict or completes the rebase. |
 | `continue_operation` | none | Continue the interrupted cherry-pick, merge, revert, or rebase in the session's working tree: stages every still-unmerged file, refuses while a file still carries conflict markers, and reports the next conflict, a still-running operation, or completion. |
@@ -216,8 +217,9 @@ operation and the conflicted paths (`CONFLICT_FIX_PROMPT`), and enables the
 shared main-worktree mode (`AgentRunConfig::live`, `main_worktree`, and
 `conflict_fix`). A live workspace (`AgentWorkspace::live`, `branch` empty) is
 never provisioned, rebased, or discarded, and `finish` / `scratch_commit` are
-refused until `continue_operation` reports the operation completed.
-`rebase_continue` remains the scratch-branch tool.
+refused until `continue_operation` reports the operation completed, and
+`scratch_commit` is unavailable in the main worktree. `rebase_continue` remains
+the scratch-branch tool.
 
 ### Function plugins
 

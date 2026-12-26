@@ -24,7 +24,7 @@ pub(super) fn system_prompt(config: &AgentRunConfig, plugins: &FunctionPlugins) 
             if config.conflict_fix {
                 "Build mode in the main worktree: resolve every conflict and continue the operation with continue_operation; do not commit, abort, or skip it yourself."
             } else if config.main_worktree {
-                "Build mode in the main worktree: implement on the checked-out branch; diagnose or implement the change following repo patterns; add tests when useful and commit completed work with scratch_commit or git."
+                "Build mode in the main worktree: implement on the checked-out branch; diagnose or implement the change following repo patterns; add tests when useful and commit completed work with git."
             } else if config.live {
                 "Build mode in the live checkout: resolve every conflict and continue the operation with continue_operation; do not commit, abort, or skip it yourself."
             } else {

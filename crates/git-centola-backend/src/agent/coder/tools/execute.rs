@@ -62,6 +62,12 @@ pub async fn execute(
 
     let text = match call.name.as_str() {
         "scratch_commit" => {
+            if context.workspace.is_live() {
+                return Ok(AgentToolOutcome::Result(
+                    "scratch_commit is unavailable in the main worktree; use git commit for commits"
+                        .to_owned(),
+                ));
+            }
             if context.workspace.rebase_in_progress().await? {
                 return Err(BackendError::Conflict(
                     "a rebase is in progress; resolve conflicts and call rebase_continue"

@@ -2619,11 +2619,17 @@ fn main_worktree_prompt_and_tools_advertise_writable_git() {
             .description
             .contains("git commit is unavailable")
     );
-    let commit_writable = tool_definitions_with_git(AgentTaskMode::Build, true)
+    assert!(
+        tool_definitions_with_git(AgentTaskMode::Build, true)
+            .iter()
+            .all(|tool| tool.name != "scratch_commit"),
+        "scratch_commit must not be advertised in the main worktree"
+    );
+    let commit_scratch = tool_definitions_with_git(AgentTaskMode::Build, false)
         .into_iter()
         .find(|tool| tool.name == "scratch_commit")
         .expect("scratch_commit");
-    assert!(commit_writable.description.contains("main worktree"));
+    assert!(commit_scratch.description.contains("scratch branch"));
 
     config.main_worktree = false;
     config.live = false;
@@ -3619,7 +3625,10 @@ async fn a_live_session_resolves_every_conflicted_file_and_continues_the_cherry_
         step.tool == "finish" && step.result.contains("cherry-pick is still in progress")
     }));
     assert!(trace.iter().any(|step| {
-        step.tool == "scratch_commit" && step.result.contains("cherry-pick is in progress")
+        step.tool == "scratch_commit"
+            && step
+                .result
+                .contains("scratch_commit is unavailable in the main worktree")
     }));
 
     // Discarding the live session must leave the user's checkout intact.
@@ -3627,11 +3636,11 @@ async fn a_live_session_resolves_every_conflicted_file_and_continues_the_cherry_
     assert!(repo.path().join("a.txt").is_file());
 }
 
-/// An opt-in main-worktree session writes in the repository checkout, can
-/// commit on the checked-out branch, keeps later edits uncommitted on finish,
-/// and is never rebased, merged, or discarded.
+/// An opt-in main-worktree session writes in the repository checkout, refuses
+/// `scratch_commit`, leaves edits uncommitted on finish, and is never rebased,
+/// merged, or discarded.
 #[tokio::test]
-async fn a_main_worktree_session_writes_and_commits_in_the_checkout() {
+async fn a_main_worktree_session_writes_in_the_checkout_without_scratch_commit() {
     let repo = tempfile::tempdir().expect("repo");
     git(repo.path(), &["init", "-q"]).await;
     git(repo.path(), &["config", "user.email", "test@example.com"]).await;
@@ -3724,19 +3733,27 @@ async fn a_main_worktree_session_writes_and_commits_in_the_checkout() {
         "first\n"
     );
     assert_eq!(
-        git_out(repo.path(), &["log", "-1", "--format=%s"]).await,
-        "main one"
+        git_out(repo.path(), &["rev-parse", "HEAD"]).await,
+        initial,
+        "scratch_commit must not commit in the main worktree"
     );
-    assert_ne!(git_out(repo.path(), &["rev-parse", "HEAD"]).await, initial);
-    // The final edit stays in the checkout as an uncommitted change rather
-    // than becoming an automatic snapshot commit.
+    assert!(finished.trace.iter().any(|step| {
+        step.tool == "scratch_commit"
+            && step
+                .result
+                .contains("scratch_commit is unavailable in the main worktree")
+    }));
+    // Edits stay in the checkout as uncommitted changes rather than becoming
+    // an automatic snapshot commit.
     assert_eq!(
         fs::read_to_string(repo.path().join("second.txt")).expect("second"),
         "second\n"
     );
     let porcelain = git_out(repo.path(), &["status", "--porcelain"]).await;
+    assert!(porcelain.contains("first.txt"), "{porcelain}");
     assert!(porcelain.contains("second.txt"), "{porcelain}");
     let diff = manager.diff(&job.id).await.expect("diff");
+    assert!(diff.contains("first.txt"), "{diff}");
     assert!(diff.contains("second.txt"), "{diff}");
 
     assert!(
