@@ -177,9 +177,9 @@ fn feature_cards_show_their_description() {
 
     for description in [
         "Commit, cherry-pick, revert, reset, and check out commits from the graph.",
-        "Edit a rebase plan: keep, reword, squash, or drop commits.",
+        "Edit a rebase plan: pick, reword, squash, or drop commits.",
         "Run commands in a terminal docked under the graph, one per repository.",
-        "Pick from 17 light and dark palettes, or follow the system setting.",
+        "Pick from 16 light and dark palettes, or follow the system setting.",
     ] {
         assert!(
             harness.query_by_label(description).is_some(),

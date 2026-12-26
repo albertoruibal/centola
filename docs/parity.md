@@ -182,7 +182,6 @@ The dialogs below have native widgets in
 | Reset | `ResetDialog` |
 | Stash | `StashDialog` |
 | Worktree | `WorktreeDialog` |
-| Worktree input | `WorktreeInputDialog` |
 | Name (branch / tag) | `NameDialog` |
 | Cherry-pick | `CherryPickDialog` |
 | Remote editor | `RemoteDialog` |
@@ -197,21 +196,25 @@ The dialogs below have native widgets in
 | Conflict | `ConflictDialog` |
 | Submodule log | `SubmoduleLogDialog` |
 | Review log | `ReviewLogDialog` |
+| Review step | `ReviewStepDialog` |
 | Sandbox rebuild | `SandboxRebuildDialog` |
+| Skill download | `SkillDownloadDialog` |
+| Skill editor | `SkillEditorDialog` |
 | Text prompt | `PromptDialog` |
 
 `crates/git-centola-ui/tests/key_screens.rs` records `egui_kittest`
-accessibility-tree snapshots and interaction assertions for the About, confirm,
-and name screens.
+accessibility-tree snapshots and interaction assertions across dialogs, the
+About/confirm/name screens, settings, and the commit, conflict, merge-request,
+review, and Coder views.
 
 ## Background pollers
 
 | Poller | Evidence |
 | --- | --- |
-| Activity / status refresher | `opens_inspects_and_reports_activity` in `tests/walking_skeleton.rs` |
+| Activity / status refresher | `opens_inspects_and_reports_activity` in `crates/git-centola-backend/tests/walking_skeleton/repo.rs` |
 | Repository watcher | `watch::tests` debounce and sentinel coverage |
-| Review job progress | `review_jobs` unit tests plus Centola Reviewer session polling keyed by job id |
-| Forge request listing | `forge_client` request/auth tests |
+| Review job progress | Reviewer batch and loop-guard tests in `crates/git-centola-agent/src/agent/reviewer/tests.rs` plus Centola Reviewer session polling keyed by job id |
+| Forge request listing | `forge_client` request/auth tests in `crates/git-centola-forge/src/forge_client/tests.rs` |
 
 ## Acceptance checklist
 
@@ -226,7 +229,7 @@ and name screens.
 - [x] `--date-order` and lane assignment remain covered by the commit-graph tests.
 - [x] Secrets stay in `config.json` or documented environment overrides and are
       masked in `PublicSettings`.
-- [x] Review tools stay read-only and write only Centola-namespaced refs.
+- [x] Reviewer edits stay in scratch worktrees and Centola-namespaced refs.
 - [ ] Manual sign-off on Windows and macOS (Linux sign-off complete).
 
 ## Manual sign-off

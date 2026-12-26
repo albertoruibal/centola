@@ -93,7 +93,7 @@ impl AboutDialog {
             ui,
             &palette,
             "Agents",
-            "All three agents share one sandbox container image and work with any OpenAI-compatible endpoint, local or hosted",
+            "All three agents share one sandbox container image and work with any OpenAI-compatible or Anthropic endpoint, local or hosted",
         );
         ui.add_space(2.0);
         agents(ui, &palette);
@@ -233,12 +233,12 @@ fn features(ui: &mut egui::Ui, palette: &Palette) {
         (
             Icon::Replace,
             "Interactive rebase",
-            "Edit a rebase plan: keep, reword, squash, or drop commits.",
+            "Edit a rebase plan: pick, reword, squash, or drop commits.",
         ),
         (
             Icon::Detail,
             "Conflict resolution",
-            "Resolve per file, block, or line as current or incoming, or let AI merge it.",
+            "Resolve per file, block, or line as current or incoming, or fix them with the Coder.",
         ),
         (
             Icon::Compare,
@@ -278,7 +278,7 @@ fn features(ui: &mut egui::Ui, palette: &Palette) {
         (
             Icon::Theme,
             "Themes",
-            "Pick from 17 light and dark palettes, or follow the system setting.",
+            "Pick from 16 light and dark palettes, or follow the system setting.",
         ),
     ];
 
@@ -394,7 +394,7 @@ fn agents(ui: &mut egui::Ui, palette: &Palette) {
             summary: "Edits code and runs commands in a worktree",
             paint: icons::paint_coder_logo,
             items: &[
-                "Edit code in a scratch worktree",
+                "Edit code in a scratch or main worktree",
                 "Work in Plan, Ask, or Build task modes",
                 "Run commands in a sandbox container (Docker, Apple, or WSL)",
                 "Track todos and answer questions mid-run",

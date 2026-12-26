@@ -244,7 +244,7 @@ expression: tree
                                   "children": [
                                     {
                                       "role": "TextRun",
-                                      "value": "Edit a rebase plan: keep, reword, squash, "
+                                      "value": "Edit a rebase plan: pick, reword, squash, "
                                     },
                                     {
                                       "role": "TextRun",
@@ -252,7 +252,7 @@ expression: tree
                                     }
                                   ],
                                   "role": "Label",
-                                  "value": "Edit a rebase plan: keep, reword, squash, or drop commits."
+                                  "value": "Edit a rebase plan: pick, reword, squash, or drop commits."
                                 }
                               ],
                               "role": "GenericContainer"
@@ -292,11 +292,11 @@ expression: tree
                                     },
                                     {
                                       "role": "TextRun",
-                                      "value": "or incoming, or let AI merge it."
+                                      "value": "or incoming, or fix them with the Coder."
                                     }
                                   ],
                                   "role": "Label",
-                                  "value": "Resolve per file, block, or line as current or incoming, or let AI merge it."
+                                  "value": "Resolve per file, block, or line as current or incoming, or fix them with the Coder."
                                 }
                               ],
                               "role": "GenericContainer"
@@ -654,7 +654,7 @@ expression: tree
                                   "children": [
                                     {
                                       "role": "TextRun",
-                                      "value": "Pick from 17 light and dark palettes, or "
+                                      "value": "Pick from 16 light and dark palettes, or "
                                     },
                                     {
                                       "role": "TextRun",
@@ -662,7 +662,7 @@ expression: tree
                                     }
                                   ],
                                   "role": "Label",
-                                  "value": "Pick from 17 light and dark palettes, or follow the system setting."
+                                  "value": "Pick from 16 light and dark palettes, or follow the system setting."
                                 }
                               ],
                               "role": "GenericContainer"
@@ -695,11 +695,11 @@ expression: tree
                   "children": [
                     {
                       "role": "TextRun",
-                      "value": "All three agents share one sandbox container image and work with any OpenAI-compatible endpoint, local or hosted"
+                      "value": "All three agents share one sandbox container image and work with any OpenAI-compatible or Anthropic endpoint, local or hosted"
                     }
                   ],
                   "role": "Label",
-                  "value": "All three agents share one sandbox container image and work with any OpenAI-compatible endpoint, local or hosted"
+                  "value": "All three agents share one sandbox container image and work with any OpenAI-compatible or Anthropic endpoint, local or hosted"
                 },
                 {
                   "children": [
@@ -767,11 +767,11 @@ expression: tree
                                   "children": [
                                     {
                                       "role": "TextRun",
-                                      "value": "Edit code in a scratch worktree"
+                                      "value": "Edit code in a scratch or main worktree"
                                     }
                                   ],
                                   "role": "Label",
-                                  "value": "Edit code in a scratch worktree"
+                                  "value": "Edit code in a scratch or main worktree"
                                 }
                               ],
                               "role": "GenericContainer"

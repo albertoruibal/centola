@@ -20,7 +20,7 @@ impl SettingsDialog {
         hint(
             ui,
             "Used by Generate with AI in the Create-commit dialog. The selected files' diffs and \
-             the recent subjects are sent to the active OpenAI-compatible provider.",
+             the recent subjects are sent to the active OpenAI-compatible or Anthropic provider.",
         );
     }
 }

@@ -5,23 +5,24 @@ Centola runs three model-driven harnesses in `crates/git-centola-agent/src/agent
 | Harness | Window | Scope | Entry point |
 | --- | --- | --- | --- |
 | Reviewer | Centola Reviewer | Review of a merge request, pull request, commit, or branch diff in a scratch worktree | `agent/reviewer/` |
-| Coder | Centola Coder | Task-driven edits in a scratch worktree, executed in a container | `agent/coder/` |
+| Coder | Centola Coder | Task-driven edits in a scratch worktree (or opt-in main worktree), executed in a container | `agent/coder/` |
 | Auditor | Centola Auditor | Read-only security audit of a repository or diff with structured findings | `agent/auditor/` |
 
 All three harnesses share the worktree tool layer in `agent/harness/`
 (`HarnessToolContext`, `common_tool_definitions`, `execute_common`), the
 execution infrastructure in `agent/engine/` (run control, sandbox startup,
 generic run handles and persistence, the session registry, the batch tool loop,
-budgets, and loop guards), the OpenAI-compatible client
-(`ai.rs::chat_completion`), the provider registry, the prompt journal, the
-session store, and the loop guards in `engine/loop_utils.rs`.
+budgets, and loop guards), the AI client (`git-centola-ai`: `ai::chat_completion`,
+OpenAI-compatible and Anthropic endpoints), the provider registry, the prompt
+journal, the session store, and the loop guards in `engine/loop_utils.rs`.
 Harness-specific tools are composed on top of the shared set
-(`agent/reviewer/tools.rs`, `agent/coder/tools/definitions.rs`).
+(`agent/reviewer/tools.rs`, `agent/coder/tools/definitions.rs`,
+`agent/auditor/tools.rs`).
 
 ## Shared worktrees
 
 Each harness provisions a scratch git worktree outside the user's checkout
-(`agent/workspace.rs:79`):
+unless the Coder opts in to the main worktree (`agent/workspace.rs:140`):
 
 | Harness | Branch | Worktree directory | Base |
 | --- | --- | --- | --- |
@@ -68,8 +69,8 @@ does not expose `scratch_commit`.
 
 ## Shared tools
 
-These tools are exposed by both harnesses with identical arguments and
-semantics:
+These tools are shared by all three harnesses with identical arguments and
+semantics; the Auditor omits `write_file` and `edit_file`:
 
 | Function | Arguments | Purpose |
 | --- | --- | --- |
@@ -80,25 +81,27 @@ semantics:
 | `show_commit` | `sha` | Show a commit's message, metadata, and changed files. |
 | `write_file` | `path`, `content` | Create or overwrite a worktree file. |
 | `edit_file` | `path`, `old_string`, `new_string`, `replace_all?` | Replace exact text. A unique match is required by default; `replace_all` replaces every occurrence. Errors report matching line numbers. |
-| `bash` | `command` | Run a command in the per-run sandbox container with a timeout, memory/CPU caps, no network unless enabled, and read-only git by default (writable in opt-in main-worktree sessions). |
+| `bash` | `command` | Run a command in the per-run sandbox container with a timeout, memory/CPU caps, no network unless enabled, and read-only git by default (writable in opt-in main-worktree and conflict-fix sessions). |
 
 All paths are worktree-relative and validated against traversal and symlink
 escapes (`agent/harness/paths.rs`). Tool output is clamped head-and-tail to the
 model's per-model result budget, which is unlimited by default; an unlimited
-model instead caps each result at a quarter of its context window (assumed
-8192 tokens when the provider leaves it unset), with a 1024-character floor and
-a 32 KB ceiling (`engine/budget.rs::tool_result_chars_for`).
+model instead caps each result at 15% of its context window (assumed 8192
+tokens when the provider leaves it unset), converted at 3.5 characters per
+token, with a 1024-character floor and a 16 KiB ceiling
+(`agent/engine/budget.rs::tool_result_chars_for`).
 `read_file` paginates by line so truncation always gives the model the next
 `startLine` instead of dropping the middle of a file.
 
 ### Sandbox
 
-The coder starts or reuses a persistent per-repository sandbox container (Docker,
-Apple container, or WSL container) created from the shared image built from the
-Settings → Sandbox Containerfile, using the shared shell timeout. Bash calls reuse one persistent shell process in
-the container, preserving exported environment state between calls; every
-command starts in the current run's worktree under `/workspaces`, and a timed-out
-command restarts the shell while keeping the container.
+The coder, reviewer, and auditor start or reuse a persistent per-repository
+sandbox container (Docker, Apple container, or WSL container) created from the
+shared image built from the Settings → Sandbox Containerfile, using the shared
+shell timeout. Bash calls reuse one persistent shell process in the container,
+preserving exported environment state between calls; every command starts in
+the current run's worktree under `/workspaces`, and a timed-out command
+restarts the shell while keeping the container.
 CPU and memory caps default to 2 CPUs and 4 GB. The memory limit is configurable
 from Settings → Sandbox ("Memory limit (MB)"), and `CENTOLA_SANDBOX_CPUS` /
 `CENTOLA_SANDBOX_MEMORY` override the defaults when set (for example
@@ -107,12 +110,13 @@ Plan and Ask modes are inspection-only: builds, tests, installs, and dependency
 fetches are refused so planning or answering does not get stuck compiling or polling OOM builds. The repository container is created on first use and stopped—not removed—when
 the sandbox ends, so its writable filesystem layer persists across later runs.
 Rebuild sandboxes from Settings → Sandbox to reset them or after changing the
-base image or package versions; Clean rebuild bypasses the build cache. If the auto-selected container runtime cannot
-start, the coder may fall back to a structured-tools-only run. The reviewer
-requires the sandbox: if image build or sandbox startup fails, review startup
-fails with an actionable error and the scratch worktree is discarded. The
-reviewer sandbox releases the persistent container on pause, cancel, failure,
-or completion, and a resume reuses the same container.
+base image or package versions; Clean rebuild bypasses the build cache. If the
+auto-selected Docker runtime cannot start, the coder may fall back to a
+structured-tools-only run. The reviewer and auditor require the sandbox: if
+image build or sandbox startup fails, startup fails with an actionable error
+and the scratch worktree is discarded. Their sandboxes release the persistent
+container on pause, cancel, failure, or completion, and a resume reuses the
+same container.
 
 The repository's worktree parent is mounted at `/workspaces` and `/tmp` is a
 tmpfs; scratch runs never edit the host checkout in place, while opt-in
@@ -120,7 +124,7 @@ main-worktree sessions intentionally work in it. Each repository gets its own
 named container derived from the Containerfile; stopping leaves the container in
 place so its filesystem changes persist across later runs. The repository's
 `.git` is mounted read-only at its host path for git-aware builds/tools, except
-in opt-in main-worktree sessions where it is mounted writable; the image must
+in opt-in main-worktree and conflict-fix sessions where it is mounted writable; the image must
 include `git`. Dependency downloads still require network
 access unless the image bakes an offline cache. Before starting a sandbox (and when resuming), the backend scans
 the exposed repo-local git config and refuses to start if it finds
@@ -132,8 +136,8 @@ network access when a session grants it.
 ## Reviewer harness
 
 The reviewer walks the changed files in one or more batches sized to the
-provider context (`agent/reviewer/run.rs`), then runs a tool loop per batch
-(`agent/reviewer/batch.rs:5`). Findings are proposed comments that a human
+provider context (`agent/reviewer/run.rs`), then runs a shared tool loop per
+batch (`agent/engine/batch.rs:103`). Findings are proposed comments that a human
 approves or rejects before posting to the forge. The scratch worktree is
 checked out at the reviewed head before the model starts.
 
@@ -152,14 +156,14 @@ top of `common_tool_definitions()`.
 
 - Tool calls are deduplicated; a repeated call gets a hint instead of a rerun.
 - A batch allows 40 rounds or 15 minutes of model time
-  (`agent/reviewer/guards.rs:25`), then only `add_comment` and `finish_batch`
+  (`agent/engine/guards.rs:2`), then only `add_comment` and `finish_batch`
   execute; every shared tool, including `write_file`, `edit_file`, and `bash`,
   is refused in-process without running.
 - After 8 searches with no matches, further searches are refused.
 - After 4 reads of misspelled paths, typo variants of already-failed paths are
   refused; real paths from earlier suggestions remain readable.
 - A loop guard pauses the batch, after one wrap-up nudge, when rounds repeat or
-  cycle (`engine/loop_utils.rs:72`).
+  cycle (`engine/loop_utils.rs:74`).
 - `MAX_NUDGES = 2` limits prompts that ask the model to report or finish.
 - Sessions are checkpointed per batch, so a paused review resumes from the
   saved batch instead of restarting. The stored session also records the
@@ -172,8 +176,9 @@ top of `common_tool_definitions()`.
 
 ## Coder harness
 
-The coder provisions a scratch git worktree on branch `centola/coder-<run>`
-and runs a tool loop that ends with `finish` (`agent/coder/run.rs:8`). The
+By default, the coder provisions a scratch git worktree on branch
+`centola/coder-<run>` and runs a tool loop that ends with `finish`
+(`agent/coder/run.rs:78`). The
 human then reviews the worktree diff and merges or discards it. The default
 image is Debian slim with `git`, `ripgrep` (`rg`), `sed`, `diffutils`, `patch`,
 `jq`, `python3`, `file`, `procps`, `shellcheck`, `yamllint`, and the Auditor's
@@ -183,14 +188,15 @@ also carries commented Rust, Java, and Node toolchain examples.
 
 ### Task modes
 
-The composer shows the session's current task mode (`/plan`, `/ask`, or `/build`) directly under the input box. Modes are sticky: a prompt without a command keeps the current mode, and a leading `/plan`, `/ask`, or `/build` switches to that mode from any other and is stripped before the prompt reaches the agent (`crates/git-centola-types/src/agent/AgentTaskMode::parse_command`). A bare mode command only switches the mode without sending a prompt — except a bare `/build` after a finished Plan run, which switches to Build and sends `Implement the plan above.` in one step (`bare_command_starts_implementation` in `crates/git-centola-ui/src/agent/coder/mod.rs`). Switching is allowed in any state that can still continue, including while a job is running or waiting for an answer: the live loop picks the new mode up at its next step (system prompt, tool catalogue, limits, and context budget are refreshed), and the UI sends the change with `SetAgentMode` (also available as `mode` on `SendAgentPrompt`). Plan and Ask are read-only (`AgentTaskMode::is_read_only`): they share the inspection tool allowlist and refuse heavy bash commands; Plan produces an implementation plan while Ask answers a question about the project.
+The composer shows the session's current task mode (`/plan`, `/ask`, or `/build`) directly under the input box. Modes are sticky: a prompt without a command keeps the current mode, and a leading `/plan`, `/ask`, or `/build` switches to that mode from any other and is stripped before the prompt reaches the agent (`AgentTaskMode::parse_command` in `crates/git-centola-types/src/agent/coder/mod.rs`). A bare mode command only switches the mode without sending a prompt — except a bare `/build` after a finished Plan run, which switches to Build and sends `Implement the plan above.` in one step (`bare_command_starts_implementation` in `crates/git-centola-ui/src/agent/coder/mod.rs`). Switching is allowed in any state that can still continue, including while a job is running or waiting for an answer: the live loop picks the new mode up at its next step (system prompt, tool catalogue, limits, and context budget are refreshed), and the UI sends the change with `SetAgentMode` (also available as `mode` on `SendAgentPrompt`). Plan and Ask are read-only (`AgentTaskMode::is_read_only`): they share the inspection tool allowlist and refuse heavy bash commands; Plan produces an implementation plan while Ask answers a question about the project.
 
 | Mode | Focus |
 | --- | --- |
 | `Build` | Default: one end-to-end change combining diagnosis, implementation, tests, and logical commits. |
 | `Plan` | Read-only investigation and planning: bash is for inspection only, and builds, tests, installs, and dependency fetches are refused. File-edit and commit tools are unavailable and finish does not commit. Plan runs are capped at 24 rounds or 5 minutes, and repeated timeouts, background commands, or log polling switch to finish-only mode. Finish with an implementation plan. |
+| `Ask` | Read-only answers about the project from the repository source: same bash restrictions and 24-round/5-minute caps as Plan. Finish with the answer. |
 
-`Plan` restricts the model to `list_files`, `read_file`, `search_code`,
+`Plan` and `Ask` restrict the model to `list_files`, `read_file`, `search_code`,
 `git_log`, `show_commit`, `bash`, `todo_write`, and `finish`
 (`agent/coder/loop_helpers.rs`), plus any enabled plugin function such as
 `ask_user`.
@@ -279,19 +285,19 @@ answered with a hint rather than executed twice.
 
 | Function | Location | Role |
 | --- | --- | --- |
-| `chat_completion` | `ai/completion.rs:212` | One streaming or non-streaming model call; returns content, reasoning, tool calls, usage, and finish reason. |
-| `common_tool_definitions` | `agent/harness/definitions.rs:5` | Shared tool catalogue exposed to both harnesses. |
-| `execute_common` | `agent/harness/mod.rs:32` | Dispatch one shared worktree tool call; returns `None` for harness-specific tools. |
+| `chat_completion` | `crates/git-centola-ai/src/ai/completion.rs:222` | One streaming or non-streaming model call for an OpenAI-compatible or Anthropic endpoint; returns content, reasoning, tool calls, usage, and finish reason. |
+| `common_tool_definitions` | `agent/harness/definitions.rs:5` | Shared tool catalogue exposed to all three harnesses (the Auditor filters out write tools). |
+| `execute_common` | `agent/harness/mod.rs:36` | Dispatch one shared worktree tool call; returns `None` for harness-specific tools. |
 | `RunHandle` / `RunSession` | `agent/engine/run.rs` | Shared persisted run state, prompt journal sync, checkpoints, cancellation, and error finalization. |
 | `run_batch` / `run_batches` | `agent/engine/batch.rs` | Shared batch tool loop and outer batch state machine for the Reviewer and Auditor; harnesses supply prompts, tools, reporting, and wording. |
 | `RunRegistry` helpers | `agent/engine/registry.rs` | Shared session loading, listing, summaries, deletion, restore, pause/cancel/resume lifecycle, and live-job eviction. |
-| `start_run_sandbox` | `agent/engine/sandbox.rs` | Start a harness sandbox for a provisioned scratch worktree. |
-| `provision_kind` | `agent/workspace.rs:79` | Create the scratch worktree and branch for the coder or reviewer. |
-| `prune_messages` | `engine/loop_utils.rs:200` | Proactively condense older history past 70% of the budget, then prune until messages fit. |
-| `round_signature` / `repeats_cycle` | `engine/loop_utils.rs:72` | Detect repeated and alternating tool-call rounds. |
-| `truncate_head_tail` | `agent/tools.rs:180` | Clamp long tool results while keeping both ends. |
-| Session store | `agent/sessions.rs` | Persist review and coder sessions, transcripts, worktree metadata, and prompt journals. |
-| Model log | `agent/model_log.rs` | Shared prompt/response journal rendered by both harness windows. |
+| `start_run_sandbox` | `agent/engine/sandbox.rs` | Start a harness sandbox for a provisioned or live workspace. |
+| `provision_kind` | `agent/workspace.rs:140` | Create the scratch worktree and branch for the coder, reviewer, or auditor. |
+| `prune_messages` | `engine/loop_utils.rs:359` | Proactively condense older history past 50% of the budget (90% for windows of 32k+), then prune until messages fit. |
+| `round_signature` / `repeats_cycle` | `engine/loop_utils.rs:63`, `:74` | Detect repeated and alternating tool-call rounds. |
+| `truncate_head_tail` | `crates/git-centola-core/src/protocol.rs:81` | Clamp long tool results while keeping both ends (re-exported by `agent/tools.rs`). |
+| Session store | `agent/sessions.rs` | Persist review, coder, and audit sessions, transcripts, worktree metadata, and prompt journals. |
+| Model log | `agent/model_log.rs` | Shared prompt/response journal rendered by all three agent windows. |
 
 ## Auditor harness
 

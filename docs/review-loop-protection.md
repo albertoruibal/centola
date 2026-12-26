@@ -1,7 +1,7 @@
 # Review-loop prevention, detection, and ceilings
 
 The review engine drives the model through tool-call rounds until it calls
-`finish_batch` (`run_batch` in `crates/git-centola-backend/src/review_jobs.rs`).
+`finish_batch` (`run_batch` in `crates/git-centola-agent/src/agent/engine/batch.rs`).
 Left unguarded, that loop can stall: three real incidents (November–December
 2026, all on Qwen4-35B-A3B served by llama.cpp) ran 224, 51, and 15 rounds —
 the first searching for a method that does not exist in the repository at all,
@@ -10,7 +10,8 @@ with 504 `search_code` calls that all returned no matches.
 This document describes the mechanisms that keep the loop bounded, in the order
 they act: guidance the model sees up front, structural refusals, repetition
 detectors, hard ceilings, and how the batch ends. Every threshold below is a
-named constant in `review_jobs.rs`.
+named constant in `agent/engine/guards.rs`, `engine/loop_utils.rs`, or
+`agent/engine/budget.rs`.
 
 ## How the incidents shaped this
 
@@ -170,7 +171,8 @@ incident.
 
 ## Timeouts and failed requests
 
-Completion requests have a 1-hour timeout (`COMPLETION_TIMEOUT` in `ai.rs`).
+Completion requests have a 1-hour timeout (`COMPLETION_TIMEOUT` in
+`crates/git-centola-ai/src/ai.rs`).
 Streaming responses use the timeout as an idle read deadline, not a total
 duration cap: the shared AI client bounds connection setup and each read, and
 a response that keeps emitting chunks may run longer while still making

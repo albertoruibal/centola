@@ -28,11 +28,12 @@ declaring the desktop entry usable.
 
 ## Agent sandbox
 
-The coder's and reviewer's `bash` tools run in a container, never on the host.
-The reviewer requires the sandbox to start; the coder may fall back to a
-structured-tools-only run when auto selection cannot start a container. The
-repository's `.git` is mounted read-only in every sandbox, so the agent image
-must include `git`. Each repository gets its own persistent sandbox container
+All three agents' `bash` tools run in a container, never on the host. The
+reviewer and auditor require the sandbox to start; the coder may fall back to
+a structured-tools-only run when the auto-selected Docker runtime cannot start.
+The repository's `.git` is mounted read-only in every sandbox except opt-in
+main-worktree and conflict-fix coder sessions, so the agent image must include
+`git`. Each repository gets its own persistent sandbox container
 derived from the Containerfile; stopping leaves the container in place, so its
 writable filesystem layer keeps installed tools and dependency caches across
 runs without any `commit` step. The default Containerfile includes

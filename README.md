@@ -9,8 +9,8 @@ host are native on Linux, Windows, and macOS.
 It supports a commit graph, commit / merge / rebase (interactive and
 non-interactive) / cherry-pick / revert, tags, branches and remotes, stash,
 file-level conflict resolution, submodules, worktrees, editing files and commit
-messages in existing commits, an embedded terminal, multiple repositories in a
-collapsible sidebar, and a file editor with search, replace, and git blame.
+messages in existing commits, an embedded terminal, multiple repositories in
+tabs, and a file editor with search, replace, and git blame.
 Its agents provide forge-agnostic (GitLab / GitHub) review of merge
 requests, pull requests, individual commits, and branch diffs in the Centola
 Reviewer window, a coding-agent harness in the Centola Coder window, and a
@@ -62,10 +62,11 @@ Centola uses XDG-style paths on every platform.
   `CENTOLA_GITLAB_TOKEN`, `CENTOLA_GITHUB_TOKEN`, and
   `CENTOLA_FIRECRAWL_API_KEY` environment overrides.
 - Sessions: `~/.config/centola/sessions/` (`0700` directory, `0600` files,
-  Windows ACL equivalent; at most 12 review and 12 agent sessions per
-  repository, plus their shared prompt journals). Agent sessions also keep a
-  prompt/response transcript and accept follow-up prompts while running or
-  after they finish.
+  Windows ACL equivalent; at most 12 review, 12 coder, and 12 audit sessions
+  per repository, plus their shared prompt journals; paused coder checkpoints
+  are kept beyond the cap). Each session also keeps a prompt/response
+  transcript; coder sessions accept follow-up prompts while running or after
+  they finish.
 - Skills: `~/.config/centola/skills/<id>/SKILL.md` (override with
   `CENTOLA_SKILLS_DIR`), one directory per skill with simple front matter.
   Skills are never injected into prompts. Settings → Plugins turns on the
@@ -142,8 +143,8 @@ cargo test --workspace
   dialog interaction tests and accessibility-tree snapshots.
 - `docs/parity.md` is the command/dialog/action coverage matrix and manual
   sign-off record; a conformance test keeps it in sync with `CommandKind::ALL`.
-- CI runs format, clippy, tests, `cargo-deny`/`cargo-audit`, and native packaging
-  on Ubuntu, Windows, and macOS.
+- CI runs format, clippy, tests, and `cargo-deny`/`cargo-audit` on Ubuntu,
+  Windows, and macOS; native packaging runs on non-PR pushes.
 
 ## Packaging
 
@@ -163,9 +164,9 @@ Windows release binaries use the GUI subsystem, embed the icon and version
 metadata, and ship portable zip, NSIS, and WiX installers. macOS bundles include
 the icon and `LICENSE`; the DMG contains an `/Applications` alias.
 
-GitHub Actions builds all three platforms on pushes and pull requests, and the
-`v*` tag workflow publishes the `.dmg`, `.zip`, `.exe`, `.msi`, `.deb`, and
-AppImage assets to a GitHub Release. macOS signing and notarization are opt-in
+GitHub Actions runs checks on all three platforms for pushes and pull requests,
+packages them on non-PR pushes, and the `v*` tag workflow publishes the `.dmg`,
+`.zip`, `.exe`, `.msi`, `.deb`, and AppImage assets to a GitHub Release. macOS signing and notarization are opt-in
 through the `MACOS_CERTIFICATE`, `MACOS_CERTIFICATE_PASSWORD`,
 `MACOS_CODESIGN_IDENTITY`, `MACOS_NOTARY_PROFILE`, and `MACOS_NOTARY_*` secrets.
 

@@ -8,7 +8,7 @@ impl SettingsDialog {
     ) {
         hint(
             ui,
-            "AI providers connect the assistant to an OpenAI-compatible endpoint. Each provider \
+            "AI providers connect the assistant to an OpenAI-compatible or Anthropic endpoint. Each provider \
              can have several configured models. API keys are stored locally in a 0600 config \
              file and never shown again once saved.",
         );
