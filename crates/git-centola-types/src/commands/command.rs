@@ -496,6 +496,10 @@ pub enum Command {
         /// coder resolves every conflicted file and continues the operation.
         #[serde(default)]
         fix_conflicts: bool,
+        /// Run the session in the repository's main worktree with writable
+        /// git access instead of a scratch worktree. Opt-in per session.
+        #[serde(default)]
+        main_worktree: bool,
     },
     ReviewStatus {
         repo: RepoId,

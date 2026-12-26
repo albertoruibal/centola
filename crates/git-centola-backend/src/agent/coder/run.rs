@@ -114,7 +114,12 @@ struct ModeContext {
 }
 
 impl ModeContext {
-    fn new(mode: AgentTaskMode, limits: &AgentLimits, plugins: &FunctionPlugins) -> Self {
+    fn new(
+        mode: AgentTaskMode,
+        limits: &AgentLimits,
+        plugins: &FunctionPlugins,
+        git_write: bool,
+    ) -> Self {
         let max_rounds = match mode {
             AgentTaskMode::Plan => limits.max_rounds.min(PLAN_MAX_ROUNDS),
             AgentTaskMode::Ask => limits.max_rounds.min(ASK_MAX_ROUNDS),
@@ -135,7 +140,7 @@ impl ModeContext {
             max_rounds,
             max_llm_ms,
             round_limit_nudge,
-            tools: tool_catalogue(mode, plugins),
+            tools: tool_catalogue_with_git(mode, plugins, git_write),
         }
     }
 }
@@ -152,7 +157,7 @@ pub(super) async fn run_agent_loop(
     plugins: &FunctionPlugins,
 ) -> AgentJobState {
     let limits = config.limits.clone();
-    let mut current = ModeContext::new(config.mode, &limits, plugins);
+    let mut current = ModeContext::new(config.mode, &limits, plugins, config.main_worktree);
     let mut messages = checkpoint
         .as_ref()
         .map(|checkpoint| checkpoint.messages.clone())
@@ -297,7 +302,7 @@ pub(super) async fn run_agent_loop(
         let requested_mode = handle.mode();
         if requested_mode != config.mode {
             config.mode = requested_mode;
-            current = ModeContext::new(requested_mode, &limits, plugins);
+            current = ModeContext::new(requested_mode, &limits, plugins, config.main_worktree);
             if let Some(system) = messages.first_mut()
                 && system.role == "system"
             {

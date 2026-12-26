@@ -42,5 +42,5 @@ mod execute;
 #[cfg(test)]
 mod tests;
 
-pub use definitions::tool_definitions;
+pub use definitions::tool_definitions_with_git;
 pub use execute::execute;

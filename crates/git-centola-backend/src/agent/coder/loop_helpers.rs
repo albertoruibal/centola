@@ -21,7 +21,11 @@ pub(super) fn system_prompt(config: &AgentRunConfig, plugins: &FunctionPlugins) 
             "Ask mode: answer the question about the project from the repository source. Inspect with read_file/search_code/list_files (and read-only bash); cite the files and symbols you relied on. No edits, builds, tests, installs, or fetches; heavy bash is refused; no background commands or log polling; finish does not commit."
         }
         AgentTaskMode::Build => {
-            if config.live {
+            if config.conflict_fix {
+                "Build mode in the main worktree: resolve every conflict and continue the operation with continue_operation; do not commit, abort, or skip it yourself."
+            } else if config.main_worktree {
+                "Build mode in the main worktree: implement on the checked-out branch; diagnose or implement the change following repo patterns; add tests when useful and commit completed work with scratch_commit or git."
+            } else if config.live {
                 "Build mode in the live checkout: resolve every conflict and continue the operation with continue_operation; do not commit, abort, or skip it yourself."
             } else {
                 "Build mode: the scratch branch is rebased onto the current base before you start, so implement on top of it; diagnose or implement the change following repo patterns; add tests when useful and commit completed work with scratch_commit."
@@ -66,16 +70,27 @@ pub(super) fn system_prompt(config: &AgentRunConfig, plugins: &FunctionPlugins) 
             "Call finish with what changed, checks run, and remaining risk when complete."
         }
     };
+    let location = if config.conflict_fix {
+        "You are working directly in the repository's main worktree because an operation stopped on conflicts; keep it clean and never abort the operation.\n"
+    } else if config.main_worktree {
+        "You are working directly in the repository's main worktree with git write access; edits, git operations, and commits affect the user's checkout and current branch. Preserve unrelated work.\n"
+    } else if config.live {
+        "You are working in the repository's own checkout because an operation stopped on conflicts; keep it clean and never abort the operation.\n"
+    } else {
+        "Work only in the scratch worktree and keep it clean.\n"
+    };
+    let git_access = if config.conflict_fix {
+        "git is writable, but use continue_operation to finish the operation and do not commit, abort, or skip it yourself"
+    } else if config.main_worktree {
+        "git is writable (git add/commit/branch affect the main worktree; use it carefully)"
+    } else {
+        "git is read-only (use scratch_commit, not git commit)"
+    };
     format!(
         "Centola coding agent. {location} \
          Workflow: inspect with read_file/search_code/list_files (batch independent calls); use bash for builds, tests, and git, not file reading; edit once you understand the code; avoid re-reading the same files; verify once, remove temp files, and finish. \
-         Commands start at the repo root; /tmp is scratch; git is read-only (use scratch_commit, not git commit); network is off unless enabled; do not install unless asked. \
-         {mode} {test}{asking}{closing}",
-        location = if config.live {
-            "You are working in the repository's own checkout because an operation stopped on conflicts; keep it clean and never abort the operation.\n"
-        } else {
-            "Work only in the scratch worktree and keep it clean.\n"
-        }
+         Commands start at the repo root; /tmp is scratch; {git_access}; network is off unless enabled; do not install unless asked. \
+         {mode} {test}{asking}{closing}"
     )
 }
 
@@ -115,8 +130,17 @@ pub(super) fn build_request_with_tools(
     )
 }
 
+#[cfg(test)]
 pub(super) fn tool_catalogue(mode: AgentTaskMode, plugins: &FunctionPlugins) -> ToolCatalogue {
-    let mut tools: Vec<Value> = tool_definitions(mode)
+    tool_catalogue_with_git(mode, plugins, false)
+}
+
+pub(super) fn tool_catalogue_with_git(
+    mode: AgentTaskMode,
+    plugins: &FunctionPlugins,
+    git_write: bool,
+) -> ToolCatalogue {
+    let mut tools: Vec<Value> = tool_definitions_with_git(mode, git_write)
         .into_iter()
         .filter(|tool| tool_allowed_in_mode(mode, &tool.name, plugins))
         .map(|tool| tool.native_json())

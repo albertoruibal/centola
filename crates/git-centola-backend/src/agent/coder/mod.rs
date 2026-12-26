@@ -18,7 +18,7 @@ use git_centola_types::{
 use git_centola_types::ReviewOutputKind;
 
 use crate::agent::coder::tools::{
-    AgentToolContext, AgentToolOutcome, AskUserRequest, tool_definitions,
+    AgentToolContext, AgentToolOutcome, AskUserRequest, tool_definitions_with_git,
 };
 use crate::agent::engine::budget::prompt_budget;
 use crate::agent::engine::guards::{MAX_CAPPED_ROUNDS, MAX_EMPTY_SEARCHES, MAX_TYPO_READ_RETRIES};
@@ -129,9 +129,16 @@ pub struct AgentRunConfig {
     pub use_docker: bool,
     /// Run in the repository's own checkout instead of a scratch worktree.
     /// Used by conflict-fix sessions, whose in-progress operation only exists
-    /// in the live checkout.
+    /// in the live checkout, and by opt-in main-worktree sessions.
     #[serde(default)]
     pub live: bool,
+    /// Run in the repository's main worktree with writable git access.
+    #[serde(default)]
+    pub main_worktree: bool,
+    /// This session resolves conflicts for an in-progress merge, rebase,
+    /// cherry-pick, or revert. Shares the main-worktree mode.
+    #[serde(default)]
+    pub conflict_fix: bool,
     #[serde(default)]
     pub runtime: SandboxRuntime,
     #[serde(default)]

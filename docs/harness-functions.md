@@ -46,6 +46,25 @@ merges, rebases onto the repository's current `HEAD`, or discards it from the
 Coder window. Rebasing keeps the scratch worktree open and updates its base so
 the diff only contains the coder's commits.
 
+### Main-worktree sessions (opt-in)
+
+A coder session can opt in to running in the repository's main worktree with
+writable git access via `StartAgentJob { main_worktree: true, .. }` (off by
+default). The option is chosen per session in the coder composer; Merge on
+finish is hidden and ignored for these sessions, and follow-up prompts keep the
+same workspace. The backend uses a live workspace rooted at the repository
+checkout, freezes the starting `HEAD` for the diff, and mounts the repository's
+`.git` read-write in the sandbox. File edits, git commands, and commits affect
+the user's current branch; `finish` leaves uncommitted edits in place instead of
+creating a snapshot commit. The session cannot be rebased or merged and
+discarding it only removes the session entry.
+
+Conflict-fix sessions (`fix_conflicts: true`, such as Resolve merge conflicts
+with AI) share this same main-worktree mode: they run in the repository
+checkout with the writable `.git` mount, while their conflict-resolution prompt
+keeps `finish` and `scratch_commit` blocked until `continue_operation` completes
+the operation.
+
 ## Shared tools
 
 These tools are exposed by both harnesses with identical arguments and
@@ -60,7 +79,7 @@ semantics:
 | `show_commit` | `sha` | Show a commit's message, metadata, and changed files. |
 | `write_file` | `path`, `content` | Create or overwrite a worktree file. |
 | `edit_file` | `path`, `old_string`, `new_string`, `replace_all?` | Replace exact text. A unique match is required by default; `replace_all` replaces every occurrence. Errors report matching line numbers. |
-| `bash` | `command` | Run a command in the per-run sandbox container with a timeout, memory/CPU caps, no network unless enabled, and read-only git. |
+| `bash` | `command` | Run a command in the per-run sandbox container with a timeout, memory/CPU caps, no network unless enabled, and read-only git by default (writable in opt-in main-worktree sessions). |
 
 All paths are worktree-relative and validated against traversal and symlink
 escapes (`agent/harness/paths.rs`). Tool output is clamped head-and-tail to the
@@ -95,11 +114,13 @@ reviewer sandbox releases the persistent container on pause, cancel, failure,
 or completion, and a resume reuses the same container.
 
 The repository's worktree parent is mounted at `/workspaces` and `/tmp` is a
-tmpfs; the host checkout is never edited in place. Each repository gets its own
+tmpfs; scratch runs never edit the host checkout in place, while opt-in
+main-worktree sessions intentionally work in it. Each repository gets its own
 named container derived from the Containerfile; stopping leaves the container in
 place so its filesystem changes persist across later runs. The repository's
-`.git` is always mounted read-only at its host path for git-aware builds/tools,
-so the image must include `git`. Dependency downloads still require network
+`.git` is mounted read-only at its host path for git-aware builds/tools, except
+in opt-in main-worktree sessions where it is mounted writable; the image must
+include `git`. Dependency downloads still require network
 access unless the image bakes an offline cache. Before starting a sandbox (and when resuming), the backend scans
 the exposed repo-local git config and refuses to start if it finds
 credential-bearing URLs, authorization headers, or token-like keys/values; the
@@ -191,11 +212,12 @@ The coder composes its catalogue from `common_tool_definitions()` plus:
 in the **repository's own checkout** instead of a scratch worktree, because an
 interrupted cherry-pick, merge, rebase or revert only exists there. The
 dispatcher requires an operation in progress, builds the task from the
-operation and the conflicted paths (`CONFLICT_FIX_PROMPT`), and sets
-`AgentRunConfig::live`. A live workspace (`AgentWorkspace::live`, `branch`
-empty) is never provisioned, rebased, or discarded, and `finish` /
-`scratch_commit` are refused until `continue_operation` reports the operation
-completed. `rebase_continue` remains the scratch-branch tool.
+operation and the conflicted paths (`CONFLICT_FIX_PROMPT`), and enables the
+shared main-worktree mode (`AgentRunConfig::live`, `main_worktree`, and
+`conflict_fix`). A live workspace (`AgentWorkspace::live`, `branch` empty) is
+never provisioned, rebased, or discarded, and `finish` / `scratch_commit` are
+refused until `continue_operation` reports the operation completed.
+`rebase_continue` remains the scratch-branch tool.
 
 ### Function plugins
 

@@ -542,6 +542,7 @@ fn sample_commands() -> Vec<Command> {
             test_command: None,
             merge_on_finish: false,
             fix_conflicts: false,
+            main_worktree: false,
         },
         Command::AgentStatus {
             repo: RepoId(1),

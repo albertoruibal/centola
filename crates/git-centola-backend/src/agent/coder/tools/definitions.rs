@@ -4,7 +4,7 @@ use serde_json::json;
 use crate::agent::harness::common_tool_definitions;
 use crate::agent::tools::ToolDefinition;
 
-pub fn tool_definitions(mode: AgentTaskMode) -> Vec<ToolDefinition> {
+pub fn tool_definitions_with_git(mode: AgentTaskMode, git_write: bool) -> Vec<ToolDefinition> {
     let tool = |name: &str, description: &str, parameters: serde_json::Value| ToolDefinition {
         name: name.to_owned(),
         description: description.to_owned(),
@@ -18,11 +18,18 @@ pub fn tool_definitions(mode: AgentTaskMode) -> Vec<ToolDefinition> {
             "Inspect only in {} mode: builds, tests, installs, and fetches are refused; do not background or poll. Commands start at the repo root.",
             mode.label()
         );
+    } else if git_write && let Some(bash) = tools.iter_mut().find(|tool| tool.name == "bash") {
+        bash.description = "Run a shell command in the persistent sandbox at the repo root. Use for builds, tests, and git, not file reading; git is writable and commits affect the main worktree. /tmp is scratch.".to_owned();
     }
+    let commit_description = if git_write {
+        "Commit worktree changes on the main worktree's current branch."
+    } else {
+        "Commit worktree changes on the scratch branch."
+    };
     tools.extend([
         tool(
             "scratch_commit",
-            "Commit worktree changes on the scratch branch.",
+            commit_description,
             json!({
                 "type": "object",
                 "properties": { "message": { "type": "string" } },

@@ -352,6 +352,7 @@ fn legacy_sandbox_container_name(repo_path: &Path, mount_parent: &Path) -> Strin
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn container_config_fingerprint(
     runtime: SandboxRuntime,
     mount_parent: &Path,
@@ -360,6 +361,7 @@ fn container_config_fingerprint(
     network_allowed: bool,
     user: Option<(u32, u32)>,
     memory_limit: &str,
+    git_write: bool,
 ) -> Result<String, BackendError> {
     let limits = [
         memory_limit.to_owned(),
@@ -379,6 +381,7 @@ fn container_config_fingerprint(
         network_allowed.to_string(),
         user,
         limits.join("|"),
+        git_write.to_string(),
     ];
     let digest = Sha256::digest(parts.join("\n").as_bytes());
     Ok(digest
@@ -690,6 +693,7 @@ pub struct Sandbox {
     pub git_dir: PathBuf,
     pub image: String,
     pub network_allowed: bool,
+    pub git_write: bool,
     pub memory_limit: String,
     dead: AtomicBool,
     released: AtomicBool,
@@ -716,6 +720,7 @@ impl Sandbox {
             network_allowed,
             reset_container,
             DEFAULT_SANDBOX_MEMORY_MB,
+            false,
         )
         .await
     }
@@ -730,6 +735,7 @@ impl Sandbox {
         network_allowed: bool,
         reset_container: bool,
         memory_mb: u64,
+        git_write: bool,
     ) -> Result<Self, BackendError> {
         validate_run_id(run_id)?;
         if image.trim().is_empty() {
@@ -777,6 +783,7 @@ impl Sandbox {
             network_allowed,
             user,
             &memory_limit,
+            git_write,
         )?;
         let container = sandbox_container_name(repo_path, mount_parent, &config_hash);
         let sandbox = Self {
@@ -787,6 +794,7 @@ impl Sandbox {
             git_dir: git_dir.to_path_buf(),
             image: image.to_owned(),
             network_allowed,
+            git_write,
             memory_limit,
             dead: AtomicBool::new(false),
             released: AtomicBool::new(false),
@@ -1146,13 +1154,18 @@ impl Sandbox {
         }
         args.extend(["-v".to_owned(), format!("{worktrees}:/workspaces")]);
         let git_dir = runtime_path(self.runtime, &self.git_dir)?;
+        let git_mount = if self.git_write {
+            format!("{git_dir}:{git_dir}")
+        } else {
+            format!("{git_dir}:{git_dir}:ro")
+        };
         args.extend([
             "-e".to_owned(),
             "GIT_CONFIG_GLOBAL=/dev/null".to_owned(),
             "-e".to_owned(),
             "GIT_CONFIG_NOSYSTEM=1".to_owned(),
             "-v".to_owned(),
-            format!("{git_dir}:{git_dir}:ro"),
+            git_mount,
         ]);
         match self.runtime {
             SandboxRuntime::Docker => args.extend([
@@ -1201,7 +1214,7 @@ impl Sandbox {
         let output = run_container(self.runtime, &args, &cancel).await?;
         if !output.status.success() {
             return Err(BackendError::Upstream(format!(
-                "image {} lacks git required for the read-only .git mount: {}",
+                "image {} lacks git required for the .git mount: {}",
                 self.image,
                 first_line(&output)
             )));
@@ -1418,6 +1431,7 @@ mod tests {
             git_dir: PathBuf::from("/tmp/work tree/.git"),
             image: "debian:stable-slim".to_owned(),
             network_allowed: false,
+            git_write: false,
             memory_limit: memory_limit_for(runtime, DEFAULT_SANDBOX_MEMORY_MB),
             dead: AtomicBool::new(false),
             released: AtomicBool::new(false),
@@ -2083,6 +2097,24 @@ mod tests {
     }
 
     #[test]
+    fn docker_args_mount_git_writable_when_enabled() {
+        let mut sandbox = sandbox(SandboxRuntime::Docker);
+        sandbox.git_write = true;
+        let args = sandbox.run_args(Some((1000, 1000))).expect("args");
+        assert!(
+            args.iter()
+                .any(|arg| arg == "/tmp/work tree/.git:/tmp/work tree/.git"),
+            "{args:?}"
+        );
+        assert!(
+            !args
+                .iter()
+                .any(|arg| arg == "/tmp/work tree/.git:/tmp/work tree/.git:ro"),
+            "{args:?}"
+        );
+    }
+
+    #[test]
     fn apple_args_drop_docker_only_flags() {
         let args = sandbox(SandboxRuntime::Apple)
             .run_args(Some((501, 20)))
@@ -2194,6 +2226,7 @@ mod tests {
             false,
             None,
             "4g",
+            false,
         )
         .expect("fingerprint");
         let network = container_config_fingerprint(
@@ -2204,6 +2237,7 @@ mod tests {
             true,
             None,
             "4g",
+            false,
         )
         .expect("fingerprint");
         let image = container_config_fingerprint(
@@ -2214,6 +2248,7 @@ mod tests {
             false,
             None,
             "4g",
+            false,
         )
         .expect("fingerprint");
         let same = container_config_fingerprint(
@@ -2224,11 +2259,24 @@ mod tests {
             false,
             None,
             "4g",
+            false,
+        )
+        .expect("fingerprint");
+        let git_write = container_config_fingerprint(
+            SandboxRuntime::Docker,
+            mount,
+            git_dir,
+            "image:a",
+            false,
+            None,
+            "4g",
+            true,
         )
         .expect("fingerprint");
         assert_eq!(base, same);
         assert_ne!(base, network);
         assert_ne!(base, image);
+        assert_ne!(base, git_write);
     }
 
     #[test]

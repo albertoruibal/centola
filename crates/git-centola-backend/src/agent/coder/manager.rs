@@ -73,7 +73,8 @@ impl AgentManager {
             if job.title.trim().is_empty() {
                 job.title = task_title(&config.task).unwrap_or_default();
             }
-            job.live = config.live;
+            job.live = config.live || config.main_worktree;
+            job.main_worktree = config.main_worktree;
             let checkpoint = session
                 .content
                 .get("checkpoint")
@@ -110,7 +111,7 @@ impl AgentManager {
                 };
                 job.resumable = true;
             }
-            let workspace = if config.live {
+            let workspace = if config.live || config.main_worktree {
                 AgentWorkspace::live(&config.repo, &config.base_ref, &config.job_id)
             } else {
                 let root = crate::agent::workspace::worktree_root_for_restore(
@@ -161,7 +162,28 @@ impl AgentManager {
         api_key: String,
         plugins: FunctionPlugins,
     ) -> Result<AgentJob, BackendError> {
+        if config.main_worktree {
+            config.live = true;
+            config.merge_on_finish = false;
+        }
         let workspace = if config.live {
+            if config.main_worktree {
+                let cancel = CancellationToken::new();
+                let base = crate::exec::run_git_checked(
+                    &config.repo,
+                    &[
+                        "rev-parse".to_owned(),
+                        "--verify".to_owned(),
+                        format!("{}^{{commit}}", config.base_ref),
+                    ],
+                    &cancel,
+                )
+                .await?
+                .stdout
+                .trim()
+                .to_owned();
+                config.base_ref = base;
+            }
             AgentWorkspace::live(&config.repo, &config.base_ref, &config.job_id)
         } else {
             AgentWorkspace::provision(
@@ -189,7 +211,7 @@ impl AgentManager {
         };
         let context_window = coder_context_window(
             &provider,
-            tool_catalogue(config.mode, &plugins).tokens(),
+            tool_catalogue_with_git(config.mode, &plugins, config.main_worktree).tokens(),
             config.context_budget_percent,
         );
         let job = AgentJob {
@@ -210,6 +232,7 @@ impl AgentManager {
             context_usage: Some(git_centola_types::ContextUsage::new(context_window)),
             merged: false,
             live: config.live,
+            main_worktree: config.main_worktree,
             merge_on_finish: config.merge_on_finish,
             merge_in_progress: false,
         };
@@ -269,7 +292,7 @@ impl AgentManager {
         let sandbox = start_agent_sandbox(&config, handle.workspace()).await?;
         let context_window = coder_context_window(
             &provider,
-            tool_catalogue(config.mode, &plugins).tokens(),
+            tool_catalogue_with_git(config.mode, &plugins, config.main_worktree).tokens(),
             config.context_budget_percent,
         );
         handle.reset_for_resume();
@@ -416,7 +439,7 @@ impl AgentManager {
                 let config = handle.config();
                 let context_window = coder_context_window(
                     &provider,
-                    tool_catalogue(config.mode, &plugins).tokens(),
+                    tool_catalogue_with_git(config.mode, &plugins, config.main_worktree).tokens(),
                     config.context_budget_percent,
                 );
                 handle.reset_for_resume();
@@ -772,7 +795,8 @@ impl AgentManager {
                     let config = handle.config();
                     let context_window = coder_context_window(
                         &provider,
-                        tool_catalogue(config.mode, &plugins).tokens(),
+                        tool_catalogue_with_git(config.mode, &plugins, config.main_worktree)
+                            .tokens(),
                         config.context_budget_percent,
                     );
                     let step = checkpoint.as_ref().map_or(0, |checkpoint| checkpoint.step);
@@ -1111,6 +1135,7 @@ pub(super) async fn start_agent_sandbox(
         memory_mb: config.memory_mb,
         exec_timeout_ms: config.exec_timeout_ms,
         worktree_root: config.worktree_root.clone(),
+        git_write: config.main_worktree,
     };
     start_run_sandbox(&config.job_id, &config.repo, workspace, &sandbox).await
 }

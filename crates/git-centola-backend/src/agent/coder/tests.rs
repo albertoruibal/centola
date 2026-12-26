@@ -346,6 +346,8 @@ async fn setup_with_plugins(
         network_allowed: false,
         use_docker: false,
         live: false,
+        main_worktree: false,
+        conflict_fix: false,
         runtime: SandboxRuntime::Docker,
         memory_mb: 4096,
         exec_timeout_ms: 5_000,
@@ -377,6 +379,7 @@ async fn setup_with_plugins(
         context_usage: None,
         merged: false,
         live: false,
+        main_worktree: false,
         merge_on_finish: false,
         merge_in_progress: false,
     };
@@ -441,6 +444,8 @@ async fn fixture_with(
         network_allowed: false,
         use_docker: false,
         live: false,
+        main_worktree: false,
+        conflict_fix: false,
         runtime: SandboxRuntime::Docker,
         memory_mb: 4096,
         exec_timeout_ms: 5_000,
@@ -472,6 +477,7 @@ async fn fixture_with(
         context_usage: None,
         merged: false,
         live: false,
+        main_worktree: false,
         merge_on_finish: false,
         merge_in_progress: false,
     };
@@ -1108,6 +1114,8 @@ async fn setup_then(
         network_allowed: false,
         use_docker: false,
         live: false,
+        main_worktree: false,
+        conflict_fix: false,
         runtime: SandboxRuntime::Docker,
         memory_mb: 4096,
         exec_timeout_ms: 5_000,
@@ -1140,6 +1148,7 @@ async fn setup_then(
         context_usage: None,
         merged: false,
         live: false,
+        main_worktree: false,
         merge_on_finish: config.merge_on_finish,
         merge_in_progress: false,
     };
@@ -2285,6 +2294,8 @@ async fn live_agent_smoke() {
             network_allowed: false,
                 use_docker: true,
                 live: false,
+                main_worktree: false,
+                conflict_fix: false,
             runtime: SandboxRuntime::Docker,
             memory_mb: 4096,
             exec_timeout_ms: 180_000,
@@ -2316,6 +2327,7 @@ async fn live_agent_smoke() {
         context_usage: None,
         merged: false,
         live: false,
+        main_worktree: false,
         merge_on_finish: false,
         merge_in_progress: false,
     };
@@ -2452,6 +2464,8 @@ async fn retries_after_context_overflow_with_the_reported_context() {
         network_allowed: false,
         use_docker: false,
         live: false,
+        main_worktree: false,
+        conflict_fix: false,
         runtime: SandboxRuntime::Docker,
         memory_mb: 4096,
         exec_timeout_ms: 5_000,
@@ -2483,6 +2497,7 @@ async fn retries_after_context_overflow_with_the_reported_context() {
         context_usage: None,
         merged: false,
         live: false,
+        main_worktree: false,
         merge_on_finish: false,
         merge_in_progress: false,
     };
@@ -2527,6 +2542,8 @@ fn system_prompt_mentions_ask_user_only_when_the_plugin_is_enabled() {
         network_allowed: false,
         use_docker: false,
         live: false,
+        main_worktree: false,
+        conflict_fix: false,
         runtime: SandboxRuntime::Docker,
         memory_mb: 4096,
         exec_timeout_ms: 5_000,
@@ -2554,6 +2571,87 @@ fn system_prompt_mentions_ask_user_only_when_the_plugin_is_enabled() {
             "{mode:?} prompt must advertise ask_user: {enabled}"
         );
     }
+}
+
+#[test]
+fn main_worktree_prompt_and_tools_advertise_writable_git() {
+    let mut config = AgentRunConfig {
+        job_id: "job".to_owned(),
+        repo: PathBuf::from("."),
+        base_ref: "HEAD".to_owned(),
+        base_ref_spec: None,
+        mode: AgentTaskMode::Build,
+        task: "change it".to_owned(),
+        worktree_root: None,
+        dockerfile: String::new(),
+        network_allowed: false,
+        use_docker: false,
+        live: true,
+        main_worktree: true,
+        conflict_fix: false,
+        runtime: SandboxRuntime::Docker,
+        memory_mb: 4096,
+        exec_timeout_ms: 5_000,
+        tool_result_chars: 4096,
+        test_command: None,
+        question_timeout_ms: 0,
+        context_budget_percent: 50,
+        provider_id: None,
+        model: None,
+        merge_on_finish: false,
+        limits: AgentLimits::default(),
+    };
+    let prompt = system_prompt(&config, &FunctionPlugins::default());
+    assert!(
+        prompt.contains("main worktree with git write access"),
+        "{prompt}"
+    );
+    assert!(prompt.contains("git is writable"), "{prompt}");
+    assert!(!prompt.contains("git is read-only"), "{prompt}");
+
+    let bash_writable = tool_definitions_with_git(AgentTaskMode::Build, true)
+        .into_iter()
+        .find(|tool| tool.name == "bash")
+        .expect("bash tool");
+    assert!(bash_writable.description.contains("git is writable"));
+    assert!(
+        !bash_writable
+            .description
+            .contains("git commit is unavailable")
+    );
+    let commit_writable = tool_definitions_with_git(AgentTaskMode::Build, true)
+        .into_iter()
+        .find(|tool| tool.name == "scratch_commit")
+        .expect("scratch_commit");
+    assert!(commit_writable.description.contains("main worktree"));
+
+    config.main_worktree = false;
+    config.live = false;
+    let scratch = system_prompt(&config, &FunctionPlugins::default());
+    assert!(scratch.contains("git is read-only"), "{scratch}");
+
+    config.live = true;
+    config.main_worktree = true;
+    config.conflict_fix = true;
+    let conflict = system_prompt(&config, &FunctionPlugins::default());
+    assert!(
+        conflict.contains("resolve every conflict and continue the operation"),
+        "{conflict}"
+    );
+    assert!(conflict.contains("git is writable"), "{conflict}");
+    assert!(
+        !conflict.contains("implement on the checked-out branch"),
+        "{conflict}"
+    );
+    let bash_readonly = tool_definitions_with_git(AgentTaskMode::Build, false)
+        .into_iter()
+        .find(|tool| tool.name == "bash")
+        .expect("bash tool");
+    assert!(
+        bash_readonly
+            .description
+            .contains("git commit is unavailable")
+    );
 }
 
 #[test]
@@ -3446,6 +3544,8 @@ async fn a_live_session_resolves_every_conflicted_file_and_continues_the_cherry_
         network_allowed: false,
         use_docker: false,
         live: true,
+        main_worktree: true,
+        conflict_fix: true,
         runtime: SandboxRuntime::Docker,
         memory_mb: 4096,
         exec_timeout_ms: 5_000,
@@ -3481,6 +3581,7 @@ async fn a_live_session_resolves_every_conflicted_file_and_continues_the_cherry_
         matches!(finished.state, AgentJobState::Done { .. }),
         "{finished:?}"
     );
+    assert!(finished.live && finished.main_worktree);
 
     // Both files resolved, the cherry-pick landed as the feature commit, and
     // the worktree is clean: the session did not snapshot-commit the fix.
@@ -3524,4 +3625,132 @@ async fn a_live_session_resolves_every_conflicted_file_and_continues_the_cherry_
     // Discarding the live session must leave the user's checkout intact.
     manager.discard(&job.id).await.expect("discard");
     assert!(repo.path().join("a.txt").is_file());
+}
+
+/// An opt-in main-worktree session writes in the repository checkout, can
+/// commit on the checked-out branch, keeps later edits uncommitted on finish,
+/// and is never rebased, merged, or discarded.
+#[tokio::test]
+async fn a_main_worktree_session_writes_and_commits_in_the_checkout() {
+    let repo = tempfile::tempdir().expect("repo");
+    git(repo.path(), &["init", "-q"]).await;
+    git(repo.path(), &["config", "user.email", "test@example.com"]).await;
+    git(repo.path(), &["config", "user.name", "Test"]).await;
+    fs::write(repo.path().join("tracked.txt"), "tracked\n").expect("fixture");
+    git(repo.path(), &["add", "-A"]).await;
+    git(repo.path(), &["commit", "-qm", "init"]).await;
+    let initial = git_out(repo.path(), &["rev-parse", "HEAD"]).await;
+
+    let responses = vec![
+        tool_response(vec![(
+            "write_file",
+            json!({ "path": "first.txt", "content": "first\n" }),
+        )]),
+        tool_response(vec![("scratch_commit", json!({ "message": "main one" }))]),
+        tool_response(vec![(
+            "write_file",
+            json!({ "path": "second.txt", "content": "second\n" }),
+        )]),
+        finish_response("done in main"),
+    ];
+    let base_url = scripted_server(responses).await;
+    let provider = StoredProvider {
+        base_url,
+        model: "test".to_owned(),
+        context_window: 65_536,
+        max_tokens: 1024,
+        tool_result_chars: 4096,
+        ..StoredProvider::default()
+    };
+    let sessions = tempfile::tempdir().expect("sessions");
+    let config = AgentRunConfig {
+        job_id: "main".to_owned(),
+        repo: repo.path().to_path_buf(),
+        base_ref: "HEAD".to_owned(),
+        base_ref_spec: None,
+        mode: AgentTaskMode::Build,
+        task: "write files".to_owned(),
+        worktree_root: None,
+        dockerfile: String::new(),
+        network_allowed: false,
+        use_docker: false,
+        live: true,
+        main_worktree: true,
+        conflict_fix: false,
+        runtime: SandboxRuntime::Docker,
+        memory_mb: 4096,
+        exec_timeout_ms: 5_000,
+        tool_result_chars: 4096,
+        test_command: None,
+        question_timeout_ms: 0,
+        context_budget_percent: 50,
+        provider_id: None,
+        model: None,
+        merge_on_finish: true,
+        limits: AgentLimits::default(),
+    };
+    let manager = AgentManager::new(sessions.path().to_path_buf());
+    let job = manager
+        .start(config, provider, String::new(), FunctionPlugins::default())
+        .await
+        .expect("start main-worktree session");
+    assert!(job.live);
+    assert!(job.main_worktree);
+    assert!(!job.merge_on_finish, "main worktree sessions never merge");
+
+    let finished = timeout(Duration::from_secs(10), async {
+        loop {
+            let job = manager.status(&job.id).expect("job");
+            if matches!(
+                job.state,
+                AgentJobState::Done { .. } | AgentJobState::Failed { .. }
+            ) {
+                break job;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("main-worktree session timed out");
+    assert!(
+        matches!(finished.state, AgentJobState::Done { .. }),
+        "{finished:?}"
+    );
+    assert!(finished.live);
+    assert!(finished.main_worktree);
+
+    assert_eq!(
+        fs::read_to_string(repo.path().join("first.txt")).expect("first"),
+        "first\n"
+    );
+    assert_eq!(
+        git_out(repo.path(), &["log", "-1", "--format=%s"]).await,
+        "main one"
+    );
+    assert_ne!(git_out(repo.path(), &["rev-parse", "HEAD"]).await, initial);
+    // The final edit stays in the checkout as an uncommitted change rather
+    // than becoming an automatic snapshot commit.
+    assert_eq!(
+        fs::read_to_string(repo.path().join("second.txt")).expect("second"),
+        "second\n"
+    );
+    let porcelain = git_out(repo.path(), &["status", "--porcelain"]).await;
+    assert!(porcelain.contains("second.txt"), "{porcelain}");
+    let diff = manager.diff(&job.id).await.expect("diff");
+    assert!(diff.contains("second.txt"), "{diff}");
+
+    assert!(
+        manager.set_merge_on_finish(&job.id, true).is_err(),
+        "a live session must not merge its work"
+    );
+    assert!(
+        manager
+            .rebase_onto_head(&job.id, &CancellationToken::new())
+            .await
+            .is_err()
+    );
+
+    manager.discard(&job.id).await.expect("discard");
+    assert!(repo.path().join("first.txt").is_file());
+    assert!(repo.path().join("second.txt").is_file());
 }

@@ -156,6 +156,7 @@ pub fn prune(dir: &Path, repo_path: &Path) {
                         .ok()
                 })
                 && !config.live
+                && !config.main_worktree
             {
                 // A live session runs in the user's own checkout, so pruned
                 // saved entries must not remove any worktree or branch.

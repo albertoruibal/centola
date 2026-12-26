@@ -265,11 +265,20 @@ async fn fixes_a_conflicted_cherry_pick_with_a_live_coder_session() {
 
     let base = spawn_agent_server(vec![
         agent_tool_calls(vec![
-            ("write_file", serde_json::json!({ "path": "a.txt", "content": "merged a\n" })),
-            ("write_file", serde_json::json!({ "path": "b.txt", "content": "merged b\n" })),
+            (
+                "write_file",
+                serde_json::json!({ "path": "a.txt", "content": "merged a\n" }),
+            ),
+            (
+                "write_file",
+                serde_json::json!({ "path": "b.txt", "content": "merged b\n" }),
+            ),
         ]),
         agent_tool_calls(vec![("continue_operation", serde_json::json!({}))]),
-        agent_tool_calls(vec![("finish", serde_json::json!({ "summary": "resolved" }))]),
+        agent_tool_calls(vec![(
+            "finish",
+            serde_json::json!({ "summary": "resolved" }),
+        )]),
     ])
     .await;
     backend
@@ -316,6 +325,7 @@ async fn fixes_a_conflicted_cherry_pick_with_a_live_coder_session() {
                 test_command: None,
                 merge_on_finish: false,
                 fix_conflicts: true,
+                main_worktree: true,
             },
             &cancel,
         )
@@ -353,7 +363,10 @@ async fn fixes_a_conflicted_cherry_pick_with_a_live_coder_session() {
         }
     }
     assert!(
-        matches!(finished.state, git_centola_types::AgentJobState::Done { .. }),
+        matches!(
+            finished.state,
+            git_centola_types::AgentJobState::Done { .. }
+        ),
         "{finished:?}"
     );
 
@@ -421,13 +434,16 @@ async fn fix_conflicts_requires_an_operation_in_progress() {
                 test_command: None,
                 merge_on_finish: false,
                 fix_conflicts: true,
+                main_worktree: true,
             },
             &cancel,
         )
         .await
         .expect_err("no operation in progress");
     assert!(
-        error.to_string().contains("no merge, rebase, cherry-pick, or revert"),
+        error
+            .to_string()
+            .contains("no merge, rebase, cherry-pick, or revert"),
         "{error}"
     );
 }

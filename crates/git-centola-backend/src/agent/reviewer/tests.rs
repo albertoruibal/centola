@@ -1744,6 +1744,7 @@ async fn required_sandbox_failure_discards_the_review_worktree() {
         memory_mb: 4096,
         exec_timeout_ms: 120_000,
         worktree_root: Some(parent.clone()),
+        git_write: false,
     };
     let error = manager
         .start(

@@ -577,6 +577,7 @@ async fn refuses_to_close_a_repo_with_an_active_agent_session() {
                 test_command: None,
                 merge_on_finish: false,
                 fix_conflicts: false,
+                main_worktree: false,
             },
             &cancel,
         )
@@ -595,7 +596,10 @@ async fn refuses_to_close_a_repo_with_an_active_agent_session() {
         "unexpected error: {error}"
     );
     assert!(
-        backend.execute(Command::RepoInfo { repo }, &cancel).await.is_ok(),
+        backend
+            .execute(Command::RepoInfo { repo }, &cancel)
+            .await
+            .is_ok(),
         "the repository must stay registered"
     );
 
@@ -614,7 +618,10 @@ async fn refuses_to_close_a_repo_with_an_active_agent_session() {
         .await
         .expect("close after cancelling");
     assert!(
-        backend.execute(Command::RepoInfo { repo }, &cancel).await.is_err(),
+        backend
+            .execute(Command::RepoInfo { repo }, &cancel)
+            .await
+            .is_err(),
         "the repository must be forgotten"
     );
 }

@@ -243,6 +243,7 @@ impl Backend {
                 test_command,
                 merge_on_finish,
                 fix_conflicts,
+                main_worktree,
             } => {
                 let info = self.registry.get(repo)?.clone();
                 let (task, merge_command) = git_centola_types::strip_merge_command(&task);
@@ -276,13 +277,15 @@ impl Backend {
                     network_allowed,
                     &self.paths.skills_dir(),
                 );
-                let (mode, task, live) = match conflict_fix {
+                let conflict_fix_active = conflict_fix.is_some();
+                let (mode, task, live, main_worktree) = match conflict_fix {
                     Some((operation, paths)) => (
                         AgentTaskMode::Build,
                         crate::agent::coder::conflict_fix_task(operation, &paths),
                         true,
+                        true,
                     ),
-                    None => (mode, task, false),
+                    None => (mode, task, main_worktree, main_worktree),
                 };
                 self.next_agent_id = self.next_agent_id.wrapping_add(1);
                 let config = AgentRunConfig {
@@ -305,6 +308,8 @@ impl Backend {
                     network_allowed,
                     use_docker: true,
                     live,
+                    main_worktree,
+                    conflict_fix: conflict_fix_active,
                     runtime,
                     memory_mb: self.settings.sandbox_memory_mb,
                     exec_timeout_ms: self.settings.exec_timeout_ms,

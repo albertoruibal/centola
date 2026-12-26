@@ -246,10 +246,14 @@ pub struct AgentJob {
     #[serde(default)]
     pub merged: bool,
     /// Whether the run operates on the repository's own checkout instead of a
-    /// scratch worktree (conflict-fix sessions). Such jobs cannot be rebased or
-    /// merged.
+    /// scratch worktree (conflict-fix and main-worktree sessions). Such jobs
+    /// cannot be rebased or merged.
     #[serde(default)]
     pub live: bool,
+    /// Whether this session runs in the repository's main worktree with
+    /// writable git access. Opt-in per session.
+    #[serde(default)]
+    pub main_worktree: bool,
     /// Whether the run automatically rebases and merges when it finishes.
     #[serde(default)]
     pub merge_on_finish: bool,
