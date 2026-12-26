@@ -408,11 +408,11 @@ fn nav_item(
     } else {
         palette.text_muted
     };
-    let icon_size = 16.0;
+    let icon_size = 18.0;
     let icon_x = if collapsed {
         rect.center().x
     } else {
-        rect.left() + 16.5
+        rect.left() + 17.5
     };
     let icon_rect = egui::Rect::from_center_size(
         egui::pos2(icon_x, rect.center().y),
