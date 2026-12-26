@@ -459,12 +459,17 @@ impl CentolaApp {
         }
 
         if self.editor.active_tab().is_none() {
-            controls::centered_empty_state(
-                ui,
-                "editor-empty-state",
-                "No workspace/file open",
-                "Open a workspace or a file from Git.",
-            );
+            // Reserve the same (empty) status bar strip the agent pages always
+            // draw, so the empty state centers like the agent empty states.
+            egui::Panel::bottom(ui.scope_id().with("editor-status-bar"))
+                .resizable(false)
+                .frame(controls::status_bar_frame(&palette))
+                .show(ui, |ui| {
+                    controls::status_bar_row(ui, |ui| {
+                        ui.set_min_height(controls::STATUS_BAR_CONTENT_HEIGHT);
+                    });
+                });
+            controls::centered_empty_state(ui, "editor-empty-state", "No file open", "");
             return;
         }
 

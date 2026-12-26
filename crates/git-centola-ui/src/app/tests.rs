@@ -5191,7 +5191,7 @@ fn closing_a_file_tab_hides_the_tree_sidebar_when_no_file_remains() {
         harness.query_by_label("folder /tmp/wt").is_none(),
         "closing the last file must close the tree sidebar"
     );
-    assert!(harness.query_by_label("No workspace/file open").is_some());
+    assert!(harness.query_by_label("No file open").is_some());
 }
 
 #[test]
@@ -6000,7 +6000,7 @@ fn editor_commit_tab_saves_and_updates_commit_id() {
 }
 
 #[test]
-fn editor_page_empty_state_shows_no_workspace_or_file_open() {
+fn editor_page_empty_state_shows_no_file_open() {
     use egui_kittest::{Harness, kittest::Queryable};
 
     let mut workspace = Workspace::default();
@@ -6021,13 +6021,76 @@ fn editor_page_empty_state_shows_no_workspace_or_file_open() {
         );
     harness.run_steps(2);
 
-    let title = harness.get_by_label("No workspace/file open").rect();
-    let body = harness
-        .get_by_label("Open a workspace or a file from Git.")
-        .rect();
+    assert!(harness.query_by_label("No file open").is_some());
+    assert!(harness.query_by_label("No workspace/file open").is_none());
     assert!(
-        body.top() >= title.bottom(),
-        "editor empty body should sit below the title: title={title:?} body={body:?}"
+        harness
+            .query_by_label("Open a workspace or a file from Git.")
+            .is_none(),
+        "the editor empty state shows only the title"
+    );
+}
+
+fn render_shell(ui: &mut egui::Ui, app: &mut CentolaApp) {
+    let palette = *theme::active_palette(ui);
+    egui::Panel::left("app-sidebar")
+        .exact_size(app.sidebar_width())
+        .frame(egui::Frame::new().fill(palette.panel))
+        .show(ui, |_| {});
+    egui::Panel::top("toolbar")
+        .exact_size(40.0)
+        .frame(egui::Frame::new().fill(palette.canvas))
+        .show(ui, |_| {});
+    egui::CentralPanel::default()
+        .frame(egui::Frame::new().fill(palette.canvas))
+        .show(ui, |ui| app.page_content(ui));
+}
+
+#[test]
+fn editor_empty_state_aligns_with_agent_empty_state() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, _commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+    app.state.status = Some(pending_status());
+    app.state.notice = Some("Ready".to_owned());
+    app.page = AppPage::Editor;
+    let mut editor_harness = Harness::builder()
+        .with_size([900.0, 600.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(render_shell, app);
+    editor_harness.run_steps(2);
+    let editor_title = editor_harness.get_by_label("No file open").rect();
+
+    let agent_kind = AgentWindowKind::Coder;
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, _commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+    app.state.status = Some(pending_status());
+    app.state.notice = Some("Ready".to_owned());
+    app.page = AppPage::Coder;
+    let mut agent_harness = Harness::builder()
+        .with_size([900.0, 600.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(render_shell, app);
+    agent_harness.run_steps(2);
+    let agent_title = agent_harness.get_by_label(agent_kind.empty_title()).rect();
+    let agent_body = agent_harness.get_by_label(agent_kind.empty_body()).rect();
+    // Widget rects include a couple of pixels of label padding, so compare
+    // within a small tolerance rather than pixel-exact.
+    let agent_center = (agent_title.top() + agent_body.bottom()) * 0.5;
+
+    assert!(
+        (editor_title.center().y - agent_center).abs() < 3.0,
+        "editor empty state should center at the same height as the agent empty state: \
+         editor={editor_title:?} agent_title={agent_title:?} agent_body={agent_body:?}"
     );
 }
 
