@@ -9,6 +9,8 @@ use crate::agent::tools::messages_tokens;
 
 pub(super) const PROMPT_TOO_LARGE_REASON: &str =
     "agent prompt is too large for the model context; raise Context or use a smaller task";
+const VERIFICATION_GUARD_INTERVAL: usize = 6;
+const SLOW_BASH_NOTE_MS: u64 = 20_000;
 
 pub(super) fn job_repo(config: &AgentRunConfig) -> PathBuf {
     config.repo.clone()
@@ -273,6 +275,7 @@ pub(super) async fn run_agent_loop(
     let mut forced_wrapup = false;
     let mut bash_timeouts = 0usize;
     let mut background_polls = 0usize;
+    let mut verification_runs = 0usize;
     let mut build_poll_guard = false;
     let mut progress_step = step;
     let mut progress_llm_ms = llm_ms;
@@ -328,6 +331,7 @@ pub(super) async fn run_agent_loop(
             forced_wrapup = false;
             bash_timeouts = 0;
             background_polls = 0;
+            verification_runs = 0;
             build_poll_guard = false;
             progress_step = step;
             progress_llm_ms = llm_ms;
@@ -353,6 +357,7 @@ pub(super) async fn run_agent_loop(
             forced_wrapup = false;
             bash_timeouts = 0;
             background_polls = 0;
+            verification_runs = 0;
             build_poll_guard = false;
             progress_step = step;
             progress_llm_ms = llm_ms;
@@ -963,13 +968,16 @@ pub(super) async fn run_agent_loop(
                     }
                 };
 
-                let text = if duplicate {
+                let mut text = if duplicate {
                     format!(
                         "{text}\n(hint: this exact tool call already ran. Do not repeat it; use the earlier result or call finish.)"
                     )
                 } else {
                     text
                 };
+                let duration_ms =
+                    tool_started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
+                note_bash_result(call, &mut text, duration_ms, &mut verification_runs);
                 handle.push_trace(ReviewTraceStep {
                     batch_index: 0,
                     step: step as u32,
@@ -977,8 +985,7 @@ pub(super) async fn run_agent_loop(
                     args: call.args.clone(),
                     result_summary: summarize_result(&text),
                     result: text.clone(),
-                    duration_ms: tool_started.elapsed().as_millis().min(u128::from(u64::MAX))
-                        as u64,
+                    duration_ms,
                     started_at_ms,
                 });
                 messages.push(ChatMessage::tool(call.id.clone(), text));
@@ -1260,6 +1267,44 @@ pub(super) fn adjust_bash_result(
         );
     }
     text
+}
+
+pub(super) fn note_bash_result(
+    call: &crate::agent::tools::ToolCall,
+    text: &mut String,
+    duration_ms: u64,
+    verification_runs: &mut usize,
+) {
+    if call.name != "bash" {
+        return;
+    }
+    let command = bash_command(call);
+    if is_verification_command(command) {
+        *verification_runs = verification_runs.saturating_add(1);
+        if *verification_runs >= VERIFICATION_GUARD_INTERVAL
+            && (*verification_runs).is_multiple_of(VERIFICATION_GUARD_INTERVAL)
+        {
+            text.push_str(&format!(
+                "\n(build guard: you have run {} build/test commands this turn. Stop ad-hoc probing: batch edits, make a substantive fix, run only the narrowest verification, or finish.)",
+                *verification_runs
+            ));
+        }
+    }
+    if duration_ms >= SLOW_BASH_NOTE_MS {
+        text.push_str(&format!(
+            "\n(took {}; avoid rerunning this command unless repository files changed.)",
+            format_elapsed_ms(duration_ms)
+        ));
+    }
+}
+
+fn format_elapsed_ms(duration_ms: u64) -> String {
+    if duration_ms < 60_000 {
+        format!("{:.1}s", duration_ms as f64 / 1000.0)
+    } else {
+        let seconds = duration_ms / 1000;
+        format!("{}m {:02}s", seconds / 60, seconds % 60)
+    }
 }
 
 fn bash_command(call: &crate::agent::tools::ToolCall) -> &str {

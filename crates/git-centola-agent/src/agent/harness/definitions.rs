@@ -86,16 +86,30 @@ pub fn common_tool_definitions() -> Vec<ToolDefinition> {
         ),
         tool(
             "edit_file",
-            "Replace exact text in a worktree file. old_string must match once unless replace_all is true.",
+            "Replace exact text in a worktree file. Pass old_string/new_string for one edit, or edits (1-50 replacements applied atomically) for multiple edits. old_string must match once unless replace_all is true.",
             json!({
                 "type": "object",
                 "properties": {
                     "path": { "type": "string" },
                     "old_string": { "type": "string" },
                     "new_string": { "type": "string" },
-                    "replace_all": { "type": "boolean" }
+                    "replace_all": { "type": "boolean" },
+                    "edits": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 50,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "old_string": { "type": "string" },
+                                "new_string": { "type": "string" },
+                                "replace_all": { "type": "boolean" }
+                            },
+                            "required": ["old_string", "new_string"]
+                        }
+                    }
                 },
-                "required": ["path", "old_string", "new_string"]
+                "required": ["path"]
             }),
         ),
         tool(

@@ -57,6 +57,16 @@ impl SettingsDialog {
              The default is 4096 MB (4 GB); CENTOLA_SANDBOX_MEMORY overrides this when set.",
         );
         ui.add_space(10.0);
+        field_row(ui, "CPU limit", |ui| {
+            ui.add(egui::DragValue::new(&mut self.sandbox_cpus).range(1..=256));
+        });
+        hint(
+            ui,
+            "CPU limit for each sandbox container, shared by the coder, reviewer, and auditor. \
+             The default is 2 CPUs; CENTOLA_SANDBOX_CPUS overrides this when set. Raise it to \
+             speed up compilation on machines with spare cores.",
+        );
+        ui.add_space(10.0);
         field_row(ui, "Shell timeout (seconds)", |ui| {
             let mut seconds = timeout_seconds_from_ms(self.exec_timeout_ms);
             if ui

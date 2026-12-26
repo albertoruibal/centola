@@ -125,6 +125,7 @@ impl Default for AuditRule {
 /// for customizing the image. Dependency/CVE databases are not baked in; use
 /// an explicit network-enabled run or a custom image with an offline database.
 pub const DEFAULT_SANDBOX_MEMORY_MB: u64 = 4096;
+pub const DEFAULT_SANDBOX_CPUS: u32 = 2;
 pub const DEFAULT_EXEC_TIMEOUT_MS: u64 = 600_000;
 
 pub const DEFAULT_DOCKERFILE: &str = r#"FROM debian:stable-slim
@@ -519,6 +520,7 @@ pub struct PublicSettings {
     pub docker_network: bool,
     pub dockerfile: String,
     pub sandbox_memory_mb: u64,
+    pub sandbox_cpus: u32,
     pub exec_timeout_ms: u64,
     pub worktree_root: Option<PathBuf>,
     pub ignore_globs: Vec<String>,
@@ -590,6 +592,8 @@ pub struct SettingsPatch {
     pub dockerfile: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sandbox_memory_mb: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sandbox_cpus: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub exec_timeout_ms: Option<u64>,
     #[serde(

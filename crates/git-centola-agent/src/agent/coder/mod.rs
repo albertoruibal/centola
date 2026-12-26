@@ -160,6 +160,8 @@ pub struct AgentRunConfig {
     pub runtime: SandboxRuntime,
     #[serde(default)]
     pub memory_mb: u64,
+    #[serde(default)]
+    pub cpus: u32,
     pub exec_timeout_ms: u64,
     pub tool_result_chars: usize,
     pub test_command: Option<String>,

@@ -80,7 +80,7 @@ semantics; the Auditor omits `write_file` and `edit_file`:
 | `git_log` | `path?`, `max?` | Recent commits of the worktree branch (default 20). |
 | `show_commit` | `sha` | Show a commit's message, metadata, and changed files. |
 | `write_file` | `path`, `content` | Create or overwrite a worktree file. |
-| `edit_file` | `path`, `old_string`, `new_string`, `replace_all?` | Replace exact text. A unique match is required by default; `replace_all` replaces every occurrence. Errors report matching line numbers. |
+| `edit_file` | `path`, `old_string`, `new_string`, `replace_all?`, or `edits` | Replace exact text. A unique match is required by default; `replace_all` replaces every occurrence. `edits` applies 1-50 replacements sequentially and atomically, writing nothing if any edit fails. Errors report matching line numbers. |
 | `bash` | `command` | Run a command in the per-run sandbox container with a timeout, memory/CPU caps, no network unless enabled, and read-only git by default (writable in opt-in main-worktree and conflict-fix sessions). |
 
 All paths are worktree-relative and validated against traversal and symlink
@@ -102,10 +102,10 @@ shell timeout. Bash calls reuse one persistent shell process in the container,
 preserving exported environment state between calls; every command starts in
 the current run's worktree under `/workspaces`, and a timed-out command
 restarts the shell while keeping the container.
-CPU and memory caps default to 2 CPUs and 4 GB. The memory limit is configurable
-from Settings → Sandbox ("Memory limit (MB)"), and `CENTOLA_SANDBOX_CPUS` /
-`CENTOLA_SANDBOX_MEMORY` override the defaults when set (for example
-`CENTOLA_SANDBOX_MEMORY=8g`).
+CPU and memory caps default to 2 CPUs and 4 GB. The memory and CPU limits are
+configurable from Settings → Sandbox ("Memory limit (MB)" and "CPU limit"), and
+`CENTOLA_SANDBOX_CPUS` / `CENTOLA_SANDBOX_MEMORY` override the configured values
+when set (for example `CENTOLA_SANDBOX_MEMORY=8g`).
 Plan and Ask modes are inspection-only: builds, tests, installs, and dependency
 fetches are refused so planning or answering does not get stuck compiling or polling OOM builds. The repository container is created on first use and stopped—not removed—when
 the sandbox ends, so its writable filesystem layer persists across later runs.
@@ -120,7 +120,13 @@ same container.
 
 The repository's worktree parent is mounted at `/workspaces` and `/tmp` is a
 tmpfs; scratch runs never edit the host checkout in place, while opt-in
-main-worktree sessions intentionally work in it. Each repository gets its own
+main-worktree sessions intentionally work in it. Each repository also keeps a
+persistent build cache as a sibling of its worktrees at
+`/workspaces/.centola-build-cache-<repo-key>` (exported as `CENTOLA_CACHE_DIR`);
+Rust worktrees with a `Cargo.toml` use
+`CARGO_TARGET_DIR=/workspaces/.centola-build-cache-<repo-key>/cargo-target` so
+compiled dependencies survive worktree discard and later runs. Clean rebuild
+removes these caches as well as the containers. Each repository gets its own
 named container derived from the Containerfile; stopping leaves the container in
 place so its filesystem changes persist across later runs. The repository's
 `.git` is mounted read-only at its host path for git-aware builds/tools, except

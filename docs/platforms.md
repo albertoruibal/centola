@@ -36,7 +36,10 @@ main-worktree and conflict-fix coder sessions, so the agent image must include
 `git`. Each repository gets its own persistent sandbox container
 derived from the Containerfile; stopping leaves the container in place, so its
 writable filesystem layer keeps installed tools and dependency caches across
-runs without any `commit` step. The default Containerfile includes
+runs without any `commit` step. Per-repository compiler output also lives in
+`.centola-build-cache-<repo-key>` beside the scratch worktrees, so Rust
+`CARGO_TARGET_DIR` artifacts survive worktree discard; Clean rebuild removes
+these build caches too. The default Containerfile includes
 `build-essential` for linking. The container is created on first use and reused
 across runs and restarts; Rebuild sandboxes in Settings → Sandbox refreshes the
 image and resets the containers, reusing cached layers where possible, while

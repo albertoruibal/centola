@@ -64,6 +64,49 @@ pub(super) fn is_file_read_command(command: &str) -> bool {
     })
 }
 
+pub(super) fn is_verification_command(command: &str) -> bool {
+    scan_commands(command, 0, &mut |program, args| {
+        if matches!(
+            program,
+            "cargo"
+                | "rustc"
+                | "make"
+                | "cmake"
+                | "ninja"
+                | "npm"
+                | "pnpm"
+                | "yarn"
+                | "npx"
+                | "bun"
+                | "pytest"
+                | "tox"
+                | "nox"
+                | "go"
+                | "mvn"
+                | "mvnw"
+                | "gradle"
+                | "gradlew"
+                | "dotnet"
+                | "bundle"
+                | "bazel"
+                | "just"
+                | "sbt"
+        ) {
+            return true;
+        }
+        if program.starts_with("python")
+            && let Some(index) = args.iter().position(|arg| arg == "-m")
+            && let Some(module) = args.get(index + 1)
+        {
+            return matches!(
+                module.as_str(),
+                "pytest" | "tox" | "nox" | "build" | "coverage" | "compileall"
+            );
+        }
+        false
+    })
+}
+
 fn invokes_heavy_command(command: &str) -> bool {
     scan_commands(command, 0, &mut |program, args| {
         if HEAVY_PLAN_PROGRAMS.contains(&program) {
@@ -315,6 +358,38 @@ mod tests {
             assert!(
                 read_only_bash_refusal(AgentTaskMode::Ask, command).is_none(),
                 "should allow: {command}"
+            );
+        }
+    }
+
+    #[test]
+    fn detects_build_and_test_commands() {
+        for command in [
+            "cargo test -p git-centola-ui --lib empty_state",
+            "cd /repo && cargo clippy --all-targets",
+            "timeout 180 cargo check -q",
+            "make -j2 test",
+            "npm test",
+            "pnpm run build",
+            "pytest -q",
+            "python3 -m pytest tests",
+            "go test ./...",
+        ] {
+            assert!(
+                is_verification_command(command),
+                "should flag build/test: {command}"
+            );
+        }
+        for command in [
+            "sed -n 1,80p src/lib.rs",
+            "git status --short",
+            "ls -la",
+            "echo hi",
+            "rg -n \"cargo test\" src",
+        ] {
+            assert!(
+                !is_verification_command(command),
+                "should not flag: {command}"
             );
         }
     }

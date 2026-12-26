@@ -8,11 +8,11 @@ pub use git_centola_types::Theme;
 
 use git_centola_types::{
     AgentSettings, AuditRule, CommitRule, DEFAULT_DOCKERFILE, DEFAULT_EXEC_TIMEOUT_MS,
-    DEFAULT_FIRECRAWL_URL, DEFAULT_SANDBOX_MEMORY_MB, DiffView, ForgePreference, ModelRef,
-    ProviderModel, PublicAiSettings, PublicAskUserSettings, PublicFirecrawlSettings,
-    PublicFunctionPlugins, PublicGitHub, PublicGitLab, PublicProvider, PublicSettings, PublicSkill,
-    PublicSkillsSettings, PublicUiSettings, ReviewRule, SandboxBackend, SettingsPatch, SkillsPatch,
-    default_ignore_globs,
+    DEFAULT_FIRECRAWL_URL, DEFAULT_SANDBOX_CPUS, DEFAULT_SANDBOX_MEMORY_MB, DiffView,
+    ForgePreference, ModelRef, ProviderModel, PublicAiSettings, PublicAskUserSettings,
+    PublicFirecrawlSettings, PublicFunctionPlugins, PublicGitHub, PublicGitLab, PublicProvider,
+    PublicSettings, PublicSkill, PublicSkillsSettings, PublicUiSettings, ReviewRule,
+    SandboxBackend, SettingsPatch, SkillsPatch, default_ignore_globs,
 };
 
 use crate::paths::AppPaths;
@@ -25,6 +25,7 @@ pub struct Settings {
     pub docker_network: bool,
     pub dockerfile: String,
     pub sandbox_memory_mb: u64,
+    pub sandbox_cpus: u32,
     pub exec_timeout_ms: u64,
     pub worktree_root: Option<PathBuf>,
     pub ignore_globs: Vec<String>,
@@ -50,6 +51,7 @@ impl Default for Settings {
             docker_network: false,
             dockerfile: DEFAULT_DOCKERFILE.to_owned(),
             sandbox_memory_mb: DEFAULT_SANDBOX_MEMORY_MB,
+            sandbox_cpus: DEFAULT_SANDBOX_CPUS,
             exec_timeout_ms: DEFAULT_EXEC_TIMEOUT_MS,
             worktree_root: None,
             ignore_globs: default_ignore_globs(),
@@ -377,6 +379,9 @@ impl Settings {
         if let Some(sandbox_memory_mb) = patch.sandbox_memory_mb {
             self.sandbox_memory_mb = sandbox_memory_mb;
         }
+        if let Some(sandbox_cpus) = patch.sandbox_cpus {
+            self.sandbox_cpus = sandbox_cpus.clamp(1, 256);
+        }
         if let Some(exec_timeout_ms) = patch.exec_timeout_ms {
             self.exec_timeout_ms = exec_timeout_ms;
         }
@@ -607,6 +612,7 @@ impl Settings {
             docker_network: self.docker_network,
             dockerfile: self.dockerfile.clone(),
             sandbox_memory_mb: self.sandbox_memory_mb,
+            sandbox_cpus: self.sandbox_cpus,
             exec_timeout_ms: self.exec_timeout_ms,
             worktree_root: self.worktree_root.clone(),
             ignore_globs: self.ignore_globs.clone(),
@@ -960,6 +966,7 @@ mod tests {
         let mut settings = Settings::default();
         assert_eq!(settings.sandbox_backend, SandboxBackend::Auto);
         assert_eq!(settings.sandbox_memory_mb, DEFAULT_SANDBOX_MEMORY_MB);
+        assert_eq!(settings.sandbox_cpus, DEFAULT_SANDBOX_CPUS);
 
         assert!(settings.dockerfile.contains("shellcheck"));
         settings.apply_patch(SettingsPatch {
@@ -967,6 +974,7 @@ mod tests {
             docker_network: Some(true),
             dockerfile: Some("FROM custom-image".to_owned()),
             sandbox_memory_mb: Some(8192),
+            sandbox_cpus: Some(4),
             ..SettingsPatch::default()
         });
         settings.save_to(&path).expect("save");
@@ -976,6 +984,7 @@ mod tests {
         assert!(loaded.docker_network);
         assert_eq!(loaded.dockerfile, "FROM custom-image");
         assert_eq!(loaded.sandbox_memory_mb, 8192);
+        assert_eq!(loaded.sandbox_cpus, 4);
     }
 
     #[test]

@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio_util::sync::CancellationToken;
 
-use git_centola_types::{DEFAULT_SANDBOX_MEMORY_MB, SandboxBackend};
+use git_centola_types::{DEFAULT_SANDBOX_CPUS, DEFAULT_SANDBOX_MEMORY_MB, SandboxBackend};
 
 use crate::agent::tools::truncate_head_tail;
 use crate::agent::workspace::{path_arg, repo_key, repo_worktree_parent, validate_run_id};
@@ -19,7 +19,7 @@ use crate::error::BackendError;
 use crate::exec::{GitOutput, run_program, run_program_streaming};
 
 const CONTAINER_PREFIX: &str = "centola-sandbox-";
-const CPU_LIMIT: &str = "2";
+const BUILD_CACHE_PREFIX: &str = ".centola-build-cache-";
 const PIDS_LIMIT: &str = "512";
 const TMPFS_SIZE: &str = "512m";
 const TMPFS_SIZE_UPPER: &str = "512M";
@@ -361,11 +361,12 @@ fn container_config_fingerprint(
     network_allowed: bool,
     user: Option<(u32, u32)>,
     memory_limit: &str,
+    cpu_limit: &str,
     git_write: bool,
 ) -> Result<String, BackendError> {
     let limits = [
         memory_limit.to_owned(),
-        sandbox_limit("CENTOLA_SANDBOX_CPUS", CPU_LIMIT),
+        cpu_limit.to_owned(),
         PIDS_LIMIT.to_owned(),
         TMPFS_SIZE.to_owned(),
         TMPFS_SIZE_UPPER.to_owned(),
@@ -535,6 +536,21 @@ pub async fn remove_sandbox_containers(
     }
 }
 
+/// Remove persisted per-repository build caches for the given repositories and
+/// configured worktree roots. Best-effort; missing directories are ignored.
+pub fn clear_sandbox_build_caches(repo_paths: &[PathBuf], configured_roots: &[Option<PathBuf>]) {
+    for repo_path in repo_paths {
+        for configured_root in configured_roots {
+            let mount_parent = repo_worktree_parent(repo_path, configured_root.as_deref());
+            let cache_dir =
+                mount_parent.join(format!("{BUILD_CACHE_PREFIX}{}", repo_key(repo_path)));
+            if cache_dir.is_dir() {
+                let _ = fs::remove_dir_all(&cache_dir);
+            }
+        }
+    }
+}
+
 fn start_args(container: &str) -> Vec<String> {
     vec!["start".to_owned(), container.to_owned()]
 }
@@ -684,6 +700,12 @@ enum ShellOutcome {
 /// persistent per-repository container (`sleep infinity`) with that repository's
 /// worktree parent mounted at `/workspaces`; bash calls share one long-lived
 /// shell process inside it, starting in the current run's worktree.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct SandboxBuildCache {
+    container_dir: String,
+    cargo_target_dir: Option<String>,
+}
+
 #[derive(Debug)]
 pub struct Sandbox {
     pub runtime: SandboxRuntime,
@@ -695,6 +717,8 @@ pub struct Sandbox {
     pub network_allowed: bool,
     pub git_write: bool,
     pub memory_limit: String,
+    pub cpu_limit: String,
+    build_cache: Option<SandboxBuildCache>,
     dead: AtomicBool,
     released: AtomicBool,
     shell: ShellSlot,
@@ -720,6 +744,7 @@ impl Sandbox {
             network_allowed,
             reset_container,
             DEFAULT_SANDBOX_MEMORY_MB,
+            DEFAULT_SANDBOX_CPUS,
             false,
         )
         .await
@@ -735,6 +760,7 @@ impl Sandbox {
         network_allowed: bool,
         reset_container: bool,
         memory_mb: u64,
+        cpus: u32,
         git_write: bool,
     ) -> Result<Self, BackendError> {
         validate_run_id(run_id)?;
@@ -775,6 +801,7 @@ impl Sandbox {
             })?;
         let user = container_user()?;
         let memory_limit = memory_limit_for(runtime, memory_mb);
+        let cpu_limit = cpu_limit_for(cpus);
         let config_hash = container_config_fingerprint(
             runtime,
             mount_parent,
@@ -783,9 +810,18 @@ impl Sandbox {
             network_allowed,
             user,
             &memory_limit,
+            &cpu_limit,
             git_write,
         )?;
         let container = sandbox_container_name(repo_path, mount_parent, &config_hash);
+        let cache_name = format!("{BUILD_CACHE_PREFIX}{}", repo_key(repo_path));
+        let host_cache_dir = mount_parent.join(&cache_name);
+        fs::create_dir_all(&host_cache_dir)?;
+        let container_cache_dir = format!("/workspaces/{cache_name}");
+        let cargo_target_dir = worktree_root
+            .join("Cargo.toml")
+            .is_file()
+            .then(|| format!("{container_cache_dir}/cargo-target"));
         let sandbox = Self {
             runtime,
             container,
@@ -796,6 +832,11 @@ impl Sandbox {
             network_allowed,
             git_write,
             memory_limit,
+            cpu_limit,
+            build_cache: Some(SandboxBuildCache {
+                container_dir: container_cache_dir,
+                cargo_target_dir,
+            }),
             dead: AtomicBool::new(false),
             released: AtomicBool::new(false),
             shell: ShellSlot::default(),
@@ -1133,6 +1174,18 @@ impl Sandbox {
             "-e".to_owned(),
             "GIT_OPTIONAL_LOCKS=0".to_owned(),
         ]);
+        if let Some(cache) = &self.build_cache {
+            args.extend([
+                "-e".to_owned(),
+                format!("CENTOLA_CACHE_DIR={}", cache.container_dir),
+            ]);
+            if let Some(cargo_target_dir) = &cache.cargo_target_dir {
+                args.extend([
+                    "-e".to_owned(),
+                    format!("CARGO_TARGET_DIR={cargo_target_dir}"),
+                ]);
+            }
+        }
         if !self.network_allowed {
             args.extend(["--network".to_owned(), "none".to_owned()]);
         }
@@ -1140,10 +1193,7 @@ impl Sandbox {
             args.push("--init".to_owned());
         }
         args.extend(["--memory".to_owned(), self.memory_limit.clone()]);
-        args.extend([
-            "--cpus".to_owned(),
-            sandbox_limit("CENTOLA_SANDBOX_CPUS", CPU_LIMIT),
-        ]);
+        args.extend(["--cpus".to_owned(), self.cpu_limit.clone()]);
         if self.runtime == SandboxRuntime::Docker {
             args.extend(["--pids-limit".to_owned(), PIDS_LIMIT.to_owned()]);
         } else {
@@ -1343,6 +1393,19 @@ fn memory_limit_for(runtime: SandboxRuntime, memory_mb: u64) -> String {
     )
 }
 
+fn format_cpu_limit(cpus: u32) -> String {
+    let cpus = if cpus == 0 {
+        DEFAULT_SANDBOX_CPUS
+    } else {
+        cpus.clamp(1, 256)
+    };
+    cpus.to_string()
+}
+
+fn cpu_limit_for(cpus: u32) -> String {
+    sandbox_limit("CENTOLA_SANDBOX_CPUS", &format_cpu_limit(cpus))
+}
+
 fn remove_args(runtime: SandboxRuntime, container: &str) -> Vec<String> {
     match runtime {
         SandboxRuntime::Docker => vec!["rm".to_owned(), "-f".to_owned(), container.to_owned()],
@@ -1433,6 +1496,8 @@ mod tests {
             network_allowed: false,
             git_write: false,
             memory_limit: memory_limit_for(runtime, DEFAULT_SANDBOX_MEMORY_MB),
+            cpu_limit: cpu_limit_for(DEFAULT_SANDBOX_CPUS),
+            build_cache: None,
             dead: AtomicBool::new(false),
             released: AtomicBool::new(false),
             shell: ShellSlot::default(),
@@ -2097,6 +2162,57 @@ mod tests {
     }
 
     #[test]
+    fn docker_args_export_build_cache_and_custom_cpu_limit() {
+        let mut sandbox = sandbox(SandboxRuntime::Docker);
+        sandbox.cpu_limit = "6".to_owned();
+        sandbox.build_cache = Some(SandboxBuildCache {
+            container_dir: "/workspaces/.centola-build-cache-abc".to_owned(),
+            cargo_target_dir: Some("/workspaces/.centola-build-cache-abc/cargo-target".to_owned()),
+        });
+        let args = sandbox.run_args(Some((1000, 1000))).expect("args");
+        assert!(
+            args.windows(2).any(|pair| pair[0] == "-e"
+                && pair[1] == "CENTOLA_CACHE_DIR=/workspaces/.centola-build-cache-abc"),
+            "{args:?}"
+        );
+        assert!(
+            args.windows(2).any(|pair| {
+                pair[0] == "-e"
+                    && pair[1]
+                        == "CARGO_TARGET_DIR=/workspaces/.centola-build-cache-abc/cargo-target"
+            }),
+            "{args:?}"
+        );
+        assert!(
+            args.windows(2)
+                .any(|pair| pair[0] == "--cpus" && pair[1] == "6"),
+            "{args:?}"
+        );
+    }
+
+    #[test]
+    fn build_cache_is_sibling_of_worktree_and_clean_removes_it() {
+        let root = tempfile::tempdir().expect("root");
+        let repo = PathBuf::from("/tmp/repo-a");
+        let parent = repo_worktree_parent(&repo, Some(root.path()));
+        let cache_dir = parent.join(format!("{BUILD_CACHE_PREFIX}{}", repo_key(&repo)));
+        fs::create_dir_all(&cache_dir).expect("cache dir");
+        fs::write(cache_dir.join("artifact"), b"x").expect("artifact");
+        let worktree = parent.join("centola-coder-run");
+        assert!(!cache_dir.starts_with(&worktree));
+        clear_sandbox_build_caches(&[repo], &[Some(root.path().to_path_buf())]);
+        assert!(!cache_dir.exists(), "clean rebuild must remove the cache");
+    }
+
+    #[test]
+    fn cpu_limit_defaults_and_clamps() {
+        assert_eq!(format_cpu_limit(0), DEFAULT_SANDBOX_CPUS.to_string());
+        assert_eq!(format_cpu_limit(1), "1");
+        assert_eq!(format_cpu_limit(8), "8");
+        assert_eq!(format_cpu_limit(999), "256");
+    }
+
+    #[test]
     fn docker_args_mount_git_writable_when_enabled() {
         let mut sandbox = sandbox(SandboxRuntime::Docker);
         sandbox.git_write = true;
@@ -2226,6 +2342,7 @@ mod tests {
             false,
             None,
             "4g",
+            "2",
             false,
         )
         .expect("fingerprint");
@@ -2237,6 +2354,7 @@ mod tests {
             true,
             None,
             "4g",
+            "2",
             false,
         )
         .expect("fingerprint");
@@ -2248,6 +2366,7 @@ mod tests {
             false,
             None,
             "4g",
+            "2",
             false,
         )
         .expect("fingerprint");
@@ -2259,6 +2378,19 @@ mod tests {
             false,
             None,
             "4g",
+            "2",
+            false,
+        )
+        .expect("fingerprint");
+        let cpus = container_config_fingerprint(
+            SandboxRuntime::Docker,
+            mount,
+            git_dir,
+            "image:a",
+            false,
+            None,
+            "4g",
+            "4",
             false,
         )
         .expect("fingerprint");
@@ -2270,12 +2402,14 @@ mod tests {
             false,
             None,
             "4g",
+            "2",
             true,
         )
         .expect("fingerprint");
         assert_eq!(base, same);
         assert_ne!(base, network);
         assert_ne!(base, image);
+        assert_ne!(base, cpus);
         assert_ne!(base, git_write);
     }
 

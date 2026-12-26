@@ -263,6 +263,73 @@ async fn edit_can_replace_every_occurrence() {
 }
 
 #[tokio::test]
+async fn edit_can_apply_multiple_replacements_atomically() {
+    let (_repo, _parent, workspace) = fixture().await;
+    let context = AgentToolContext {
+        workspace: &workspace,
+        sandbox: None,
+        plugins: no_plugins(),
+        exec_timeout_ms: 120_000,
+        tool_result_chars: 10_000,
+        mode: None,
+    };
+
+    run(
+        &context,
+        "write_file",
+        json!({ "path": "multi.txt", "content": "alpha\nbeta\nbeta\n" }),
+    )
+    .await
+    .expect("write");
+
+    let outcome = run(
+        &context,
+        "edit_file",
+        json!({
+            "path": "multi.txt",
+            "edits": [
+                { "old_string": "alpha", "new_string": "ALPHA" },
+                { "old_string": "beta", "new_string": "BETA", "replace_all": true }
+            ]
+        }),
+    )
+    .await
+    .expect("batch edit");
+    assert!(
+        matches!(&outcome, AgentToolOutcome::Result(text) if text.contains("applied 2 edits")),
+        "{outcome:?}"
+    );
+    assert_eq!(
+        fs::read_to_string(workspace.root.join("multi.txt")).expect("file"),
+        "ALPHA\nBETA\nBETA\n"
+    );
+
+    let outcome = run(
+        &context,
+        "edit_file",
+        json!({
+            "path": "multi.txt",
+            "edits": [
+                { "old_string": "ALPHA", "new_string": "first" },
+                { "old_string": "missing", "new_string": "second" }
+            ]
+        }),
+    )
+    .await
+    .expect("failed batch edit");
+    assert!(
+        matches!(&outcome, AgentToolOutcome::Result(text) if text.contains("no changes written")),
+        "{outcome:?}"
+    );
+    assert_eq!(
+        fs::read_to_string(workspace.root.join("multi.txt")).expect("file"),
+        "ALPHA\nBETA\nBETA\n"
+    );
+
+    workspace.discard().await.expect("discard");
+}
+
+#[tokio::test]
 async fn todo_ask_and_finish_are_control_outcomes() {
     let (_repo, _parent, workspace) = fixture().await;
     let context = AgentToolContext {

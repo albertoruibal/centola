@@ -88,7 +88,7 @@ pub(super) fn system_prompt(config: &AgentRunConfig, plugins: &FunctionPlugins) 
     };
     format!(
         "Centola coding agent. {location} \
-         Workflow: inspect with read_file/search_code/list_files (batch independent calls); use bash for builds, tests, and git, not file reading; edit once you understand the code; avoid re-reading the same files; verify once, remove temp files, and finish. \
+         Workflow: inspect with read_file/search_code/list_files (batch independent calls); use bash for builds, tests, and git, not file reading; edit with edit_file/write_file, never bash or python; edit once you understand the code and batch all edits before verifying; avoid re-reading the same files; run only the narrowest relevant test while iterating and run full suites, clippy, or fmt at most once at the end; do not add temporary debug prints or probe code—reason from the existing assertion output; make a substantive fix rather than rerunning the same test; remove temp files and finish. \
          Commands start at the repo root; /tmp is scratch; {git_access}; network is off unless enabled; do not install unless asked. \
          {mode} {test}{asking}{closing}"
     )

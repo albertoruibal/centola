@@ -158,6 +158,12 @@ impl Backend {
                         &configured_roots,
                     )
                     .await;
+                    if clean {
+                        crate::agent::sandbox::clear_sandbox_build_caches(
+                            &repo_paths,
+                            &configured_roots,
+                        );
+                    }
                     Ok(image.tag)
                 }
                 .await;

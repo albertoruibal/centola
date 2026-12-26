@@ -1117,6 +1117,7 @@ pub(super) async fn start_agent_sandbox(
         runtime: config.runtime,
         network_allowed: config.network_allowed,
         memory_mb: config.memory_mb,
+        cpus: config.cpus,
         exec_timeout_ms: config.exec_timeout_ms,
         worktree_root: config.worktree_root.clone(),
         git_write: config.main_worktree,

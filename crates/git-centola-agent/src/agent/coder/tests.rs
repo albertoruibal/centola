@@ -350,6 +350,7 @@ async fn setup_with_plugins(
         conflict_fix: false,
         runtime: SandboxRuntime::Docker,
         memory_mb: 4096,
+        cpus: 2,
         exec_timeout_ms: 5_000,
         tool_result_chars: 4096,
         test_command: test_command.map(str::to_owned),
@@ -448,6 +449,7 @@ async fn fixture_with(
         conflict_fix: false,
         runtime: SandboxRuntime::Docker,
         memory_mb: 4096,
+        cpus: 2,
         exec_timeout_ms: 5_000,
         tool_result_chars: 4096,
         test_command: None,
@@ -1118,6 +1120,7 @@ async fn setup_then(
         conflict_fix: false,
         runtime: SandboxRuntime::Docker,
         memory_mb: 4096,
+        cpus: 2,
         exec_timeout_ms: 5_000,
         tool_result_chars: 4096,
         test_command: None,
@@ -2298,6 +2301,7 @@ async fn live_agent_smoke() {
                 conflict_fix: false,
             runtime: SandboxRuntime::Docker,
             memory_mb: 4096,
+            cpus: 2,
             exec_timeout_ms: 180_000,
             tool_result_chars: 8192,
             test_command: Some("cargo test".to_owned()),
@@ -2468,6 +2472,7 @@ async fn retries_after_context_overflow_with_the_reported_context() {
         conflict_fix: false,
         runtime: SandboxRuntime::Docker,
         memory_mb: 4096,
+        cpus: 2,
         exec_timeout_ms: 5_000,
         tool_result_chars: 4096,
         test_command: None,
@@ -2546,6 +2551,7 @@ fn system_prompt_mentions_ask_user_only_when_the_plugin_is_enabled() {
         conflict_fix: false,
         runtime: SandboxRuntime::Docker,
         memory_mb: 4096,
+        cpus: 2,
         exec_timeout_ms: 5_000,
         tool_result_chars: 4096,
         test_command: None,
@@ -2591,6 +2597,7 @@ fn main_worktree_prompt_and_tools_advertise_writable_git() {
         conflict_fix: false,
         runtime: SandboxRuntime::Docker,
         memory_mb: 4096,
+        cpus: 2,
         exec_timeout_ms: 5_000,
         tool_result_chars: 4096,
         test_command: None,
@@ -2847,6 +2854,86 @@ fn repeated_timeouts_and_polling_are_flagged_for_build_mode() {
     assert_eq!((timeouts, polls), (1, 1));
     assert!(timed_out.contains("bounded foreground command"));
     assert!(timed_out.contains("Build mode: do not background"));
+}
+
+#[test]
+fn repeated_build_commands_are_nudged_and_slow_commands_report_elapsed_time() {
+    let call = crate::agent::tools::ToolCall {
+        id: "c1".to_owned(),
+        name: "bash".to_owned(),
+        args: json!({ "command": "cargo test -p git-centola-ui --lib empty_state" }),
+    };
+    let mut runs = 0usize;
+    for index in 1..=6 {
+        let mut text = "test failed".to_owned();
+        note_bash_result(&call, &mut text, 0, &mut runs);
+        if index < 6 {
+            assert!(
+                !text.contains("build guard"),
+                "unexpected early nudge: {text}"
+            );
+        } else {
+            assert!(text.contains("build guard"), "{text}");
+            assert!(text.contains("6 build/test commands"), "{text}");
+        }
+    }
+    let mut slow = "finished".to_owned();
+    note_bash_result(&call, &mut slow, 367_958, &mut runs);
+    assert!(slow.contains("took 6m 07s"), "{slow}");
+    assert!(slow.contains("avoid rerunning"), "{slow}");
+
+    let read_call = crate::agent::tools::ToolCall {
+        id: "c2".to_owned(),
+        name: "bash".to_owned(),
+        args: json!({ "command": "sed -n 1,20p src/lib.rs" }),
+    };
+    let mut runs = 0usize;
+    let mut text = "file".to_owned();
+    note_bash_result(&read_call, &mut text, 0, &mut runs);
+    assert_eq!(runs, 0);
+    assert_eq!(text, "file");
+}
+
+#[test]
+fn build_prompt_encourages_batching_edits_and_avoiding_debug_probes() {
+    let config = AgentRunConfig {
+        job_id: "job".to_owned(),
+        repo: PathBuf::from("."),
+        base_ref: "HEAD".to_owned(),
+        base_ref_spec: None,
+        mode: AgentTaskMode::Build,
+        task: "change it".to_owned(),
+        worktree_root: None,
+        dockerfile: String::new(),
+        network_allowed: false,
+        use_docker: false,
+        live: false,
+        main_worktree: false,
+        conflict_fix: false,
+        runtime: SandboxRuntime::Docker,
+        memory_mb: 4096,
+        cpus: 2,
+        exec_timeout_ms: 5_000,
+        tool_result_chars: 4096,
+        test_command: None,
+        question_timeout_ms: 0,
+        context_budget_percent: 50,
+        provider_id: None,
+        model: None,
+        merge_on_finish: false,
+        limits: AgentLimits::default(),
+    };
+    let prompt = system_prompt(&config, &FunctionPlugins::default());
+    assert!(prompt.contains("edit_file/write_file"), "{prompt}");
+    assert!(
+        prompt.contains("batch all edits before verifying"),
+        "{prompt}"
+    );
+    assert!(
+        prompt.contains("do not add temporary debug prints"),
+        "{prompt}"
+    );
+    assert!(prompt.contains("clippy, or fmt at most once"), "{prompt}");
 }
 
 #[tokio::test]
@@ -3554,6 +3641,7 @@ async fn a_live_session_resolves_every_conflicted_file_and_continues_the_cherry_
         conflict_fix: true,
         runtime: SandboxRuntime::Docker,
         memory_mb: 4096,
+        cpus: 2,
         exec_timeout_ms: 5_000,
         tool_result_chars: 4096,
         test_command: None,
@@ -3688,6 +3776,7 @@ async fn a_main_worktree_session_writes_in_the_checkout_without_scratch_commit()
         conflict_fix: false,
         runtime: SandboxRuntime::Docker,
         memory_mb: 4096,
+        cpus: 2,
         exec_timeout_ms: 5_000,
         tool_result_chars: 4096,
         test_command: None,
