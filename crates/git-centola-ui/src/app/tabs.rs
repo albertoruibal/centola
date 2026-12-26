@@ -75,6 +75,15 @@ impl CentolaApp {
             self.state.set_error(reason);
             return;
         }
+        if let Some(path) = closing_path.as_deref() {
+            let dirty = self.dirty_editor_tab_count_for_repo(path);
+            if dirty > 0 {
+                self.state.set_error(format!(
+                    "Cannot close this repository while {dirty} editor file(s) have unsaved changes — save or close them first."
+                ));
+                return;
+            }
+        }
         if closing_active {
             self.persist_active_selection();
         }

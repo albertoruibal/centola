@@ -281,6 +281,7 @@ impl CentolaApp {
                 tab.source == crate::editor::EditorSource::Worktree
                     && same_path(&tab.repo_path, worktree)
                     && matches(tab.path.as_str())
+                    && !tab.dirty()
             })
             .map(|tab| tab.key)
             .collect();

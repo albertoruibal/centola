@@ -83,13 +83,23 @@ impl CentolaApp {
         }
     }
 
-    /// Close every editor file tab opened from a repository being closed.
+    /// Whether any editor file tab opened from `repo_path` has unsaved changes.
+    pub(in crate::app) fn dirty_editor_tab_count_for_repo(&self, repo_path: &Path) -> usize {
+        self.editor
+            .tabs
+            .iter()
+            .filter(|tab| same_path(&tab.repo_path, repo_path) && tab.dirty())
+            .count()
+    }
+
+    /// Close every clean editor file tab opened from a repository being closed.
+    /// Dirty tabs are left alone so their contents are never discarded silently.
     pub(in crate::app) fn close_repo_editor_tabs(&mut self, repo_path: &Path) {
         let keys: Vec<EditorKey> = self
             .editor
             .tabs
             .iter()
-            .filter(|tab| same_path(&tab.repo_path, repo_path))
+            .filter(|tab| same_path(&tab.repo_path, repo_path) && !tab.dirty())
             .map(|tab| tab.key)
             .collect();
         for key in keys {

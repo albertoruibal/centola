@@ -7773,6 +7773,47 @@ fn closing_a_repo_with_an_active_agent_session_is_refused() {
 }
 
 #[test]
+fn closing_a_repo_with_unsaved_editor_files_is_refused() {
+    let mut workspace = Workspace::default();
+    workspace.open_repo(repo("/tmp/repo", 7));
+    let (mut app, mut commands) = app_with_workspace(workspace);
+    let key = app.editor.alloc_key();
+    app.editor.open(
+        key,
+        RepoId(7),
+        PathBuf::from("/tmp/repo"),
+        "src/main.rs".to_owned(),
+        crate::editor::EditorSource::Worktree,
+    );
+    let tab = app.editor.tab_mut(key).expect("editor tab");
+    tab.loaded = true;
+    tab.original = "old".to_owned();
+    tab.content = "changed".to_owned();
+    assert!(tab.dirty());
+
+    app.close_tab(0, Some(0));
+
+    assert_eq!(app.workspace.tabs().len(), 1, "repo tab stays open");
+    assert_eq!(
+        app.editor.tabs.len(),
+        1,
+        "dirty editor tab is not discarded"
+    );
+    assert!(
+        app.state
+            .error
+            .as_deref()
+            .is_some_and(|error| error.contains("unsaved changes")),
+        "close must explain the unsaved files: {:?}",
+        app.state.error
+    );
+    assert!(
+        commands.try_recv().is_err(),
+        "no CloseRepo command may be sent while editor files are dirty"
+    );
+}
+
+#[test]
 fn closing_a_repo_closes_its_editor_tabs_and_agent_sessions() {
     let mut workspace = Workspace::default();
     workspace.open_repo(repo("/tmp/repo", 7));
