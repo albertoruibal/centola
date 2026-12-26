@@ -1568,7 +1568,7 @@ dependencies = [
 
 [[package]]
 name = "git-centola"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "git-centola-ui",
  "winresource",
@@ -1576,7 +1576,7 @@ dependencies = [
 
 [[package]]
 name = "git-centola-agent"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "futures-util",
  "git-centola-ai",
@@ -1597,7 +1597,7 @@ dependencies = [
 
 [[package]]
 name = "git-centola-ai"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "git-centola-core",
  "git-centola-types",
@@ -1611,7 +1611,7 @@ dependencies = [
 
 [[package]]
 name = "git-centola-backend"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "git-centola-agent",
  "git-centola-ai",
@@ -1630,7 +1630,7 @@ dependencies = [
 
 [[package]]
 name = "git-centola-cli"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "git-centola-backend",
  "git-centola-types",
@@ -1642,7 +1642,7 @@ dependencies = [
 
 [[package]]
 name = "git-centola-core"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "git-centola-types",
  "libc",
@@ -1657,7 +1657,7 @@ dependencies = [
 
 [[package]]
 name = "git-centola-forge"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "git-centola-core",
  "git-centola-git",
@@ -1671,7 +1671,7 @@ dependencies = [
 
 [[package]]
 name = "git-centola-git"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "git-centola-core",
  "git-centola-types",
@@ -1682,7 +1682,7 @@ dependencies = [
 
 [[package]]
 name = "git-centola-types"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1690,7 +1690,7 @@ dependencies = [
 
 [[package]]
 name = "git-centola-ui"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "alacritty_terminal",
  "eframe",
