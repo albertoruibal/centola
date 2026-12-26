@@ -119,7 +119,7 @@ mod job;
 mod manager;
 mod run;
 mod session;
-pub(crate) mod target;
+pub mod target;
 #[cfg(test)]
 mod tests;
 mod tools;

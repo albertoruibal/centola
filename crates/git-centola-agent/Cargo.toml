@@ -1,0 +1,27 @@
+[package]
+name = "git-centola-agent"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+git-centola-types.workspace = true
+git-centola-core.workspace = true
+git-centola-git.workspace = true
+git-centola-forge.workspace = true
+git-centola-ai.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+reqwest.workspace = true
+futures-util = "0.3"
+sha2.workspace = true
+tempfile.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+insta.workspace = true

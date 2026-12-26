@@ -89,6 +89,6 @@ use parse::{
 };
 use refs::has_head;
 
-pub(crate) use history::FULL_DIFF_CONTEXT;
-pub(crate) use parse::validate_ref_name;
-pub(crate) use working_tree::resolve_repo_path;
+pub use history::FULL_DIFF_CONTEXT;
+pub use parse::validate_ref_name;
+pub use working_tree::resolve_repo_path;

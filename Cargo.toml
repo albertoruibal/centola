@@ -24,6 +24,11 @@ winresource = { version = "0.1", default-features = false }
 resolver = "3"
 members = [
     "crates/git-centola-types",
+    "crates/git-centola-core",
+    "crates/git-centola-git",
+    "crates/git-centola-forge",
+    "crates/git-centola-ai",
+    "crates/git-centola-agent",
     "crates/git-centola-backend",
     "crates/git-centola-ui",
     "crates/git-centola-cli",
@@ -37,6 +42,11 @@ license = "MIT"
 
 [workspace.dependencies]
 git-centola-types = { path = "crates/git-centola-types", version = "0.12.0" }
+git-centola-core = { path = "crates/git-centola-core", version = "0.12.0" }
+git-centola-git = { path = "crates/git-centola-git", version = "0.12.0" }
+git-centola-forge = { path = "crates/git-centola-forge", version = "0.12.0" }
+git-centola-ai = { path = "crates/git-centola-ai", version = "0.12.0" }
+git-centola-agent = { path = "crates/git-centola-agent", version = "0.12.0" }
 git-centola-backend = { path = "crates/git-centola-backend", version = "0.12.0" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

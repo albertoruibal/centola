@@ -2,7 +2,7 @@ use super::http::*;
 use super::models::pick_number;
 use super::*;
 
-use crate::agent::tools::ToolCall;
+use git_centola_core::protocol::ToolCall;
 
 fn apply_headers(request: reqwest::RequestBuilder, api_key: &str) -> reqwest::RequestBuilder {
     let request = request.header("anthropic-version", "2023-06-01");

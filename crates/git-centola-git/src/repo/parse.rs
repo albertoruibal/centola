@@ -61,7 +61,7 @@ pub(super) fn validate_relative_paths(paths: &[String]) -> Result<(), BackendErr
     Ok(())
 }
 
-pub(crate) fn validate_ref_name(name: &str) -> Result<(), BackendError> {
+pub fn validate_ref_name(name: &str) -> Result<(), BackendError> {
     let invalid = name.is_empty()
         || name.starts_with('-')
         || name.starts_with('+')

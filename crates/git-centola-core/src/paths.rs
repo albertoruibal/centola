@@ -116,7 +116,7 @@ where
 }
 
 /// Restrict a created file or directory to an explicit Unix mode; a no-op elsewhere.
-pub(crate) fn restrict_permissions(path: &Path, mode: u32) -> io::Result<()> {
+pub fn restrict_permissions(path: &Path, mode: u32) -> io::Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;

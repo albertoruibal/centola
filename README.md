@@ -23,7 +23,12 @@ read-only security Auditor in the Centola Auditor window.
 | Crate | Purpose |
 | --- | --- |
 | `git-centola-types` | Wire types for commands, events, models, review, and sessions |
-| `git-centola-backend` | Git commands, config/secrets, forge clients, AI, reviews |
+| `git-centola-core` | Settings/secrets, paths, process execution, HTTP, and agent protocol primitives |
+| `git-centola-git` | Repository operations, history, worktrees, submodules, and diff parsing |
+| `git-centola-forge` | GitHub/GitLab detection and forge clients |
+| `git-centola-ai` | AI providers, completions, model discovery, and commit messages |
+| `git-centola-agent` | Coder, reviewer, and auditor loops, tools, sandbox, skills, and sessions |
+| `git-centola-backend` | Command dispatcher, events, repository registry, and watching |
 | `git-centola-ui` | `eframe`/`egui` desktop app, dialogs, diff, graph, terminal |
 | `git-centola-cli` | Headless `centola-cli` command surface and NDJSON server for automation |
 | `git-centola` (root) | Desktop binary (`centola`) |

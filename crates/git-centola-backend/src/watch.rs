@@ -9,8 +9,8 @@ use notify::{Config, RecommendedWatcher, RecursiveMode, Watcher};
 
 use git_centola_types::{Event, LogLevel, RepoId};
 
-use crate::agent::tools::matches_any_glob;
 use crate::event_channel::EventChannel;
+use crate::protocol::matches_any_glob;
 
 const POLL_INTERVAL: Duration = Duration::from_millis(200);
 const DEFAULT_DEBOUNCE: Duration = Duration::from_millis(250);

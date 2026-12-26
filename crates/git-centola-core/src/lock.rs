@@ -1,7 +1,7 @@
 use std::sync::{Mutex, MutexGuard};
 
 /// Lock a mutex, recovering the data if another thread panicked while holding it.
-pub(crate) trait LockExt<T> {
+pub trait LockExt<T> {
     fn lock_or_recover(&self) -> MutexGuard<'_, T>;
 }
 

@@ -248,7 +248,7 @@ pub fn write_working_file(
     Ok(())
 }
 
-pub(crate) fn resolve_repo_path(
+pub fn resolve_repo_path(
     root: &Path,
     file_path: &str,
     must_exist: bool,

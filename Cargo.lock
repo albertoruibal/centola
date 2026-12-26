@@ -1575,20 +1575,55 @@ dependencies = [
 ]
 
 [[package]]
-name = "git-centola-backend"
+name = "git-centola-agent"
 version = "0.12.0"
 dependencies = [
  "futures-util",
+ "git-centola-ai",
+ "git-centola-core",
+ "git-centola-forge",
+ "git-centola-git",
  "git-centola-types",
  "insta",
  "libc",
- "notify",
  "reqwest",
  "serde",
  "serde_json",
  "sha2",
  "tempfile",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
+name = "git-centola-ai"
+version = "0.12.0"
+dependencies = [
+ "git-centola-core",
+ "git-centola-types",
+ "reqwest",
+ "serde_json",
+ "tempfile",
  "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
+name = "git-centola-backend"
+version = "0.12.0"
+dependencies = [
+ "git-centola-agent",
+ "git-centola-ai",
+ "git-centola-core",
+ "git-centola-forge",
+ "git-centola-git",
+ "git-centola-types",
+ "insta",
+ "notify",
+ "serde",
+ "serde_json",
+ "tempfile",
  "tokio",
  "tokio-util",
 ]
@@ -1600,6 +1635,46 @@ dependencies = [
  "git-centola-backend",
  "git-centola-types",
  "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
+name = "git-centola-core"
+version = "0.12.0"
+dependencies = [
+ "git-centola-types",
+ "libc",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
+name = "git-centola-forge"
+version = "0.12.0"
+dependencies = [
+ "git-centola-core",
+ "git-centola-git",
+ "git-centola-types",
+ "reqwest",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
+name = "git-centola-git"
+version = "0.12.0"
+dependencies = [
+ "git-centola-core",
+ "git-centola-types",
  "tempfile",
  "tokio",
  "tokio-util",

@@ -7,19 +7,17 @@ license.workspace = true
 
 [dependencies]
 git-centola-types.workspace = true
+git-centola-core.workspace = true
+git-centola-git.workspace = true
+git-centola-forge.workspace = true
+git-centola-ai.workspace = true
+git-centola-agent.workspace = true
 notify = "9"
 serde.workspace = true
 serde_json.workspace = true
-thiserror.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
-reqwest.workspace = true
-futures-util = "0.3"
-sha2.workspace = true
-tempfile.workspace = true
-
-[target.'cfg(unix)'.dependencies]
-libc = "0.2"
 
 [dev-dependencies]
+tempfile.workspace = true
 insta.workspace = true

@@ -1,6 +1,6 @@
 # Harness function reference
 
-Centola runs three model-driven harnesses in `crates/git-centola-backend/src/agent/`:
+Centola runs three model-driven harnesses in `crates/git-centola-agent/src/agent/`:
 
 | Harness | Window | Scope | Entry point |
 | --- | --- | --- | --- |

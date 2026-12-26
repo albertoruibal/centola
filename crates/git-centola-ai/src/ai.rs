@@ -6,9 +6,9 @@ use tokio_util::sync::CancellationToken;
 
 use git_centola_types::{AiModelInfo, CommitRule};
 
-use crate::agent::tools::ToolCall;
 use crate::config::StoredProvider;
 use crate::error::BackendError;
+use git_centola_core::protocol::ToolCall;
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 #[cfg(not(test))]

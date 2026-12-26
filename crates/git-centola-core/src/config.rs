@@ -665,7 +665,7 @@ impl Settings {
     }
 
     /// Public settings with the on-disk skill list merged in.
-    pub(crate) fn public_with_skills(&self, skills: Vec<PublicSkill>) -> PublicSettings {
+    pub fn public_with_skills(&self, skills: Vec<PublicSkill>) -> PublicSettings {
         let mut public = self.public();
         public.skills.skills = skills;
         public

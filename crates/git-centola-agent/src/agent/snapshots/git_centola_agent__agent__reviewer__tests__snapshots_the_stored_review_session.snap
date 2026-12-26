@@ -1,5 +1,5 @@
 ---
-source: crates/git-centola-backend/src/agent/reviewer/tests.rs
+source: crates/git-centola-agent/src/agent/reviewer/tests.rs
 expression: stored
 ---
 {

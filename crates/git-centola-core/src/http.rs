@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use crate::error::BackendError;
 
-pub(crate) const USER_AGENT: &str = concat!("centola/", env!("CARGO_PKG_VERSION"));
+pub const USER_AGENT: &str = concat!("centola/", env!("CARGO_PKG_VERSION"));
 
 const FORGE_REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
 #[cfg(not(test))]
@@ -69,7 +69,7 @@ fn build_ai_client(timeout: Duration) -> Result<reqwest::Client, BackendError> {
 
 /// Shared forge client. Never follows redirects so credentialed headers such as
 /// GitLab's `PRIVATE-TOKEN` cannot leak to another origin.
-pub(crate) fn forge_client() -> Result<reqwest::Client, BackendError> {
+pub fn forge_client() -> Result<reqwest::Client, BackendError> {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     if let Some(client) = CLIENT.get() {
         return Ok(client.clone());
@@ -80,7 +80,7 @@ pub(crate) fn forge_client() -> Result<reqwest::Client, BackendError> {
 
 /// Shared AI client with a longer timeout for completions. Streaming bodies
 /// are bounded by idle reads rather than a total request timeout.
-pub(crate) fn ai_client() -> Result<reqwest::Client, BackendError> {
+pub fn ai_client() -> Result<reqwest::Client, BackendError> {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     if let Some(client) = CLIENT.get() {
         return Ok(client.clone());

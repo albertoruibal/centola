@@ -190,7 +190,7 @@ pub(super) const NULL_DEVICE: &str = "NUL";
 pub(super) const NULL_DEVICE: &str = "/dev/null";
 
 /// Render diffs with the whole file so viewers can show full context.
-pub(crate) const FULL_DIFF_CONTEXT: &str = "--unified=1000000";
+pub const FULL_DIFF_CONTEXT: &str = "--unified=1000000";
 
 /// Render compact hunks for AI prompts so changed lines fit in the budget.
 const COMPACT_DIFF_CONTEXT: &str = "--unified=3";

@@ -493,7 +493,7 @@ fn sandbox_cleanup_targets(
     (prefixes, legacy)
 }
 
-pub(crate) async fn remove_sandbox_containers(
+pub async fn remove_sandbox_containers(
     runtime: SandboxRuntime,
     repo_paths: &[PathBuf],
     configured_roots: &[Option<PathBuf>],
