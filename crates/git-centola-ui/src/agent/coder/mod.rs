@@ -442,6 +442,9 @@ impl CoderState {
     /// stays available. Once the run is over, hide it when there are neither
     /// commits nor a recorded diff.
     fn has_diff(&self, job: &AgentJob) -> bool {
+        if job.merged {
+            return false;
+        }
         match &job.state {
             AgentJobState::Running | AgentJobState::AwaitingInput { .. } => true,
             AgentJobState::Done { commits }
@@ -968,13 +971,12 @@ impl CoderState {
                 self.starting = false;
                 self.poll.clear_refresh();
                 if merged {
-                    if let Some(id) = self.selected.take() {
-                        self.jobs.retain(|job| job.id != id);
-                    }
-                    self.prompts.clear();
-                    self.history.clear();
+                    self.pausing = None;
+                    self.starting = false;
+                    self.status.set_info("Agent result merged");
                     self.diff = None;
                     self.diff_for = None;
+                    self.diff_loading = false;
                     return true;
                 }
                 if self.is_pausing(&job.id) && !matches!(job.state, AgentJobState::Running) {
@@ -1099,7 +1101,7 @@ impl CoderState {
                 self.status.set_info("Agent cancelled");
                 true
             }
-            CommandResult::AgentDiscarded { .. } | CommandResult::AgentMerged { .. } => {
+            CommandResult::AgentDiscarded { .. } => {
                 if let Some(id) = self.selected.take() {
                     self.jobs.retain(|job| job.id != id);
                 }
@@ -1108,6 +1110,16 @@ impl CoderState {
                 self.scroll_to_bottom = false;
                 self.diff = None;
                 self.diff_for = None;
+                true
+            }
+            CommandResult::AgentMerged { .. } => {
+                // Merging removes the worktree but keeps the session open; the
+                // event layer fetches the updated status and chat transcript.
+                self.starting = false;
+                self.poll.request_refresh();
+                self.diff = None;
+                self.diff_for = None;
+                self.diff_loading = false;
                 true
             }
             CommandResult::AgentSessions { sessions } => {

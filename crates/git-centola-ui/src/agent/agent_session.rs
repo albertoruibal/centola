@@ -548,6 +548,7 @@ impl AgentSession {
                     actions.push(CoderAction::Discard(job.id.clone()));
                 }
                 if !job.live
+                    && !job.merged
                     && !commits.is_empty()
                     && run_control_button(ui, RunControl::RebaseMerge, "the agent result", compact)
                 {
@@ -562,6 +563,7 @@ impl AgentSession {
                     actions.push(CoderAction::Resume(job.id.clone()));
                 }
                 if !job.live
+                    && !job.merged
                     && run_control_button(ui, RunControl::RebaseMerge, "the agent result", compact)
                 {
                     actions.push(CoderAction::RebaseMerge(job.id.clone()));
@@ -666,14 +668,14 @@ impl AgentSession {
         let controls: Vec<RunControl> = match &job.state {
             AgentJobState::Done { commits } => {
                 let mut controls = vec![RunControl::Discard];
-                if !job.live && !commits.is_empty() {
+                if !job.live && !job.merged && !commits.is_empty() {
                     controls.push(RunControl::RebaseMerge);
                 }
                 controls
             }
             AgentJobState::Paused { .. } => {
                 let mut controls = vec![RunControl::Discard, RunControl::Resume];
-                if !job.live {
+                if !job.live && !job.merged {
                     controls.push(RunControl::RebaseMerge);
                 }
                 controls

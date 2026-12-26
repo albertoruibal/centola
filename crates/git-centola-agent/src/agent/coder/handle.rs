@@ -239,16 +239,49 @@ impl AgentHandle {
         self.lock_record().config.merge_on_finish
     }
 
-    /// Mark the job as merged without persisting a saved session (the saved
-    /// session and worktree are removed on success).
+    /// Mark the job as merged, keep its saved session and conversation, and
+    /// record the merge in the chat transcript.
     pub(super) fn mark_merged(&self, commits: Vec<String>) {
-        let mut record = self.lock_record();
-        record.job.merge_in_progress = false;
-        record.job.merged = true;
-        record.job.resumable = false;
-        record.job.error = None;
-        record.job.commits = commits.clone();
-        record.job.state = AgentJobState::Done { commits };
+        {
+            let mut record = self.lock_record();
+            let step = record.history.last().map_or(0, |turn| turn.step);
+            record.job.merge_in_progress = false;
+            record.job.merged = true;
+            record.job.resumable = false;
+            record.job.error = None;
+            record.job.commits = commits.clone();
+            record.job.state = AgentJobState::Done { commits };
+            record.history.push(AgentTurn {
+                role: AgentTurnRole::Assistant,
+                text: MERGED_MESSAGE.to_owned(),
+                step,
+                at: sessions::now_ms(),
+            });
+        }
+        self.persist();
+    }
+
+    /// Prepare the session for a new prompt after its result was merged: the
+    /// scratch worktree starts clean from the new base commit and is no longer
+    /// marked as merged.
+    pub(super) fn reset_after_merged(&self, base: &str) {
+        {
+            let mut record = self.lock_record();
+            record.config.base_ref = base.to_owned();
+            record.job.merged = false;
+            record.job.merge_in_progress = false;
+            record.job.error = None;
+            record.job.commits.clear();
+            record.job.diff_bytes = 0;
+            record.job.diff_preview.clear();
+            if let Some(checkpoint) = record.checkpoint.as_mut() {
+                checkpoint.last_commit = None;
+            }
+            if let AgentJobState::Done { commits } = &mut record.job.state {
+                commits.clear();
+            }
+        }
+        self.persist();
     }
 
     pub fn set_pending_prompts(&self, prompts: Vec<String>) {
@@ -261,6 +294,26 @@ impl AgentHandle {
 
     pub fn config(&self) -> AgentRunConfig {
         self.lock_record().config.clone()
+    }
+
+    /// Snapshot the whole mutable record so a recreated handle keeps the job,
+    /// conversation, checkpoint and prompt journal.
+    pub(super) fn snapshot_record(&self) -> AgentRecord {
+        let mut record = self.lock_record();
+        let prompts = std::mem::take(&mut record.prompts);
+        let snapshot = AgentRecord {
+            job: record.job.clone(),
+            config: record.config.clone(),
+            checkpoint: record.checkpoint.clone(),
+            prompts: prompts.clone(),
+            messages: record.messages.clone(),
+            history: record.history.clone(),
+            pending_prompts: record.pending_prompts.clone(),
+            merge_attempts: record.merge_attempts,
+            journal: record.journal.clone(),
+        };
+        record.prompts = prompts;
+        snapshot
     }
 
     pub fn mode(&self) -> AgentTaskMode {

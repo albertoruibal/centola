@@ -4231,6 +4231,41 @@ fn discarding_an_agent_job_closes_its_tab() {
 }
 
 #[test]
+fn merging_a_coder_session_keeps_the_tab_open() {
+    let (mut app, _commands) = app_with_workspace(Workspace::default());
+    let repo = RepoId(7);
+    let key = app.coder.add_coder_session(
+        repo,
+        Some(sample_agent_job(
+            "agent-1",
+            git_centola_types::AgentJobState::Done {
+                commits: Vec::new(),
+            },
+        )),
+    );
+
+    app.route_review_event(
+        &Event::CommandCompleted {
+            request_id: RequestId(1),
+            result: git_centola_types::CommandResult::AgentMerged { merged: true },
+        },
+        Some(PendingRequest {
+            target: Some(PendingTarget::CoderWindow { key }),
+            repo: Some(repo),
+            kind: CommandKind::RebaseAndMergeAgent,
+            label: None,
+        }),
+    );
+
+    assert_eq!(app.coder.sessions.len(), 1, "merged session stays open");
+    let agent = app.coder.sessions[0].coder.as_ref().expect("coder state");
+    assert!(
+        agent.jobs.iter().any(|job| job.id == "agent-1"),
+        "merged job stays listed"
+    );
+}
+
+#[test]
 fn closing_a_running_implementation_tab_pauses_its_job() {
     let (mut app, mut commands) = app_with_workspace(Workspace::default());
     let repo = RepoId(7);

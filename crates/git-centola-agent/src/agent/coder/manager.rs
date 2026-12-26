@@ -11,7 +11,7 @@ use crate::agent::sandbox::Sandbox;
 #[derive(Debug)]
 pub enum RebaseMergeStart {
     /// The scratch branch was rebased and fast-forward merged; the worktree and
-    /// saved session were removed.
+    /// branch were removed and the session stays open.
     Merged,
     /// The coder session is running to resolve conflicts; the UI keeps polling
     /// and the loop will retry the merge when the turn finishes.
@@ -376,7 +376,7 @@ impl AgentManager {
                 "the prompt cannot be empty".to_owned(),
             ));
         }
-        let handle = self
+        let mut handle = self
             .handle(id)
             .ok_or_else(|| BackendError::InvalidInput(format!("unknown agent job {id}")))?;
         if let Some(enabled) = merge_on_finish {
@@ -401,16 +401,31 @@ impl AgentManager {
                 Ok(handle.status())
             }
             AgentJobState::Paused { .. } | AgentJobState::Done { .. } => {
-                let checkpoint = handle.checkpoint().ok_or_else(|| {
-                    BackendError::InvalidInput(
-                        "no resumable checkpoint for this agent job".to_owned(),
-                    )
-                })?;
-                if !handle.workspace().root.is_dir() {
-                    return Err(BackendError::InvalidInput(
-                        "the agent worktree is missing; start a new run".to_owned(),
-                    ));
-                }
+                let checkpoint = if handle.status().merged {
+                    let checkpoint = handle.checkpoint().ok_or_else(|| {
+                        BackendError::InvalidInput(
+                            "no resumable checkpoint for this agent job".to_owned(),
+                        )
+                    })?;
+                    Self::recreate_merged_worktree(&mut handle).await?;
+                    let refreshed = handle.checkpoint().unwrap_or(checkpoint);
+                    self.handles
+                        .lock_or_recover()
+                        .insert(handle.job_id.clone(), handle.clone());
+                    refreshed
+                } else {
+                    let checkpoint = handle.checkpoint().ok_or_else(|| {
+                        BackendError::InvalidInput(
+                            "no resumable checkpoint for this agent job".to_owned(),
+                        )
+                    })?;
+                    if !handle.workspace().root.is_dir() {
+                        return Err(BackendError::InvalidInput(
+                            "the agent worktree is missing; start a new run".to_owned(),
+                        ));
+                    }
+                    checkpoint
+                };
                 let was_rebasing = handle
                     .workspace()
                     .rebase_in_progress()
@@ -675,6 +690,43 @@ impl AgentManager {
         handle.workspace().rebase_in_progress().await
     }
 
+    /// Recreate a merged session's scratch worktree from the merged commit so a
+    /// follow-up prompt can continue in a fresh branch. The handle's workspace
+    /// must point at the new worktree.
+    async fn recreate_merged_worktree(handle: &mut Arc<AgentHandle>) -> Result<(), BackendError> {
+        let config = handle.config();
+        if config.live || config.main_worktree {
+            return Err(BackendError::InvalidInput(
+                "the agent worktree is missing; start a new run".to_owned(),
+            ));
+        }
+        let base_spec = config
+            .base_ref_spec
+            .clone()
+            .filter(|spec| !spec.trim().is_empty() && !spec.starts_with('-'))
+            .unwrap_or_else(|| config.base_ref.clone());
+        let workspace = AgentWorkspace::provision(
+            &config.repo,
+            &base_spec,
+            &config.job_id,
+            config.worktree_root.as_deref(),
+        )
+        .await?;
+        handle.reset_after_merged(&workspace.base_ref);
+        let replacement = Arc::new(AgentHandle {
+            job_id: handle.job_id.clone(),
+            repo: handle.repo.clone(),
+            created_at: handle.created_at,
+            sessions_dir: handle.sessions_dir.clone(),
+            workspace,
+            record: Mutex::new(handle.snapshot_record()),
+            control: crate::agent::engine::RunControl::new(),
+            answer: Mutex::new(None),
+        });
+        *handle = replacement;
+        Ok(())
+    }
+
     /// Rebase the coder scratch worktree onto HEAD and fast-forward merge it.
     /// When the rebase conflicts, the same coder session resolves the markers
     /// with `rebase_continue`; the loop then retries the merge up to
@@ -760,7 +812,6 @@ impl AgentManager {
                 MergeAttempt::Merged { commits } => {
                     cleanup_merged(handle).await;
                     handle.mark_merged(commits);
-                    self.handles.lock_or_recover().remove(&handle.job_id);
                     return Ok(RebaseMergeStart::Merged);
                 }
                 MergeAttempt::Conflict { paths } => {

@@ -182,7 +182,7 @@ impl CentolaApp {
                         "Rebase & merge",
                         false,
                         Some(
-                            "The rebase and merge are retried up to five times. On success the agent worktree and scratch branch are removed."
+                            "The rebase and merge are retried up to five times. On success the agent worktree and scratch branch are removed and the session stays open."
                                 .to_owned(),
                         ),
                         ConfirmIntent::RebaseMergeAgentSession { key, job_id },

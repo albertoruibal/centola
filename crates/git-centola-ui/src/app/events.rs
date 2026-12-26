@@ -713,8 +713,7 @@ impl CentolaApp {
         if let Some(PendingTarget::CoderWindow { key }) = target.as_ref()
             && let Some(index) = self.coder.index_of_key(*key)
         {
-            let close = matches!(result, R::AgentDiscarded { .. } | R::AgentMerged { .. })
-                || matches!(result, R::AgentStatus { job } if job.merged);
+            let close = matches!(result, R::AgentDiscarded { .. });
             let applied = self.coder.sessions[index]
                 .coder
                 .as_mut()
@@ -729,6 +728,20 @@ impl CentolaApp {
                 self.sync_open_agent_log(index, result);
                 if close {
                     self.coder.remove_session(index);
+                }
+                if matches!(result, R::AgentMerged { .. }) {
+                    let job_id = self.coder.sessions[index]
+                        .coder
+                        .as_ref()
+                        .and_then(|agent| agent.selected_job().or_else(|| agent.jobs.last()))
+                        .map(|job| job.id.clone());
+                    if let Some(job_id) = job_id {
+                        let repo = self.coder.sessions[index].repo;
+                        self.send_with(
+                            Command::AgentStatus { repo, job_id },
+                            Some(PendingTarget::CoderWindow { key: *key }),
+                        );
+                    }
                 }
                 if close || matches!(result, R::AgentStarted { .. } | R::AgentResumed { .. }) {
                     self.persist_workspace();

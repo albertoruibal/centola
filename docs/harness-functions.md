@@ -264,6 +264,10 @@ of their plugin set (`FunctionPlugins::without`).
   branch, including after a backend restart.
 - `Cancel` keeps any commits made so far and reports them as `Cancelled`.
 - `MergeAgentResult` applies the scratch branch/diff; `DiscardAgent` drops it.
+- Rebasing/merging a finished coder result removes the scratch worktree and
+  branch but keeps the session open (conversation and model log stay visible,
+  with a merge note in the chat). Sending a new prompt after a merge recreates
+  the scratch worktree from the merged commit before continuing.
 - `RebaseAgentWorktree` rebases the scratch branch onto the repository's current
   `HEAD` without discarding the worktree. Conflicts abort cleanly and report
   `agent_rebase_conflict`; accepting the UI prompt runs `ContinueAgentRebase`,

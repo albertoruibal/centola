@@ -873,11 +873,20 @@ async fn rebase_and_merge_rebases_then_fast_forwards_and_cleans_up() {
         "merged scratch worktree must be removed"
     );
     assert!(
-        sessions::read(&sessions, "job").is_none(),
-        "merged saved session must be removed"
+        sessions::read(&sessions, "job").is_some(),
+        "merged saved session must be kept"
     );
     let statuses = git_out(fixture._repo.path(), &["status", "--porcelain"]).await;
     assert!(statuses.is_empty(), "worktree must be clean: {statuses}");
+    let job = manager.status("job").expect("merged job stays listed");
+    assert!(job.merged);
+    assert!(
+        manager
+            .history("job")
+            .iter()
+            .any(|turn| turn.role == AgentTurnRole::Assistant && turn.text == MERGED_MESSAGE),
+        "the merge must be shown in the chat"
+    );
 }
 
 #[tokio::test]
@@ -959,7 +968,10 @@ async fn rebase_and_merge_resolves_conflicts_with_the_same_session() {
         !fixture.workspace.root.exists(),
         "merged scratch worktree must be removed"
     );
-    assert!(sessions::read(&sessions, "job").is_none());
+    assert!(
+        sessions::read(&sessions, "job").is_some(),
+        "merged saved session must be kept"
+    );
     assert!(manager.status("job").is_some_and(|job| job.merged));
 }
 
@@ -1075,9 +1087,128 @@ async fn merge_on_finish_merges_the_result_without_a_manual_action() {
         "merged scratch worktree must be removed"
     );
     assert!(
-        sessions::read(fixture._sessions.path(), "job").is_none(),
-        "merged saved session must be removed"
+        sessions::read(fixture._sessions.path(), "job").is_some(),
+        "merged saved session must be kept"
     );
+}
+
+#[tokio::test]
+async fn follow_up_after_rebase_and_merge_recreates_the_worktree_and_merges_again() {
+    let responses = vec![
+        tool_response(vec![(
+            "write_file",
+            json!({ "path": "first.txt", "content": "first\n" }),
+        )]),
+        finish_response("first"),
+    ];
+    let (fixture, task) = setup(
+        responses,
+        "add first.txt",
+        AgentTaskMode::Build,
+        AgentLimits::default(),
+    )
+    .await;
+    let state = wait_done(task).await;
+    assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
+
+    let sessions = fixture._sessions.path().to_path_buf();
+    let manager = AgentManager::new(sessions.clone());
+    manager.restore().expect("restore");
+    let provider = StoredProvider {
+        base_url: "http://127.0.0.1:9/v1".to_owned(),
+        model: "test".to_owned(),
+        ..StoredProvider::default()
+    };
+    let outcome = manager
+        .rebase_and_merge(
+            "job",
+            provider,
+            String::new(),
+            FunctionPlugins::default(),
+            &CancellationToken::new(),
+        )
+        .await
+        .expect("merge");
+    assert!(matches!(outcome, RebaseMergeStart::Merged), "{outcome:?}");
+    assert!(fixture._repo.path().join("first.txt").is_file());
+    assert!(!fixture.workspace.root.exists());
+    let merged_head = git_out(fixture._repo.path(), &["rev-parse", "HEAD"]).await;
+
+    // A new prompt recreates the scratch worktree from the merged commit.
+    let base_url = scripted_server(vec![
+        tool_response(vec![(
+            "write_file",
+            json!({ "path": "second.txt", "content": "second\n" }),
+        )]),
+        finish_response("second"),
+    ])
+    .await;
+    let provider = StoredProvider {
+        base_url,
+        model: "test".to_owned(),
+        context_window: 65_536,
+        max_tokens: 1024,
+        tool_result_chars: 4096,
+        ..StoredProvider::default()
+    };
+    manager
+        .send_prompt(
+            "job",
+            "add second.txt".to_owned(),
+            None,
+            None,
+            provider,
+            String::new(),
+            FunctionPlugins::default(),
+        )
+        .await
+        .expect("follow-up after merge");
+    timeout(Duration::from_secs(10), async {
+        loop {
+            if let Some(job) = manager.status("job")
+                && matches!(job.state, AgentJobState::Done { .. })
+                && !job.merged
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("follow-up timed out");
+    assert!(
+        manager.status("job").is_some(),
+        "the session must stay listed after a second merge"
+    );
+    let second_head = git_out(&fixture.workspace.root, &["rev-parse", "HEAD"]).await;
+    assert_ne!(second_head, merged_head, "second commit sits on top");
+    assert_eq!(
+        git_out(&fixture.workspace.root, &["rev-parse", "HEAD^"]).await,
+        merged_head,
+        "the recreated worktree starts from the merged commit"
+    );
+
+    // Merge again after the follow-up.
+    let provider = StoredProvider {
+        base_url: "http://127.0.0.1:9/v1".to_owned(),
+        model: "test".to_owned(),
+        ..StoredProvider::default()
+    };
+    let outcome = manager
+        .rebase_and_merge(
+            "job",
+            provider,
+            String::new(),
+            FunctionPlugins::default(),
+            &CancellationToken::new(),
+        )
+        .await
+        .expect("second merge");
+    assert!(matches!(outcome, RebaseMergeStart::Merged), "{outcome:?}");
+    assert!(fixture._repo.path().join("second.txt").is_file());
+    assert!(fixture._repo.path().join("first.txt").is_file());
+    assert!(sessions::read(&sessions, "job").is_some());
+    assert!(!fixture.workspace.root.exists());
 }
 
 async fn setup_then(

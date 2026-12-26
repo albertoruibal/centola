@@ -74,10 +74,9 @@ pub(super) async fn try_rebase_and_merge(
     }
 }
 
-/// Remove the scratch worktree, branch, and saved session after a successful
-/// merge. The job keeps its merged marker only in memory so the UI can close
-/// the tab when it observes the final status.
+/// Remove the merged scratch worktree and branch, keeping the saved session so
+/// the conversation stays open and a follow-up prompt can recreate the worktree
+/// from the merged commit.
 pub(super) async fn cleanup_merged(handle: &AgentHandle) {
     let _ = handle.workspace().clone().discard().await;
-    sessions::delete(&handle.sessions_dir, &handle.job_id);
 }
