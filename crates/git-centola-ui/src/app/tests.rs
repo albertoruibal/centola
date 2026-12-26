@@ -7495,6 +7495,33 @@ fn toggling_a_skill_emits_set_skill_enabled() {
     assert!(toggled, "expected a SetSkillEnabled command");
 }
 
+#[test]
+fn failed_skill_toggle_reloads_the_skill_list() {
+    let (mut app, mut commands) = app_with_workspace(Workspace::default());
+    app.skills.skills = vec![skill("one")];
+    app.event_tx
+        .try_send(Event::CommandFailed {
+            request_id: git_centola_types::RequestId(98),
+            command: git_centola_types::CommandKind::SetSkillEnabled,
+            error: git_centola_types::ErrorPayload::new(
+                "skill_failed",
+                "could not update skill",
+                "",
+            ),
+        })
+        .expect("queue failure");
+    app.drain_events(&egui::Context::default());
+
+    let mut reloaded = false;
+    while let Ok(envelope) = commands.try_recv() {
+        if matches!(envelope.command, Command::ListSkills) {
+            reloaded = true;
+        }
+    }
+    assert!(reloaded, "a failed toggle must reload the skills from disk");
+    assert_eq!(app.skills.error.as_deref(), Some("could not update skill"));
+}
+
 fn skills_app(skills: Vec<git_centola_types::PublicSkill>) -> CentolaApp {
     let (mut app, _commands) = app_with_workspace(Workspace::default());
     app.skills.loaded = true;
@@ -7624,10 +7651,10 @@ fn bulk_enable_and_disable_buttons_apply_to_selected_skills() {
     harness.run_steps(2);
     let mut disabled = Vec::new();
     while let Ok(envelope) = commands.try_recv() {
-        if let Command::SetSkillEnabled { id, enabled } = envelope.command {
-            if !enabled {
-                disabled.push(id);
-            }
+        if let Command::SetSkillEnabled { id, enabled } = envelope.command
+            && !enabled
+        {
+            disabled.push(id);
         }
     }
     assert_eq!(disabled, vec!["one".to_owned(), "three".to_owned()]);
@@ -7644,10 +7671,9 @@ fn bulk_enable_and_disable_buttons_apply_to_selected_skills() {
             id,
             enabled: was_enabled,
         } = envelope.command
+            && was_enabled
         {
-            if was_enabled {
-                enabled.push(id);
-            }
+            enabled.push(id);
         }
     }
     assert_eq!(enabled, vec!["one".to_owned(), "three".to_owned()]);

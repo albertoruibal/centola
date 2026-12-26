@@ -538,6 +538,13 @@ impl CommandKind {
                 | Self::CreateFile
                 | Self::RenamePath
                 | Self::DeletePath
+                | Self::ListSkills
+                | Self::GetSkill
+                | Self::SaveSkill
+                | Self::DeleteSkill
+                | Self::SetSkillEnabled
+                | Self::ListSkillRepositories
+                | Self::InstallSkillRepository
                 | Self::UpdateSettings
                 | Self::RebuildSandboxImage
                 | Self::SaveSession

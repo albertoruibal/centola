@@ -62,6 +62,7 @@ impl SkillEditorDialog {
         if !self.open {
             return;
         }
+        self.loaded = true;
         self.status.clear();
         self.error = message;
     }
@@ -253,5 +254,14 @@ mod tests {
         dialog.load(None);
         assert!(dialog.loaded);
         assert!(dialog.error.contains("no longer exists"));
+    }
+
+    #[test]
+    fn command_failure_stops_loading_and_shows_the_error() {
+        let mut dialog = SkillEditorDialog::default();
+        dialog.start(Some("broken".to_owned()));
+        dialog.fail("could not read skill".to_owned());
+        assert!(dialog.loaded);
+        assert_eq!(dialog.error, "could not read skill");
     }
 }

@@ -248,7 +248,6 @@ impl CentolaApp {
                         ConfirmIntent::RemoveWorktree { path, force: true },
                     );
                 }
-
             }
             agent_finished |= self.observe_agent_completions();
         }
@@ -1098,6 +1097,11 @@ impl CentolaApp {
                     self.dialogs.skill_editor.fail(error.message.clone());
                     if self.dialogs.settings.open {
                         self.dialogs.settings.status = error.message.clone();
+                    }
+                    // The row was toggled optimistically; reload the store so
+                    // the table matches the files on disk again.
+                    if matches!(command, git_centola_types::CommandKind::SetSkillEnabled) {
+                        self.send(Command::ListSkills);
                     }
                 }
             }
