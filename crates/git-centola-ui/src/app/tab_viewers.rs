@@ -131,6 +131,11 @@ impl TabViewer for RepoDockViewer<'_> {
         Some(style)
     }
 
+    fn clear_background(&self, tab: &Self::Tab) -> bool {
+        // The history graph renders straight on the page background.
+        !matches!(*tab, PanelKind::History)
+    }
+
     fn is_closeable(&self, tab: &Self::Tab) -> bool {
         matches!(tab, PanelKind::Terminal)
     }
