@@ -307,7 +307,7 @@ impl CentolaApp {
                                 ui.with_layout(
                                     egui::Layout::right_to_left(egui::Align::Center),
                                     |ui| {
-                                        if ui.button("View / Edit").clicked() {
+                                        if ui.button("View").clicked() {
                                             actions.push(DialogAction::OpenSkillEditor {
                                                 id: Some(id.clone()),
                                             });
