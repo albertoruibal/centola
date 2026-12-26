@@ -1,7 +1,6 @@
 use super::*;
 use crate::agent::engine::budget::{
     MAX_CONTEXT_RETRIES, MAX_STREAM_RETRIES, adjust_budget_for_overflow, effective_context_window,
-    resolve_context_window,
 };
 use crate::agent::engine::completion::{CompletionFailure, complete_once, wait_transient_retry};
 use crate::agent::engine::run::prompt_step;
@@ -45,14 +44,6 @@ pub(super) fn coder_context_window(
     coder_prompt_budget(provider, tools_tokens, context_budget_percent)
         .min(effective_context_window(provider))
         .min(u32::MAX as usize) as u32
-}
-
-/// Clamp a persisted context window to the coder budget fraction without
-/// provider details.
-pub(super) fn coder_context_window_for_window(window: usize, context_budget_percent: u32) -> u32 {
-    let window = resolve_context_window(window);
-    let cap = context_budget_cap(window, context_budget_percent);
-    window.min(cap).min(u32::MAX as usize) as u32
 }
 
 pub(super) fn build_progress_limits(provider: &StoredProvider) -> (usize, u64) {
@@ -695,6 +686,37 @@ pub(super) async fn run_agent_loop(
             for (index, call) in calls.iter().enumerate() {
                 let duplicate = !seen_calls.insert(call_key(call));
                 let tool_started = Instant::now();
+                // During an automatic merge conflict turn the model may give up
+                // with `finish` instead of resolving the rebase. Do not accept
+                // it as a completed turn: let the merge loop count the attempt,
+                // abort the stale rebase, and retry (or fail after the limit).
+                if call.name == "finish"
+                    && handle.merge_in_progress()
+                    && workspace.rebase_in_progress().await.unwrap_or(false)
+                {
+                    let summary = call
+                        .args
+                        .get("summary")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .unwrap_or("")
+                        .to_owned();
+                    finish_summary = Some(summary.clone());
+                    let text =
+                        format!("rebase conflicts remain; retrying merge after finish: {summary}");
+                    handle.push_trace(ReviewTraceStep {
+                        batch_index: 0,
+                        step: step as u32,
+                        tool: call.name.clone(),
+                        args: call.args.clone(),
+                        result_summary: summarize_result(&text),
+                        result: text.clone(),
+                        duration_ms: tool_started.elapsed().as_millis().min(u128::from(u64::MAX))
+                            as u64,
+                    });
+                    messages.push(ChatMessage::tool(call.id.clone(), text));
+                    continue;
+                }
                 let text = if limit_ask && !allowed_at_round_limit(&call.name, plugins) {
                     match current.mode {
                         AgentTaskMode::Plan => {
@@ -1019,6 +1041,10 @@ pub(super) async fn run_agent_loop(
             if !should_merge {
                 return state;
             }
+            let was_in_progress = handle.merge_in_progress();
+            if !was_in_progress {
+                handle.set_merge_attempts(0);
+            }
             handle.set_merge_in_progress(true);
             let mut merged = false;
             while handle.merge_attempts() < MAX_REBASE_MERGE_ATTEMPTS {
@@ -1092,7 +1118,8 @@ pub(super) async fn run_agent_loop(
                     Err(error) => {
                         let _ = handle.workspace().abort_rebase().await;
                         handle.set_merge_in_progress(false);
-                        let message = format!("could not rebase and merge the agent result: {error}");
+                        let message =
+                            format!("could not rebase and merge the agent result: {error}");
                         handle.set_merge_error(&message);
                         return failed_state(handle, &message);
                     }

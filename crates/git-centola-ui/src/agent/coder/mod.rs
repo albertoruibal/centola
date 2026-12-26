@@ -1368,6 +1368,7 @@ mod tests {
             error: None,
             context_usage: None,
             merged: false,
+            live: false,
             merge_on_finish: false,
             merge_in_progress: false,
         }

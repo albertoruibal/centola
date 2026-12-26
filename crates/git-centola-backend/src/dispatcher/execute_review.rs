@@ -697,7 +697,7 @@ impl Backend {
                         Ok(CommandResult::AgentMerged { merged: true })
                     }
                     crate::agent::coder::RebaseMergeStart::FixingConflicts(job) => {
-                        Ok(CommandResult::AgentRebaseFixStarted { job })
+                        Ok(CommandResult::AgentRebaseFixStarted { job: *job })
                     }
                 }
             }

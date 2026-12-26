@@ -149,6 +149,7 @@ fn agent_model_log_opens_in_its_own_window_with_download() {
         error: None,
         context_usage: None,
         merged: false,
+        live: false,
         merge_on_finish: false,
         merge_in_progress: false,
     };
@@ -331,6 +332,7 @@ fn agent_model_log_hides_resume_from_here() {
         error: Some("failed".to_owned()),
         context_usage: None,
         merged: false,
+        live: false,
         merge_on_finish: false,
         merge_in_progress: false,
     };

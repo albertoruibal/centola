@@ -126,12 +126,14 @@ command cannot land without an entry here.
 | `agent history` | AgentHistory |
 | `send agent prompt` | SendAgentPrompt |
 | `set agent mode` | SetAgentMode |
+| `set agent merge on finish` | SetAgentMergeOnFinish |
 | `pause agent` | PauseAgent |
 | `resume agent` | ResumeAgent |
 | `answer agent question` | AnswerAgentQuestion |
 | `cancel agent` | CancelAgent |
 | `discard agent` | DiscardAgent |
 | `merge agent result` | MergeAgentResult |
+| `rebase and merge agent result` | RebaseAndMergeAgent |
 | `rebase agent worktree` | RebaseAgentWorktree |
 | `continue agent rebase` | ContinueAgentRebase |
 | `list agent sessions` | ListAgentSessions |

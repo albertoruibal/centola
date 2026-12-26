@@ -376,6 +376,7 @@ async fn setup_with_plugins(
         error: None,
         context_usage: None,
         merged: false,
+        live: false,
         merge_on_finish: false,
         merge_in_progress: false,
     };
@@ -470,6 +471,7 @@ async fn fixture_with(
         error: None,
         context_usage: None,
         merged: false,
+        live: false,
         merge_on_finish: false,
         merge_in_progress: false,
     };
@@ -566,6 +568,8 @@ async fn journals_prompts_and_restores_them_after_restart() {
     assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
 
     let sessions = fixture._sessions.path();
+    fixture.handle.set_context_window(32_768);
+    fixture.handle.persist();
     let raw = fs::read_to_string(sessions.join("job.json")).expect("session file");
     assert!(
         !raw.contains("\"prompts\""),
@@ -573,10 +577,26 @@ async fn journals_prompts_and_restores_them_after_restart() {
     );
     assert!(sessions.join("job.prompts.jsonl").exists());
 
+    let saved_window = fixture
+        .handle
+        .status()
+        .context_usage
+        .expect("context usage")
+        .window;
     let manager = AgentManager::new(sessions.to_path_buf());
     manager.restore().expect("restore");
     let prompt = manager.log("job", 0).expect("restored prompt");
     assert!(!prompt.text.is_empty());
+    assert_eq!(
+        manager
+            .status("job")
+            .expect("restored job")
+            .context_usage
+            .expect("restored usage")
+            .window,
+        saved_window,
+        "restoring must not re-apply the context budget fraction"
+    );
 
     let summaries = manager.summaries_for_repo(fixture._repo.path());
     assert_eq!(summaries.len(), 1);
@@ -1015,7 +1035,9 @@ async fn rebase_and_merge_stops_after_five_attempts() {
         fixture.workspace.root.exists(),
         "unmerged worktree must be kept for recovery"
     );
-    let error = job.error.expect("exhausted attempts must explain the failure");
+    let error = job
+        .error
+        .expect("exhausted attempts must explain the failure");
     assert!(error.contains("5 attempt"), "{error}");
 }
 
@@ -1028,18 +1050,12 @@ async fn merge_on_finish_merges_the_result_without_a_manual_action() {
         )]),
         finish_response("done"),
     ];
-    let (fixture, task) = setup_then(
-        responses,
-        "auto merge",
-        AgentTaskMode::Build,
-        |config| config.merge_on_finish = true,
-    )
+    let (fixture, task) = setup_then(responses, "auto merge", AgentTaskMode::Build, |config| {
+        config.merge_on_finish = true
+    })
     .await;
     let state = wait_done(task).await;
-    assert!(
-        matches!(state, AgentJobState::Done { .. }),
-        "{state:?}"
-    );
+    assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
     assert!(
         fixture._repo.path().join("auto.txt").is_file(),
         "merge on finish must fast-forward the host checkout"
@@ -1053,7 +1069,6 @@ async fn merge_on_finish_merges_the_result_without_a_manual_action() {
         "merged saved session must be removed"
     );
 }
-
 
 async fn setup_then(
     responses: Vec<Value>,
@@ -1124,6 +1139,7 @@ async fn setup_then(
         error: None,
         context_usage: None,
         merged: false,
+        live: false,
         merge_on_finish: config.merge_on_finish,
         merge_in_progress: false,
     };
@@ -2299,6 +2315,7 @@ async fn live_agent_smoke() {
         error: None,
         context_usage: None,
         merged: false,
+        live: false,
         merge_on_finish: false,
         merge_in_progress: false,
     };
@@ -2465,6 +2482,7 @@ async fn retries_after_context_overflow_with_the_reported_context() {
         error: None,
         context_usage: None,
         merged: false,
+        live: false,
         merge_on_finish: false,
         merge_in_progress: false,
     };
@@ -2832,7 +2850,6 @@ fn coder_context_window_matches_the_effective_prompt_budget() {
         ..StoredProvider::default()
     };
     assert_eq!(coder_context_window(&large, 1_000, 50), 524_288);
-    assert_eq!(coder_context_window_for_window(1_048_576, 50), 524_288);
 
     let medium = StoredProvider {
         context_window: 32_768,
@@ -3366,20 +3383,16 @@ async fn a_live_session_resolves_every_conflicted_file_and_continues_the_cherry_
     let picked = git_out(repo.path(), &["rev-parse", "feature"]).await;
 
     // A main-line commit that conflicts with both files.
-    git(repo.path(), &["checkout", "-q", "-" ]).await;
+    git(repo.path(), &["checkout", "-q", "-"]).await;
     fs::write(repo.path().join("a.txt"), "main a\n").expect("main a");
     fs::write(repo.path().join("b.txt"), "main b\n").expect("main b");
     git(repo.path(), &["add", "-A"]).await;
     git(repo.path(), &["commit", "-qm", "main"]).await;
 
     let cancel = CancellationToken::new();
-    let conflict = crate::exec::run_git(
-        repo.path(),
-        &["cherry-pick".to_owned(), picked],
-        &cancel,
-    )
-    .await
-    .expect("cherry-pick");
+    let conflict = crate::exec::run_git(repo.path(), &["cherry-pick".to_owned(), picked], &cancel)
+        .await
+        .expect("cherry-pick");
     assert!(!conflict.status.success(), "cherry-pick must conflict");
 
     let workspace = AgentWorkspace::live(repo.path(), "HEAD", "live");
@@ -3395,8 +3408,14 @@ async fn a_live_session_resolves_every_conflicted_file_and_continues_the_cherry_
             ("scratch_commit", json!({ "message": "premature" })),
         ]),
         tool_response(vec![
-            ("write_file", json!({ "path": "a.txt", "content": "merged a\n" })),
-            ("write_file", json!({ "path": "b.txt", "content": "merged b\n" })),
+            (
+                "write_file",
+                json!({ "path": "a.txt", "content": "merged a\n" }),
+            ),
+            (
+                "write_file",
+                json!({ "path": "b.txt", "content": "merged b\n" }),
+            ),
         ]),
         // `continue_operation` stages both unmerged files for the session.
         tool_response(vec![("continue_operation", json!({}))]),
@@ -3441,12 +3460,7 @@ async fn a_live_session_resolves_every_conflicted_file_and_continues_the_cherry_
     };
     let manager = AgentManager::new(sessions.path().to_path_buf());
     let job = manager
-        .start(
-            config,
-            provider,
-            String::new(),
-            FunctionPlugins::default(),
-        )
+        .start(config, provider, String::new(), FunctionPlugins::default())
         .await
         .expect("start live session");
     let finished = timeout(Duration::from_secs(10), async {
@@ -3486,9 +3500,16 @@ async fn a_live_session_resolves_every_conflicted_file_and_continues_the_cherry_
             .is_none()
     );
     assert!(
-        workspace.conflicted_paths().await.expect("conflicts").is_empty()
+        workspace
+            .conflicted_paths()
+            .await
+            .expect("conflicts")
+            .is_empty()
     );
-    assert_eq!(git_out(repo.path(), &["log", "-1", "--format=%s"]).await, "feature");
+    assert_eq!(
+        git_out(repo.path(), &["log", "-1", "--format=%s"]).await,
+        "feature"
+    );
     let porcelain = git_out(repo.path(), &["status", "--porcelain"]).await;
     assert!(porcelain.is_empty(), "worktree must be clean: {porcelain}");
 

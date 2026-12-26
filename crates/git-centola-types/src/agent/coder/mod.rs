@@ -245,6 +245,11 @@ pub struct AgentJob {
     /// observes this flag on a status update.
     #[serde(default)]
     pub merged: bool,
+    /// Whether the run operates on the repository's own checkout instead of a
+    /// scratch worktree (conflict-fix sessions). Such jobs cannot be rebased or
+    /// merged.
+    #[serde(default)]
+    pub live: bool,
     /// Whether the run automatically rebases and merges when it finishes.
     #[serde(default)]
     pub merge_on_finish: bool,

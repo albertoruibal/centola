@@ -525,7 +525,11 @@ impl AgentSession {
     /// the window controls. The coder has one merge control: it rebases the
     /// scratch branch onto HEAD, has the coder resolve conflicts, and
     /// fast-forward merges, retrying up to five times.
-    pub(super) fn show_coder_actions(&mut self, ui: &mut egui::Ui, compact: bool) -> Vec<CoderAction> {
+    pub(super) fn show_coder_actions(
+        &mut self,
+        ui: &mut egui::Ui,
+        compact: bool,
+    ) -> Vec<CoderAction> {
         use super::controls::{RunControl, run_control_button};
         use git_centola_types::AgentJobState;
 
@@ -543,13 +547,15 @@ impl AgentSession {
             ));
             return actions;
         };
-        let mut merge_on_finish = job.merge_on_finish;
-        let checkbox = ui.add(egui::Checkbox::new(&mut merge_on_finish, "Merge on finish"));
-        if checkbox.changed() {
-            actions.push(CoderAction::SetMergeOnFinish {
-                job_id: job.id.clone(),
-                enabled: merge_on_finish,
-            });
+        if !job.live {
+            let mut merge_on_finish = job.merge_on_finish;
+            let checkbox = ui.add(egui::Checkbox::new(&mut merge_on_finish, "Merge on finish"));
+            if checkbox.changed() {
+                actions.push(CoderAction::SetMergeOnFinish {
+                    job_id: job.id.clone(),
+                    enabled: merge_on_finish,
+                });
+            }
         }
 
         match &job.state {
@@ -557,7 +563,8 @@ impl AgentSession {
                 if run_control_button(ui, RunControl::Discard, "the agent worktree", compact) {
                     actions.push(CoderAction::Discard(job.id.clone()));
                 }
-                if !commits.is_empty()
+                if !job.live
+                    && !commits.is_empty()
                     && run_control_button(ui, RunControl::RebaseMerge, "the agent result", compact)
                 {
                     actions.push(CoderAction::RebaseMerge(job.id.clone()));
@@ -570,7 +577,9 @@ impl AgentSession {
                 if run_control_button(ui, RunControl::Resume, "agent", compact) {
                     actions.push(CoderAction::Resume(job.id.clone()));
                 }
-                if run_control_button(ui, RunControl::RebaseMerge, "the agent result", compact) {
+                if !job.live
+                    && run_control_button(ui, RunControl::RebaseMerge, "the agent result", compact)
+                {
                     actions.push(CoderAction::RebaseMerge(job.id.clone()));
                 }
             }
@@ -674,17 +683,17 @@ impl AgentSession {
         let controls: Vec<RunControl> = match &job.state {
             AgentJobState::Done { commits } => {
                 let mut controls = vec![RunControl::Discard];
-                if !commits.is_empty() {
+                if !job.live && !commits.is_empty() {
                     controls.push(RunControl::RebaseMerge);
                 }
                 controls
             }
             AgentJobState::Paused { .. } => {
-                vec![
-                    RunControl::Discard,
-                    RunControl::Resume,
-                    RunControl::RebaseMerge,
-                ]
+                let mut controls = vec![RunControl::Discard, RunControl::Resume];
+                if !job.live {
+                    controls.push(RunControl::RebaseMerge);
+                }
+                controls
             }
             AgentJobState::Cancelled { .. } | git_centola_types::AgentJobState::Failed { .. } => {
                 vec![RunControl::Discard]
@@ -704,8 +713,12 @@ impl AgentSession {
                 crate::widgets::controls::toolbar_button_width(ui, label, compact)
             })
             .sum();
-        let items = (controls.len() + 1) as f32;
-        widths + checkbox + spacing * (items - 1.0)
+        let checkbox = if job.live { 0.0 } else { checkbox };
+        let items = controls.len() + usize::from(!job.live);
+        if items == 0 {
+            return 0.0;
+        }
+        widths + checkbox + spacing * (items.saturating_sub(1) as f32)
     }
 
     pub fn status_message(&self) -> &StatusMessage {
