@@ -226,7 +226,11 @@ fn install_one(root: &Path, relative: &str, path: &Path, source: &str) -> Result
         return Err("not a regular file".to_owned());
     }
     if metadata.len() as usize > MAX_SKILL_BYTES {
-        return Err("file is too large".to_owned());
+        return Err(format!(
+            "file is too large ({} KiB > {} KiB)",
+            metadata.len().div_ceil(1024),
+            MAX_SKILL_BYTES / 1024
+        ));
     }
     let raw = fs::read_to_string(path).map_err(|error| error.to_string())?;
     super::install_document(root, relative, &raw, source)
@@ -321,6 +325,24 @@ mod tests {
             "---\nname: Chart helper\ndescription: Draw charts\n---\nUse matplotlib.",
         )
         .expect("write skill");
+        let long_description = "long description ".repeat(60);
+        fs::create_dir_all(root.join("skills/docx-style")).expect("mkdir");
+        fs::write(
+            root.join("skills/docx-style/SKILL.md"),
+            format!(
+                "---\nname: docx\ndescription: |-\n  {long_description}\n  Second line with \"quotes\".\n---\nBody"
+            ),
+        )
+        .expect("write long description skill");
+        fs::create_dir_all(root.join("skills/large-body")).expect("mkdir");
+        fs::write(
+            root.join("skills/large-body/SKILL.md"),
+            format!(
+                "---\nname: Large body\ndescription: Big skill\n---\n{}",
+                "x".repeat(100 * 1024)
+            ),
+        )
+        .expect("write large skill");
         fs::write(root.join("README.md"), "not a skill").expect("write readme");
         fs::create_dir_all(root.join("skills/huge")).expect("mkdir");
         fs::write(
@@ -343,7 +365,14 @@ mod tests {
         let report = install_repository(store.path(), &repository, &cancel)
             .await
             .expect("install");
-        assert_eq!(report.installed, vec!["chart-helper".to_owned()]);
+        assert_eq!(
+            report.installed,
+            vec![
+                "chart-helper".to_owned(),
+                "docx-style".to_owned(),
+                "large-body".to_owned(),
+            ]
+        );
         assert!(
             report
                 .skipped
@@ -352,9 +381,19 @@ mod tests {
             "{:?}",
             report.skipped
         );
+        assert!(
+            report.skipped.iter().any(|reason| reason.contains("KiB")),
+            "{:?}",
+            report.skipped
+        );
         let installed = super::super::get(store.path(), "chart-helper").expect("stored");
         assert_eq!(installed.name, "Chart helper");
         assert_eq!(installed.source, format!("{}@main", root.display()));
+        let long = super::super::get(store.path(), "docx-style").expect("long stored");
+        assert!(long.description.contains("Second line with \"quotes\"."));
+        assert!(!long.description.contains("|-"));
+        let large = super::super::get(store.path(), "large-body").expect("large stored");
+        assert_eq!(large.body.len(), 100 * 1024);
         assert!(!store.path().join("readme").exists());
     }
 }

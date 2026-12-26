@@ -13,9 +13,9 @@ use serde::{Deserialize, Serialize};
 pub mod repos;
 
 /// Largest `SKILL.md` accepted, in bytes.
-pub const MAX_SKILL_BYTES: usize = 64 * 1024;
+pub const MAX_SKILL_BYTES: usize = 256 * 1024;
 /// Largest description accepted, in characters.
-pub const MAX_DESCRIPTION_CHARS: usize = 400;
+pub const MAX_DESCRIPTION_CHARS: usize = 4096;
 /// Most skills kept in the store.
 pub const MAX_SKILLS: usize = 200;
 
@@ -79,16 +79,14 @@ impl Skill {
         let mut source = "local".to_owned();
         let body = match split_front_matter(raw) {
             Some((front, body)) => {
-                for line in front.lines() {
-                    let Some((key, value)) = line.split_once(':') else {
-                        continue;
-                    };
-                    let value = value.trim().trim_matches('"').to_owned();
-                    match key.trim() {
-                        "name" if !value.is_empty() => name = value,
-                        "description" => description = value,
-                        "enabled" => enabled = !matches!(value.as_str(), "false" | "no" | "0"),
-                        "source" if !value.is_empty() => source = value,
+                for (key, value) in parse_front_matter(front) {
+                    match key.as_str() {
+                        "name" if !value.is_empty() => name = one_line(&value),
+                        "description" => description = one_line(&value),
+                        "enabled" => {
+                            enabled = !matches!(value.trim(), "false" | "no" | "0");
+                        }
+                        "source" if !value.is_empty() => source = one_line(&value),
                         _ => {}
                     }
                 }
@@ -141,6 +139,128 @@ impl SkillStore {
 
 fn one_line(value: &str) -> String {
     value.replace(['\r', '\n'], " ").trim().to_owned()
+}
+
+fn is_block_scalar(value: &str) -> bool {
+    matches!(value, "|" | "|-" | "|+" | ">" | ">-" | ">+")
+}
+
+/// Parse a small YAML-like front matter block into `(key, value)` pairs.
+///
+/// Upstream `SKILL.md` files use literal or folded block scalars for long
+/// descriptions (`description: |-`) and quoted strings with escaped quotes, so
+/// both forms are handled alongside simple `key: value` lines. Unknown keys
+/// such as `license` are returned and ignored by the caller.
+fn parse_front_matter(front: &str) -> Vec<(String, String)> {
+    let lines: Vec<&str> = front.lines().collect();
+    let mut entries = Vec::new();
+    let mut index = 0;
+    while index < lines.len() {
+        let line = lines[index];
+        index += 1;
+        if line.starts_with([' ', '\t']) {
+            continue;
+        }
+        let Some((key, raw_value)) = line.split_once(':') else {
+            continue;
+        };
+        let key = key.trim();
+        if key.is_empty() {
+            continue;
+        }
+        let raw_value = raw_value.trim();
+        let value = if is_block_scalar(raw_value) {
+            let mut block = Vec::new();
+            while index < lines.len() {
+                let next = lines[index];
+                if next.trim().is_empty() || next.starts_with([' ', '\t']) {
+                    block.push(next);
+                    index += 1;
+                } else {
+                    break;
+                }
+            }
+            render_block_scalar(raw_value, &block)
+        } else {
+            parse_scalar(raw_value)
+        };
+        entries.push((key.to_owned(), value));
+    }
+    entries
+}
+
+fn render_block_scalar(header: &str, lines: &[&str]) -> String {
+    let indent = lines
+        .iter()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| line.len() - line.trim_start_matches([' ', '\t']).len())
+        .min()
+        .unwrap_or(0);
+    let mut rendered: Vec<String> = lines
+        .iter()
+        .map(|line| {
+            if !line.trim().is_empty() && line.len() >= indent {
+                line[indent..].to_owned()
+            } else {
+                String::new()
+            }
+        })
+        .collect();
+    if !header.ends_with('+') {
+        while rendered.last().is_some_and(|line| line.is_empty()) {
+            rendered.pop();
+        }
+    }
+    if header.starts_with('>') {
+        rendered.join(" ")
+    } else {
+        rendered.join("\n")
+    }
+}
+
+fn parse_scalar(value: &str) -> String {
+    if let Some(rest) = value.strip_prefix('"') {
+        decode_double_quoted(rest)
+    } else if let Some(rest) = value.strip_prefix('\'') {
+        decode_single_quoted(rest)
+    } else {
+        value.to_owned()
+    }
+}
+
+fn decode_double_quoted(rest: &str) -> String {
+    let inner = rest.strip_suffix('"').unwrap_or(rest);
+    let mut out = String::new();
+    let mut chars = inner.chars();
+    while let Some(ch) = chars.next() {
+        if ch != '\\' {
+            out.push(ch);
+            continue;
+        }
+        match chars.next() {
+            Some('n') => out.push('\n'),
+            Some('t') => out.push('\t'),
+            Some('r') => out.push('\r'),
+            Some(other) => out.push(other),
+            None => out.push('\\'),
+        }
+    }
+    out
+}
+
+fn decode_single_quoted(rest: &str) -> String {
+    let inner = rest.strip_suffix('\'').unwrap_or(rest);
+    let mut out = String::new();
+    let mut chars = inner.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\'' && chars.peek() == Some(&'\'') {
+            chars.next();
+            out.push('\'');
+        } else {
+            out.push(ch);
+        }
+    }
+    out
 }
 
 fn split_front_matter(raw: &str) -> Option<(&str, &str)> {
@@ -464,6 +584,61 @@ mod tests {
         assert!(!parsed.enabled);
         assert_eq!(parsed.body, "Body text");
         assert_eq!(parsed.render(), raw);
+    }
+
+    #[test]
+    fn parses_block_scalar_and_quoted_descriptions() {
+        let block = "---\nname: claude-api\ndescription: |-\n  Reference for the Claude API — model ids, pricing.\n  TRIGGER — whenever the prompt names Claude/Anthropic.\nlicense: Complete terms in LICENSE.txt\n---\n# Body";
+        let parsed = Skill::parse("claude-api", block);
+        assert_eq!(parsed.name, "claude-api");
+        assert_eq!(
+            parsed.description,
+            "Reference for the Claude API — model ids, pricing. TRIGGER — whenever the prompt names Claude/Anthropic."
+        );
+        assert_eq!(parsed.source, "local");
+        assert_eq!(parsed.body, "# Body");
+
+        let quoted = "---\nname: pptx\ndescription: \"Use this skill when a deck is involved. Never default to \\\"cream\\\" and \\\\ slashes.\"\n---\nBody";
+        let parsed = Skill::parse("pptx", quoted);
+        assert_eq!(
+            parsed.description,
+            "Use this skill when a deck is involved. Never default to \"cream\" and \\ slashes."
+        );
+
+        let single = "---\nname: note\ndescription: 'It''s a skill'\n---\nBody";
+        assert_eq!(Skill::parse("note", single).description, "It's a skill");
+
+        let folded = "---\nname: folded\ndescription: >-\n  First line\n  second line.\n---\nBody";
+        assert_eq!(
+            Skill::parse("folded", folded).description,
+            "First line second line."
+        );
+    }
+
+    #[test]
+    fn accepts_upstream_sized_documents_and_rejects_oversized_ones() {
+        let dir = root();
+        let description = "d".repeat(MAX_DESCRIPTION_CHARS);
+        let body = "b".repeat(MAX_SKILL_BYTES);
+        let skill = Skill::draft("Large", description, body);
+        let saved = save(dir.path(), &skill).expect("save at the limits");
+        assert_eq!(saved.description.chars().count(), MAX_DESCRIPTION_CHARS);
+        assert_eq!(saved.body.len(), MAX_SKILL_BYTES);
+
+        let long_description = Skill::draft(
+            "Too long description",
+            "d".repeat(MAX_DESCRIPTION_CHARS + 1),
+            "body",
+        );
+        let error = save(dir.path(), &long_description).expect_err("description rejected");
+        assert!(
+            error.contains(&MAX_DESCRIPTION_CHARS.to_string()),
+            "{error}"
+        );
+
+        let huge_body = Skill::draft("Huge body", "", "b".repeat(MAX_SKILL_BYTES + 1));
+        let error = save(dir.path(), &huge_body).expect_err("body rejected");
+        assert!(error.contains("larger than"), "{error}");
     }
 
     #[test]

@@ -5,12 +5,15 @@ use tokio_util::sync::CancellationToken;
 
 use super::{FunctionPlugin, PluginFuture, required_string};
 use crate::agent::skills::{self, Skill, SkillStore};
-use crate::agent::tools::ToolDefinition;
+use crate::agent::tools::{ToolDefinition, truncate_with_suffix};
 use crate::config::Settings;
 use crate::error::BackendError;
 
 /// Maximum skills returned by `skill_search`.
 const MAX_SEARCH_RESULTS: usize = 20;
+/// Longest description rendered per `skill_search` result, so long upstream
+/// descriptions do not crowd the search output.
+const MAX_SEARCH_DESCRIPTION_CHARS: usize = 200;
 
 /// Exposes the local skill store to agents as tool calls. Nothing is inlined
 /// into the prompt: the model searches for a skill by name or description and
@@ -58,15 +61,14 @@ impl SkillsPlugin {
         }
         let mut out = String::new();
         for skill in matches.iter().take(MAX_SEARCH_RESULTS) {
+            let description = if skill.description.is_empty() {
+                "(no description)".to_owned()
+            } else {
+                truncate_with_suffix(&skill.description, MAX_SEARCH_DESCRIPTION_CHARS, "…")
+            };
             out.push_str(&format!(
                 "- {} (id: {}): {}\n",
-                skill.name,
-                skill.id,
-                if skill.description.is_empty() {
-                    "(no description)"
-                } else {
-                    &skill.description
-                }
+                skill.name, skill.id, description
             ));
         }
         if matches.len() > MAX_SEARCH_RESULTS {
@@ -291,6 +293,33 @@ mod tests {
             .get(&args(json!({ "id": disabled.id })))
             .expect("get");
         assert!(refused.contains("disabled"));
+    }
+
+    #[test]
+    fn search_truncates_long_descriptions_but_matches_every_word() {
+        let root = temp_root();
+        let description = format!("{} ending-marker-keyword", "prefix ".repeat(80));
+        skills::save(
+            root.path(),
+            &Skill::draft("Long description", description, "Body"),
+        )
+        .expect("save");
+
+        let plugin = SkillsPlugin::new(root.path(), false);
+        let listed = plugin.search(&args(json!({}))).expect("search");
+        assert!(listed.contains('…'), "{listed}");
+        assert!(!listed.contains("ending-marker-keyword"), "{listed}");
+        for line in listed.lines().filter(|line| line.starts_with("- ")) {
+            assert!(
+                line.chars().count() <= MAX_SEARCH_DESCRIPTION_CHARS + 80,
+                "{line}"
+            );
+        }
+
+        let matched = plugin
+            .search(&args(json!({ "query": "ending-marker-keyword" })))
+            .expect("search");
+        assert!(matched.contains("Long description"), "{matched}");
     }
 
     #[test]

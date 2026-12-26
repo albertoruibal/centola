@@ -68,8 +68,9 @@ Centola uses XDG-style paths on every platform.
   transcript; coder sessions accept follow-up prompts while running or after
   they finish.
 - Skills: `~/.config/centola/skills/<id>/SKILL.md` (override with
-  `CENTOLA_SKILLS_DIR`), one directory per skill with simple front matter.
-  Skills are never injected into prompts. Settings → Plugins turns on the
+  `CENTOLA_SKILLS_DIR`), one directory per skill with simple front matter
+  (block-scalar and quoted descriptions included; up to 256 KiB per document and
+  4096 characters per description). Skills are never injected into prompts. Settings → Plugins turns on the
   `skill_search` and `skill_get` tools for the coder, reviewer, and auditor;
   a second switch adds `skill_save` so models can create or overwrite skills
   (off by default and global to the app). The Skills entry only appears in the
