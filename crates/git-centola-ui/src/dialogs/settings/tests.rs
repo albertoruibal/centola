@@ -498,10 +498,7 @@ fn plugins_tab_shows_skills_and_firecrawl_controls() {
         )
         .rect();
     let label = harness
-        .get_by_role_and_label(
-            egui::accesskit::Role::Label,
-            "Allow agents to edit skills",
-        )
+        .get_by_role_and_label(egui::accesskit::Role::Label, "Allow agents to edit skills")
         .rect();
     assert!(
         checkbox.left() >= label.right() - 1.0,

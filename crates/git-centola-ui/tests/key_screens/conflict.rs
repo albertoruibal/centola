@@ -523,7 +523,6 @@ fn conflict_resolver_allows_selecting_source_text_without_toggling() {
     );
 }
 
-
 #[test]
 fn conflict_resolver_offers_the_coder_conflict_fix_only_when_ai_is_available() {
     let sides = || ConflictSides {
@@ -551,7 +550,9 @@ fn conflict_resolver_offers_the_coder_conflict_fix_only_when_ai_is_available() {
         );
     harness.run();
     assert!(
-        harness.query_by_label("Fix all conflicts with AI").is_none(),
+        harness
+            .query_by_label("Fix all conflicts with AI")
+            .is_none(),
         "the AI conflict fix must be hidden when AI features are off"
     );
 

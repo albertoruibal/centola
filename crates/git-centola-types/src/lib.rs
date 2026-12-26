@@ -10,13 +10,13 @@ pub use agent::auditor::{
     AuditConfidence, AuditFinding, AuditJob, AuditJobState, AuditPromptStep, AuditReportFormat,
     AuditScope, AuditSession, AuditSessionView, AuditSeverity,
 };
+pub use agent::coder::{MERGE_ON_FINISH_COMMAND, strip_merge_command};
 pub use agent::reviewer::{
     CompareMode, DiffRefs, ReviewChanges, ReviewComment, ReviewCommentStage, ReviewCommentStatus,
     ReviewCommitInfo, ReviewCompareInfo, ReviewFile, ReviewJob, ReviewJobState, ReviewOutputKind,
     ReviewOutputSegment, ReviewPostResult, ReviewPromptStep, ReviewRequest, ReviewSession,
     ReviewSessionView, ReviewTraceStep,
 };
-pub use agent::coder::{MERGE_ON_FINISH_COMMAND, strip_merge_command};
 pub use agent::{
     AgentAnswer, AgentJob, AgentJobState, AgentLogExport, AgentOption, AgentPromptStep,
     AgentQuestion, AgentTaskMode, AgentTodo, AgentTodoStatus, AgentTurn, AgentTurnRole,
@@ -25,11 +25,11 @@ pub use agent::{
 pub use commands::{Command, CommandEnvelope, CommandKind, RequestId};
 pub use events::{CommandResult, ErrorPayload, Event, LogLevel, ResultKind};
 pub use models::{
-    ActivityEntry, ActivitySnapshot, BlameLine, ChangedFile, Commit, CommitDetails,
-    ConflictEntry, ConflictResolution, ConflictSides, FileContents, FileNodeInfo,
-    GitError, OperationKind, RebaseAction, RebasePlan, RebasePlanItem, RebaseTodoItem, RefInfo,
-    RefKind, RemoteInfo, RemoteStatus, RepoId, RepoInfo, RepoStatus, ResetMode, StashEntry,
-    StatusEntry, StatusFile, SubmoduleInfo, SubmoduleState, WorktreeInfo,
+    ActivityEntry, ActivitySnapshot, BlameLine, ChangedFile, Commit, CommitDetails, ConflictEntry,
+    ConflictResolution, ConflictSides, FileContents, FileNodeInfo, GitError, OperationKind,
+    RebaseAction, RebasePlan, RebasePlanItem, RebaseTodoItem, RefInfo, RefKind, RemoteInfo,
+    RemoteStatus, RepoId, RepoInfo, RepoStatus, ResetMode, StashEntry, StatusEntry, StatusFile,
+    SubmoduleInfo, SubmoduleState, WorktreeInfo,
 };
 pub use sessions::{SessionKind, SessionState, SessionSummary, StoredSession};
 pub use settings::{

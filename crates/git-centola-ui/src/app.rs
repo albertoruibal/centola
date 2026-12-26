@@ -74,8 +74,8 @@ mod navigation;
 mod operations_panel;
 mod persistence;
 mod refs_panels;
-mod repo_helpers;
 mod repo_close;
+mod repo_helpers;
 mod session_actions;
 mod skills_panel;
 

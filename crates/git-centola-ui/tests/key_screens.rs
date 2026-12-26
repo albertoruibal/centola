@@ -13,9 +13,9 @@ use git_centola_ui::agent::coder::{CoderAction, CoderState};
 use git_centola_ui::agent::{MergeRequestAction, MergeRequestsState};
 use git_centola_ui::dialogs::review_step::{ReviewStepContent, ReviewStepDialog};
 use git_centola_ui::dialogs::{
-    AboutDialog, CommitDialog, CommitMessageDialog, CompareDialog, ConfirmDialog,
-    ConfirmIntent, ConflictDialog, DialogAction, DiffDialog, NameDialog, NameMode, PromptDialog,
-    PromptIntent, ResetDialog, ReviewLogDialog, SettingsDialog, StashDialog,
+    AboutDialog, CommitDialog, CommitMessageDialog, CompareDialog, ConfirmDialog, ConfirmIntent,
+    ConflictDialog, DialogAction, DiffDialog, NameDialog, NameMode, PromptDialog, PromptIntent,
+    ResetDialog, ReviewLogDialog, SettingsDialog, StashDialog,
 };
 use serde_json::{Value, json};
 

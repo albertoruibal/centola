@@ -3,15 +3,9 @@ use super::*;
 /// Result of one rebase -> fast-forward merge attempt.
 #[derive(Debug)]
 pub(super) enum MergeAttempt {
-    Merged {
-        commits: Vec<String>,
-    },
-    Conflict {
-        paths: Vec<String>,
-    },
-    Retry {
-        detail: Option<String>,
-    },
+    Merged { commits: Vec<String> },
+    Conflict { paths: Vec<String> },
+    Retry { detail: Option<String> },
 }
 
 async fn current_head_commit(
@@ -59,9 +53,7 @@ pub(super) async fn try_rebase_and_merge(
     }
     if !workspace.is_clean().await? {
         return Ok(MergeAttempt::Retry {
-            detail: Some(
-                "commit or finish the agent work before merging its worktree".to_owned(),
-            ),
+            detail: Some("commit or finish the agent work before merging its worktree".to_owned()),
         });
     }
     let repo = workspace.repo.clone();
