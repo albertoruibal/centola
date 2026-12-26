@@ -6130,6 +6130,15 @@ fn editor_page_shows_commit_source_status() {
         source.top() > 500.0,
         "commit status should sit in the bottom status bar: {source:?}"
     );
+    let workspace = harness.get_by_label("/tmp/repo").rect();
+    assert!(
+        workspace.top() > 500.0,
+        "workspace path should sit in the bottom status bar: {workspace:?}"
+    );
+    assert!(
+        workspace.right() <= source.left() + 1.0,
+        "workspace path should sit left of the commit chip: workspace={workspace:?} chip={source:?}"
+    );
 }
 
 #[test]

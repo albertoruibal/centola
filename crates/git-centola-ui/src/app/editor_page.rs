@@ -4,8 +4,39 @@ use crate::widgets::code_editor::{EditorView, show_editor};
 use crate::workspace::same_path;
 
 enum EditorStatusSource {
-    Worktree { path: String },
-    Commit { label: String, id: String },
+    Worktree {
+        path: String,
+    },
+    Commit {
+        label: String,
+        id: String,
+        path: String,
+    },
+}
+
+/// Draws the workspace path a file belongs to in a status bar: left-ellipsized
+/// to the space left, click to copy, full path in the tooltip.
+fn editor_workspace_path(ui: &mut egui::Ui, palette: &theme::Palette, path: &str) {
+    let font = egui::FontId::new(theme::STATUS_FONT_SIZE, theme::monospace_family());
+    let char_width = ui
+        .ctx()
+        .fonts_mut(|fonts| fonts.glyph_width(&font, '0'))
+        .max(1.0);
+    let cols = ((ui.available_width() / char_width).floor() as usize).max(8);
+    let shown = ellipsize_left(path, cols);
+    let response = ui
+        .add(
+            egui::Label::new(
+                egui::RichText::new(shown)
+                    .font(font)
+                    .color(palette.text_muted),
+            )
+            .sense(egui::Sense::click()),
+        )
+        .on_hover_text(format!("{path}\nClick to copy path"));
+    if response.clicked() {
+        ui.ctx().copy_text(path.to_owned());
+    }
 }
 
 impl CentolaApp {
@@ -439,13 +470,13 @@ impl CentolaApp {
 
         let (source, status_text, status_error) = {
             let tab = self.editor.active_tab().expect("active editor tab");
+            let workspace = tab.repo_path.display().to_string();
             let source = match &tab.source {
-                EditorSource::Worktree => EditorStatusSource::Worktree {
-                    path: tab.repo_path.display().to_string(),
-                },
+                EditorSource::Worktree => EditorStatusSource::Worktree { path: workspace },
                 EditorSource::Commit { id, short_id } => EditorStatusSource::Commit {
                     label: format!("commit {short_id}"),
                     id: id.clone(),
+                    path: workspace,
                 },
             };
             (source, tab.status.text().to_owned(), tab.status.is_error())
@@ -473,32 +504,12 @@ impl CentolaApp {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         match source {
                             EditorStatusSource::Worktree { path } => {
-                                let font = egui::FontId::new(
-                                    theme::STATUS_FONT_SIZE,
-                                    theme::monospace_family(),
-                                );
-                                let char_width = ui
-                                    .ctx()
-                                    .fonts_mut(|fonts| fonts.glyph_width(&font, '0'))
-                                    .max(1.0);
-                                let cols =
-                                    ((ui.available_width() / char_width).floor() as usize).max(8);
-                                let shown = ellipsize_left(&path, cols);
-                                let response = ui
-                                    .add(
-                                        egui::Label::new(
-                                            egui::RichText::new(shown)
-                                                .font(font)
-                                                .color(palette.text_muted),
-                                        )
-                                        .sense(egui::Sense::click()),
-                                    )
-                                    .on_hover_text(format!("{path}\nClick to copy path"));
-                                if response.clicked() {
-                                    ui.ctx().copy_text(path);
-                                }
+                                editor_workspace_path(ui, &palette, &path);
                             }
-                            EditorStatusSource::Commit { label, id } => {
+                            EditorStatusSource::Commit { label, id, path } => {
+                                // Right-to-left layout: the chip renders first
+                                // but sits at the outer edge, the workspace
+                                // path follows it to its left.
                                 controls::chip_button_sized(
                                     ui,
                                     &label,
@@ -506,6 +517,7 @@ impl CentolaApp {
                                     theme::STATUS_FONT_SIZE,
                                 )
                                 .on_hover_text(id);
+                                editor_workspace_path(ui, &palette, &path);
                             }
                         }
                     });
