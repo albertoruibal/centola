@@ -320,7 +320,7 @@ fn coder_live_follow_up_can_switch_mode() {
     );
     harness.run();
     // The mode indicator previews the requested mode.
-    assert!(harness.query_by_label("/ask").is_some());
+    assert!(harness.query_by_label("Mode: ask").is_some());
     harness.get_by_label("Queue prompt").click();
     harness.run_steps(2);
     assert!(harness.state().1.iter().any(|action| matches!(
@@ -353,7 +353,7 @@ fn coder_ask_command_selects_ask_follow_up() {
         (state, Vec::new()),
     );
     harness.run();
-    assert!(harness.query_by_label("/ask").is_some());
+    assert!(harness.query_by_label("Mode: ask").is_some());
     harness.get_by_label("Send and continue").click();
     harness.run_steps(2);
     assert!(harness.state().1.iter().any(|action| matches!(
@@ -387,7 +387,7 @@ fn coder_ask_follow_up_keeps_ask_mode_until_build_command() {
     );
     harness.run();
     // No command: the sticky Ask mode stays active, even with build wording.
-    assert!(harness.query_by_label("/ask").is_some());
+    assert!(harness.query_by_label("Mode: ask").is_some());
     harness.get_by_label("Send and continue").click();
     harness.run_steps(2);
     assert!(harness.state().1.iter().any(|action| matches!(
@@ -477,7 +477,7 @@ fn coder_live_plan_follow_up_queues_without_command() {
         (state, Vec::new()),
     );
     harness.run();
-    assert!(harness.query_by_label("/plan").is_some());
+    assert!(harness.query_by_label("Mode: plan").is_some());
     harness.get_by_label("Queue prompt").click();
     harness.run_steps(2);
     assert!(harness.state().1.iter().any(|action| matches!(
@@ -503,7 +503,7 @@ fn coder_live_build_follow_up_queues_plan_switch() {
         (state, Vec::new()),
     );
     harness.run();
-    assert!(harness.query_by_label("/plan").is_some());
+    assert!(harness.query_by_label("Mode: plan").is_some());
     harness.get_by_label("Queue prompt").click();
     harness.run_steps(2);
     assert!(harness.state().1.iter().any(|action| matches!(
@@ -536,7 +536,7 @@ fn coder_plan_command_selects_plan_follow_up() {
         (state, Vec::new()),
     );
     harness.run();
-    assert!(harness.query_by_label("/plan").is_some());
+    assert!(harness.query_by_label("Mode: plan").is_some());
     harness.get_by_label("Send and continue").click();
     harness.run_steps(2);
     assert!(harness.state().1.iter().any(|action| matches!(
@@ -569,7 +569,7 @@ fn coder_plan_follow_up_switches_to_build_with_command() {
         (state, Vec::new()),
     );
     harness.run();
-    assert!(harness.query_by_label("/build").is_some());
+    assert!(harness.query_by_label("Mode: build").is_some());
     harness.get_by_label("Switch and send").click();
     harness.run_steps(2);
     assert!(harness.state().1.iter().any(|action| matches!(
@@ -602,7 +602,7 @@ fn coder_bare_mode_command_switches_without_sending() {
         (state, Vec::new()),
     );
     harness.run();
-    assert!(harness.query_by_label("/ask").is_some());
+    assert!(harness.query_by_label("Mode: ask").is_some());
     harness.get_by_label("Switch mode").click();
     harness.run_steps(2);
     assert!(harness.state().1.iter().any(|action| matches!(
@@ -634,7 +634,7 @@ fn coder_bare_build_after_a_finished_plan_starts_the_implementation() {
         (state, Vec::new()),
     );
     harness.run();
-    assert!(harness.query_by_label("/build").is_some());
+    assert!(harness.query_by_label("Mode: build").is_some());
     harness.get_by_label("Implement plan").click();
     harness.run_steps(2);
     assert!(harness.state().1.iter().any(|action| matches!(
@@ -671,12 +671,12 @@ fn coder_draft_composer_shows_the_sticky_mode() {
             (state, Vec::new()),
         );
     harness.run_steps(2);
-    assert!(harness.query_by_label("/build").is_some());
+    assert!(harness.query_by_label("Mode: build").is_some());
 
     // A bare /plan switches the draft mode without starting a job.
     harness.state_mut().0.task = "/plan".to_owned();
     harness.run_steps(2);
-    assert!(harness.query_by_label("/plan").is_some());
+    assert!(harness.query_by_label("Mode: plan").is_some());
     harness.get_by_label("Switch mode").click();
     harness.run_steps(2);
     assert!(harness.state().1.is_empty());
@@ -686,7 +686,7 @@ fn coder_draft_composer_shows_the_sticky_mode() {
     // A following prompt without a command starts in the sticky Plan mode.
     harness.state_mut().0.task = "investigate the bug".to_owned();
     harness.run_steps(2);
-    assert!(harness.query_by_label("/plan").is_some());
+    assert!(harness.query_by_label("Mode: plan").is_some());
     harness.get_by_label("Start").click();
     harness.run_steps(2);
     assert!(harness.state().1.iter().any(|action| matches!(
@@ -725,9 +725,14 @@ fn coder_draft_main_worktree_hides_merge_on_finish() {
     let text = harness
         .get_by_role(egui::accesskit::Role::MultilineTextInput)
         .rect();
+    let mode = harness.get_by_label("Mode: build").rect();
     assert!(
         merge.top() >= text.bottom(),
         "options belong under the text box"
+    );
+    assert!(
+        merge.top() < mode.bottom() && merge.bottom() > mode.top(),
+        "Merge on finish should share the mode line: merge={merge:?} mode={mode:?}"
     );
 
     harness.state_mut().0.task = "build it".to_owned();
@@ -769,6 +774,11 @@ fn coder_follow_up_merge_on_finish_is_toggled_in_the_composer() {
     harness.run();
     let merge = harness.get_by_label("Merge on finish").rect();
     assert!(merge.top() > 0.0);
+    let mode = harness.get_by_label("Mode: build").rect();
+    assert!(
+        merge.top() < mode.bottom() && merge.bottom() > mode.top(),
+        "Merge on finish should share the mode line: merge={merge:?} mode={mode:?}"
+    );
     harness.get_by_label("Merge on finish").click();
     harness.run_steps(2);
     assert!(harness.state().1.iter().any(|action| matches!(
@@ -798,6 +808,7 @@ fn coder_follow_up_hides_merge_in_main_worktree() {
         (state, Vec::new()),
     );
     harness.run();
+    assert!(harness.query_by_label("Main worktree").is_some());
     assert!(harness.query_by_label("Merge on finish").is_none());
 }
 

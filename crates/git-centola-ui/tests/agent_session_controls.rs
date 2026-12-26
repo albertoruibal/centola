@@ -596,10 +596,10 @@ fn running_coder_session_keeps_showing_the_repo_name_below_the_composer() {
     harness.run_steps(2);
 
     let mode = harness
-        .query_by_label("/build")
+        .query_by_label("Mode: build")
         .expect("the current mode is shown under the composer input");
     let repo = harness
-        .query_by_label("alpha-repo")
+        .query_by_label("Repo: alpha-repo")
         .expect("the selected repo name stays visible under the composer");
     let mode_rect = mode.rect();
     let repo_rect = repo.rect();
@@ -607,12 +607,12 @@ fn running_coder_session_keeps_showing_the_repo_name_below_the_composer() {
         .get_by_role(egui::accesskit::Role::MultilineTextInput)
         .rect();
     assert!(
-        mode_rect.top() >= input.bottom() - 0.5 && mode_rect.left() <= input.left() + 0.5,
-        "the mode should sit at the bottom left under the input: mode={mode_rect:?} input={input:?}"
+        repo_rect.top() >= input.bottom() - 0.5 && repo_rect.left() <= input.left() + 0.5,
+        "the repo name should sit at the bottom left under the input: repo={repo_rect:?} input={input:?}"
     );
     assert!(
-        repo_rect.top() >= input.bottom() - 0.5 && repo_rect.left() >= mode_rect.right(),
-        "the repo name should sit next to the mode under the input: repo={repo_rect:?} mode={mode_rect:?}"
+        mode_rect.top() >= input.bottom() - 0.5 && mode_rect.left() >= repo_rect.right(),
+        "the mode should sit next to the repo under the input: mode={mode_rect:?} repo={repo_rect:?}"
     );
 }
 
@@ -814,7 +814,7 @@ fn new_session_icon_adds_an_implementation_session() {
         "the session tab already names the agent, so it has no heading"
     );
     let start = harness.get_by_label("Start").rect();
-    let repo = harness.get_by_label("Repo").rect();
+    let repo = harness.get_by_label("Repo:").rect();
     assert!(harness.query_by_label("Refresh").is_none());
     assert!(start.top() < repo.bottom() && repo.top() < start.bottom());
 
@@ -1289,7 +1289,7 @@ fn draft_composer_lets_you_choose_the_repository() {
     harness.run_steps(2);
 
     assert_eq!(harness.state().0.sessions[0].repo, RepoId(1));
-    harness.get_by_label("Repo").click();
+    harness.get_by_label("Repo:").click();
     harness.run_steps(2);
     harness.get_by_label("two").click();
     harness.run_steps(2);

@@ -715,6 +715,17 @@ impl CoderState {
         let enter_pressed = response.has_focus() && plain_enter_pressed(ui);
         let can_submit = !self.starting && (!task.is_empty() || bare);
         ui.horizontal(|ui| {
+            let repo_caption = ui.label("Repo:");
+            egui::ComboBox::from_id_salt("coding-agent-repo")
+                .selected_text(repo_label(*repo, repos))
+                .show_ui(ui, |ui| {
+                    for (id, name) in repos {
+                        ui.selectable_value(repo, *id, name);
+                    }
+                })
+                .response
+                .labelled_by(repo_caption.id);
+            show_mode_indicator(ui, mode);
             if !self.main_worktree {
                 ui.add(egui::Checkbox::new(
                     &mut self.merge_on_finish,
@@ -732,21 +743,8 @@ impl CoderState {
             if main.changed() && self.main_worktree {
                 self.merge_on_finish = false;
             }
-        });
-        let main_worktree = self.main_worktree;
-        let merge_on_finish = !main_worktree && (self.merge_on_finish || merge_command);
-        ui.horizontal(|ui| {
-            show_mode_indicator(ui, mode);
-            let repo_caption = ui.label("Repo");
-            egui::ComboBox::from_id_salt("coding-agent-repo")
-                .selected_text(repo_label(*repo, repos))
-                .show_ui(ui, |ui| {
-                    for (id, name) in repos {
-                        ui.selectable_value(repo, *id, name);
-                    }
-                })
-                .response
-                .labelled_by(repo_caption.id);
+            let main_worktree = self.main_worktree;
+            let merge_on_finish = !main_worktree && (self.merge_on_finish || merge_command);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let start_clicked = if bare {
                     ui.add_enabled(
@@ -851,30 +849,32 @@ impl CoderState {
             response.request_focus();
         }
         let enter_pressed = response.has_focus() && plain_enter_pressed(ui);
-        if !job.live && !job.main_worktree {
-            let mut merge_on_finish = job.merge_on_finish;
-            if ui
-                .add(egui::Checkbox::new(&mut merge_on_finish, "Merge on finish"))
-                .changed()
-            {
-                actions.push(CoderAction::SetMergeOnFinish {
-                    job_id: job.id.clone(),
-                    enabled: merge_on_finish,
-                });
-            }
-        }
         let merge_on_finish = (!job.live && !job.main_worktree && merge_command).then_some(true);
+        let mut merge_toggle = job.merge_on_finish;
         ui.horizontal(|ui| {
-            show_mode_indicator(ui, mode);
             if let Some(repo) = repo {
                 ui.add(
                     egui::Label::new(
-                        egui::RichText::new(repo)
+                        egui::RichText::new(format!("Repo: {repo}"))
                             .font(super::controls::conversation_label_font())
                             .color(ui.visuals().weak_text_color()),
                     )
                     .truncate(),
                 );
+            }
+            show_mode_indicator(ui, mode);
+            if job.main_worktree {
+                super::controls::show_caption(ui, "Main worktree");
+            } else if !job.live {
+                if ui
+                    .add(egui::Checkbox::new(&mut merge_toggle, "Merge on finish"))
+                    .changed()
+                {
+                    actions.push(CoderAction::SetMergeOnFinish {
+                        job_id: job.id.clone(),
+                        enabled: merge_toggle,
+                    });
+                }
             }
             let starts_implementation =
                 bare && !live && mode != job.mode && bare_command_starts_implementation(&job, mode);
@@ -1344,7 +1344,7 @@ fn parse_sticky_prompt(text: &str, sticky: AgentTaskMode) -> (AgentTaskMode, Str
 fn show_mode_indicator(ui: &mut egui::Ui, mode: AgentTaskMode) {
     ui.add(
         egui::Label::new(
-            egui::RichText::new(mode.command())
+            egui::RichText::new(format!("Mode: {}", mode.label().to_ascii_lowercase()))
                 .font(super::controls::conversation_label_font())
                 .color(ui.visuals().weak_text_color()),
         )

@@ -1,5 +1,6 @@
 ---
 source: crates/git-centola-ui/tests/key_screens/common.rs
+assertion_line: 25
 expression: tree
 ---
 {
@@ -128,20 +129,20 @@ expression: tree
                                           "value": ""
                                         },
                                         {
-                                          "label": "Merge on finish",
-                                          "role": "CheckBox"
-                                        },
-                                        {
                                           "children": [
                                             {
                                               "children": [
                                                 {
                                                   "role": "TextRun",
-                                                  "value": "/build"
+                                                  "value": "Mode: build"
                                                 }
                                               ],
                                               "role": "Label",
-                                              "value": "/build"
+                                              "value": "Mode: build"
+                                            },
+                                            {
+                                              "label": "Merge on finish",
+                                              "role": "CheckBox"
                                             },
                                             {
                                               "children": [
