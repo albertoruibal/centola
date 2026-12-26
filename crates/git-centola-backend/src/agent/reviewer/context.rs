@@ -49,24 +49,20 @@ pub(super) fn adapt_context_budget(
     attempt: usize,
     plugins: &FunctionPlugins,
 ) {
-    let estimate = messages_tokens(messages).max(1);
     let mut record = handle.record.lock_or_recover();
     let suggest_changes = record.rule.suggest_changes;
     let tools = tools_tokens(suggest_changes, plugins);
-    let (budget, drift) = adjust_budget_for_overflow(
+    let (budget, drift) = crate::agent::engine::budget::apply_overflow_budget(
         record.budget,
         record.token_drift,
         provider,
         details,
-        estimate,
+        messages,
         attempt,
         tools,
-        0.5,
     );
     record.budget = budget;
-    if drift.is_finite() && drift > record.token_drift {
-        record.token_drift = drift.min(MAX_TOKEN_DRIFT);
-    }
+    record.token_drift = drift;
 }
 
 pub(super) fn nudge_message(repeated: bool, comment_count: usize) -> String {

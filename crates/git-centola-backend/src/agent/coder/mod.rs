@@ -1,5 +1,5 @@
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -79,6 +79,23 @@ pub fn conflict_fix_task(operation: git_centola_types::OperationKind, paths: &[S
     CONFLICT_FIX_PROMPT
         .replace("{operation}", operation)
         .replace("{paths}", &paths)
+}
+
+pub(super) async fn current_head_commit(
+    repo: &Path,
+    cancel: &CancellationToken,
+) -> Result<String, BackendError> {
+    let output = crate::exec::run_git_checked(
+        repo,
+        &[
+            "rev-parse".to_owned(),
+            "--verify".to_owned(),
+            "HEAD^{commit}".to_owned(),
+        ],
+        cancel,
+    )
+    .await?;
+    Ok(output.stdout.trim().to_owned())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

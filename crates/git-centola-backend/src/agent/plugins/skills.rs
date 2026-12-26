@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
-use super::{FunctionPlugin, PluginFuture};
+use super::{FunctionPlugin, PluginFuture, required_string};
 use crate::agent::skills::{self, Skill, SkillStore};
 use crate::agent::tools::ToolDefinition;
 use crate::config::Settings;
@@ -205,14 +205,6 @@ impl FunctionPlugin for SkillsPlugin {
             Ok(Some(result?))
         })
     }
-}
-
-fn required_string<'a>(args: &'a Value, key: &str) -> Result<&'a str, BackendError> {
-    args.get(key)
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .ok_or_else(|| BackendError::InvalidInput(format!("missing {key}")))
 }
 
 #[cfg(test)]

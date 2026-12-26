@@ -51,12 +51,6 @@ impl RunControl {
         self.cancel.lock_or_recover().clone()
     }
 
-    pub fn replace_token(&self) -> CancellationToken {
-        let token = CancellationToken::new();
-        *self.cancel.lock_or_recover() = token.clone();
-        token
-    }
-
     pub fn reset_for_resume(&self) {
         self.paused.store(false, Ordering::SeqCst);
         self.cancelled.store(false, Ordering::SeqCst);
@@ -78,9 +72,5 @@ impl RunControl {
             self.paused.store(true, Ordering::SeqCst);
         }
         self.token().cancel();
-    }
-
-    pub fn should_stop(&self, generation: u64) -> bool {
-        self.generation() != generation || self.is_cancelled() || self.is_paused()
     }
 }

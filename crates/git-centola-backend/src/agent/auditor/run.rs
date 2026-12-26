@@ -2,11 +2,11 @@ use super::*;
 use crate::agent::auditor::tools::{is_read_only_tool, native_tools, tools_tokens};
 use crate::agent::engine::batch::{BatchHarness, BatchLoopSpec, run_batches};
 use crate::agent::engine::budget::{
-    CHARS_PER_TOKEN, REQUEST_OVERHEAD_TOKENS, adjust_budget_for_overflow, system_prompt_budget,
+    CHARS_PER_TOKEN, REQUEST_OVERHEAD_TOKENS, apply_overflow_budget, system_prompt_budget,
     tool_result_chars_for,
 };
 use crate::agent::plugins::FunctionPlugins;
-use crate::agent::tools::{MAX_TOKEN_DRIFT, estimate_tokens, messages_tokens};
+use crate::agent::tools::{estimate_tokens, messages_tokens};
 
 /// Audits compare many files, so keep even a deliberately small configured
 /// result limit large enough to hold a full scanner report.
@@ -132,23 +132,19 @@ pub(super) fn adapt_context_budget(
     attempt: usize,
     plugins: &FunctionPlugins,
 ) {
-    let estimate = messages_tokens(messages).max(1);
     let mut record = handle.record.lock_or_recover();
     let tools = tools_tokens().saturating_add(plugins.tools_tokens());
-    let (budget, drift) = adjust_budget_for_overflow(
+    let (budget, drift) = apply_overflow_budget(
         record.budget,
         record.token_drift,
         provider,
         details,
-        estimate,
+        messages,
         attempt,
         tools,
-        0.5,
     );
     record.budget = budget;
-    if drift.is_finite() && drift > record.token_drift {
-        record.token_drift = drift.min(MAX_TOKEN_DRIFT);
-    }
+    record.token_drift = drift;
 }
 
 pub(super) fn fit_system_prompt(

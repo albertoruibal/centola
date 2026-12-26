@@ -13,7 +13,6 @@ pub struct CodeViewer {
     pub path: String,
     pub content: String,
     pub binary: bool,
-    pub editable: bool,
 }
 
 impl CodeViewer {

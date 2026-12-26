@@ -21,6 +21,14 @@ pub use skills::SkillsPlugin;
 
 type PluginFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
+pub(super) fn required_string<'a>(args: &'a Value, key: &str) -> Result<&'a str, BackendError> {
+    args.get(key)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| BackendError::InvalidInput(format!("missing {key}")))
+}
+
 /// A host-side function plugin exposed to sandboxed agent harnesses when it is
 /// enabled in the sandbox settings.
 pub trait FunctionPlugin: Send + Sync {

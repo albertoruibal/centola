@@ -18,7 +18,7 @@ use crate::agent::plugins::FunctionPlugins;
 use crate::agent::sandbox::Sandbox;
 #[cfg(test)]
 use crate::agent::sessions::write;
-use crate::agent::tools::{ChatMessage, MAX_TOKEN_DRIFT, matches_any_glob};
+use crate::agent::tools::{ChatMessage, matches_any_glob};
 use crate::agent::workspace::{AgentWorkspace, WorkspaceKind};
 use crate::config::StoredProvider;
 use crate::engine::loop_utils::messages_from_prompt;
@@ -117,11 +117,6 @@ crate::agent::engine::run::impl_run_session!(
         review: None,
         coder: None,
         auditor: Some(lean_job(&session.job)),
-    },
-    fn record_token_drift(&mut self, drift: f64) {
-        if drift.is_finite() && drift > self.token_drift {
-            self.token_drift = drift.min(MAX_TOKEN_DRIFT);
-        }
     }
 );
 

@@ -603,23 +603,6 @@ impl AgentManager {
         Self::rebase_handle_onto(handle, &target, abort_on_conflict, cancel).await
     }
 
-    async fn current_head_commit(
-        repo: &std::path::Path,
-        cancel: &CancellationToken,
-    ) -> Result<String, BackendError> {
-        let output = crate::exec::run_git_checked(
-            repo,
-            &[
-                "rev-parse".to_owned(),
-                "--verify".to_owned(),
-                "HEAD^{commit}".to_owned(),
-            ],
-            cancel,
-        )
-        .await?;
-        Ok(output.stdout.trim().to_owned())
-    }
-
     async fn rebase_handle_onto(
         handle: &AgentHandle,
         target: &str,
@@ -655,7 +638,7 @@ impl AgentManager {
     ) -> Result<AgentJob, BackendError> {
         let handle = self.rebaseable_handle(id).await?;
         let repo = handle.workspace().repo.clone();
-        let target = Self::current_head_commit(&repo, cancel).await?;
+        let target = current_head_commit(&repo, cancel).await?;
         Self::rebase_handle_onto(&handle, &target, true, cancel).await?;
         Ok(handle.status())
     }
@@ -670,7 +653,7 @@ impl AgentManager {
     ) -> Result<Option<AgentJob>, BackendError> {
         let handle = self.rebaseable_handle(id).await?;
         let repo = handle.workspace().repo.clone();
-        let target = Self::current_head_commit(&repo, cancel).await?;
+        let target = current_head_commit(&repo, cancel).await?;
         if Self::rebase_handle_onto(&handle, &target, false, cancel).await? {
             Ok(None)
         } else {

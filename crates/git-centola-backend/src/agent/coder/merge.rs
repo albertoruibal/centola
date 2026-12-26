@@ -8,23 +8,6 @@ pub(super) enum MergeAttempt {
     Retry { detail: Option<String> },
 }
 
-async fn current_head_commit(
-    repo: &std::path::Path,
-    cancel: &CancellationToken,
-) -> Result<String, BackendError> {
-    let output = crate::exec::run_git_checked(
-        repo,
-        &[
-            "rev-parse".to_owned(),
-            "--verify".to_owned(),
-            "HEAD^{commit}".to_owned(),
-        ],
-        cancel,
-    )
-    .await?;
-    Ok(output.stdout.trim().to_owned())
-}
-
 fn first_error_line(stderr: &str, stdout: &str) -> String {
     stderr
         .lines()

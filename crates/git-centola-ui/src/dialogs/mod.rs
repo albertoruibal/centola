@@ -513,12 +513,6 @@ pub(super) fn finish_modal_window(
     close || clicked_outside || escape
 }
 
-/// Like [`header`], but without the close button, for dialogs that place it
-/// elsewhere (such as over a logo).
-pub fn header_title(ui: &mut egui::Ui, title: &str, subtitle: &str) {
-    header_title_styled(ui, title, subtitle, false);
-}
-
 fn header_title_styled(ui: &mut egui::Ui, title: &str, subtitle: &str, body_subtitle: bool) {
     let palette = crate::theme::active_palette(ui);
     ui.vertical(|ui| {

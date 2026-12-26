@@ -3,7 +3,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
-use super::{FunctionPlugin, PluginFuture};
+use super::{FunctionPlugin, PluginFuture, required_string};
 use crate::agent::tools::ToolDefinition;
 use crate::config::Settings;
 use crate::error::BackendError;
@@ -341,14 +341,6 @@ impl FunctionPlugin for FirecrawlPlugin {
             Ok(Some(result?))
         })
     }
-}
-
-fn required_string<'a>(args: &'a Value, key: &str) -> Result<&'a str, BackendError> {
-    args.get(key)
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .ok_or_else(|| BackendError::InvalidInput(format!("missing {key}")))
 }
 
 fn optional_u64(args: &Value, key: &str) -> Result<Option<u64>, BackendError> {

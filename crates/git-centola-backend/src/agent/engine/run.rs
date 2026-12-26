@@ -322,6 +322,11 @@ macro_rules! impl_run_session {
                     None => self.job.context_usage = Some(git_centola_types::ContextUsage::new(window)),
                 }
             }
+            fn record_token_drift(&mut self, drift: f64) {
+                if drift.is_finite() && drift > self.token_drift {
+                    self.token_drift = drift.min($crate::agent::tools::MAX_TOKEN_DRIFT);
+                }
+            }
             $( $extra )*
         }
     };

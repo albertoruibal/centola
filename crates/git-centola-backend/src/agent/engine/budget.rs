@@ -143,6 +143,34 @@ pub fn adjust_budget_for_overflow(
     (budget, drift)
 }
 
+pub fn apply_overflow_budget(
+    budget: usize,
+    token_drift: f64,
+    provider: &StoredProvider,
+    details: ContextOverflowDetails,
+    messages: &[crate::agent::tools::ChatMessage],
+    attempt: usize,
+    tools_tokens: usize,
+) -> (usize, f64) {
+    let estimate = crate::agent::tools::messages_tokens(messages).max(1);
+    let (next_budget, drift) = adjust_budget_for_overflow(
+        budget,
+        token_drift,
+        provider,
+        details,
+        estimate,
+        attempt,
+        tools_tokens,
+        0.5,
+    );
+    let drift = if drift.is_finite() && drift > token_drift {
+        drift.min(crate::agent::tools::MAX_TOKEN_DRIFT)
+    } else {
+        token_drift
+    };
+    (next_budget, drift)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -17,10 +17,8 @@ use crate::agent::engine::run::{
 };
 use crate::agent::reviewer::comments::comment_from_tool;
 use crate::agent::sandbox::Sandbox;
-use crate::agent::sessions::{now_ms, read};
-use crate::agent::tools::{
-    ChatMessage, MAX_TOKEN_DRIFT, estimate_tokens, matches_any_glob, messages_tokens,
-};
+use crate::agent::sessions::now_ms;
+use crate::agent::tools::{ChatMessage, estimate_tokens, matches_any_glob, messages_tokens};
 use crate::agent::workspace::AgentWorkspace;
 use crate::config::StoredProvider;
 use crate::engine::loop_utils::messages_from_prompt;
@@ -80,11 +78,6 @@ crate::agent::engine::run::impl_run_session!(
         review: Some(public_session(session)),
         coder: None,
         auditor: None,
-    },
-    fn record_token_drift(&mut self, drift: f64) {
-        if drift.is_finite() && drift > self.token_drift {
-            self.token_drift = drift.min(MAX_TOKEN_DRIFT);
-        }
     }
 );
 
@@ -98,11 +91,6 @@ fn to_stored_session(session: &StoredReviewSession) -> Option<git_centola_types:
 fn from_stored_session(stored: &git_centola_types::StoredSession) -> Option<StoredReviewSession> {
     use crate::agent::engine::run::RunSession as _;
     StoredReviewSession::from_stored(stored)
-}
-
-/// The repository a review job (live or persisted) belongs to.
-pub fn review_job_repo(sessions_dir: &Path, id: &str) -> Option<PathBuf> {
-    read(sessions_dir, id).map(|session| session.repo_path)
 }
 
 pub(super) fn missing_head_error(changes: &ReviewChanges) -> BackendError {

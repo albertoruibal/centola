@@ -1,6 +1,6 @@
 use eframe::egui::{
-    self, Align, Color32, CornerRadius, FontId, Layout, Rect, Response, RichText, Sense, Stroke,
-    Vec2, pos2, vec2,
+    self, Align, Color32, CornerRadius, FontId, Layout, Rect, Response, RichText, Sense, Vec2,
+    pos2, vec2,
 };
 
 use crate::icons::{self, Icon};
@@ -112,25 +112,6 @@ pub fn primary_icon_button(
     )
 }
 
-/// A primary action button showing only its icon.
-pub fn compact_primary_icon_button(
-    ui: &mut egui::Ui,
-    icon: Icon,
-    label: &str,
-    tooltip: &str,
-    enabled: bool,
-) -> Response {
-    icon_button(
-        ui,
-        icon,
-        label,
-        tooltip,
-        enabled,
-        IconButtonKind::PrimaryCompact,
-        None,
-    )
-}
-
 /// A primary action button with an optional count badge inside the button.
 pub fn primary_icon_button_with_badge(
     ui: &mut egui::Ui,
@@ -168,25 +149,6 @@ pub fn compact_primary_icon_button_with_badge(
         enabled,
         IconButtonKind::PrimaryCompact,
         badge,
-    )
-}
-
-/// A secondary dialog button with a leading icon.
-pub fn secondary_icon_button(
-    ui: &mut egui::Ui,
-    icon: Icon,
-    label: &str,
-    tooltip: &str,
-    enabled: bool,
-) -> Response {
-    icon_button(
-        ui,
-        icon,
-        label,
-        tooltip,
-        enabled,
-        IconButtonKind::Secondary,
-        None,
     )
 }
 
@@ -247,23 +209,6 @@ pub fn compact_secondary_icon_button(
     )
 }
 
-pub fn secondary_icon_button_width(ui: &egui::Ui, label: &str, compact: bool) -> f32 {
-    let base = 10.0 * 2.0 + 14.0;
-    if compact {
-        base
-    } else {
-        base + 6.0 + control_galley(ui, label).size().x
-    }
-}
-
-pub fn button_text_width(ui: &egui::Ui, label: &str) -> f32 {
-    control_galley(ui, label).size().x
-}
-
-pub fn primary_icon_button_width(ui: &egui::Ui, label: &str, compact: bool) -> f32 {
-    primary_icon_button_width_with_badge(ui, label, compact, None)
-}
-
 pub fn primary_icon_button_width_with_badge(
     ui: &egui::Ui,
     label: &str,
@@ -283,7 +228,6 @@ pub fn primary_icon_button_width_with_badge(
 enum IconButtonKind {
     Primary,
     PrimaryCompact,
-    Secondary,
     SecondaryCompact,
 }
 
@@ -423,30 +367,6 @@ fn chip_impl(
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, text));
     }
     response
-}
-
-#[derive(Debug)]
-pub struct TabResponse {
-    pub response: Response,
-    pub clicked: bool,
-    pub close_clicked: bool,
-}
-
-/// Width reserved by [`view_tab`] for `label`, so a tab strip can measure its
-/// content before rendering it.
-pub fn tab_width(ui: &mut egui::Ui, label: &str, closable: bool) -> f32 {
-    let galley =
-        ui.painter()
-            .layout_no_wrap(label.to_owned(), control_font(), Color32::PLACEHOLDER);
-    let icon_size = 14.0;
-    let padding = 10.0;
-    let gap = 6.0;
-    let close_size = if closable { 16.0 } else { 0.0 };
-    padding * 2.0
-        + icon_size
-        + gap
-        + galley.size().x
-        + if closable { gap + close_size } else { 0.0 }
 }
 
 pub const TAB_SCROLL_ARROW_WIDTH: f32 = 22.0;
@@ -633,102 +553,6 @@ pub fn tab_scroll_arrow(
         response.on_hover_cursor(egui::CursorIcon::PointingHand)
     } else {
         response
-    }
-}
-
-pub fn view_tab(
-    ui: &mut egui::Ui,
-    icon: Icon,
-    label: &str,
-    active: bool,
-    closable: bool,
-    busy: bool,
-) -> TabResponse {
-    let palette = active_palette(ui);
-    let text_color = if active {
-        palette.text
-    } else {
-        palette.text_muted
-    };
-    let font = control_font();
-    let galley = ui
-        .painter()
-        .layout_no_wrap(label.to_owned(), font, text_color);
-    let icon_size = 14.0;
-    let padding = 10.0;
-    let gap = 6.0;
-    let close_size = if closable { 16.0 } else { 0.0 };
-    let width = tab_width(ui, label, closable);
-    let (rect, response) = ui.allocate_exact_size(vec2(width, 30.0), Sense::click());
-    let painter = ui.painter().clone();
-
-    if active {
-        painter.rect_filled(rect, CornerRadius::same(7), palette.tab_selected());
-    } else if response.hovered() {
-        painter.rect_filled(rect, CornerRadius::same(7), palette.hover);
-    }
-
-    let icon_rect = Rect::from_center_size(
-        pos2(rect.left() + padding + icon_size / 2.0, rect.center().y),
-        vec2(icon_size, icon_size),
-    );
-    let icon_color = if active {
-        palette.accent
-    } else if response.hovered() {
-        palette.text
-    } else {
-        palette.text_faint
-    };
-    if busy {
-        ui.place(
-            icon_rect,
-            egui::Spinner::new().size(icon_size).color(icon_color),
-        );
-    } else {
-        icons::paint(&painter, icon_rect, icon, icon_color);
-    }
-
-    painter.galley(
-        pos2(
-            rect.left() + padding + icon_size + gap,
-            rect.center().y - galley.size().y / 2.0,
-        ),
-        galley,
-        text_color,
-    );
-
-    let mut close_clicked = false;
-    if closable && (active || response.hovered()) {
-        let close_rect = Rect::from_center_size(
-            pos2(rect.right() - padding - close_size / 2.0, rect.center().y),
-            vec2(close_size, close_size),
-        );
-        let close_response = ui.interact(close_rect, response.id.with("close"), Sense::click());
-        if close_response.hovered() {
-            painter.rect_filled(close_rect, CornerRadius::same(4), palette.hover);
-        }
-        let color = if close_response.hovered() {
-            palette.text
-        } else {
-            palette.text_faint
-        };
-        let inset = close_rect.shrink(5.0);
-        painter.add(egui::Shape::line(
-            vec![inset.left_top(), inset.right_bottom()],
-            Stroke::new(1.4, color),
-        ));
-        painter.add(egui::Shape::line(
-            vec![inset.right_top(), inset.left_bottom()],
-            Stroke::new(1.4, color),
-        ));
-        close_clicked = close_response.clicked();
-    }
-
-    let clicked = response.clicked() && !close_clicked;
-    TabResponse {
-        response,
-        clicked,
-        close_clicked,
     }
 }
 
@@ -964,13 +788,6 @@ pub fn compact_toolbar_button_with_badge(
         enabled,
         ToolbarButtonOptions::compact_with_badge(badge),
     )
-}
-
-/// Width of a labelled checkbox as laid out by `egui::Checkbox`.
-pub fn checkbox_width(ui: &egui::Ui, label: &str) -> f32 {
-    let box_side = ui.spacing().icon_width;
-    let gap = ui.spacing().icon_spacing;
-    box_side + gap + control_galley(ui, label).size().x
 }
 
 pub fn toolbar_button_width(ui: &egui::Ui, label: &str, compact: bool) -> f32 {

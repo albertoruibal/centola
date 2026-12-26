@@ -37,7 +37,6 @@ pub struct AppState {
     pub remotes: Vec<RemoteInfo>,
     pub remote_status: Option<RemoteStatus>,
     pub selected_remote: String,
-    pub remote_force_with_lease: bool,
     pub submodules: Vec<SubmoduleInfo>,
     pub worktrees: Vec<WorktreeInfo>,
     pub explorer: ExplorerState,
