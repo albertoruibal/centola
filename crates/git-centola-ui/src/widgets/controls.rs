@@ -966,9 +966,12 @@ pub fn window_control(ui: &mut egui::Ui, icon: Icon, tooltip: &str, danger: bool
 }
 
 /// Shared frame styling for the git, agent, and editor status bars.
+///
+/// Uses the same `panel` background as the left sidebar so every status bar
+/// in the main window reads as part of the surrounding chrome.
 pub fn status_bar_frame(palette: &Palette) -> egui::Frame {
     egui::Frame::new()
-        .fill(palette.canvas)
+        .fill(palette.panel)
         .inner_margin(egui::Margin::symmetric(12, 2))
 }
 

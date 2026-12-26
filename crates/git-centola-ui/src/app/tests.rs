@@ -7077,6 +7077,14 @@ fn chosen_model_is_sent_with_coder_and_reviewer_starts() {
 }
 
 #[test]
+fn main_window_status_bars_match_the_sidebar_background() {
+    let palette = theme::DARK;
+    let sidebar = egui::Frame::new().fill(palette.panel);
+    assert_eq!(controls::status_bar_frame(&palette).fill, sidebar.fill);
+    assert_eq!(sidebar.fill, palette.panel);
+}
+
+#[test]
 fn agent_and_git_status_bars_share_the_same_geometry() {
     use egui_kittest::{Harness, kittest::Queryable};
 
