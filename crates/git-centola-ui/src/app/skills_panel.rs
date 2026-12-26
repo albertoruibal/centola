@@ -174,44 +174,50 @@ impl CentolaApp {
         actions: &mut Vec<DialogAction>,
     ) {
         let selected = self.skills.selected.len();
-        ui.horizontal(|ui| {
-            let mut all = self.skills.all_selected();
-            if ui
-                .checkbox(&mut all, "Select all")
-                .on_hover_text("Select every skill in the table")
-                .changed()
-            {
-                self.skills.set_all_selected(all);
-            }
-            if selected > 0 {
-                ui.label(
-                    egui::RichText::new(format!("{selected} selected")).color(palette.text_muted),
-                );
-                if crate::widgets::controls::secondary_button(ui, "Enable all")
-                    .on_hover_text("Enable every selected skill for the agents")
-                    .clicked()
+        let row_height = ui.spacing().interact_size.y.max(28.0);
+        ui.allocate_ui_with_layout(
+            egui::vec2(ui.available_width(), row_height),
+            egui::Layout::left_to_right(egui::Align::Center),
+            |ui| {
+                let mut all = self.skills.all_selected();
+                if ui
+                    .checkbox(&mut all, "Select all")
+                    .on_hover_text("Select every skill in the table")
+                    .changed()
                 {
-                    actions.push(DialogAction::SetSkillsEnabled {
-                        ids: self.skills.selected_ids(),
-                        enabled: true,
-                    });
+                    self.skills.set_all_selected(all);
                 }
-                if crate::widgets::controls::secondary_button(ui, "Disable all")
-                    .on_hover_text("Disable every selected skill for the agents")
-                    .clicked()
-                {
-                    actions.push(DialogAction::SetSkillsEnabled {
-                        ids: self.skills.selected_ids(),
-                        enabled: false,
-                    });
+                if selected > 0 {
+                    ui.label(
+                        egui::RichText::new(format!("{selected} selected"))
+                            .color(palette.text_muted),
+                    );
+                    if crate::widgets::controls::secondary_button(ui, "Enable all")
+                        .on_hover_text("Enable every selected skill for the agents")
+                        .clicked()
+                    {
+                        actions.push(DialogAction::SetSkillsEnabled {
+                            ids: self.skills.selected_ids(),
+                            enabled: true,
+                        });
+                    }
+                    if crate::widgets::controls::secondary_button(ui, "Disable all")
+                        .on_hover_text("Disable every selected skill for the agents")
+                        .clicked()
+                    {
+                        actions.push(DialogAction::SetSkillsEnabled {
+                            ids: self.skills.selected_ids(),
+                            enabled: false,
+                        });
+                    }
+                    if crate::widgets::controls::danger_button(ui, "Remove selected").clicked() {
+                        actions.push(DialogAction::DeleteSkills {
+                            ids: self.skills.selected_ids(),
+                        });
+                    }
                 }
-                if crate::widgets::controls::danger_button(ui, "Remove selected").clicked() {
-                    actions.push(DialogAction::DeleteSkills {
-                        ids: self.skills.selected_ids(),
-                    });
-                }
-            }
-        });
+            },
+        );
         ui.add_space(6.0);
     }
 

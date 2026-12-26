@@ -7820,6 +7820,38 @@ fn bulk_enable_and_disable_buttons_apply_to_selected_skills() {
 }
 
 #[test]
+fn showing_bulk_skill_actions_does_not_shift_the_table_down() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let app = skills_app(vec![skill("one"), skill("two")]);
+    let mut harness = Harness::builder()
+        .with_size([900.0, 600.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.skills_page(ui), app);
+    harness.run();
+
+    let header_before = harness.get_by_label("Name").rect();
+    assert!(harness.query_by_label("Remove selected").is_none());
+
+    harness.get_by_label("Select all").click();
+    harness.run_steps(2);
+
+    let header_after = harness.get_by_label("Name").rect();
+    let select_all = harness.get_by_label("Select all").rect();
+    let remove = harness.get_by_label("Remove selected").rect();
+    assert_eq!(
+        header_before.top(),
+        header_after.top(),
+        "appearing bulk actions must not push the table down: before={header_before:?} after={header_after:?}"
+    );
+    assert!(
+        (select_all.center().y - remove.center().y).abs() < 1.0,
+        "toolbar controls should share one row: select_all={select_all:?} remove={remove:?}"
+    );
+}
+
+#[test]
 fn skills_page_shows_status_messages_in_its_status_bar() {
     use egui_kittest::{Harness, kittest::Queryable};
 
