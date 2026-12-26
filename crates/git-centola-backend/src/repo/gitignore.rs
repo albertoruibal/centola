@@ -58,14 +58,17 @@ pub async fn add_to_gitignore(
 pub(super) fn gitignore_pattern(file: &str) -> String {
     let normalized = file.replace('\\', "/");
     let trimmed = normalized.trim_start_matches("./").trim_end_matches('/');
-    if trimmed.is_empty() {
+    if trimmed.is_empty() || trimmed.contains(['\n', '\r']) {
         return String::new();
     }
     let is_dir = normalized.ends_with('/');
+    let chars: Vec<char> = trimmed.chars().collect();
+    let trailing_spaces = chars.iter().rev().take_while(|ch| **ch == ' ').count();
     let mut pattern = String::with_capacity(trimmed.len() + 2);
     pattern.push('/');
-    for ch in trimmed.chars() {
-        if matches!(ch, '*' | '?' | '[' | ']' | '\\') {
+    for (index, ch) in chars.iter().copied().enumerate() {
+        let trailing_space = ch == ' ' && index >= chars.len() - trailing_spaces;
+        if trailing_space || matches!(ch, '*' | '?' | '[' | ']' | '\\') {
             pattern.push('\\');
         }
         pattern.push(ch);

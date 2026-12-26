@@ -82,10 +82,12 @@ pub async fn execute(
         }
         "continue_operation" => {
             match context.workspace.continue_operation(cancel).await? {
-                crate::agent::workspace::ContinueOperationOutcome::Completed { operation } => {
+                crate::agent::workspace::ContinueOperationOutcome::Completed {
+                    operation,
+                    base,
+                } => {
                     // Stage nothing more: the session already staged the
                     // resolution and git recorded the operation's own commit(s).
-                    let base = context.workspace.base_ref.clone();
                     let commits = context.workspace.commits_from(&base).await?;
                     let diff = context.workspace.diff_from(&base).await?;
                     return Ok(AgentToolOutcome::OperationFinished {

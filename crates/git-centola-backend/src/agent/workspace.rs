@@ -36,9 +36,16 @@ pub enum ContinueRebaseOutcome {
 /// Result of continuing an interrupted merge, rebase, cherry-pick or revert.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ContinueOperationOutcome {
-    Completed { operation: OperationKind },
-    Conflict { paths: Vec<String> },
-    StillInProgress { operation: OperationKind },
+    Completed {
+        operation: OperationKind,
+        base: String,
+    },
+    Conflict {
+        paths: Vec<String>,
+    },
+    StillInProgress {
+        operation: OperationKind,
+    },
     NothingInProgress,
 }
 
@@ -400,6 +407,16 @@ impl AgentWorkspace {
         let Some(operation) = self.operation_in_progress().await? else {
             return Ok(ContinueOperationOutcome::NothingInProgress);
         };
+        // A rebase replay is relative to a new target rather than this
+        // workspace's frozen base. Capture it before continue removes the
+        // rebase state; live checkouts still report their own base.
+        let base = if operation == OperationKind::Rebase && !self.is_live() {
+            self.pending_rebase_target(cancel)
+                .await?
+                .unwrap_or_else(|| self.base_ref.clone())
+        } else {
+            self.base_ref.clone()
+        };
         let unmerged = self.conflicted_paths().await.unwrap_or_default();
         if !unmerged.is_empty() {
             let markers: Vec<String> = unmerged
@@ -415,7 +432,7 @@ impl AgentWorkspace {
             run_git_checked(&self.root, &args, cancel).await?;
         }
         match crate::repo::continue_operation(&self.root, cancel).await {
-            Ok(_) => Ok(ContinueOperationOutcome::Completed { operation }),
+            Ok(_) => Ok(ContinueOperationOutcome::Completed { operation, base }),
             Err(error) => {
                 let remaining = self.conflicted_paths().await.unwrap_or_default();
                 if !remaining.is_empty() {
@@ -619,16 +636,28 @@ impl AgentWorkspace {
     }
 }
 
-/// Whether a file still carries git conflict markers on their own lines.
+/// Whether a file still contains a complete git conflict block. Requiring the
+/// opening, separator, and closing markers avoids treating unrelated content
+/// such as Markdown setext heading underlines (`=======`) as unresolved.
 fn has_conflict_markers(path: &Path) -> bool {
     let Ok(bytes) = std::fs::read(path) else {
         return false;
     };
     let text = String::from_utf8_lossy(&bytes);
-    text.lines().any(|line| {
-        let line = line.trim_end();
-        line.starts_with("<<<<<<< ") || line.starts_with("=======") || line.starts_with(">>>>>>> ")
-    })
+    let mut in_conflict = false;
+    let mut has_separator = false;
+    for line in text.lines() {
+        let line = line.trim_end_matches('\r');
+        if line.starts_with("<<<<<<< ") {
+            in_conflict = true;
+            has_separator = false;
+        } else if in_conflict && line.trim_end() == "=======" {
+            has_separator = true;
+        } else if in_conflict && has_separator && line.starts_with(">>>>>>> ") {
+            return true;
+        }
+    }
+    false
 }
 
 async fn configured_value(repo: &Path, key: &str, cancel: &CancellationToken) -> Option<String> {
@@ -1190,10 +1219,17 @@ mod tests {
                 .await
                 .expect("continue"),
             ContinueOperationOutcome::Completed {
-                operation: OperationKind::CherryPick
+                operation: OperationKind::CherryPick,
+                base: "HEAD".to_owned(),
             }
         );
-        assert!(workspace.operation_in_progress().await.expect("op").is_none());
+        assert!(
+            workspace
+                .operation_in_progress()
+                .await
+                .expect("op")
+                .is_none()
+        );
         assert_eq!(
             fs::read_to_string(repo.path().join("file.txt")).expect("read"),
             "merged\n"
@@ -1511,5 +1547,21 @@ mod tests {
             &cancel,
         )
         .await;
+    }
+
+    #[test]
+    fn conflict_marker_detection_ignores_markdown_underlines() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let heading = dir.path().join("heading.md");
+        fs::write(&heading, "Title\n=======\n").expect("write");
+        assert!(!has_conflict_markers(&heading));
+
+        let conflict = dir.path().join("conflict.txt");
+        fs::write(
+            &conflict,
+            "<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> feature\n",
+        )
+        .expect("write");
+        assert!(has_conflict_markers(&conflict));
     }
 }

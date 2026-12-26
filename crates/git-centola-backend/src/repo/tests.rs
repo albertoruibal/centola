@@ -342,6 +342,8 @@ fn builds_anchored_gitignore_patterns() {
         gitignore::gitignore_pattern("a?b*c[d].txt"),
         "/a\\?b\\*c\\[d\\].txt"
     );
+    assert_eq!(gitignore::gitignore_pattern("trailing "), "/trailing\\ ");
+    assert_eq!(gitignore::gitignore_pattern("bad\nname"), "");
 }
 
 fn worktree_root() -> tempfile::TempDir {
@@ -399,6 +401,40 @@ fn delete_requires_recursive_for_non_empty_directories() {
     assert!(matches!(error, BackendError::Io(_)), "{error:?}");
     delete_entry(root.path(), "src", true).expect("recursive delete");
     assert!(!root.path().join("src").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn renames_and_deletes_symlinks_without_touching_their_targets() {
+    use std::os::unix::fs::symlink;
+    let root = worktree_root();
+    let target = root.path().join("target.txt");
+    fs::write(&target, "keep me\n").expect("target");
+    symlink("target.txt", root.path().join("link.txt")).expect("symlink");
+
+    let to = rename_entry(root.path(), "link.txt", "renamed-link.txt").expect("rename link");
+    assert_eq!(to, "renamed-link.txt");
+    assert!(
+        target.is_file(),
+        "renaming a symlink must not move its target"
+    );
+    assert!(
+        fs::symlink_metadata(root.path().join("renamed-link.txt"))
+            .expect("renamed link")
+            .file_type()
+            .is_symlink()
+    );
+
+    delete_entry(root.path(), "renamed-link.txt", false).expect("delete link");
+    assert!(
+        target.is_file(),
+        "deleting a symlink must not delete its target"
+    );
+    assert!(fs::symlink_metadata(root.path().join("renamed-link.txt")).is_err());
+    assert!(matches!(
+        rename_entry(root.path(), "target.txt", ".git").expect_err("git name"),
+        BackendError::InvalidInput(_)
+    ));
 }
 
 #[test]

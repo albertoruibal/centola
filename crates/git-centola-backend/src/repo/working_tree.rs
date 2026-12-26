@@ -157,6 +157,22 @@ pub fn create_entry(
     Ok(())
 }
 
+fn resolve_parent_dir(root: &Path, relative: &str) -> Result<(PathBuf, String), BackendError> {
+    let (parent, name) = split_entry_path(relative)?;
+    let parent_dir = if parent.is_empty() {
+        root.to_path_buf()
+    } else {
+        let resolved = resolve_repo_path(root, &parent, true)?;
+        if !resolved.is_dir() {
+            return Err(BackendError::InvalidInput(format!(
+                "{parent} is not a directory"
+            )));
+        }
+        resolved
+    };
+    Ok((parent_dir, name))
+}
+
 pub fn rename_entry(
     root: impl AsRef<Path>,
     file_path: &str,
@@ -166,15 +182,15 @@ pub fn rename_entry(
     let relative = file_path.trim_matches('/');
     validate_entry_name(new_name)?;
     reject_git_internal(relative)?;
-    let source = resolve_repo_path(&root, relative, true)?;
-    if source == root {
+    reject_git_internal(new_name)?;
+    if relative.is_empty() {
         return Err(BackendError::InvalidInput(
             "cannot rename the worktree root".to_owned(),
         ));
     }
-    let parent = source
-        .parent()
-        .ok_or_else(|| BackendError::InvalidInput("path has no parent".to_owned()))?;
+    let (parent, name) = resolve_parent_dir(&root, relative)?;
+    let source = parent.join(&name);
+    fs::symlink_metadata(&source)?;
     let target = parent.join(new_name);
     if target == source {
         return Ok(relative.to_owned());
@@ -205,14 +221,12 @@ pub fn delete_entry(
             "cannot delete the worktree root".to_owned(),
         ));
     }
-    let target = resolve_repo_path(&root, relative, true)?;
-    if target == root {
-        return Err(BackendError::InvalidInput(
-            "cannot delete the worktree root".to_owned(),
-        ));
-    }
+    let (parent, name) = resolve_parent_dir(&root, relative)?;
+    let target = parent.join(&name);
     let metadata = fs::symlink_metadata(&target)?;
-    if metadata.is_dir() {
+    if metadata.file_type().is_symlink() {
+        fs::remove_file(&target)?;
+    } else if metadata.is_dir() {
         if recursive {
             fs::remove_dir_all(&target)?;
         } else {
