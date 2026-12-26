@@ -171,19 +171,64 @@ pub(super) fn show_assistant_turn(ui: &mut egui::Ui, text: &str) {
     crate::widgets::markdown::show(ui, text);
 }
 
-/// Framed content surface for agent sessions, keeping the session body
-/// visually separate from the metadata and tabs above it.
+/// Content surface for agent sessions. The session body sits directly on the
+/// page background instead of inside a framed box.
 pub(super) fn session_content(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui)) {
+    let size = ui.available_size();
+    ui.add_space(4.0);
+    ui.allocate_ui_with_layout(
+        egui::vec2(size.x, size.y.max(0.0)),
+        egui::Layout::top_down(egui::Align::LEFT),
+        |ui| {
+            ui.set_min_size(egui::vec2(size.x, (size.y - 4.0).max(0.0)));
+            add_contents(ui);
+        },
+    );
+}
+
+/// Width of a selectable tab label as rendered by `selectable_value`.
+fn tab_label_width(ui: &egui::Ui, label: &str) -> f32 {
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let text_width = ui.fonts_mut(|fonts| {
+        fonts
+            .layout_no_wrap(label.to_owned(), font, egui::Color32::PLACEHOLDER)
+            .size()
+            .x
+    });
+    text_width + ui.spacing().button_padding.x * 2.0
+}
+
+/// Second-level session tab bar. The tabs are centered horizontally in a bar
+/// with its own background, distinct from the session body behind it.
+pub(super) fn session_tab_bar<T: PartialEq + Copy>(
+    ui: &mut egui::Ui,
+    panel: &mut T,
+    tabs: &[(T, String)],
+) {
     let palette = crate::theme::active_palette(ui);
+    let spacing = ui.spacing().item_spacing.x;
+    let total: f32 = tabs
+        .iter()
+        .map(|(_, label)| tab_label_width(ui, label))
+        .sum::<f32>()
+        + spacing * tabs.len().saturating_sub(1) as f32;
+    let bar_width = ui.available_width();
+    let inset = ((bar_width - total) * 0.5).max(0.0);
     egui::Frame::new()
         .fill(palette.panel)
-        .stroke(egui::Stroke::new(1.0, palette.border))
-        .corner_radius(egui::CornerRadius::same(8))
-        .inner_margin(egui::Margin::symmetric(10, 8))
+        .inner_margin(egui::Margin::symmetric(0, 6))
         .show(ui, |ui| {
-            let size = ui.available_size();
-            ui.set_min_size(size);
-            add_contents(ui);
+            ui.set_min_width(bar_width);
+            let item_spacing = ui.spacing().item_spacing;
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing = item_spacing;
+                if inset > 0.0 {
+                    ui.add_space(inset);
+                }
+                for (value, label) in tabs {
+                    ui.selectable_value(panel, *value, label.as_str());
+                }
+            });
         });
 }
 

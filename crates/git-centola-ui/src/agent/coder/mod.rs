@@ -266,31 +266,42 @@ impl CoderState {
         }
 
         if self.jobs.is_empty() {
-            let background = crate::theme::active_palette(ui).canvas;
-            let composer_actions = egui::Panel::bottom(ui.scope_id().with("agent-draft-composer"))
-                .resizable(false)
-                .frame(
-                    egui::Frame::side_top_panel(ui.style())
-                        .inner_margin(egui::Margin::symmetric(0, 2))
-                        .fill(background),
-                )
-                .show(ui, |ui| {
-                    let mut inner = Vec::new();
-                    super::controls::conversation_column(ui, |ui| {
-                        inner = self.show_composer(ui, ai_available, ai, repo, repos);
+            // A new conversation starts on the Conversation tab.
+            self.panel = CoderPanel::Conversation;
+            super::controls::session_tab_bar(
+                ui,
+                &mut self.panel,
+                &[(CoderPanel::Conversation, "Conversation".to_owned())],
+            );
+            ui.add_space(8.0);
+            super::controls::session_content(ui, |ui| {
+                let background = crate::theme::active_palette(ui).canvas;
+                let composer_actions =
+                    egui::Panel::bottom(ui.scope_id().with("agent-draft-composer"))
+                        .resizable(false)
+                        .frame(
+                            egui::Frame::side_top_panel(ui.style())
+                                .inner_margin(egui::Margin::symmetric(0, 2))
+                                .fill(background),
+                        )
+                        .show(ui, |ui| {
+                            let mut inner = Vec::new();
+                            super::controls::conversation_column(ui, |ui| {
+                                inner = self.show_composer(ui, ai_available, ai, repo, repos);
+                            });
+                            inner
+                        })
+                        .inner;
+                actions.extend(composer_actions);
+                egui::ScrollArea::vertical()
+                    .id_salt(ui.scope_id().with("agent-draft-body"))
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        super::controls::conversation_column(ui, |ui| {
+                            ui.weak("No agent jobs yet.");
+                        });
                     });
-                    inner
-                })
-                .inner;
-            actions.extend(composer_actions);
-            egui::ScrollArea::vertical()
-                .id_salt(ui.scope_id().with("agent-draft-body"))
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    super::controls::conversation_column(ui, |ui| {
-                        ui.weak("No agent jobs yet.");
-                    });
-                });
+            });
             return actions;
         }
 
@@ -321,12 +332,11 @@ impl CoderState {
         }
 
         let show_diff = self.has_diff(&job);
-        ui.horizontal(|ui| {
-            ui.selectable_value(&mut self.panel, CoderPanel::Conversation, "Conversation");
-            if show_diff {
-                ui.selectable_value(&mut self.panel, CoderPanel::Diff, "Diff");
-            }
-        });
+        let mut tabs = vec![(CoderPanel::Conversation, "Conversation".to_owned())];
+        if show_diff {
+            tabs.push((CoderPanel::Diff, "Diff".to_owned()));
+        }
+        super::controls::session_tab_bar(ui, &mut self.panel, &tabs);
         ui.add_space(8.0);
 
         if !show_diff {
@@ -339,7 +349,7 @@ impl CoderState {
             CoderPanel::Conversation => {
                 let repo_name = repo_name(*repo, repos);
                 let repo_name = repo_name.as_deref();
-                let background = crate::theme::active_palette(ui).panel;
+                let background = crate::theme::active_palette(ui).canvas;
                 let composer_actions =
                     egui::Panel::bottom(ui.scope_id().with("agent-follow-up-composer"))
                         .resizable(false)

@@ -264,15 +264,19 @@ impl AuditorState {
         }
         ui.add_space(4.0);
         let issue_count = self.job.as_ref().map(|job| job.findings.len()).unwrap_or(0);
-        ui.horizontal(|ui| {
-            ui.selectable_value(&mut self.panel, AuditorPanel::Audit, "Audit");
-            let issues_label = if issue_count > 0 {
-                format!("Issues ({issue_count})")
-            } else {
-                "Issues".to_owned()
-            };
-            ui.selectable_value(&mut self.panel, AuditorPanel::Issues, issues_label);
-        });
+        let issues_label = if issue_count > 0 {
+            format!("Issues ({issue_count})")
+        } else {
+            "Issues".to_owned()
+        };
+        super::controls::session_tab_bar(
+            ui,
+            &mut self.panel,
+            &[
+                (AuditorPanel::Audit, "Audit".to_owned()),
+                (AuditorPanel::Issues, issues_label),
+            ],
+        );
         ui.add_space(8.0);
 
         super::controls::session_content(ui, |ui| {

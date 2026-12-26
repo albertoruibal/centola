@@ -4,16 +4,20 @@ use git_centola_types::time::civil_from_days;
 
 pub(crate) fn show_panel_tabs(ui: &mut egui::Ui, panel: &mut ReviewerPanelTab, comments: usize) {
     ui.add_space(8.0);
-    ui.horizontal(|ui| {
-        ui.selectable_value(panel, ReviewerPanelTab::Conversation, "Conversation");
-        ui.selectable_value(panel, ReviewerPanelTab::Diff, "Diff");
-        let label = if comments > 0 {
-            format!("Comments ({comments})")
-        } else {
-            "Comments".to_owned()
-        };
-        ui.selectable_value(panel, ReviewerPanelTab::Comments, label);
-    });
+    let label = if comments > 0 {
+        format!("Comments ({comments})")
+    } else {
+        "Comments".to_owned()
+    };
+    super::super::controls::session_tab_bar(
+        ui,
+        panel,
+        &[
+            (ReviewerPanelTab::Conversation, "Conversation".to_owned()),
+            (ReviewerPanelTab::Diff, "Diff".to_owned()),
+            (ReviewerPanelTab::Comments, label),
+        ],
+    );
     ui.add_space(6.0);
 }
 

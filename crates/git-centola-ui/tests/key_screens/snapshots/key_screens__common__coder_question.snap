@@ -13,12 +13,17 @@ expression: tree
                 {
                   "children": [
                     {
-                      "label": "Conversation",
-                      "role": "Button"
-                    },
-                    {
-                      "label": "Diff",
-                      "role": "Button"
+                      "children": [
+                        {
+                          "label": "Conversation",
+                          "role": "Button"
+                        },
+                        {
+                          "label": "Diff",
+                          "role": "Button"
+                        }
+                      ],
+                      "role": "GenericContainer"
                     }
                   ],
                   "role": "GenericContainer"
