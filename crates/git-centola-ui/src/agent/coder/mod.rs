@@ -1368,7 +1368,7 @@ fn plain_enter_pressed(ui: &egui::Ui) -> bool {
 
 /// Longest caption shown on a coder session tab, in characters. Long titles
 /// are ellipsized so a single tab never crowds the title bar.
-const TAB_TITLE_MAX_CHARS: usize = 24;
+const TAB_TITLE_MAX_CHARS: usize = 32;
 
 fn tab_title(text: &str) -> String {
     let text = text.trim();
@@ -1583,7 +1583,7 @@ mod tests {
     }
 
     #[test]
-    fn tab_label_ellipsizes_long_titles_at_24_characters() {
+    fn tab_label_ellipsizes_long_titles_at_32_characters() {
         let title = "a".repeat(100);
         let state = CoderState {
             jobs: vec![job("agent-1", &title, AgentJobState::Running)],
@@ -1591,13 +1591,13 @@ mod tests {
             ..CoderState::default()
         };
         let label = state.tab_label();
-        assert_eq!(label, format!("{}…", "a".repeat(23)));
-        assert_eq!(label.chars().count(), 24);
+        assert_eq!(label, format!("{}…", "a".repeat(31)));
+        assert_eq!(label.chars().count(), 32);
     }
 
     #[test]
-    fn tab_label_keeps_titles_of_up_to_24_characters() {
-        let title = "a".repeat(24);
+    fn tab_label_keeps_titles_of_up_to_32_characters() {
+        let title = "a".repeat(32);
         let state = CoderState {
             jobs: vec![job("agent-1", &title, AgentJobState::Running)],
             selected: Some("agent-1".to_owned()),
@@ -1612,7 +1612,7 @@ mod tests {
             task: "Add a settings page with every option".to_owned(),
             ..CoderState::default()
         };
-        assert_eq!(state.tab_label(), "Add a settings page wit…");
+        assert_eq!(state.tab_label(), "Add a settings page with every …");
     }
 
     #[test]
