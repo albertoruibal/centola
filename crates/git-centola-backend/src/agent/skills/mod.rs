@@ -118,16 +118,8 @@ impl SkillStore {
         Self { root: root.into() }
     }
 
-    pub fn root(&self) -> &Path {
-        &self.root
-    }
-
     pub fn list(&self) -> Vec<Skill> {
         list(&self.root)
-    }
-
-    pub fn list_enabled(&self) -> Vec<Skill> {
-        list_enabled(&self.root)
     }
 
     pub fn get(&self, id: &str) -> Option<Skill> {
@@ -144,10 +136,6 @@ impl SkillStore {
 
     pub fn remove(&self, id: &str) -> bool {
         remove(&self.root, id)
-    }
-
-    pub fn set_enabled(&self, id: &str, enabled: bool) -> Option<Skill> {
-        set_enabled(&self.root, id, enabled)
     }
 }
 
@@ -565,7 +553,6 @@ mod tests {
     fn skill_store_wraps_the_directory_api() {
         let dir = root();
         let store = SkillStore::new(dir.path());
-        assert_eq!(store.root(), dir.path());
         store
             .save(&Skill::draft("Store round trip", "Uses the store", "Body"))
             .expect("save");

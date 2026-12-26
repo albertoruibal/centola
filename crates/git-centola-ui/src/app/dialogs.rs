@@ -301,9 +301,6 @@ impl CentolaApp {
                         });
                     }
                 }
-                DialogAction::OpenSkillsPanel => {
-                    self.navigate_to(AppPage::Skills);
-                }
                 DialogAction::OpenSkillEditor { id } => {
                     self.navigate_to(AppPage::Skills);
                     self.open_skill_editor(id);
@@ -348,12 +345,6 @@ impl CentolaApp {
                         });
                     }
                 }
-                DialogAction::LoadSkills => {
-                    self.send(Command::ListSkills);
-                }
-                DialogAction::CloseSkillEditor => {
-                    self.dialogs.skill_editor.close();
-                }
                 DialogAction::InstallSkillRepository { repo } => {
                     self.skills.installing = Some(repo.clone());
                     self.skills.error = None;
@@ -362,9 +353,6 @@ impl CentolaApp {
                         .skill_download
                         .set_installing(Some(repo.clone()));
                     self.send(Command::InstallSkillRepository { repo });
-                }
-                DialogAction::RefreshSkillRepositories => {
-                    self.send(Command::ListSkillRepositories);
                 }
                 DialogAction::UpdateSettings { patch } => {
                     if let Some(layout) = patch.ui.as_ref().and_then(|ui| ui.diff_view) {

@@ -50,7 +50,7 @@ pub use reset::ResetDialog;
 pub use review_log::ReviewLogDialog;
 pub use sandbox_rebuild::SandboxRebuildDialog;
 pub use settings::SettingsDialog;
-pub use skill_download::{SkillDownloadDialog, SkillRepoChoice};
+pub use skill_download::SkillDownloadDialog;
 pub use skill_editor::SkillEditorDialog;
 pub use stash::StashDialog;
 pub use submodule_log::SubmoduleLogDialog;
@@ -132,7 +132,6 @@ pub enum DialogAction {
     UpdateSettings {
         patch: Box<SettingsPatch>,
     },
-    OpenSkillsPanel,
     OpenSkillEditor {
         id: Option<String>,
     },
@@ -156,12 +155,9 @@ pub enum DialogAction {
         ids: Vec<String>,
         enabled: bool,
     },
-    LoadSkills,
-    CloseSkillEditor,
     InstallSkillRepository {
         repo: String,
     },
-    RefreshSkillRepositories,
     RebuildSandboxImage {
         clean: bool,
     },
@@ -858,7 +854,8 @@ impl Dialogs {
         actions.extend(self.diff.show(ctx));
         actions.extend(self.compare.show(ctx, ai_available));
         actions.extend(self.code.show(ctx));
-        actions.extend(self.conflict.show(ctx));        actions.extend(self.submodule_log.show(ctx));
+        actions.extend(self.conflict.show(ctx));
+        actions.extend(self.submodule_log.show(ctx));
         actions.extend(self.review_log.show(ctx));
         actions.extend(self.sandbox_rebuild.show(ctx));
         actions.extend(self.skill_download.show(ctx));
