@@ -17,6 +17,19 @@ pub(crate) fn show_panel_tabs(ui: &mut egui::Ui, panel: &mut ReviewerPanelTab, c
     ui.add_space(6.0);
 }
 
+/// Format a Unix timestamp in milliseconds as a UTC time of day.
+pub(crate) fn format_clock(millis: u64) -> String {
+    if millis == 0 {
+        return "—".to_owned();
+    }
+    let seconds = (millis / 1000) as i64;
+    let secs = seconds.rem_euclid(86_400);
+    let hour = secs / 3_600;
+    let minute = (secs % 3_600) / 60;
+    let second = secs % 60;
+    format!("{hour:02}:{minute:02}:{second:02}")
+}
+
 /// Format a Unix timestamp in milliseconds as a UTC date and time.
 pub(crate) fn format_timestamp(millis: u64) -> String {
     if millis == 0 {

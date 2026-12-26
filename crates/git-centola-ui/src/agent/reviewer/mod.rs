@@ -4,7 +4,7 @@ mod changes;
 mod comments;
 mod merge_requests;
 
-pub(crate) use changes::{format_timestamp, show_panel_tabs};
+pub(crate) use changes::{format_clock, format_timestamp, show_panel_tabs};
 pub use changes::{show_changes, show_file_changes};
 pub(crate) use comments::*;
 pub use merge_requests::MergeRequestsState;

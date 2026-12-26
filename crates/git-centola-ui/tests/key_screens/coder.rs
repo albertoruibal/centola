@@ -886,6 +886,7 @@ fn coder_tool_calls_are_interleaved_between_turns() {
             result_summary: String::new(),
             result: String::new(),
             duration_ms: 1,
+            started_at_ms: 0,
         },
         git_centola_types::ReviewTraceStep {
             batch_index: 0,
@@ -895,6 +896,7 @@ fn coder_tool_calls_are_interleaved_between_turns() {
             result_summary: String::new(),
             result: String::new(),
             duration_ms: 1,
+            started_at_ms: 0,
         },
     ];
     let mut state = CoderState::default();

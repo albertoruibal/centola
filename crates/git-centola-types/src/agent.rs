@@ -78,6 +78,7 @@ mod tests {
             chars: 0,
             truncated: false,
             duration_ms: 0,
+            started_at_ms: 0,
             prompt_tokens,
             completion_tokens,
             usage_estimated: estimated,

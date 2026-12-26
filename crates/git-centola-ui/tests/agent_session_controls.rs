@@ -433,6 +433,7 @@ fn auditor_status_button_opens_the_model_log_from_the_header() {
         chars: 11,
         truncated: false,
         duration_ms: 12,
+        started_at_ms: 0,
         prompt_tokens: Some(1),
         completion_tokens: Some(2),
         usage_estimated: false,
@@ -1960,6 +1961,7 @@ fn implementation_session_model_log_opens_with_loaded_prompts() {
         chars: 11,
         truncated: false,
         duration_ms: 10,
+        started_at_ms: 0,
         prompt_tokens: Some(1),
         completion_tokens: Some(2),
         usage_estimated: false,
@@ -2008,6 +2010,7 @@ fn implementation_session_model_log_carries_function_calls() {
         result_summary: "fn main() {}".to_owned(),
         result: "fn main() {}".to_owned(),
         duration_ms: 3,
+        started_at_ms: 0,
     });
     window.add_coder_session(RepoId(1), Some(job));
 
@@ -2405,6 +2408,7 @@ fn implementation_renders_assistant_markdown_and_keeps_finish_summary_out_of_too
         result_summary: "# Plan - update coder - fn main() {}".to_owned(),
         result: plan.to_owned(),
         duration_ms: 1,
+        started_at_ms: 0,
     }];
     let mut harness = implementation_harness(job);
     harness.state_mut().0.sessions[0]
@@ -2679,6 +2683,7 @@ fn implementation_conversation_lists_tool_calls_without_results() {
             result_summary: "fn main() {}".to_owned(),
             result: "fn main() {}".to_owned(),
             duration_ms: 3,
+            started_at_ms: 0,
         },
         git_centola_types::ReviewTraceStep {
             batch_index: 0,
@@ -2688,6 +2693,7 @@ fn implementation_conversation_lists_tool_calls_without_results() {
             result_summary: "1 match".to_owned(),
             result: "src/lib.rs:1".to_owned(),
             duration_ms: 4,
+            started_at_ms: 0,
         },
         git_centola_types::ReviewTraceStep {
             batch_index: 0,
@@ -2697,6 +2703,7 @@ fn implementation_conversation_lists_tool_calls_without_results() {
             result_summary: "2 results".to_owned(),
             result: "[...]".to_owned(),
             duration_ms: 10,
+            started_at_ms: 0,
         },
         git_centola_types::ReviewTraceStep {
             batch_index: 0,
@@ -2710,6 +2717,7 @@ fn implementation_conversation_lists_tool_calls_without_results() {
             result_summary: "# Guide".to_owned(),
             result: "# Guide".to_owned(),
             duration_ms: 12,
+            started_at_ms: 0,
         },
         git_centola_types::ReviewTraceStep {
             batch_index: 0,
@@ -2722,6 +2730,7 @@ fn implementation_conversation_lists_tool_calls_without_results() {
             result_summary: "pricing".to_owned(),
             result: "pricing".to_owned(),
             duration_ms: 8,
+            started_at_ms: 0,
         },
         git_centola_types::ReviewTraceStep {
             batch_index: 0,
@@ -2731,6 +2740,7 @@ fn implementation_conversation_lists_tool_calls_without_results() {
             result_summary: "truncated finish plan text".to_owned(),
             result: "truncated finish plan text".to_owned(),
             duration_ms: 1,
+            started_at_ms: 0,
         },
     ];
     let harness = implementation_harness(job);

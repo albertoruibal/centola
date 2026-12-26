@@ -93,21 +93,42 @@ pub(crate) fn table_cell_with_tooltip(
     text: egui::RichText,
     tooltip: impl Into<egui::WidgetText>,
 ) -> egui::Response {
-    row.allocate_ui_with_layout(
-        egui::vec2(width, height),
-        egui::Layout::left_to_right(egui::Align::Center),
-        |ui| {
-            ui.set_min_size(egui::vec2(width, height));
-            ui.add(
-                egui::Label::new(text)
-                    .truncate()
-                    .halign(egui::Align::LEFT)
-                    .selectable(false)
-                    .show_tooltip_when_elided(false),
-            )
-            .on_hover_text_at_pointer(tooltip)
-        },
-    )
+    table_cell_aligned_with_tooltip(row, width, height, text, egui::Align::LEFT, tooltip)
+}
+
+pub(crate) fn table_cell_right_with_tooltip(
+    row: &mut egui::Ui,
+    width: f32,
+    height: f32,
+    text: egui::RichText,
+    tooltip: impl Into<egui::WidgetText>,
+) -> egui::Response {
+    table_cell_aligned_with_tooltip(row, width, height, text, egui::Align::RIGHT, tooltip)
+}
+
+fn table_cell_aligned_with_tooltip(
+    row: &mut egui::Ui,
+    width: f32,
+    height: f32,
+    text: egui::RichText,
+    align: egui::Align,
+    tooltip: impl Into<egui::WidgetText>,
+) -> egui::Response {
+    let layout = match align {
+        egui::Align::RIGHT => egui::Layout::right_to_left(egui::Align::Center),
+        _ => egui::Layout::left_to_right(egui::Align::Center),
+    };
+    row.allocate_ui_with_layout(egui::vec2(width, height), layout, |ui| {
+        ui.set_min_size(egui::vec2(width, height));
+        ui.add(
+            egui::Label::new(text)
+                .truncate()
+                .halign(align)
+                .selectable(false)
+                .show_tooltip_when_elided(false),
+        )
+        .on_hover_text_at_pointer(tooltip)
+    })
     .inner
 }
 

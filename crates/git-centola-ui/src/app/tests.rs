@@ -3989,6 +3989,7 @@ fn agent_status_updates_an_open_model_log_with_function_calls() {
         result_summary: "fn main() {}".to_owned(),
         result: "fn main() {}".to_owned(),
         duration_ms: 1,
+        started_at_ms: 0,
     });
 
     app.route_review_event(

@@ -40,6 +40,7 @@ struct TraceContent {
     args: String,
     result: String,
     duration_ms: u64,
+    started_at_ms: u64,
 }
 
 /// Shows one step's input or output in its own modal.
@@ -104,6 +105,7 @@ impl ReviewStepDialog {
                 trace.result.clone()
             },
             duration_ms: trace.duration_ms,
+            started_at_ms: trace.started_at_ms,
         });
         self.status.clear();
     }
@@ -280,6 +282,12 @@ fn model_subtitle(content: ReviewStepContent, prompt: &ReviewPromptStep) -> Stri
             if let Some(tokens) = prompt.completion_tokens {
                 subtitle.push_str(&format!(" · output {tokens} tok"));
             }
+            if prompt.started_at_ms > 0 {
+                subtitle.push_str(&format!(
+                    " · started {}",
+                    crate::agent::format_clock(prompt.started_at_ms)
+                ));
+            }
             if prompt.duration_ms > 0 {
                 subtitle.push_str(&format!(" · {} ms", prompt.duration_ms));
             }
@@ -313,6 +321,12 @@ fn trace_subtitle(
         ReviewStepContent::Output => trace.result.chars().count(),
     };
     subtitle.push_str(&format!(" · {chars} chars"));
+    if trace.started_at_ms > 0 {
+        subtitle.push_str(&format!(
+            " · started {}",
+            crate::agent::format_clock(trace.started_at_ms)
+        ));
+    }
     if trace.duration_ms > 0 {
         subtitle.push_str(&format!(" · {} ms", trace.duration_ms));
     }
@@ -331,6 +345,7 @@ mod tests {
             chars: 2,
             truncated: false,
             duration_ms: 0,
+            started_at_ms: 0,
             prompt_tokens: None,
             completion_tokens: None,
             usage_estimated: false,
@@ -408,6 +423,7 @@ mod tests {
             result_summary: "one".to_owned(),
             result: "one\ntwo\nthree".to_owned(),
             duration_ms: 12,
+            started_at_ms: 0,
         };
 
         dialog.open_trace("job-1", &trace, ReviewStepContent::Input);
@@ -431,6 +447,7 @@ mod tests {
             result_summary: "1 file read".to_owned(),
             result: String::new(),
             duration_ms: 3,
+            started_at_ms: 0,
         };
 
         dialog.open_trace("job-1", &trace, ReviewStepContent::Output);

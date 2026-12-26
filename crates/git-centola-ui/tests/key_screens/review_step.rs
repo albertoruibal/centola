@@ -8,6 +8,7 @@ pub(crate) fn review_prompt(text: String) -> ReviewPromptStep {
         chars: text.chars().count() as u32,
         truncated: false,
         duration_ms: 10,
+        started_at_ms: 0,
         prompt_tokens: None,
         completion_tokens: Some(10),
         usage_estimated: false,

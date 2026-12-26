@@ -63,11 +63,13 @@ fn record_failed_prompt(
     request: &serde_json::Value,
     nudges: u32,
     duration_ms: u64,
+    started_at_ms: u64,
     failure: CompletionFailure,
 ) -> String {
     let error = chat_error(failure.error).to_string();
     let mut prompt = prompt_step(0, step, request, nudges);
     prompt.duration_ms = duration_ms;
+    prompt.started_at_ms = started_at_ms;
     prompt.error = Some(error.clone());
     prompt.segments = failure.segments;
     handle.push_prompt(prompt);
@@ -411,16 +413,23 @@ pub(super) async fn run_agent_loop(
 
         let mut streaming = true;
         let mut stream_retries = 0u32;
-        let (request, result, segments, duration_ms) = loop {
+        let (request, result, segments, duration_ms, started_at_ms) = loop {
             let request =
                 build_request_with_tools(provider, &messages, limit_ask, streaming, &current.tools);
+            let started_at_ms = crate::agent::sessions::now_ms();
             let started = Instant::now();
             let response = complete_once(provider, api_key, &request, &cancel).await;
             let duration_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
             llm_ms = llm_ms.saturating_add(duration_ms);
             match response {
                 Ok(call) => {
-                    break (request, call.result, call.segments, duration_ms);
+                    break (
+                        request,
+                        call.result,
+                        call.segments,
+                        duration_ms,
+                        started_at_ms,
+                    );
                 }
                 Err(failure) => {
                     if matches!(&failure.error, ChatError::Backend(BackendError::Cancelled)) {
@@ -434,6 +443,7 @@ pub(super) async fn run_agent_loop(
                                 &request,
                                 nudges,
                                 duration_ms,
+                                started_at_ms,
                                 failure,
                             );
                             return failed_state(handle, &error);
@@ -474,6 +484,7 @@ pub(super) async fn run_agent_loop(
                         &request,
                         nudges,
                         duration_ms,
+                        started_at_ms,
                         failure,
                     );
                     return failed_state(handle, &error);
@@ -482,6 +493,7 @@ pub(super) async fn run_agent_loop(
         };
         let mut prompt = prompt_step(0, step as u32, &request, nudges);
         prompt.duration_ms = duration_ms;
+        prompt.started_at_ms = started_at_ms;
         prompt.prompt_tokens = result.usage.as_ref().map(|usage| usage.prompt_tokens);
         prompt.completion_tokens = result.usage.as_ref().map(|usage| usage.completion_tokens);
         prompt.segments = segments;
@@ -635,15 +647,19 @@ pub(super) async fn run_agent_loop(
                 .map(|call| !seen_calls.insert(call_key(call)))
                 .collect();
             let futures = calls.iter().map(|call| async {
+                let started_at_ms = crate::agent::sessions::now_ms();
                 let started = Instant::now();
                 let outcome = crate::agent::coder::tools::execute(&context, call, &cancel).await;
                 (
                     outcome,
                     started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64,
+                    started_at_ms,
                 )
             });
             let outcomes = futures_util::future::join_all(futures).await;
-            for (index, (call, (outcome, duration_ms))) in calls.iter().zip(outcomes).enumerate() {
+            for (index, (call, (outcome, duration_ms, started_at_ms))) in
+                calls.iter().zip(outcomes).enumerate()
+            {
                 let text = match outcome {
                     Ok(AgentToolOutcome::Result(mut text)) => {
                         if call.name == "search_code" && text.starts_with("(no matches for ") {
@@ -684,12 +700,14 @@ pub(super) async fn run_agent_loop(
                     result_summary: summarize_result(&text),
                     result: text.clone(),
                     duration_ms,
+                    started_at_ms,
                 });
                 messages.push(ChatMessage::tool(call.id.clone(), text));
             }
         } else {
             for (index, call) in calls.iter().enumerate() {
                 let duplicate = !seen_calls.insert(call_key(call));
+                let started_at_ms = crate::agent::sessions::now_ms();
                 let tool_started = Instant::now();
                 // During an automatic merge conflict turn the model may give up
                 // with `finish` instead of resolving the rebase. Do not accept
@@ -718,6 +736,7 @@ pub(super) async fn run_agent_loop(
                         result: text.clone(),
                         duration_ms: tool_started.elapsed().as_millis().min(u128::from(u64::MAX))
                             as u64,
+                        started_at_ms,
                     });
                     messages.push(ChatMessage::tool(call.id.clone(), text));
                     continue;
@@ -849,6 +868,7 @@ pub(super) async fn run_agent_loop(
                                     .as_millis()
                                     .min(u128::from(u64::MAX))
                                     as u64,
+                                started_at_ms,
                             });
                             handle.append_finish_turn(summary.clone(), step as u32);
                             finish_summary = Some(summary);
@@ -913,6 +933,7 @@ pub(super) async fn run_agent_loop(
                                                 .as_millis()
                                                 .min(u128::from(u64::MAX))
                                                 as u64,
+                                            started_at_ms,
                                         });
                                         messages.push(ChatMessage::tool(call.id.clone(), text));
                                         pending_question = None;
@@ -958,6 +979,7 @@ pub(super) async fn run_agent_loop(
                     result: text.clone(),
                     duration_ms: tool_started.elapsed().as_millis().min(u128::from(u64::MAX))
                         as u64,
+                    started_at_ms,
                 });
                 messages.push(ChatMessage::tool(call.id.clone(), text));
             }
@@ -1116,6 +1138,7 @@ pub(super) async fn run_agent_loop(
                                 result_summary: detail.clone(),
                                 result: detail,
                                 duration_ms: 0,
+                                started_at_ms: crate::agent::sessions::now_ms(),
                             });
                         }
                         continue;

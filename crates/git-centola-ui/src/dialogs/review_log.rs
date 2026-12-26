@@ -6,7 +6,7 @@ use git_centola_types::{
 
 use super::review_step::{ReviewStepContent, ReviewStepDialog};
 use super::{DialogAction, header_body, tokens_per_second};
-use crate::agent::{context_ratio, format_duration_ms};
+use crate::agent::{context_ratio, format_clock, format_duration_ms, format_timestamp};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 enum LogSource {
@@ -194,7 +194,7 @@ impl ReviewLogDialog {
         let mut actions = Vec::new();
         let mut close = false;
         let content = ctx.content_rect();
-        let width = (content.width() - 64.0).clamp(480.0, 1120.0);
+        let width = (content.width() - 64.0).clamp(480.0, 1440.0);
         let body_height = (content.height() - 220.0).clamp(200.0, 760.0);
         let mut viewer = std::mem::take(&mut self.viewer);
         let job = self.job.as_ref();
@@ -254,7 +254,7 @@ impl ReviewLogDialog {
         let mut close = false;
         let content = ctx.content_rect();
         let default_size = egui::vec2(
-            (content.width() - 120.0).clamp(480.0, 900.0),
+            (content.width() - 80.0).clamp(560.0, 1280.0),
             (content.height() - 120.0).clamp(280.0, 760.0),
         );
         let mut viewer = std::mem::take(&mut self.viewer);
@@ -427,6 +427,7 @@ struct ReviewLogColumns {
     input: f32,
     output: f32,
     context: f32,
+    start: f32,
     time: f32,
     actions: f32,
     resume: f32,
@@ -434,11 +435,11 @@ struct ReviewLogColumns {
 
 impl ReviewLogColumns {
     fn for_width(width: f32) -> Self {
-        let spacing = crate::agent::TABLE_SPACING * 7.0;
+        let spacing = crate::agent::TABLE_SPACING * 8.0;
         // Input/Output have their own actions column and Resume gets a separate
         // one so the three buttons never compete for the same space. The kind
         // column absorbs whatever is left.
-        let fixed = [40.0_f32, 72.0, 78.0, 84.0, 84.0, 110.0, 136.0];
+        let fixed = [40.0_f32, 72.0, 78.0, 84.0, 84.0, 72.0, 110.0, 136.0];
         let fixed_width: f32 = fixed.iter().sum();
         let kind_min = 60.0;
         let scale = ((width - spacing - kind_min) / fixed_width).clamp(0.0, 1.0);
@@ -449,9 +450,10 @@ impl ReviewLogColumns {
             input: fixed[1] * scale,
             output: fixed[2] * scale,
             context: fixed[3] * scale,
-            time: fixed[4] * scale,
-            actions: fixed[5] * scale,
-            resume: fixed[6] * scale,
+            start: fixed[4] * scale,
+            time: fixed[5] * scale,
+            actions: fixed[6] * scale,
+            resume: fixed[7] * scale,
         }
     }
 }
@@ -464,6 +466,7 @@ fn show_log_header(ui: &mut egui::Ui, columns: &ReviewLogColumns, height: f32) {
             ("Input tok", columns.input, true),
             ("Output tok", columns.output, true),
             ("Context", columns.context, true),
+            ("Start", columns.start, true),
             ("Time", columns.time, true),
             ("Actions", columns.actions, false),
             ("Resume", columns.resume, false),
@@ -547,6 +550,8 @@ fn show_prompt(
         })
         .unwrap_or_default();
     let time = format_duration_ms(prompt.duration_ms);
+    let start = format_clock(prompt.started_at_ms);
+    let start_tooltip = format_timestamp(prompt.started_at_ms);
     let can_resume = matches!(source, LogSource::Review | LogSource::Audit)
         && matches!(
             job.state,
@@ -598,6 +603,13 @@ fn show_prompt(
                 columns.context,
                 row_height,
                 egui::RichText::new(context),
+            );
+            crate::agent::table_cell_right_with_tooltip(
+                row,
+                columns.start,
+                row_height,
+                egui::RichText::new(start),
+                start_tooltip,
             );
             crate::agent::table_cell_right(
                 row,
@@ -884,6 +896,8 @@ fn show_trace(
     striped: bool,
 ) {
     let time = format_duration_ms(trace.duration_ms);
+    let start = format_clock(trace.started_at_ms);
+    let start_tooltip = format_timestamp(trace.started_at_ms);
     let has_output = !trace.result.is_empty() || !trace.result_summary.is_empty();
     crate::agent::table_row(
         ui,
@@ -908,6 +922,13 @@ fn show_trace(
                 columns.context,
                 row_height,
                 egui::RichText::new(""),
+            );
+            crate::agent::table_cell_right_with_tooltip(
+                row,
+                columns.start,
+                row_height,
+                egui::RichText::new(start),
+                start_tooltip,
             );
             crate::agent::table_cell_right(
                 row,
@@ -981,6 +1002,7 @@ mod tests {
                 chars: 6,
                 truncated: false,
                 duration_ms: 100,
+                started_at_ms: 0,
                 prompt_tokens: None,
                 completion_tokens: None,
                 usage_estimated: false,
@@ -1012,6 +1034,7 @@ mod tests {
             result_summary: "fn main() {}".to_owned(),
             result: "fn main() {}".to_owned(),
             duration_ms: 2,
+            started_at_ms: 0,
         });
         job.prompts.push(ReviewPromptStep {
             batch_index: 2,
@@ -1020,6 +1043,7 @@ mod tests {
             chars: 6,
             truncated: false,
             duration_ms: 50,
+            started_at_ms: 0,
             prompt_tokens: None,
             completion_tokens: None,
             usage_estimated: false,
@@ -1070,6 +1094,7 @@ mod tests {
             chars: 6,
             truncated: false,
             duration_ms,
+            started_at_ms: 1_704_067_200_000 + u64::from(step) * 10_000,
             prompt_tokens: None,
             completion_tokens: None,
             usage_estimated: false,
@@ -1121,6 +1146,7 @@ mod tests {
             result_summary: "fn main() {}".to_owned(),
             result: "fn main() {}".to_owned(),
             duration_ms: 2,
+            started_at_ms: 0,
         });
         dialog.sync_agent_job(&updated);
         let logged = dialog.job.as_ref().expect("open log");
@@ -1135,6 +1161,7 @@ mod tests {
             chars: 6,
             truncated: false,
             duration_ms: 30,
+            started_at_ms: 0,
             prompt_tokens: None,
             completion_tokens: None,
             usage_estimated: false,
@@ -1386,6 +1413,7 @@ mod tests {
             chars: 0,
             truncated: false,
             duration_ms: 1500,
+            started_at_ms: 0,
             prompt_tokens: None,
             completion_tokens: None,
             usage_estimated: false,
@@ -1400,6 +1428,7 @@ mod tests {
             chars: 0,
             truncated: false,
             duration_ms: 2500,
+            started_at_ms: 0,
             prompt_tokens: None,
             completion_tokens: None,
             usage_estimated: false,
@@ -1415,6 +1444,7 @@ mod tests {
             result_summary: String::new(),
             result: String::new(),
             duration_ms: 500,
+            started_at_ms: 0,
         });
         assert_eq!(total_duration_ms(&job), 4500);
     }

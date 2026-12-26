@@ -82,6 +82,7 @@ fn review_log_renders_a_table() {
         "Input tok",
         "Output tok",
         "Context",
+        "Start",
         "Time",
         "Actions",
         "Resume",
@@ -105,6 +106,7 @@ fn review_log_hides_output_for_steps_without_output() {
         result_summary: String::new(),
         result: String::new(),
         duration_ms: 0,
+        started_at_ms: 0,
     });
     let harness = review_log_harness_for_job(job);
     assert!(
@@ -143,6 +145,7 @@ fn agent_model_log_opens_in_its_own_window_with_download() {
             result_summary: "fn main() {}".to_owned(),
             result: "fn main() {}".to_owned(),
             duration_ms: 3,
+            started_at_ms: 0,
         }],
         diff_bytes: 0,
         diff_preview: String::new(),
@@ -215,6 +218,7 @@ fn audit_model_log_opens_in_its_own_window_with_download() {
             result_summary: "fn main() {}".to_owned(),
             result: "fn main() {}".to_owned(),
             duration_ms: 3,
+            started_at_ms: 0,
         }],
         prompts: vec![review_prompt("output".to_owned())],
         findings: Vec::new(),
@@ -376,12 +380,45 @@ fn review_log_shows_context_ratio_column_per_prompt() {
         result_summary: String::new(),
         result: String::new(),
         duration_ms: 0,
+        started_at_ms: 0,
     });
     let harness = review_log_harness_for_job(job);
     assert_eq!(
         harness.query_all_by_label("12.3k/128k").count(),
         1,
         "the prompt row should show context and tool rows should stay blank"
+    );
+}
+
+#[test]
+fn review_log_shows_step_start_time_and_duration() {
+    let mut job = review_job(ReviewJobState::Done);
+    job.prompts[0].started_at_ms = 1_704_067_200_000; // 2024-01-01 00:00:00 UTC
+    job.prompts[0].duration_ms = 1_500;
+    job.trace.push(ReviewTraceStep {
+        batch_index: 1,
+        step: 1,
+        tool: "read_file".to_owned(),
+        args: json!({ "path": "a.txt" }),
+        result_summary: String::new(),
+        result: String::new(),
+        duration_ms: 20,
+        started_at_ms: 1_704_067_203_000, // 00:00:03 UTC
+    });
+    let harness = review_log_harness_for_job(job);
+    assert_eq!(
+        harness.query_all_by_label("00:00:00").count(),
+        1,
+        "the prompt row should show its start time"
+    );
+    assert_eq!(
+        harness.query_all_by_label("00:00:03").count(),
+        1,
+        "the tool call row should show its start time"
+    );
+    assert!(
+        harness.query_by_label("1.5s").is_some(),
+        "the prompt duration should stay in the Time column"
     );
 }
 

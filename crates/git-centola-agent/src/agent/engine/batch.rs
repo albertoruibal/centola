@@ -203,9 +203,9 @@ where
             handle.persist();
 
             let request = chat_request(provider, &messages, &tools, limit_ask, streaming);
-            let prompt_index = record_prompt(handle, step, &request, nudges);
-
             let started = crate::agent::sessions::now_ms();
+            let prompt_index = record_prompt(handle, step, &request, nudges, started);
+
             let response = complete_once(provider, api_key, &request, cancel).await;
             match response {
                 Ok(call) => {
@@ -373,6 +373,7 @@ where
                 result_summary: summarize_result(&output),
                 result: output.clone(),
                 duration_ms: now_duration_ms(started),
+                started_at_ms: started,
             };
             {
                 let mut record = handle.record.lock_or_recover();
@@ -505,10 +506,12 @@ pub(crate) fn record_prompt(
     step: usize,
     request: &Value,
     nudges: u32,
+    started_at_ms: u64,
 ) -> usize {
     let mut record = handle.record.lock_or_recover();
     let batch_index = record.batch_index();
-    let prompt = prompt_step(batch_index, step as u32, request, nudges);
+    let mut prompt = prompt_step(batch_index, step as u32, request, nudges);
+    prompt.started_at_ms = started_at_ms;
     if let Some(index) = record
         .prompts()
         .iter()

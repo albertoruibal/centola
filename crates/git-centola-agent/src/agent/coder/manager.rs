@@ -816,6 +816,7 @@ impl AgentManager {
                             result_summary: detail.clone(),
                             result: detail,
                             duration_ms: 0,
+                            started_at_ms: crate::agent::sessions::now_ms(),
                         });
                     }
                     continue;

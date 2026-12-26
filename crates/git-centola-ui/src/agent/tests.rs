@@ -551,6 +551,14 @@ fn formats_session_timestamps_as_utc_dates() {
 }
 
 #[test]
+fn formats_model_log_start_times_as_utc_clocks() {
+    assert_eq!(format_clock(0), "—");
+    assert_eq!(format_clock(1_704_067_200_000), "00:00:00");
+    assert_eq!(format_clock(1_704_067_261_000), "00:01:01");
+    assert_eq!(format_clock(1_704_153_599_000), "23:59:59");
+}
+
+#[test]
 fn merge_request_description_tooltip_follows_the_pointer() {
     use egui_kittest::{Harness, kittest::Queryable};
 

@@ -297,7 +297,7 @@ answered with a hint rather than executed twice.
 | `round_signature` / `repeats_cycle` | `engine/loop_utils.rs:63`, `:74` | Detect repeated and alternating tool-call rounds. |
 | `truncate_head_tail` | `crates/git-centola-core/src/protocol.rs:81` | Clamp long tool results while keeping both ends (re-exported by `agent/tools.rs`). |
 | Session store | `agent/sessions.rs` | Persist review, coder, and audit sessions, transcripts, worktree metadata, and prompt journals. |
-| Model log | `agent/model_log.rs` | Shared prompt/response journal rendered by all three agent windows. |
+| Model log | `agent/model_log.rs` | Shared prompt/response journal rendered by all three agent windows. Every logged prompt and tool call carries its start time (`startedAtMs`) beside its duration, shown in the log's Start and Time columns. |
 
 ## Auditor harness
 

@@ -193,6 +193,10 @@ pub struct ReviewTraceStep {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub result: String,
     pub duration_ms: u64,
+    /// Wall-clock start of the call in Unix milliseconds. Zero for sessions
+    /// recorded before the start time was logged.
+    #[serde(default)]
+    pub started_at_ms: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -218,6 +222,10 @@ pub struct ReviewPromptStep {
     pub chars: u32,
     pub truncated: bool,
     pub duration_ms: u64,
+    /// Wall-clock start of the model call in Unix milliseconds. Zero for
+    /// sessions recorded before the start time was logged.
+    #[serde(default)]
+    pub started_at_ms: u64,
     pub prompt_tokens: Option<u32>,
     pub completion_tokens: Option<u32>,
     pub usage_estimated: bool,
