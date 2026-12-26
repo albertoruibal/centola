@@ -113,6 +113,15 @@ impl CentolaApp {
         let Some(active) = self.active_editor_worktree() else {
             return;
         };
+        let active_file = self.editor.active_tab().map(|tab| tab.path.clone());
+        if let Some(file) = active_file.as_deref() {
+            let key = (active.clone(), file.to_owned());
+            if self.state.explorer.revealed.as_ref() != Some(&key) {
+                self.focus_worktree(active.clone(), Some(file));
+                self.state.explorer.revealed = Some(key);
+                self.state.explorer.scroll_to = Some((active.clone(), file.to_owned()));
+            }
+        }
 
         let root_key = (active.clone(), String::new());
         if !self.state.explorer.listings.contains_key(&root_key)
@@ -163,6 +172,15 @@ impl CentolaApp {
         let root_label = worktree_label(&worktrees, &active);
         let listing_ready = self.state.explorer.listings.contains_key(&root_key);
         let failed = self.state.explorer.failed.contains(&root_key);
+        let selected_file = active_file.as_deref();
+        let scroll_file = self
+            .state
+            .explorer
+            .scroll_to
+            .as_ref()
+            .filter(|(worktree, _)| same_path(worktree, &active))
+            .map(|(_, path)| path.as_str());
+        let mut scrolled = false;
         egui::ScrollArea::vertical()
             .id_salt("explorer-tree")
             .auto_shrink([false, false])
@@ -173,6 +191,7 @@ impl CentolaApp {
                     &active.display().to_string(),
                     true,
                     Some(true),
+                    false,
                     0.0,
                 );
                 theme::context_menu(&root_response, |ui| {
@@ -185,6 +204,9 @@ impl CentolaApp {
                         &active,
                         String::new(),
                         1.0,
+                        selected_file,
+                        scroll_file,
+                        &mut scrolled,
                         &mut actions,
                     );
                 } else if failed {
@@ -193,6 +215,9 @@ impl CentolaApp {
                     explorer_indented_note(ui, 1.0, "Loading…");
                 }
             });
+        if scrolled {
+            self.state.explorer.scroll_to = None;
+        }
 
         self.apply_actions(actions, None);
     }
@@ -452,6 +477,7 @@ fn explorer_row(
     accessible_path: &str,
     is_dir: bool,
     expanded: Option<bool>,
+    selected: bool,
     indent: f32,
 ) -> egui::Response {
     let palette = *theme::active_palette(ui);
@@ -459,9 +485,10 @@ fn explorer_row(
     let width = ui.available_width();
     let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::click());
     response.widget_info(|| {
-        egui::WidgetInfo::labeled(
+        egui::WidgetInfo::selected(
             egui::Role::Button,
             true,
+            selected,
             format!(
                 "{} {}",
                 if is_dir { "folder" } else { "file" },
@@ -470,7 +497,9 @@ fn explorer_row(
         )
     });
     let response = response.on_hover_text(accessible_path.to_owned());
-    if response.hovered() {
+    if selected {
+        ui.painter().rect_filled(rect, 4.0, palette.tab_selected());
+    } else if response.hovered() {
         ui.painter().rect_filled(rect, 4.0, palette.hover);
     }
     let mut x = rect.left() + indent + 2.0;
@@ -509,12 +538,16 @@ fn explorer_row(
     response
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_explorer_dir(
     ui: &mut egui::Ui,
     explorer: &ExplorerState,
     worktree: &Path,
     dir: String,
     depth: f32,
+    selected_file: Option<&str>,
+    scroll_file: Option<&str>,
+    scrolled: &mut bool,
     actions: &mut Vec<UiAction>,
 ) {
     let key = (worktree.to_path_buf(), dir.clone());
@@ -530,14 +563,20 @@ fn render_explorer_dir(
         let expanded = explorer
             .expanded
             .contains(&(worktree.to_path_buf(), entry.path.clone()));
+        let selected = !entry.is_dir && selected_file == Some(entry.path.as_str());
         let response = explorer_row(
             ui,
             &entry.name,
             &entry.path,
             entry.is_dir,
             entry.is_dir.then_some(expanded),
+            selected,
             depth * 12.0,
         );
+        if selected && scroll_file == Some(entry.path.as_str()) {
+            response.scroll_to_me(Some(egui::Align::Center));
+            *scrolled = true;
+        }
         if response.clicked() {
             if entry.is_dir {
                 actions.push(UiAction::ToggleExplorerDir {
@@ -563,6 +602,9 @@ fn render_explorer_dir(
                     worktree,
                     entry.path.clone(),
                     depth + 1.0,
+                    selected_file,
+                    scroll_file,
+                    scrolled,
                     actions,
                 );
             } else {

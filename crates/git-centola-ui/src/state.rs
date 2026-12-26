@@ -17,6 +17,10 @@ pub struct ExplorerState {
     pub listings: HashMap<(PathBuf, String), Vec<FileNodeInfo>>,
     pub loading: HashSet<(PathBuf, String)>,
     pub failed: HashSet<(PathBuf, String)>,
+    /// The active editor file last revealed in the tree.
+    pub revealed: Option<(PathBuf, String)>,
+    /// The file waiting to be scrolled into view once its row renders.
+    pub scroll_to: Option<(PathBuf, String)>,
 }
 
 #[derive(Default)]
