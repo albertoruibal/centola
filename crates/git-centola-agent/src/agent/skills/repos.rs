@@ -282,18 +282,17 @@ mod tests {
         fs::write(base.join("SKILL.md"), "---\nname: Root\n---\nbody").expect("write");
 
         let documents = collect_skill_documents(base);
-        let names: Vec<String> = documents
+        let names: Vec<PathBuf> = documents
             .iter()
-            .map(|document| {
-                document
-                    .path
-                    .strip_prefix(base)
-                    .unwrap()
-                    .display()
-                    .to_string()
-            })
+            .map(|document| document.path.strip_prefix(base).unwrap().to_path_buf())
             .collect();
-        assert_eq!(names, vec!["SKILL.md", "nested/skill-a/SKILL.md"]);
+        assert_eq!(
+            names,
+            vec![
+                PathBuf::from("SKILL.md"),
+                PathBuf::from("nested").join("skill-a").join("SKILL.md"),
+            ]
+        );
     }
     fn git(cwd: &Path, args: &[&str]) {
         let output = std::process::Command::new("git")

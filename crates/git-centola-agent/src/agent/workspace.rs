@@ -1542,12 +1542,16 @@ mod tests {
 
     #[test]
     fn default_worktree_root_uses_home_state_directory() {
+        #[cfg(unix)]
+        let (home, state) = ("/home/test", "/home/test/state");
+        #[cfg(windows)]
+        let (home, state) = (r"C:\Users\test", r"C:\Users\test\state");
         let root = default_worktree_root_from(|key| match key {
-            "HOME" => Some("/home/test".into()),
-            "XDG_STATE_HOME" => Some("/home/test/state".into()),
+            "HOME" => Some(home.into()),
+            "XDG_STATE_HOME" => Some(state.into()),
             _ => None,
         });
-        assert_eq!(root, PathBuf::from("/home/test/state/centola/worktrees"));
+        assert_eq!(root, PathBuf::from(state).join("centola").join("worktrees"));
     }
 
     #[test]
