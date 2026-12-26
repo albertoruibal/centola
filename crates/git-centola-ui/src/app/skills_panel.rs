@@ -187,6 +187,24 @@ impl CentolaApp {
                 ui.label(
                     egui::RichText::new(format!("{selected} selected")).color(palette.text_muted),
                 );
+                if crate::widgets::controls::secondary_button(ui, "Enable all")
+                    .on_hover_text("Enable every selected skill for the agents")
+                    .clicked()
+                {
+                    actions.push(DialogAction::SetSkillsEnabled {
+                        ids: self.skills.selected_ids(),
+                        enabled: true,
+                    });
+                }
+                if crate::widgets::controls::secondary_button(ui, "Disable all")
+                    .on_hover_text("Disable every selected skill for the agents")
+                    .clicked()
+                {
+                    actions.push(DialogAction::SetSkillsEnabled {
+                        ids: self.skills.selected_ids(),
+                        enabled: false,
+                    });
+                }
                 if crate::widgets::controls::danger_button(ui, "Remove selected").clicked() {
                     actions.push(DialogAction::DeleteSkills {
                         ids: self.skills.selected_ids(),
@@ -231,13 +249,12 @@ impl CentolaApp {
                         false,
                         egui::Sense::hover(),
                         |row| {
-                            let mut enabled = skill.enabled;
                             let mut selected = self.skills.selected.contains(&id);
                             row.allocate_ui_with_layout(
-                                egui::vec2(columns.enabled, row_height),
+                                egui::vec2(columns.select, row_height),
                                 egui::Layout::left_to_right(egui::Align::Center),
                                 |ui| {
-                                    ui.set_min_size(egui::vec2(columns.enabled, row_height));
+                                    ui.set_min_size(egui::vec2(columns.select, row_height));
                                     if ui
                                         .checkbox(&mut selected, "")
                                         .on_hover_text("Select this skill")
@@ -248,16 +265,6 @@ impl CentolaApp {
                                         } else {
                                             self.skills.selected.remove(&id);
                                         }
-                                    }
-                                    if ui
-                                        .checkbox(&mut enabled, "")
-                                        .on_hover_text("Enable this skill for the agents")
-                                        .changed()
-                                    {
-                                        actions.push(DialogAction::SetSkillEnabled {
-                                            id: id.clone(),
-                                            enabled,
-                                        });
                                     }
                                 },
                             );
@@ -300,10 +307,6 @@ impl CentolaApp {
                                 ui.with_layout(
                                     egui::Layout::right_to_left(egui::Align::Center),
                                     |ui| {
-                                        if ui.button("Remove").clicked() {
-                                            actions
-                                                .push(DialogAction::DeleteSkill { id: id.clone() });
-                                        }
                                         if ui.button("View / Edit").clicked() {
                                             actions.push(DialogAction::OpenSkillEditor {
                                                 id: Some(id.clone()),
@@ -312,6 +315,24 @@ impl CentolaApp {
                                     },
                                 );
                             });
+                            let mut enabled = skill.enabled;
+                            row.allocate_ui_with_layout(
+                                egui::vec2(columns.enabled, row_height),
+                                egui::Layout::left_to_right(egui::Align::Center),
+                                |ui| {
+                                    ui.set_min_size(egui::vec2(columns.enabled, row_height));
+                                    if ui
+                                        .checkbox(&mut enabled, "")
+                                        .on_hover_text("Enable this skill for the agents")
+                                        .changed()
+                                    {
+                                        actions.push(DialogAction::SetSkillEnabled {
+                                            id: id.clone(),
+                                            enabled,
+                                        });
+                                    }
+                                },
+                            );
                         },
                     );
                 }
@@ -320,25 +341,28 @@ impl CentolaApp {
 }
 
 struct SkillColumns {
-    enabled: f32,
+    select: f32,
     name: f32,
     id: f32,
     description: f32,
     source: f32,
     actions: f32,
+    enabled: f32,
 }
 
 impl SkillColumns {
     fn for_width(width: f32) -> Self {
-        let spacing = TABLE_SPACING * 5.0;
+        let spacing = TABLE_SPACING * 6.0;
         let usable = (width - spacing).max(0.0);
-        let enabled = 54.0_f32.min(usable * 0.09);
-        let id = 130.0_f32.min(usable * 0.14);
-        let source = 110.0_f32.min(usable * 0.12);
-        let actions = 150.0_f32.min(usable * 0.2);
-        let name = 160.0_f32.min(usable * 0.2);
-        let description = (usable - enabled - id - source - actions - name).max(0.0);
+        let select = 34.0_f32.min(usable * 0.05);
+        let enabled = 78.0_f32.min(usable * 0.11);
+        let id = 115.0_f32.min(usable * 0.14);
+        let source = 240.0_f32.min(usable * 0.28);
+        let actions = 96.0_f32.min(usable * 0.14);
+        let name = 150.0_f32.min(usable * 0.19);
+        let description = (usable - select - enabled - id - source - actions - name).max(0.0);
         Self {
+            select,
             enabled,
             name,
             id,
@@ -351,7 +375,7 @@ impl SkillColumns {
 
 fn skills_header(ui: &mut egui::Ui, columns: &SkillColumns, height: f32, palette: &theme::Palette) {
     let response = table_row(ui, height, false, false, egui::Sense::hover(), |row| {
-        table_actions(row, columns.enabled, height, |_| {});
+        table_actions(row, columns.select, height, |_| {});
         for (label, width) in [
             ("Name", columns.name),
             ("Id", columns.id),
@@ -361,6 +385,12 @@ fn skills_header(ui: &mut egui::Ui, columns: &SkillColumns, height: f32, palette
             table_cell(row, width, height, egui::RichText::new(label).strong());
         }
         table_actions(row, columns.actions, height, |_| {});
+        table_cell(
+            row,
+            columns.enabled,
+            height,
+            egui::RichText::new("Enabled").strong(),
+        );
     });
     ui.painter().hline(
         response.rect.x_range(),

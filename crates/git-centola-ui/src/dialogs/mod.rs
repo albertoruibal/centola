@@ -152,6 +152,10 @@ pub enum DialogAction {
         id: String,
         enabled: bool,
     },
+    SetSkillsEnabled {
+        ids: Vec<String>,
+        enabled: bool,
+    },
     LoadSkills,
     CloseSkillEditor,
     InstallSkillRepository {

@@ -335,6 +335,19 @@ impl CentolaApp {
                     }
                     self.send(Command::SetSkillEnabled { id, enabled });
                 }
+                DialogAction::SetSkillsEnabled { ids, enabled } => {
+                    for id in ids {
+                        if let Some(skill) =
+                            self.skills.skills.iter_mut().find(|skill| skill.id == id)
+                        {
+                            skill.enabled = enabled;
+                        }
+                        self.send(Command::SetSkillEnabled {
+                            id: id.clone(),
+                            enabled,
+                        });
+                    }
+                }
                 DialogAction::LoadSkills => {
                     self.send(Command::ListSkills);
                 }

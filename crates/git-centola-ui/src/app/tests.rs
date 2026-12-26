@@ -941,6 +941,7 @@ fn skills_page_lists_installed_skills_in_a_full_height_table() {
         "Id",
         "Description",
         "Source",
+        "Enabled",
         "Code review",
         "review",
     ] {
@@ -959,9 +960,11 @@ fn skills_page_lists_installed_skills_in_a_full_height_table() {
         );
     }
 
-    // The select checkbox and the enable checkbox sit side by side in the
-    // first column without covering the skill name.
+    // The select checkbox sits on the left and the enable checkbox in its own
+    // column on the right, clear of the name and description columns.
     let name = harness.get_by_label("Code review").rect();
+    let source = harness.get_by_label("Source").rect();
+    let enabled_header = harness.get_by_label("Enabled").rect();
     let checkboxes: Vec<_> = harness
         .query_all_by_role(egui::accesskit::Role::CheckBox)
         .collect();
@@ -976,9 +979,20 @@ fn skills_page_lists_installed_skills_in_a_full_height_table() {
     assert!(
         row_boxes
             .iter()
-            .all(|checkbox| checkbox.rect().right() < name.left()),
-        "row checkboxes must stay left of the name column"
+            .any(|checkbox| checkbox.rect().right() < name.left()),
+        "the row select checkbox must stay left of the name column"
     );
+    assert!(
+        row_boxes
+            .iter()
+            .any(|checkbox| checkbox.rect().left() > source.right()),
+        "the enable checkbox must sit in its own column to the right"
+    );
+    assert!(
+        enabled_header.left() > source.right(),
+        "the Enabled header must sit to the right of the Source (URL) column"
+    );
+    assert!(harness.query_by_label("Remove").is_none());
 }
 
 #[test]
@@ -7585,6 +7599,57 @@ fn removing_a_single_skill_asks_for_confirmation_instead_of_deleting_immediately
         })
     );
     assert!(commands.try_recv().is_err(), "no delete before confirming");
+}
+
+#[test]
+fn bulk_enable_and_disable_buttons_apply_to_selected_skills() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let (mut app, mut commands) = app_with_workspace(Workspace::default());
+    app.skills.loaded = true;
+    app.skills.repositories_loaded = true;
+    app.skills.skills_enabled = true;
+    app.skills.skills = vec![skill("one"), skill("two"), skill("three")];
+    app.skills.selected.insert("one".to_owned());
+    app.skills.selected.insert("three".to_owned());
+    let mut harness = Harness::builder()
+        .with_size([900.0, 600.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.skills_page(ui), app);
+    harness.run();
+
+    harness.get_by_label("Disable all").click();
+    harness.run_steps(2);
+    let mut disabled = Vec::new();
+    while let Ok(envelope) = commands.try_recv() {
+        if let Command::SetSkillEnabled { id, enabled } = envelope.command {
+            if !enabled {
+                disabled.push(id);
+            }
+        }
+    }
+    assert_eq!(disabled, vec!["one".to_owned(), "three".to_owned()]);
+    let skills = &harness.state().skills;
+    assert!(!skills.skills[0].enabled);
+    assert!(skills.skills[1].enabled);
+    assert!(!skills.skills[2].enabled);
+
+    harness.get_by_label("Enable all").click();
+    harness.run_steps(2);
+    let mut enabled = Vec::new();
+    while let Ok(envelope) = commands.try_recv() {
+        if let Command::SetSkillEnabled {
+            id,
+            enabled: was_enabled,
+        } = envelope.command
+        {
+            if was_enabled {
+                enabled.push(id);
+            }
+        }
+    }
+    assert_eq!(enabled, vec!["one".to_owned(), "three".to_owned()]);
 }
 
 #[test]
