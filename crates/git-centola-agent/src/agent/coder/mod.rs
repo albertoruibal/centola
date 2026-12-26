@@ -162,6 +162,8 @@ pub struct AgentRunConfig {
     pub memory_mb: u64,
     #[serde(default)]
     pub cpus: u32,
+    #[serde(default)]
+    pub tmpfs_mb: u64,
     pub exec_timeout_ms: u64,
     pub tool_result_chars: usize,
     pub test_command: Option<String>,

@@ -19,6 +19,8 @@ pub struct RunSandboxConfig {
     pub memory_mb: u64,
     #[serde(default)]
     pub cpus: u32,
+    #[serde(default)]
+    pub tmpfs_mb: u64,
     pub exec_timeout_ms: u64,
     pub worktree_root: Option<PathBuf>,
     #[serde(default)]
@@ -33,6 +35,7 @@ impl RunSandboxConfig {
         network_allowed: bool,
         memory_mb: u64,
         cpus: u32,
+        tmpfs_mb: u64,
     ) -> Self {
         Self {
             enabled: true,
@@ -41,6 +44,7 @@ impl RunSandboxConfig {
             network_allowed,
             memory_mb,
             cpus,
+            tmpfs_mb,
             exec_timeout_ms: settings.exec_timeout_ms,
             worktree_root: settings.worktree_root.clone(),
             git_write: false,
@@ -56,6 +60,7 @@ impl RunSandboxConfig {
             network_allowed: false,
             memory_mb: git_centola_types::DEFAULT_SANDBOX_MEMORY_MB,
             cpus: git_centola_types::DEFAULT_SANDBOX_CPUS,
+            tmpfs_mb: git_centola_types::DEFAULT_SANDBOX_TMPFS_MB,
             exec_timeout_ms: git_centola_types::DEFAULT_EXEC_TIMEOUT_MS,
             worktree_root: root,
             git_write: false,
@@ -94,6 +99,7 @@ pub(crate) async fn start_run_sandbox(
         image.rebuilt,
         config.memory_mb,
         config.cpus,
+        config.tmpfs_mb,
         config.git_write,
     )
     .await

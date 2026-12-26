@@ -102,10 +102,11 @@ shell timeout. Bash calls reuse one persistent shell process in the container,
 preserving exported environment state between calls; every command starts in
 the current run's worktree under `/workspaces`, and a timed-out command
 restarts the shell while keeping the container.
-CPU and memory caps default to 2 CPUs and 4 GB. The memory and CPU limits are
-configurable from Settings → Sandbox ("Memory limit (MB)" and "CPU limit"), and
-`CENTOLA_SANDBOX_CPUS` / `CENTOLA_SANDBOX_MEMORY` override the configured values
-when set (for example `CENTOLA_SANDBOX_MEMORY=8g`).
+CPU, memory, and `/tmp` caps default to 2 CPUs, 4 GB, and 512 MB. The memory, CPU,
+and `/tmp` size limits are configurable from Settings → Sandbox ("Memory limit (MB)",
+"CPU limit", and "/tmp size (MB)"), and `CENTOLA_SANDBOX_CPUS` /
+`CENTOLA_SANDBOX_MEMORY` override the configured values when set (for example
+`CENTOLA_SANDBOX_MEMORY=8g`).
 Plan and Ask modes are inspection-only: builds, tests, installs, and dependency
 fetches are refused so planning or answering does not get stuck compiling or polling OOM builds. The repository container is created on first use and stopped—not removed—when
 the sandbox ends, so its writable filesystem layer persists across later runs.
@@ -119,7 +120,7 @@ container on pause, cancel, failure, or completion, and a resume reuses the
 same container.
 
 The repository's worktree parent is mounted at `/workspaces` and `/tmp` is a
-tmpfs; scratch runs never edit the host checkout in place, while opt-in
+size-capped tmpfs (512 MB by default); scratch runs never edit the host checkout in place, while opt-in
 main-worktree sessions intentionally work in it. Each repository also keeps a
 persistent build cache as a sibling of its worktrees at
 `/workspaces/.centola-build-cache-<repo-key>` (exported as `CENTOLA_CACHE_DIR`);

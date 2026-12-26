@@ -11,7 +11,9 @@ use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio_util::sync::CancellationToken;
 
-use git_centola_types::{DEFAULT_SANDBOX_CPUS, DEFAULT_SANDBOX_MEMORY_MB, SandboxBackend};
+use git_centola_types::{
+    DEFAULT_SANDBOX_CPUS, DEFAULT_SANDBOX_MEMORY_MB, DEFAULT_SANDBOX_TMPFS_MB, SandboxBackend,
+};
 
 use crate::agent::tools::truncate_head_tail;
 use crate::agent::workspace::{path_arg, repo_key, repo_worktree_parent, validate_run_id};
@@ -21,8 +23,6 @@ use crate::exec::{GitOutput, run_program, run_program_streaming};
 const CONTAINER_PREFIX: &str = "centola-sandbox-";
 const BUILD_CACHE_PREFIX: &str = ".centola-build-cache-";
 const PIDS_LIMIT: &str = "512";
-const TMPFS_SIZE: &str = "512m";
-const TMPFS_SIZE_UPPER: &str = "512M";
 const BACKSTOP_SLACK_MS: u64 = 5_000;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 const INSPECT_TIMEOUT: Duration = Duration::from_secs(30);
@@ -362,14 +362,14 @@ fn container_config_fingerprint(
     user: Option<(u32, u32)>,
     memory_limit: &str,
     cpu_limit: &str,
+    tmpfs_limit: &str,
     git_write: bool,
 ) -> Result<String, BackendError> {
     let limits = [
         memory_limit.to_owned(),
         cpu_limit.to_owned(),
         PIDS_LIMIT.to_owned(),
-        TMPFS_SIZE.to_owned(),
-        TMPFS_SIZE_UPPER.to_owned(),
+        tmpfs_limit.to_owned(),
     ];
     let user = user
         .map(|(uid, gid)| format!("{uid}:{gid}"))
@@ -718,6 +718,7 @@ pub struct Sandbox {
     pub git_write: bool,
     pub memory_limit: String,
     pub cpu_limit: String,
+    pub tmpfs_limit: String,
     build_cache: Option<SandboxBuildCache>,
     dead: AtomicBool,
     released: AtomicBool,
@@ -745,6 +746,7 @@ impl Sandbox {
             reset_container,
             DEFAULT_SANDBOX_MEMORY_MB,
             DEFAULT_SANDBOX_CPUS,
+            DEFAULT_SANDBOX_TMPFS_MB,
             false,
         )
         .await
@@ -761,6 +763,7 @@ impl Sandbox {
         reset_container: bool,
         memory_mb: u64,
         cpus: u32,
+        tmpfs_mb: u64,
         git_write: bool,
     ) -> Result<Self, BackendError> {
         validate_run_id(run_id)?;
@@ -802,6 +805,7 @@ impl Sandbox {
         let user = container_user()?;
         let memory_limit = memory_limit_for(runtime, memory_mb);
         let cpu_limit = cpu_limit_for(cpus);
+        let tmpfs_limit = format_tmpfs_limit(runtime, tmpfs_mb);
         let config_hash = container_config_fingerprint(
             runtime,
             mount_parent,
@@ -811,6 +815,7 @@ impl Sandbox {
             user,
             &memory_limit,
             &cpu_limit,
+            &tmpfs_limit,
             git_write,
         )?;
         let container = sandbox_container_name(repo_path, mount_parent, &config_hash);
@@ -833,6 +838,7 @@ impl Sandbox {
             git_write,
             memory_limit,
             cpu_limit,
+            tmpfs_limit,
             build_cache: Some(SandboxBuildCache {
                 container_dir: container_cache_dir,
                 cargo_target_dir,
@@ -1220,11 +1226,14 @@ impl Sandbox {
         match self.runtime {
             SandboxRuntime::Docker => args.extend([
                 "--mount".to_owned(),
-                format!("type=tmpfs,destination=/tmp,tmpfs-size={TMPFS_SIZE}"),
+                format!(
+                    "type=tmpfs,destination=/tmp,tmpfs-size={}",
+                    self.tmpfs_limit
+                ),
             ]),
             SandboxRuntime::Apple | SandboxRuntime::Wsl => args.extend([
                 "--tmpfs".to_owned(),
-                format!("/tmp:size={TMPFS_SIZE_UPPER}"),
+                format!("/tmp:size={}", self.tmpfs_limit),
             ]),
         }
         args.extend([
@@ -1402,6 +1411,23 @@ fn format_cpu_limit(cpus: u32) -> String {
     cpus.to_string()
 }
 
+fn format_tmpfs_limit(runtime: SandboxRuntime, tmpfs_mb: u64) -> String {
+    let tmpfs_mb = if tmpfs_mb == 0 {
+        DEFAULT_SANDBOX_TMPFS_MB
+    } else {
+        tmpfs_mb.max(16)
+    };
+    let (gigabyte, megabyte) = match runtime {
+        SandboxRuntime::Docker => ("g", "m"),
+        SandboxRuntime::Apple | SandboxRuntime::Wsl => ("G", "M"),
+    };
+    if tmpfs_mb.is_multiple_of(1024) {
+        format!("{}{gigabyte}", tmpfs_mb / 1024)
+    } else {
+        format!("{tmpfs_mb}{megabyte}")
+    }
+}
+
 fn cpu_limit_for(cpus: u32) -> String {
     sandbox_limit("CENTOLA_SANDBOX_CPUS", &format_cpu_limit(cpus))
 }
@@ -1497,6 +1523,7 @@ mod tests {
             git_write: false,
             memory_limit: memory_limit_for(runtime, DEFAULT_SANDBOX_MEMORY_MB),
             cpu_limit: cpu_limit_for(DEFAULT_SANDBOX_CPUS),
+            tmpfs_limit: format_tmpfs_limit(runtime, DEFAULT_SANDBOX_TMPFS_MB),
             build_cache: None,
             dead: AtomicBool::new(false),
             released: AtomicBool::new(false),
@@ -2343,6 +2370,7 @@ mod tests {
             None,
             "4g",
             "2",
+            "512m",
             false,
         )
         .expect("fingerprint");
@@ -2355,6 +2383,7 @@ mod tests {
             None,
             "4g",
             "2",
+            "512m",
             false,
         )
         .expect("fingerprint");
@@ -2367,6 +2396,7 @@ mod tests {
             None,
             "4g",
             "2",
+            "512m",
             false,
         )
         .expect("fingerprint");
@@ -2379,6 +2409,7 @@ mod tests {
             None,
             "4g",
             "2",
+            "512m",
             false,
         )
         .expect("fingerprint");
@@ -2391,6 +2422,20 @@ mod tests {
             None,
             "4g",
             "4",
+            "512m",
+            false,
+        )
+        .expect("fingerprint");
+        let tmpfs = container_config_fingerprint(
+            SandboxRuntime::Docker,
+            mount,
+            git_dir,
+            "image:a",
+            false,
+            None,
+            "4g",
+            "2",
+            "1g",
             false,
         )
         .expect("fingerprint");
@@ -2403,6 +2448,7 @@ mod tests {
             None,
             "4g",
             "2",
+            "512m",
             true,
         )
         .expect("fingerprint");
@@ -2410,7 +2456,36 @@ mod tests {
         assert_ne!(base, network);
         assert_ne!(base, image);
         assert_ne!(base, cpus);
+        assert_ne!(base, tmpfs);
         assert_ne!(base, git_write);
+    }
+
+    #[test]
+    fn tmpfs_limit_formats_and_clamps_per_runtime() {
+        assert_eq!(format_tmpfs_limit(SandboxRuntime::Docker, 512), "512m");
+        assert_eq!(format_tmpfs_limit(SandboxRuntime::Docker, 1024), "1g");
+        assert_eq!(format_tmpfs_limit(SandboxRuntime::Docker, 2048), "2g");
+        assert_eq!(format_tmpfs_limit(SandboxRuntime::Apple, 512), "512M");
+        assert_eq!(format_tmpfs_limit(SandboxRuntime::Wsl, 1024), "1G");
+        assert_eq!(format_tmpfs_limit(SandboxRuntime::Docker, 0), "512m");
+        assert_eq!(format_tmpfs_limit(SandboxRuntime::Docker, 1), "16m");
+    }
+
+    #[test]
+    fn docker_and_apple_args_use_custom_tmpfs_limit() {
+        let mut docker = sandbox(SandboxRuntime::Docker);
+        docker.tmpfs_limit = format_tmpfs_limit(SandboxRuntime::Docker, 2048);
+        let args = docker.run_args(Some((1000, 1000))).expect("args");
+        assert!(
+            args.iter()
+                .any(|arg| arg == "type=tmpfs,destination=/tmp,tmpfs-size=2g"),
+            "{args:?}"
+        );
+
+        let mut apple = sandbox(SandboxRuntime::Apple);
+        apple.tmpfs_limit = format_tmpfs_limit(SandboxRuntime::Apple, 2048);
+        let args = apple.run_args(Some((501, 20))).expect("args");
+        assert!(args.contains(&"/tmp:size=2G".to_owned()), "{args:?}");
     }
 
     #[test]

@@ -436,6 +436,14 @@ fn rendering_sandbox_settings_does_not_clamp_the_shell_timeout() {
         harness.state().0.patch().sandbox_cpus,
         Some(git_centola_types::DEFAULT_SANDBOX_CPUS)
     );
+    assert_eq!(
+        harness.state().0.sandbox_tmpfs_mb,
+        git_centola_types::DEFAULT_SANDBOX_TMPFS_MB
+    );
+    assert_eq!(
+        harness.state().0.patch().sandbox_tmpfs_mb,
+        Some(git_centola_types::DEFAULT_SANDBOX_TMPFS_MB)
+    );
     assert!(
         harness.query_by_label("Memory limit (MB)").is_some(),
         "sandbox memory field must be visible"
@@ -443,6 +451,10 @@ fn rendering_sandbox_settings_does_not_clamp_the_shell_timeout() {
     assert!(
         harness.query_by_label("CPU limit").is_some(),
         "sandbox CPU field must be visible"
+    );
+    assert!(
+        harness.query_by_label("/tmp size (MB)").is_some(),
+        "sandbox /tmp size field must be visible"
     );
 }
 
@@ -470,6 +482,19 @@ fn loads_and_patches_the_sandbox_cpu_setting() {
 
     dialog.sandbox_cpus = 4;
     assert_eq!(dialog.patch().sandbox_cpus, Some(4));
+}
+
+#[test]
+fn loads_and_patches_the_sandbox_tmpfs_setting() {
+    let mut settings = git_centola_backend::Settings::default();
+    settings.sandbox_tmpfs_mb = 1024;
+    let mut dialog = SettingsDialog::default();
+    dialog.load(settings.public());
+    assert_eq!(dialog.sandbox_tmpfs_mb, 1024);
+    assert_eq!(dialog.patch().sandbox_tmpfs_mb, Some(1024));
+
+    dialog.sandbox_tmpfs_mb = 256;
+    assert_eq!(dialog.patch().sandbox_tmpfs_mb, Some(256));
 }
 
 #[test]

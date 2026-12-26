@@ -8,11 +8,11 @@ pub use git_centola_types::Theme;
 
 use git_centola_types::{
     AgentSettings, AuditRule, CommitRule, DEFAULT_DOCKERFILE, DEFAULT_EXEC_TIMEOUT_MS,
-    DEFAULT_FIRECRAWL_URL, DEFAULT_SANDBOX_CPUS, DEFAULT_SANDBOX_MEMORY_MB, DiffView,
-    ForgePreference, ModelRef, ProviderModel, PublicAiSettings, PublicAskUserSettings,
-    PublicFirecrawlSettings, PublicFunctionPlugins, PublicGitHub, PublicGitLab, PublicProvider,
-    PublicSettings, PublicSkill, PublicSkillsSettings, PublicUiSettings, ReviewRule,
-    SandboxBackend, SettingsPatch, SkillsPatch, default_ignore_globs,
+    DEFAULT_FIRECRAWL_URL, DEFAULT_SANDBOX_CPUS, DEFAULT_SANDBOX_MEMORY_MB,
+    DEFAULT_SANDBOX_TMPFS_MB, DiffView, ForgePreference, ModelRef, ProviderModel, PublicAiSettings,
+    PublicAskUserSettings, PublicFirecrawlSettings, PublicFunctionPlugins, PublicGitHub,
+    PublicGitLab, PublicProvider, PublicSettings, PublicSkill, PublicSkillsSettings,
+    PublicUiSettings, ReviewRule, SandboxBackend, SettingsPatch, SkillsPatch, default_ignore_globs,
 };
 
 use crate::paths::AppPaths;
@@ -26,6 +26,7 @@ pub struct Settings {
     pub dockerfile: String,
     pub sandbox_memory_mb: u64,
     pub sandbox_cpus: u32,
+    pub sandbox_tmpfs_mb: u64,
     pub exec_timeout_ms: u64,
     pub worktree_root: Option<PathBuf>,
     pub ignore_globs: Vec<String>,
@@ -52,6 +53,7 @@ impl Default for Settings {
             dockerfile: DEFAULT_DOCKERFILE.to_owned(),
             sandbox_memory_mb: DEFAULT_SANDBOX_MEMORY_MB,
             sandbox_cpus: DEFAULT_SANDBOX_CPUS,
+            sandbox_tmpfs_mb: DEFAULT_SANDBOX_TMPFS_MB,
             exec_timeout_ms: DEFAULT_EXEC_TIMEOUT_MS,
             worktree_root: None,
             ignore_globs: default_ignore_globs(),
@@ -382,6 +384,9 @@ impl Settings {
         if let Some(sandbox_cpus) = patch.sandbox_cpus {
             self.sandbox_cpus = sandbox_cpus.clamp(1, 256);
         }
+        if let Some(sandbox_tmpfs_mb) = patch.sandbox_tmpfs_mb {
+            self.sandbox_tmpfs_mb = sandbox_tmpfs_mb;
+        }
         if let Some(exec_timeout_ms) = patch.exec_timeout_ms {
             self.exec_timeout_ms = exec_timeout_ms;
         }
@@ -613,6 +618,7 @@ impl Settings {
             dockerfile: self.dockerfile.clone(),
             sandbox_memory_mb: self.sandbox_memory_mb,
             sandbox_cpus: self.sandbox_cpus,
+            sandbox_tmpfs_mb: self.sandbox_tmpfs_mb,
             exec_timeout_ms: self.exec_timeout_ms,
             worktree_root: self.worktree_root.clone(),
             ignore_globs: self.ignore_globs.clone(),
@@ -967,6 +973,7 @@ mod tests {
         assert_eq!(settings.sandbox_backend, SandboxBackend::Auto);
         assert_eq!(settings.sandbox_memory_mb, DEFAULT_SANDBOX_MEMORY_MB);
         assert_eq!(settings.sandbox_cpus, DEFAULT_SANDBOX_CPUS);
+        assert_eq!(settings.sandbox_tmpfs_mb, DEFAULT_SANDBOX_TMPFS_MB);
 
         assert!(settings.dockerfile.contains("shellcheck"));
         settings.apply_patch(SettingsPatch {
@@ -975,6 +982,7 @@ mod tests {
             dockerfile: Some("FROM custom-image".to_owned()),
             sandbox_memory_mb: Some(8192),
             sandbox_cpus: Some(4),
+            sandbox_tmpfs_mb: Some(1024),
             ..SettingsPatch::default()
         });
         settings.save_to(&path).expect("save");
@@ -985,6 +993,7 @@ mod tests {
         assert_eq!(loaded.dockerfile, "FROM custom-image");
         assert_eq!(loaded.sandbox_memory_mb, 8192);
         assert_eq!(loaded.sandbox_cpus, 4);
+        assert_eq!(loaded.sandbox_tmpfs_mb, 1024);
     }
 
     #[test]

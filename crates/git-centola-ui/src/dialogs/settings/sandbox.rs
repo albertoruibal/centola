@@ -67,6 +67,17 @@ impl SettingsDialog {
              speed up compilation on machines with spare cores.",
         );
         ui.add_space(10.0);
+        field_row(ui, "/tmp size (MB)", |ui| {
+            ui.add(egui::DragValue::new(&mut self.sandbox_tmpfs_mb).range(16..=65_536));
+        });
+        hint(
+            ui,
+            "Size of the writable in-memory /tmp mount in each sandbox container, shared by the \
+             coder, reviewer, and auditor. The default is 512 MB. /tmp is scratch and holds each \
+             shell command's temporary script and output while it runs; raise it for builds or \
+             downloads that write large temporary files.",
+        );
+        ui.add_space(10.0);
         field_row(ui, "Shell timeout (seconds)", |ui| {
             let mut seconds = timeout_seconds_from_ms(self.exec_timeout_ms);
             if ui
