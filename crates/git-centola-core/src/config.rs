@@ -94,6 +94,9 @@ fn apply_agent_patch(target: &mut AgentSettings, patch: git_centola_types::Agent
     if let Some(context_budget_percent) = patch.context_budget_percent {
         target.context_budget_percent = context_budget_percent.clamp(1, 100);
     }
+    if let Some(vnc_enabled) = patch.vnc_enabled {
+        target.vnc_enabled = vnc_enabled;
+    }
     if let Some(worktree_root) = patch.worktree_root {
         target.worktree_root = worktree_root;
     }

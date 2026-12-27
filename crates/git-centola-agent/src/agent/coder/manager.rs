@@ -209,6 +209,7 @@ impl AgentManager {
                 return Err(error);
             }
         };
+        let vnc_port = sandbox.as_ref().and_then(|sandbox| sandbox.vnc_port);
         let context_window = coder_context_window(
             &provider,
             tool_catalogue_with_git(config.mode, &plugins, config.main_worktree).tokens(),
@@ -235,6 +236,7 @@ impl AgentManager {
             main_worktree: config.main_worktree,
             merge_on_finish: config.merge_on_finish,
             merge_in_progress: false,
+            vnc_port,
         };
         let handle = Arc::new(AgentHandle::new(
             job.clone(),
@@ -290,6 +292,7 @@ impl AgentManager {
         Self::sync_worktree_onto_base(&handle, true, &CancellationToken::new()).await?;
         let config = handle.config();
         let sandbox = start_agent_sandbox(&config, handle.workspace()).await?;
+        handle.set_vnc_port(sandbox.as_ref().and_then(|sandbox| sandbox.vnc_port));
         let context_window = coder_context_window(
             &provider,
             tool_catalogue_with_git(config.mode, &plugins, config.main_worktree).tokens(),
@@ -446,6 +449,7 @@ impl AgentManager {
                 }
                 let config = handle.config();
                 let sandbox = start_agent_sandbox(&config, handle.workspace()).await?;
+                handle.set_vnc_port(sandbox.as_ref().and_then(|sandbox| sandbox.vnc_port));
                 if let Some(mode) = mode {
                     handle.set_mode(mode);
                 }
@@ -826,6 +830,7 @@ impl AgentManager {
                             return self.fail_merge(handle, message).await;
                         }
                     };
+                    handle.set_vnc_port(sandbox.as_ref().and_then(|sandbox| sandbox.vnc_port));
                     let config = handle.config();
                     let context_window = coder_context_window(
                         &provider,
@@ -1174,6 +1179,7 @@ pub(super) async fn start_agent_sandbox(
         exec_timeout_ms: config.exec_timeout_ms,
         worktree_root: config.worktree_root.clone(),
         git_write: config.main_worktree,
+        vnc_enabled: config.vnc_enabled,
     };
     start_run_sandbox(&config.job_id, &config.repo, workspace, &sandbox).await
 }

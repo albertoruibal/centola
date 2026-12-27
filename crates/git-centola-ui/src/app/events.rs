@@ -149,6 +149,7 @@ impl CentolaApp {
             {
                 self.ai_settings = settings.ai.clone();
                 self.set_ai_available(settings.ai.is_configured());
+                self.coder.vnc_enabled = settings.agent.vnc_enabled;
                 self.agent_finish_sound = settings.ui.agent_finish_sound;
                 self.review_rule = settings.review.clone();
                 self.audit_rule = settings.audit.clone();

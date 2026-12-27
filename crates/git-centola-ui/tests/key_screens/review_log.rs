@@ -156,6 +156,7 @@ fn agent_model_log_opens_in_its_own_window_with_download() {
         main_worktree: false,
         merge_on_finish: false,
         merge_in_progress: false,
+        vnc_port: None,
     };
     let mut dialog = ReviewLogDialog::default();
     dialog.start_coder_for_repo(
@@ -341,6 +342,7 @@ fn agent_model_log_hides_resume_from_here() {
         main_worktree: false,
         merge_on_finish: false,
         merge_in_progress: false,
+        vnc_port: None,
     };
     let mut dialog = ReviewLogDialog::default();
     dialog.start_coder_for_repo(

@@ -27,6 +27,7 @@ fn agent_job(id: &str, state: AgentJobState) -> AgentJob {
         main_worktree: false,
         merge_on_finish: false,
         merge_in_progress: false,
+        vnc_port: None,
     }
 }
 
@@ -56,6 +57,56 @@ fn snapshots_the_coder_done_panel() {
     assert!(harness.query_by_label("Conversation").is_some());
     assert!(harness.query_by_label("Diff").is_some());
     assert!(harness.query_by_label("Start").is_none());
+    assert!(
+        harness.query_by_label("VNC").is_none(),
+        "the VNC tab is opt-in"
+    );
+}
+
+#[test]
+fn coder_vnc_tab_appears_when_enabled_and_the_sandbox_has_a_port() {
+    let mut job = agent_job("agent-vnc", AgentJobState::Running);
+    job.vnc_port = Some(45901);
+    let mut state = CoderState::default();
+    state.jobs = vec![job];
+    state.selected = Some("agent-vnc".to_owned());
+    state.vnc_enabled = true;
+
+    let mut harness = Harness::builder().allow_missing_glyphs().build_ui_state(
+        |ui, state: &mut CoderState| {
+            let _ = state.show_in_session(ui, true);
+        },
+        state,
+    );
+    harness.run();
+    assert!(harness.query_by_label("VNC").is_some());
+    harness.get_by_label("VNC").click();
+    harness.run();
+    // The viewer connects lazily and shows a Connect/Reconnect action and its
+    // connection state until a desktop arrives.
+    assert!(
+        harness.query_by_label("Connect").is_some()
+            || harness.query_by_label("Reconnect").is_some(),
+        "expected the VNC viewer controls"
+    );
+}
+
+#[test]
+fn coder_vnc_tab_is_hidden_when_the_setting_is_off() {
+    let mut job = agent_job("agent-vnc-off", AgentJobState::Running);
+    job.vnc_port = Some(45901);
+    let mut state = CoderState::default();
+    state.jobs = vec![job];
+    state.selected = Some("agent-vnc-off".to_owned());
+
+    let mut harness = Harness::builder().allow_missing_glyphs().build_ui_state(
+        |ui, state: &mut CoderState| {
+            let _ = state.show_in_session(ui, true);
+        },
+        state,
+    );
+    harness.run();
+    assert!(harness.query_by_label("VNC").is_none());
 }
 
 #[test]

@@ -13,6 +13,7 @@ pub enum CoderPanel {
     #[default]
     Conversation,
     Diff,
+    Vnc,
 }
 
 #[derive(Debug)]
@@ -44,6 +45,11 @@ pub struct CoderState {
     /// Run the session in the repository's main worktree with writable git
     /// access instead of a scratch worktree. Off by default.
     pub main_worktree: bool,
+    /// Show the VNC viewer tab for this session (the sandbox VNC setting).
+    pub vnc_enabled: bool,
+    /// The VNC viewer for the selected job's sandbox, keyed by port so a new
+    /// sandbox port reconnects.
+    vnc: Option<(u16, crate::widgets::vnc::VncViewer)>,
     poll: super::controls::PollState,
     log_loading: bool,
     diff_loading: bool,
@@ -81,6 +87,8 @@ impl Default for CoderState {
             mode: AgentTaskMode::Build,
             merge_on_finish: false,
             main_worktree: false,
+            vnc_enabled: false,
+            vnc: None,
             poll: super::controls::PollState::default(),
             log_loading: false,
             diff_loading: false,
@@ -331,17 +339,24 @@ impl CoderState {
         }
 
         let show_diff = self.has_diff(&job);
+        let vnc_port = self.vnc_enabled.then_some(job.vnc_port).flatten();
         let mut tabs = vec![(CoderPanel::Conversation, "Conversation".to_owned())];
         if show_diff {
             tabs.push((CoderPanel::Diff, "Diff".to_owned()));
         }
+        if vnc_port.is_some() {
+            tabs.push((CoderPanel::Vnc, "VNC".to_owned()));
+        }
         super::controls::session_tab_bar(ui, &mut self.panel, &tabs);
         ui.add_space(8.0);
 
-        if !show_diff {
+        if !show_diff && self.panel == CoderPanel::Diff {
             self.panel = CoderPanel::Conversation;
         }
-        if self.panel == CoderPanel::Diff {
+        if vnc_port.is_none() && self.panel == CoderPanel::Vnc {
+            self.panel = CoderPanel::Conversation;
+        }
+        if self.panel == CoderPanel::Diff || self.panel == CoderPanel::Vnc {
             self.focus_prompt = false;
         }
         super::controls::session_content(ui, |ui| match self.panel {
@@ -418,6 +433,11 @@ impl CoderState {
             }
             CoderPanel::Diff => {
                 self.show_diff(ui, &job, &mut actions);
+            }
+            CoderPanel::Vnc => {
+                if let Some(port) = vnc_port {
+                    self.show_vnc(ui, port);
+                }
             }
         });
 
@@ -678,6 +698,21 @@ impl CoderState {
             None => {
                 ui.weak("Loading diff…");
             }
+        }
+    }
+
+    /// The VNC tab: a live view of the sandbox's X11 desktop on the job's
+    /// published loopback port.
+    fn show_vnc(&mut self, ui: &mut egui::Ui, port: u16) {
+        let stale = self
+            .vnc
+            .as_ref()
+            .is_none_or(|(current, _)| *current != port);
+        if stale {
+            self.vnc = Some((port, crate::widgets::vnc::VncViewer::new("127.0.0.1", port)));
+        }
+        if let Some((_, viewer)) = self.vnc.as_mut() {
+            viewer.show(ui);
         }
     }
 
@@ -1433,6 +1468,7 @@ mod tests {
             main_worktree: false,
             merge_on_finish: false,
             merge_in_progress: false,
+            vnc_port: None,
         }
     }
 

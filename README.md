@@ -84,7 +84,15 @@ Centola uses XDG-style paths on every platform.
 - Scratch worktrees: `$XDG_STATE_HOME/centola/worktrees/` (default `~/.local/state/...`).
 - UI layout: `$XDG_STATE_HOME/centola/ui-state.json`.
 - Agent sandbox (coder, reviewer, and auditor bash): all agents share one
-  Containerfile, runtime, network setting, shell timeout, GPU sharing, and worktree root under Settings → Sandbox. The
+  Containerfile, runtime, network setting, shell timeout, GPU sharing, and worktree root under Settings → Sandbox. Settings → AI coder also has an
+  opt-in "Enable VNC viewer tab" switch. When it is on, every coder sandbox
+  starts Xvfb on `:99` and an x11vnc server on port 5900 and publishes it on a
+  unique `127.0.0.1` port; each coder session gets a VNC tab that connects to
+  that port with a built-in Rust VNC client (`vnc-rs`) and forwards mouse and
+  keyboard input. Port publishing needs container networking, so enabling the
+  switch also allows network in the coder sandbox, and the image must install
+  `xvfb` and `x11vnc` (the default Containerfile does; rebuild sandboxes after
+  changing it). The
   runtime is selected automatically among Docker, Apple container (macOS 26+
   on Apple silicon, after `container system start`), and WSL containers
   (Windows 11 with WSL 2.9.3+); it can be pinned in Settings → Sandbox. Docker

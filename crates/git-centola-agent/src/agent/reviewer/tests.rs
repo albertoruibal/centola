@@ -1745,6 +1745,7 @@ async fn required_sandbox_failure_discards_the_review_worktree() {
         cpus: 2,
         tmpfs_mb: 512,
         gpu: false,
+        vnc_enabled: false,
         exec_timeout_ms: 120_000,
         worktree_root: Some(parent.clone()),
         git_write: false,

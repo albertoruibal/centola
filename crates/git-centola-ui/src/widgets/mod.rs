@@ -7,3 +7,4 @@ pub mod highlight;
 pub mod line;
 pub mod markdown;
 pub mod terminal;
+pub mod vnc;

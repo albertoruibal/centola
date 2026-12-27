@@ -1087,6 +1087,7 @@ mod tests {
             main_worktree: false,
             merge_on_finish: false,
             merge_in_progress: false,
+            vnc_port: None,
         };
         let prompt = |step: u32, duration_ms: u64| ReviewPromptStep {
             batch_index: 0,
@@ -1134,6 +1135,7 @@ mod tests {
             main_worktree: false,
             merge_on_finish: false,
             merge_in_progress: false,
+            vnc_port: None,
         };
         let mut dialog = ReviewLogDialog::default();
         dialog.start_coder_for_repo(RepoId(1), &job, Vec::new());
@@ -1206,6 +1208,7 @@ mod tests {
             main_worktree: false,
             merge_on_finish: false,
             merge_in_progress: false,
+            vnc_port: None,
         };
         let review = agent_log_job(&agent, Vec::new());
         assert_eq!(review.context_usage, Some(usage));

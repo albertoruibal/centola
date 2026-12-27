@@ -217,6 +217,19 @@ impl AgentHandle {
         self.lock_record().job.merge_in_progress = in_progress;
     }
 
+    /// Record the host port publishing this job's sandbox VNC server.
+    pub(crate) fn set_vnc_port(&self, port: Option<u16>) {
+        {
+            let mut record = self.lock_record();
+            if record.job.vnc_port != port {
+                record.job.vnc_port = port;
+            } else {
+                return;
+            }
+        }
+        self.persist();
+    }
+
     pub(super) fn set_merge_error(&self, message: &str) {
         let mut record = self.lock_record();
         record.job.merge_in_progress = false;

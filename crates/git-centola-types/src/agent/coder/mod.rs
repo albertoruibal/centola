@@ -261,6 +261,10 @@ pub struct AgentJob {
     /// between conflict-fix turns.
     #[serde(default)]
     pub merge_in_progress: bool,
+    /// Host loopback port where this job's sandbox exposes its VNC server, when
+    /// the VNC viewer is enabled for the sandbox.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vnc_port: Option<u16>,
 }
 
 /// Mirrors `ReviewPromptStep` so the existing prompt journal and model-log

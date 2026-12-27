@@ -22,6 +22,63 @@ fn coder_context_budget_percent_is_part_of_the_coder_patch() {
 }
 
 #[test]
+fn coder_vnc_setting_loads_renders_and_patches() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut settings = git_centola_backend::Settings::default();
+    settings.agent.vnc_enabled = true;
+    let mut dialog = SettingsDialog::default();
+    dialog.start(Theme::Dark);
+    dialog.load(settings.public());
+    assert!(dialog.coder_vnc_enabled);
+    assert_eq!(
+        dialog
+            .patch()
+            .agent
+            .as_ref()
+            .and_then(|agent| agent.vnc_enabled),
+        Some(true)
+    );
+
+    dialog.tab = Some(SettingsTab::Coder);
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 900.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (SettingsDialog, Vec<DialogAction>)| {
+                state.1.extend(state.0.show(ui.ctx()));
+            },
+            (dialog, Vec::new()),
+        );
+    harness.run();
+    assert!(harness.query_by_label("Enable VNC viewer tab").is_some());
+    harness.get_by_label("Enable VNC viewer tab").click();
+    harness.run();
+    assert!(!harness.state().0.coder_vnc_enabled);
+    assert_eq!(
+        harness
+            .state()
+            .0
+            .patch()
+            .agent
+            .as_ref()
+            .and_then(|agent| agent.vnc_enabled),
+        Some(false)
+    );
+    // The reviewer and auditor patches leave the VNC field untouched.
+    assert!(
+        harness
+            .state()
+            .0
+            .patch()
+            .reviewer
+            .as_ref()
+            .is_some_and(|agent| agent.vnc_enabled.is_none())
+    );
+}
+
+#[test]
 fn builds_a_partial_patch_that_preserves_blank_secrets() {
     let mut dialog = SettingsDialog::default();
     dialog.loaded = true;

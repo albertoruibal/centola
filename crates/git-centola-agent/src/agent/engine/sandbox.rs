@@ -27,6 +27,10 @@ pub struct RunSandboxConfig {
     pub worktree_root: Option<PathBuf>,
     #[serde(default)]
     pub git_write: bool,
+    /// Publish a VNC server from the sandbox container and expose its loopback
+    /// port to the VNC viewer tab.
+    #[serde(default)]
+    pub vnc_enabled: bool,
 }
 
 impl RunSandboxConfig {
@@ -53,6 +57,7 @@ impl RunSandboxConfig {
             exec_timeout_ms: settings.exec_timeout_ms,
             worktree_root: settings.worktree_root.clone(),
             git_write: false,
+            vnc_enabled: false,
         }
     }
 
@@ -70,6 +75,7 @@ impl RunSandboxConfig {
             exec_timeout_ms: git_centola_types::DEFAULT_EXEC_TIMEOUT_MS,
             worktree_root: root,
             git_write: false,
+            vnc_enabled: false,
         }
     }
 
@@ -108,6 +114,7 @@ pub(crate) async fn start_run_sandbox(
         config.tmpfs_mb,
         config.gpu,
         config.git_write,
+        config.vnc_enabled,
     )
     .await
     .map(Some)

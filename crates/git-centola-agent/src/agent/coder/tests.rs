@@ -353,6 +353,7 @@ async fn setup_with_plugins(
         cpus: 2,
         tmpfs_mb: 512,
         gpu: false,
+        vnc_enabled: false,
         exec_timeout_ms: 5_000,
         tool_result_chars: 4096,
         test_command: test_command.map(str::to_owned),
@@ -385,6 +386,7 @@ async fn setup_with_plugins(
         main_worktree: false,
         merge_on_finish: false,
         merge_in_progress: false,
+        vnc_port: None,
     };
     let handle = Arc::new(AgentHandle::new(
         job,
@@ -454,6 +456,7 @@ async fn fixture_with(
         cpus: 2,
         tmpfs_mb: 512,
         gpu: false,
+        vnc_enabled: false,
         exec_timeout_ms: 5_000,
         tool_result_chars: 4096,
         test_command: None,
@@ -486,6 +489,7 @@ async fn fixture_with(
         main_worktree: false,
         merge_on_finish: false,
         merge_in_progress: false,
+        vnc_port: None,
     };
     let handle = Arc::new(AgentHandle::new(
         job,
@@ -1291,6 +1295,7 @@ async fn setup_then(
         cpus: 2,
         tmpfs_mb: 512,
         gpu: false,
+        vnc_enabled: false,
         exec_timeout_ms: 5_000,
         tool_result_chars: 4096,
         test_command: None,
@@ -1324,6 +1329,7 @@ async fn setup_then(
         main_worktree: false,
         merge_on_finish: config.merge_on_finish,
         merge_in_progress: false,
+        vnc_port: None,
     };
     let handle = Arc::new(AgentHandle::new(
         job,
@@ -2474,6 +2480,7 @@ async fn live_agent_smoke() {
             cpus: 2,
             tmpfs_mb: 512,
             gpu: false,
+            vnc_enabled: false,
             exec_timeout_ms: 180_000,
             tool_result_chars: 8192,
             test_command: Some("cargo test".to_owned()),
@@ -2506,6 +2513,7 @@ async fn live_agent_smoke() {
         main_worktree: false,
         merge_on_finish: false,
         merge_in_progress: false,
+        vnc_port: None,
     };
     let handle = Arc::new(AgentHandle::new(
         job,
@@ -2647,6 +2655,7 @@ async fn retries_after_context_overflow_with_the_reported_context() {
         cpus: 2,
         tmpfs_mb: 512,
         gpu: false,
+        vnc_enabled: false,
         exec_timeout_ms: 5_000,
         tool_result_chars: 4096,
         test_command: None,
@@ -2679,6 +2688,7 @@ async fn retries_after_context_overflow_with_the_reported_context() {
         main_worktree: false,
         merge_on_finish: false,
         merge_in_progress: false,
+        vnc_port: None,
     };
     let handle = Arc::new(AgentHandle::new(
         job,
@@ -2728,6 +2738,7 @@ fn system_prompt_mentions_ask_user_only_when_the_plugin_is_enabled() {
         cpus: 2,
         tmpfs_mb: 512,
         gpu: false,
+        vnc_enabled: false,
         exec_timeout_ms: 5_000,
         tool_result_chars: 4096,
         test_command: None,
@@ -2776,6 +2787,7 @@ fn main_worktree_prompt_and_tools_advertise_writable_git() {
         cpus: 2,
         tmpfs_mb: 512,
         gpu: false,
+        vnc_enabled: false,
         exec_timeout_ms: 5_000,
         tool_result_chars: 4096,
         test_command: None,
@@ -3093,6 +3105,7 @@ fn build_prompt_encourages_batching_edits_and_avoiding_debug_probes() {
         cpus: 2,
         tmpfs_mb: 512,
         gpu: false,
+        vnc_enabled: false,
         exec_timeout_ms: 5_000,
         tool_result_chars: 4096,
         test_command: None,
@@ -3824,6 +3837,7 @@ async fn a_live_session_resolves_every_conflicted_file_and_continues_the_cherry_
         cpus: 2,
         tmpfs_mb: 512,
         gpu: false,
+        vnc_enabled: false,
         exec_timeout_ms: 5_000,
         tool_result_chars: 4096,
         test_command: None,
@@ -3961,6 +3975,7 @@ async fn a_main_worktree_session_writes_in_the_checkout_without_scratch_commit()
         cpus: 2,
         tmpfs_mb: 512,
         gpu: false,
+        vnc_enabled: false,
         exec_timeout_ms: 5_000,
         tool_result_chars: 4096,
         test_command: None,

@@ -324,6 +324,7 @@ impl Backend {
                     cpus: self.settings.sandbox_cpus,
                     tmpfs_mb: self.settings.sandbox_tmpfs_mb,
                     gpu: self.settings.sandbox_gpu,
+                    vnc_enabled: self.settings.agent.vnc_enabled,
                     exec_timeout_ms: self.settings.exec_timeout_ms,
                     tool_result_chars: tool_result_chars_for(&provider),
                     test_command,

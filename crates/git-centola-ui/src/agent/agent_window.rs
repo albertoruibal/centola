@@ -78,6 +78,8 @@ pub struct AgentWindowState {
     /// so opening the window does not recreate tabs on every frame.
     requested_coder_repos: std::collections::HashSet<RepoId>,
     prompt_focus_pending: bool,
+    /// The "Enable VNC viewer tab" coder setting, mirrored for the VNC tab.
+    pub vnc_enabled: bool,
 }
 
 impl Default for AgentWindowState {
@@ -104,6 +106,7 @@ impl Default for AgentWindowState {
             save_just_opened: false,
             requested_coder_repos: std::collections::HashSet::new(),
             prompt_focus_pending: false,
+            vnc_enabled: false,
         }
     }
 }
@@ -503,6 +506,7 @@ impl AgentWindowState {
                 palette,
                 repos: &repos,
                 ai,
+                vnc_enabled: self.vnc_enabled,
             };
             DockArea::new(&mut dock)
                 .id(egui::Id::unique(("agent-session-dock", kind.id_prefix())))
@@ -759,6 +763,7 @@ pub(super) struct AgentDockViewer<'a> {
     palette: theme::Palette,
     repos: &'a [(RepoId, String)],
     ai: &'a PublicAiSettings,
+    vnc_enabled: bool,
 }
 
 impl TabViewer for AgentDockViewer<'_> {
@@ -810,9 +815,11 @@ impl TabViewer for AgentDockViewer<'_> {
         }
         if self.sessions[index].is_implementation() {
             let repos = self.repos;
+            let vnc_enabled = self.vnc_enabled;
             let actions = {
                 let session = &mut self.sessions[index];
                 if let Some(agent) = session.coder.as_mut() {
+                    agent.vnc_enabled = vnc_enabled;
                     agent.show_session(ui, true, self.ai, &mut session.repo, repos)
                 } else {
                     Vec::new()

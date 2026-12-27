@@ -180,6 +180,7 @@ fn sample_agent_job(
         main_worktree: false,
         merge_on_finish: false,
         merge_in_progress: false,
+        vnc_port: None,
     }
 }
 

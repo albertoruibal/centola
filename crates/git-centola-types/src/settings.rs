@@ -118,7 +118,8 @@ impl Default for AuditRule {
 }
 
 /// Default sandbox image with the `bash` and `timeout` the sandbox preflights,
-/// common build, review, and text tools, and the Auditor's static, secret, and
+/// common build, review, and text tools, X11 + VNC for the coder's VNC viewer
+/// tab (`xvfb`, `x11vnc`), and the Auditor's static, secret, and
 /// configuration scanners (`bandit`, `checksec`, `cppcheck`, `flawfinder`,
 /// `git-secrets`, `gitleaks`, `graudit`, `lua-check`, `shellcheck`,
 /// `yamllint`). Commented Chromium (for the browser tool plugin), Rust, Java,
@@ -135,7 +136,12 @@ pub const DEFAULT_DOCKERFILE: &str = r#"FROM debian:stable-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \
     bash build-essential ca-certificates curl diffutils file git jq patch \
     procps python3 ripgrep sed \
+    xvfb x11vnc \
  && rm -rf /var/lib/apt/lists/*
+
+# X11 + VNC support for the coder's VNC viewer tab (Settings -> AI coder).
+# The sandbox starts Xvfb on :99 and x11vnc on port 5900 when this tab is
+# enabled and publishes 5900 to a unique loopback port on the host.
 
 # Security audit tools (static, secret, and configuration scanners)
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -209,6 +215,9 @@ pub struct AgentSettings {
     pub question_timeout_ms: u64,
     /// Maximum share of the model context window the coder may fill, 1–100.
     pub context_budget_percent: u32,
+    /// Show the VNC viewer tab on coder sessions and publish each sandbox's
+    /// VNC server on a unique loopback port.
+    pub vnc_enabled: bool,
     /// Parent directory for scratch worktrees; `None` =
     /// `$XDG_STATE_HOME/centola/worktrees` (default
     /// `~/.local/state/centola/worktrees`).
@@ -221,6 +230,7 @@ impl Default for AgentSettings {
             exec_timeout_ms: DEFAULT_EXEC_TIMEOUT_MS,
             question_timeout_ms: 0,
             context_budget_percent: DEFAULT_CONTEXT_BUDGET_PERCENT,
+            vnc_enabled: false,
             worktree_root: None,
         }
     }
@@ -239,6 +249,8 @@ pub struct AgentSettingsPatch {
     pub question_timeout_ms: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub context_budget_percent: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vnc_enabled: Option<bool>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -834,6 +846,8 @@ mod tests {
             "ripgrep",
             "sed",
             "shellcheck",
+            "xvfb",
+            "x11vnc",
             "yamllint",
         ] {
             assert!(DEFAULT_DOCKERFILE.contains(tool), "missing {tool}");
@@ -845,6 +859,26 @@ mod tests {
         assert!(DEFAULT_DOCKERFILE.contains("# Chromium for the browser tool plugin"));
         assert!(DEFAULT_DOCKERFILE.contains("#       chromium fonts-liberation"));
         assert_eq!(DEFAULT_SANDBOX_TMPFS_MB, 5120);
+    }
+
+    #[test]
+    fn vnc_setting_round_trips_through_the_agent_patch() {
+        let settings = AgentSettings::default();
+        assert!(!settings.vnc_enabled, "the VNC tab is opt-in");
+        let patch = AgentSettingsPatch {
+            vnc_enabled: Some(true),
+            ..AgentSettingsPatch::default()
+        };
+        let encoded = serde_json::to_string(&patch).expect("serialize");
+        assert_eq!(encoded, r#"{"vnc_enabled":true}"#);
+        let decoded: AgentSettingsPatch = serde_json::from_str(&encoded).expect("deserialize");
+        assert_eq!(decoded.vnc_enabled, Some(true));
+    }
+
+    #[test]
+    fn default_image_installs_an_x11_vnc_server() {
+        assert!(DEFAULT_DOCKERFILE.contains("xvfb"));
+        assert!(DEFAULT_DOCKERFILE.contains("x11vnc"));
     }
 
     #[test]

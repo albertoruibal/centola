@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -21,6 +21,23 @@ use crate::error::BackendError;
 use crate::exec::{GitOutput, run_program, run_program_streaming};
 
 const CONTAINER_PREFIX: &str = "centola-sandbox-";
+/// VNC port inside every sandbox container, and the loopback address the host
+/// publishes it on.
+const SANDBOX_VNC_PORT: u16 = 5900;
+const VNC_HOST: &str = "127.0.0.1";
+const VNC_PORT_FILE_PREFIX: &str = "vnc-";
+/// Idempotent X11 + VNC startup executed inside a VNC-enabled sandbox.
+const VNC_START_SCRIPT: &str = r#"export DISPLAY=:99
+if [ ! -f /tmp/.centola-xvfb.pid ] || ! kill -0 "$(cat /tmp/.centola-xvfb.pid)" 2>/dev/null; then
+  nohup Xvfb :99 -screen 0 1280x800x24 -ac -nolisten tcp >/tmp/centola-xvfb.log 2>&1 &
+  echo $! > /tmp/.centola-xvfb.pid
+fi
+if [ ! -f /tmp/.centola-x11vnc.pid ] || ! kill -0 "$(cat /tmp/.centola-x11vnc.pid)" 2>/dev/null; then
+  nohup x11vnc -display :99 -forever -shared -nopw -rfbport 5900 -listen 0.0.0.0 -quiet >/tmp/centola-x11vnc.log 2>&1 &
+  echo $! > /tmp/.centola-x11vnc.pid
+fi
+exit 0
+"#;
 const BUILD_CACHE_PREFIX: &str = ".centola-build-cache-";
 const PIDS_LIMIT: &str = "512";
 const BACKSTOP_SLACK_MS: u64 = 5_000;
@@ -489,6 +506,7 @@ fn container_config_fingerprint(
     tmpfs_limit: &str,
     gpu: bool,
     git_write: bool,
+    vnc_enabled: bool,
 ) -> Result<String, BackendError> {
     let limits = [
         memory_limit.to_owned(),
@@ -509,6 +527,7 @@ fn container_config_fingerprint(
         limits.join("|"),
         git_write.to_string(),
         gpu.to_string(),
+        vnc_enabled.to_string(),
     ];
     let digest = Sha256::digest(parts.join("\n").as_bytes());
     Ok(digest
@@ -526,6 +545,61 @@ fn container_marker_path(container: &str) -> PathBuf {
     sandbox_state_dir().join(container)
 }
 
+fn vnc_port_path(container: &str) -> PathBuf {
+    sandbox_state_dir().join(format!("{VNC_PORT_FILE_PREFIX}{container}"))
+}
+
+/// Host loopback ports handed out to VNC-enabled sandboxes in this process, so
+/// two live sandboxes never share a published VNC port.
+fn reserved_vnc_ports() -> &'static Mutex<HashSet<u16>> {
+    static PORTS: OnceLock<Mutex<HashSet<u16>>> = OnceLock::new();
+    PORTS.get_or_init(|| Mutex::new(HashSet::new()))
+}
+
+/// Pick a free loopback port for a sandbox's published VNC server.
+fn allocate_vnc_port() -> Result<u16, BackendError> {
+    let mut reserved = reserved_vnc_ports()
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    for _ in 0..64 {
+        let listener = std::net::TcpListener::bind((VNC_HOST, 0)).map_err(|error| {
+            BackendError::Upstream(format!("cannot allocate a VNC port: {error}"))
+        })?;
+        let port = listener
+            .local_addr()
+            .map_err(|error| {
+                BackendError::Upstream(format!("cannot allocate a VNC port: {error}"))
+            })?
+            .port();
+        if reserved.insert(port) {
+            return Ok(port);
+        }
+    }
+    Err(BackendError::Upstream(
+        "cannot allocate a unique VNC port".to_owned(),
+    ))
+}
+
+/// The host port already published for a reused sandbox container, or a fresh
+/// one for a container that is about to be created.
+fn sandbox_vnc_port(container: &str, reuse_existing: bool) -> Result<u16, BackendError> {
+    if reuse_existing
+        && let Some(port) = fs::read_to_string(vnc_port_path(container))
+            .ok()
+            .and_then(|text| text.trim().parse::<u16>().ok())
+    {
+        reserved_vnc_ports()
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .insert(port);
+        return Ok(port);
+    }
+    let port = allocate_vnc_port()?;
+    fs::create_dir_all(sandbox_state_dir())?;
+    fs::write(vnc_port_path(container), port.to_string())?;
+    Ok(port)
+}
+
 fn container_marker_exists(container: &str) -> bool {
     container_marker_path(container).is_file()
 }
@@ -537,8 +611,24 @@ fn write_container_marker(container: &str) -> Result<(), BackendError> {
     Ok(())
 }
 
+/// Read and remember the published port of a container before its marker is
+/// removed, so the reservation can be released for reuse.
+fn release_vnc_port(container: &str) {
+    if let Some(port) = fs::read_to_string(vnc_port_path(container))
+        .ok()
+        .and_then(|text| text.trim().parse::<u16>().ok())
+    {
+        reserved_vnc_ports()
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .remove(&port);
+    }
+}
+
 fn remove_container_marker(container: &str) {
+    release_vnc_port(container);
     let _ = fs::remove_file(container_marker_path(container));
+    let _ = fs::remove_file(vnc_port_path(container));
 }
 
 fn stale_container_names(prefix: &str) -> Vec<String> {
@@ -885,6 +975,9 @@ pub struct Sandbox {
     pub network_allowed: bool,
     pub git_write: bool,
     pub gpu: bool,
+    /// Host loopback port publishing the sandbox's VNC server (port 5900
+    /// inside the container), when the VNC viewer is enabled.
+    pub vnc_port: Option<u16>,
     gpu_sharing: GpuSharing,
     pub memory_limit: String,
     pub cpu_limit: String,
@@ -919,6 +1012,7 @@ impl Sandbox {
             DEFAULT_SANDBOX_TMPFS_MB,
             false,
             false,
+            false,
         )
         .await
     }
@@ -937,6 +1031,7 @@ impl Sandbox {
         tmpfs_mb: u64,
         gpu: bool,
         git_write: bool,
+        vnc_enabled: bool,
     ) -> Result<Self, BackendError> {
         validate_run_id(run_id)?;
         if image.trim().is_empty() {
@@ -991,8 +1086,15 @@ impl Sandbox {
             &tmpfs_limit,
             gpu,
             git_write,
+            vnc_enabled,
         )?;
         let container = sandbox_container_name(repo_path, mount_parent, &config_hash);
+        let reuse_existing = !reset_container && container_marker_exists(&container);
+        let vnc_port = if vnc_enabled {
+            Some(sandbox_vnc_port(&container, reuse_existing)?)
+        } else {
+            None
+        };
         let cache_name = format!("{BUILD_CACHE_PREFIX}{}", repo_key(repo_path));
         let host_cache_dir = mount_parent.join(&cache_name);
         fs::create_dir_all(&host_cache_dir)?;
@@ -1011,6 +1113,7 @@ impl Sandbox {
             network_allowed,
             git_write,
             gpu,
+            vnc_port,
             gpu_sharing,
             memory_limit,
             cpu_limit,
@@ -1086,8 +1189,26 @@ impl Sandbox {
             remove_container_marker(&sandbox.container);
             return Err(error);
         }
+        if sandbox.vnc_port.is_some() {
+            sandbox.start_vnc_server().await;
+        }
         acquire_container(&sandbox.container);
         Ok(sandbox)
+    }
+
+    /// Start Xvfb and x11vnc inside the container so the VNC viewer tab can
+    /// connect to the published loopback port. Best-effort: the sandbox works
+    /// without it, and the viewer reports the connection error.
+    async fn start_vnc_server(&self) {
+        let cancel = CancellationToken::new();
+        let args = vec![
+            "exec".to_owned(),
+            self.container.clone(),
+            "bash".to_owned(),
+            "-lc".to_owned(),
+            VNC_START_SCRIPT.to_owned(),
+        ];
+        let _ = run_container(self.runtime, &args, &cancel).await;
     }
 
     /// Run one command inside the container through the persistent shell.
@@ -1494,8 +1615,14 @@ impl Sandbox {
                 ]);
             }
         }
-        if !self.network_allowed {
+        if !self.network_allowed && self.vnc_port.is_none() {
             args.extend(["--network".to_owned(), "none".to_owned()]);
+        }
+        if let Some(port) = self.vnc_port {
+            args.extend([
+                "-p".to_owned(),
+                format!("{VNC_HOST}:{port}:{SANDBOX_VNC_PORT}"),
+            ]);
         }
         if self.runtime == SandboxRuntime::Docker {
             args.push("--init".to_owned());
@@ -1846,6 +1973,7 @@ mod tests {
             network_allowed: false,
             git_write: false,
             gpu: false,
+            vnc_port: None,
             gpu_sharing: GpuSharing::default(),
             memory_limit: memory_limit_for(runtime, DEFAULT_SANDBOX_MEMORY_MB),
             cpu_limit: cpu_limit_for(DEFAULT_SANDBOX_CPUS),
@@ -2544,6 +2672,73 @@ mod tests {
     }
 
     #[test]
+    fn docker_args_publish_a_unique_vnc_loopback_port() {
+        let mut sandbox = sandbox(SandboxRuntime::Docker);
+        sandbox.vnc_port = Some(45901);
+        let args = sandbox.run_args(Some((1000, 1000))).expect("args");
+        assert!(
+            args.windows(2)
+                .any(|pair| pair[0] == "-p" && pair[1] == "127.0.0.1:45901:5900"),
+            "{args:?}"
+        );
+        // A published port requires container networking, so `--network none`
+        // must not be set even when the network setting is off.
+        assert!(
+            !args.windows(2).any(|pair| pair[0] == "--network"),
+            "{args:?}"
+        );
+    }
+
+    #[test]
+    fn docker_args_keep_network_none_without_vnc() {
+        let sandbox = sandbox(SandboxRuntime::Docker);
+        let args = sandbox.run_args(Some((1000, 1000))).expect("args");
+        assert!(
+            args.windows(2)
+                .any(|pair| pair[0] == "--network" && pair[1] == "none"),
+            "{args:?}"
+        );
+        assert!(!args.contains(&"-p".to_owned()), "{args:?}");
+    }
+
+    #[test]
+    fn vnc_ports_are_unique_and_stable_per_container() {
+        let first = sandbox_vnc_port("centola-vnc-test-a", false).expect("port");
+        let second = sandbox_vnc_port("centola-vnc-test-b", false).expect("port");
+        assert_ne!(first, second, "each sandbox needs its own host port");
+        let reused = sandbox_vnc_port("centola-vnc-test-a", true).expect("port");
+        assert_eq!(first, reused, "a reused container keeps its published port");
+        remove_container_marker("centola-vnc-test-a");
+        remove_container_marker("centola-vnc-test-b");
+        // Removing the markers releases the reservations again.
+        assert!(!reserved_vnc_ports().lock().expect("ports").contains(&first));
+    }
+
+    #[test]
+    fn fingerprint_changes_with_vnc_enabled() {
+        let mount = Path::new("/tmp/centola-repo-a");
+        let git_dir = Path::new("/tmp/repo-a/.git");
+        let fingerprint = |vnc| {
+            container_config_fingerprint(
+                SandboxRuntime::Docker,
+                mount,
+                git_dir,
+                "image:a",
+                false,
+                None,
+                "4g",
+                "2",
+                "512m",
+                false,
+                false,
+                vnc,
+            )
+            .expect("fingerprint")
+        };
+        assert_ne!(fingerprint(false), fingerprint(true));
+    }
+
+    #[test]
     fn build_cache_is_sibling_of_worktree_and_clean_removes_it() {
         let root = tempfile::tempdir().expect("root");
         let repo = PathBuf::from("/tmp/repo-a");
@@ -2700,6 +2895,7 @@ mod tests {
                 tmpfs,
                 gpu,
                 git_write,
+                false,
             )
             .expect("fingerprint")
         };

@@ -53,6 +53,8 @@ impl CentolaApp {
             cancel.clone(),
         ));
 
+        let mut coder = AgentWindowState::coder();
+        coder.vnc_enabled = settings.agent.vnc_enabled;
         let mut app = Self {
             state: AppState::default(),
             workspace,
@@ -75,7 +77,7 @@ impl CentolaApp {
                 ..SkillsPageState::default()
             },
             page: AppPage::History,
-            coder: AgentWindowState::coder(),
+            coder,
             reviewer: AgentWindowState::reviewer(),
             auditor: AgentWindowState::auditor(),
             theme: settings.ui.theme,

@@ -87,6 +87,7 @@ fn agent_job(id: &str) -> AgentJob {
         main_worktree: false,
         merge_on_finish: false,
         merge_in_progress: false,
+        vnc_port: None,
     }
 }
 

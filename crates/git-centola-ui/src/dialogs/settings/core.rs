@@ -64,6 +64,7 @@ impl SettingsDialog {
         self.max_diff_chars = commit.max_diff_chars;
         self.coder_question_timeout_ms = settings.agent.question_timeout_ms;
         self.coder_context_budget_percent = settings.agent.context_budget_percent;
+        self.coder_vnc_enabled = settings.agent.vnc_enabled;
         let audit: AuditRule = settings.audit;
         self.auditor_instructions = audit.instructions;
         self.auditor_severity = audit.severity_threshold;
@@ -233,6 +234,7 @@ impl SettingsDialog {
                 exec_timeout_ms: None,
                 question_timeout_ms: None,
                 context_budget_percent: None,
+                vnc_enabled: None,
                 worktree_root: None,
             }),
             audit: Some(AuditRulePatch {
@@ -250,12 +252,14 @@ impl SettingsDialog {
                 exec_timeout_ms: None,
                 question_timeout_ms: Some(self.coder_question_timeout_ms),
                 context_budget_percent: Some(self.coder_context_budget_percent.clamp(1, 100)),
+                vnc_enabled: Some(self.coder_vnc_enabled),
                 worktree_root: None,
             }),
             auditor: Some(AgentSettingsPatch {
                 exec_timeout_ms: None,
                 question_timeout_ms: None,
                 context_budget_percent: None,
+                vnc_enabled: None,
                 worktree_root: None,
             }),
             gitlab: Some(GitLabPatch {
