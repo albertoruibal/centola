@@ -70,6 +70,7 @@ fn app_with_workspace(workspace: Workspace) -> (CentolaApp, mpsc::Receiver<Comma
         diff_view: DiffView::default(),
         dialogs: Dialogs::default(),
         skills: SkillsPageState::default(),
+        sandboxes: SandboxesPageState::default(),
         page: AppPage::History,
         coder: AgentWindowState::coder(),
         reviewer: AgentWindowState::reviewer(),
@@ -7633,30 +7634,156 @@ fn rebuild_sandbox_action_opens_the_progress_dialog_and_sends_the_command() {
 }
 
 #[test]
-fn sandbox_container_actions_send_list_and_stop_commands() {
+fn sandboxes_sidebar_item_opens_the_sandboxes_page_and_lists_containers() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
     let (mut app, mut commands) = app_with_workspace(Workspace::default());
-    app.handle_dialog_actions(
-        &egui::Context::default(),
-        vec![
-            DialogAction::ListSandboxContainers,
-            DialogAction::StopSandboxContainers { remove: false },
-            DialogAction::StopSandboxContainers { remove: true },
-        ],
+    let mut harness = Harness::builder()
+        .with_size([240.0, 640.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, app: &mut CentolaApp| {
+                let margin = app.sidebar_margin();
+                egui::Frame::new()
+                    .inner_margin(margin)
+                    .show(ui, |ui| app.sidebar(ui));
+            },
+            app,
+        );
+    harness.run();
+
+    let sandboxes = harness.get_by_label("Sandboxes").rect();
+    let about = harness.get_by_label("About").rect();
+    assert!(
+        sandboxes.top() > about.top(),
+        "Sandboxes should sit in a section at the bottom of the sidebar"
     );
 
-    let mut sent = Vec::new();
-    while let Ok(envelope) = commands.try_recv() {
-        sent.push(envelope.command);
+    harness.get_by_label("Sandboxes").click();
+    harness.run();
+    assert_eq!(harness.state().page, AppPage::Sandboxes);
+    let command = commands.try_recv().expect("list sandbox containers command");
+    assert!(matches!(command.command, Command::ListSandboxContainers));
+}
+
+#[test]
+fn title_bar_shows_sandboxes_page_actions() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut app = app_with_workspace(Workspace::default()).0;
+    app.page = AppPage::Sandboxes;
+    app.sandboxes.loaded = true;
+    app.sandboxes.containers = vec![git_centola_types::SandboxContainerInfo {
+        name: "centola-sandbox-a".to_owned(),
+        running: true,
+        in_use: false,
+        persistent: true,
+    }];
+    let mut harness = Harness::builder()
+        .with_size([1100.0, 120.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.toolbar(ui), app);
+    harness.run();
+
+    for label in ["List containers", "Stop inactive", "Remove inactive"] {
+        assert!(harness.query_by_label(label).is_some(), "missing {label}");
     }
-    assert!(matches!(sent[0], Command::ListSandboxContainers));
+    harness.get_by_label("List containers").click();
+    harness.run();
+    assert!(harness.state().sandboxes.loading);
+}
+
+#[test]
+fn sandboxes_page_lists_containers_in_a_table() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let (mut app, _commands) = app_with_workspace(Workspace::default());
+    app.sandboxes.set_containers(vec![
+        git_centola_types::SandboxContainerInfo {
+            name: "centola-sandbox-a".to_owned(),
+            running: true,
+            in_use: true,
+            persistent: true,
+        },
+        git_centola_types::SandboxContainerInfo {
+            name: "centola-sandbox-b".to_owned(),
+            running: false,
+            in_use: false,
+            persistent: false,
+        },
+    ]);
+    let mut harness = Harness::builder()
+        .with_size([900.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(|ui, app: &mut CentolaApp| app.sandboxes_page(ui), app);
+    harness.run();
+
+    for label in [
+        "Name",
+        "State",
+        "Persistence",
+        "centola-sandbox-a",
+        "centola-sandbox-b",
+        "persistent",
+        "orphan",
+    ] {
+        assert!(harness.query_by_label(label).is_some(), "missing {label}");
+    }
+}
+
+#[test]
+fn sandboxes_page_tracks_listing_and_cleanup() {
+    let (mut app, mut commands) = app_with_workspace(Workspace::default());
+    app.list_sandbox_containers();
+    assert!(app.sandboxes.loading);
     assert!(matches!(
-        sent[1],
+        commands.try_recv().expect("list command").command,
+        Command::ListSandboxContainers
+    ));
+
+    app.handle_sandboxes_event(&Event::CommandCompleted {
+        request_id: RequestId(1),
+        result: git_centola_types::CommandResult::SandboxContainers {
+            containers: vec![git_centola_types::SandboxContainerInfo {
+                name: "centola-sandbox-a".to_owned(),
+                running: true,
+                in_use: false,
+                persistent: false,
+            }],
+        },
+    });
+    assert!(!app.sandboxes.loading);
+    assert!(app.sandboxes.loaded);
+    assert_eq!(
+        app.sandboxes.status.as_deref(),
+        Some("1 sandbox container(s), 1 running.")
+    );
+
+    app.stop_inactive_sandboxes(false);
+    assert_eq!(app.sandboxes.stopping, Some(false));
+    assert!(matches!(
+        commands.try_recv().expect("stop command").command,
         Command::StopSandboxContainers { remove: false }
     ));
-    assert!(matches!(
-        sent[2],
-        Command::StopSandboxContainers { remove: true }
-    ));
+    app.handle_sandboxes_event(&Event::CommandCompleted {
+        request_id: RequestId(2),
+        result: git_centola_types::CommandResult::SandboxContainersStopped {
+            stopped: vec!["centola-sandbox-a".to_owned()],
+            removed: Vec::new(),
+        },
+    });
+    assert!(app.sandboxes.stopping.is_none());
+    assert!(!app.sandboxes.containers[0].running);
+
+    app.handle_sandboxes_event(&Event::CommandFailed {
+        request_id: RequestId(3),
+        command: CommandKind::ListSandboxContainers,
+        error: git_centola_types::ErrorPayload::new("upstream", "runtime unavailable", ""),
+    });
+    assert_eq!(app.sandboxes.error.as_deref(), Some("runtime unavailable"));
 }
 
 #[test]

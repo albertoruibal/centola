@@ -76,9 +76,11 @@ mod persistence;
 mod refs_panels;
 mod repo_close;
 mod repo_helpers;
+mod sandboxes_panel;
 mod session_actions;
 mod skills_panel;
 
+use sandboxes_panel::*;
 use skills_panel::*;
 mod status_bar;
 mod status_panel;
@@ -122,6 +124,7 @@ pub struct CentolaApp {
     dialogs: Dialogs,
     page: AppPage,
     skills: SkillsPageState,
+    sandboxes: SandboxesPageState,
     coder: AgentWindowState,
     reviewer: AgentWindowState,
     auditor: AgentWindowState,

@@ -14,8 +14,6 @@ impl SettingsDialog {
         self.ai_enabled = true;
         self.loaded = false;
         self.rebuilding_sandbox = false;
-        self.loading_sandbox_containers = false;
-        self.stopping_sandbox_containers = None;
         self.status = "Loading settings…".to_owned();
     }
 
@@ -140,63 +138,6 @@ impl SettingsDialog {
     pub fn fail_sandbox_rebuild(&mut self, error: String) {
         self.rebuilding_sandbox = false;
         self.status = format!("Sandbox rebuild failed: {error}");
-    }
-
-    pub fn list_sandbox_containers(&mut self) {
-        self.loading_sandbox_containers = true;
-        self.status = "Listing sandbox containers…".to_owned();
-    }
-
-    pub fn set_sandbox_containers(&mut self, containers: Vec<SandboxContainerInfo>) {
-        self.loading_sandbox_containers = false;
-        let running = containers.iter().filter(|item| item.running).count();
-        self.sandbox_containers = containers;
-        self.status = if self.sandbox_containers.is_empty() {
-            "No sandbox containers found.".to_owned()
-        } else {
-            format!(
-                "{} sandbox container(s), {running} running.",
-                self.sandbox_containers.len()
-            )
-        };
-    }
-
-    pub fn set_sandbox_containers_stopping(&mut self, remove: bool) {
-        self.stopping_sandbox_containers = Some(remove);
-        self.status = if remove {
-            "Removing inactive sandbox containers…".to_owned()
-        } else {
-            "Stopping inactive sandbox containers…".to_owned()
-        };
-    }
-
-    pub fn set_sandbox_containers_stopped(&mut self, stopped: Vec<String>, removed: Vec<String>) {
-        self.stopping_sandbox_containers = None;
-        let mut parts = Vec::new();
-        if !stopped.is_empty() {
-            parts.push(format!("stopped {}", stopped.len()));
-        }
-        if !removed.is_empty() {
-            parts.push(format!("removed {}", removed.len()));
-        }
-        self.status = if parts.is_empty() {
-            "No inactive sandbox containers to stop.".to_owned()
-        } else {
-            format!("Sandbox containers: {}.", parts.join(", "))
-        };
-        self.sandbox_containers
-            .retain(|item| !removed.contains(&item.name));
-        for item in &mut self.sandbox_containers {
-            if stopped.contains(&item.name) {
-                item.running = false;
-            }
-        }
-    }
-
-    pub fn fail_sandbox_containers(&mut self, error: String) {
-        self.loading_sandbox_containers = false;
-        self.stopping_sandbox_containers = None;
-        self.status = format!("Sandbox containers: {error}");
     }
 
     pub(in crate::dialogs::settings) fn patch(&self) -> Box<SettingsPatch> {

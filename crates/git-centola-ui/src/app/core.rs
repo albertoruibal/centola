@@ -77,6 +77,7 @@ impl CentolaApp {
                 skills_enabled: settings.skills.enabled,
                 ..SkillsPageState::default()
             },
+            sandboxes: SandboxesPageState::default(),
             page: AppPage::History,
             coder,
             reviewer: AgentWindowState::reviewer(),

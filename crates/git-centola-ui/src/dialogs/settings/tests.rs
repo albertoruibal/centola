@@ -331,40 +331,29 @@ fn sandbox_rebuild_status_clears_the_pending_flag() {
 }
 
 #[test]
-fn sandbox_container_status_tracks_listing_and_cleanup() {
+fn sandbox_settings_page_does_not_list_containers() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
     let mut dialog = SettingsDialog::default();
-    dialog.list_sandbox_containers();
-    assert!(dialog.loading_sandbox_containers);
-    dialog.set_sandbox_containers(vec![SandboxContainerInfo {
-        name: "centola-sandbox-a".to_owned(),
-        running: true,
-        in_use: false,
-        persistent: false,
-    }]);
-    assert!(!dialog.loading_sandbox_containers);
-    assert!(dialog.status.contains("1 sandbox container(s), 1 running"));
-
-    dialog.set_sandbox_containers_stopping(false);
-    assert_eq!(dialog.stopping_sandbox_containers, Some(false));
-    dialog.set_sandbox_containers_stopped(vec!["centola-sandbox-a".to_owned()], Vec::new());
-    assert!(dialog.stopping_sandbox_containers.is_none());
-    assert!(dialog.status.contains("stopped 1"));
-    assert!(!dialog.sandbox_containers[0].running);
-
-    dialog.list_sandbox_containers();
-    dialog.set_sandbox_containers(vec![SandboxContainerInfo {
-        name: "centola-sandbox-b".to_owned(),
-        running: false,
-        in_use: false,
-        persistent: true,
-    }]);
-    dialog.set_sandbox_containers_stopping(true);
-    dialog.set_sandbox_containers_stopped(Vec::new(), vec!["centola-sandbox-b".to_owned()]);
-    assert!(dialog.status.contains("removed 1"));
-    assert!(dialog.sandbox_containers.is_empty());
-
-    dialog.fail_sandbox_containers("runtime unavailable".to_owned());
-    assert!(dialog.status.contains("runtime unavailable"));
+    dialog.load(git_centola_backend::Settings::default().public());
+    let mut harness = Harness::builder()
+        .with_size([600.0, 1400.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (SettingsDialog, Vec<crate::dialogs::DialogAction>)| {
+                state.0.show_sandbox(ui, &mut state.1);
+            },
+            (dialog, Vec::new()),
+        );
+    harness.run_steps(1);
+    for label in ["Sandbox containers", "List containers", "Stop inactive", "Remove inactive"]
+    {
+        assert!(
+            harness.query_by_label(label).is_none(),
+            "sandbox containers moved out of settings: {label}"
+        );
+    }
 }
 
 #[test]

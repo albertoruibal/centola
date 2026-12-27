@@ -7,8 +7,8 @@ use git_centola_types::{
     AuditRulePatch, AuditSeverity, BrowserPluginPatch, CommitRule, CommitRulePatch, DiffView,
     FirecrawlPluginPatch, ForgeInfo, ForgeKind, ForgePreference, FunctionPluginsPatch, GitHubPatch,
     GitLabPatch, ModelRef, ProviderModel, ProviderPatch, PublicProvider, PublicSettings,
-    ReviewRule, ReviewRulePatch, ReviewSeverity, SandboxBackend, SandboxContainerInfo,
-    SettingsPatch, SkillsPatch, UiSettingsPatch,
+    ReviewRule, ReviewRulePatch, ReviewSeverity, SandboxBackend, SettingsPatch, SkillsPatch,
+    UiSettingsPatch,
 };
 
 use super::{DialogAction, header};
@@ -91,9 +91,6 @@ pub struct SettingsDialog {
     pub pending_models_for: Option<String>,
     pub testing_forge: Option<ForgeKind>,
     pub rebuilding_sandbox: bool,
-    pub sandbox_containers: Vec<SandboxContainerInfo>,
-    pub loading_sandbox_containers: bool,
-    pub stopping_sandbox_containers: Option<bool>,
     pub saving: bool,
     pub status: String,
 }

@@ -34,6 +34,7 @@ pub enum Icon {
     Sparkles,
     Puzzle,
     Book,
+    Box,
     ChevronDown,
     ChevronLeft,
     ChevronRight,

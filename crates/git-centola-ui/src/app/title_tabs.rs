@@ -291,7 +291,7 @@ impl CentolaApp {
     }
 
     pub(in crate::app) fn title_tabs(&mut self, ui: &mut egui::Ui, max_width: f32) {
-        if matches!(self.page, AppPage::About | AppPage::Skills) {
+        if matches!(self.page, AppPage::About | AppPage::Skills | AppPage::Sandboxes) {
             self.title_tab_drag = None;
             return;
         }
@@ -303,6 +303,7 @@ impl CentolaApp {
             AppPage::Auditor => "title-auditor-tabs",
             AppPage::Settings => "title-settings-tabs",
             AppPage::Skills => "title-skills-tabs",
+            AppPage::Sandboxes => unreachable!(),
             AppPage::About => unreachable!(),
         };
         let tabs = self.title_tab_items();
@@ -379,7 +380,7 @@ impl CentolaApp {
                     })
                     .collect()
             }
-            AppPage::About | AppPage::Skills => Vec::new(),
+            AppPage::About | AppPage::Skills | AppPage::Sandboxes => Vec::new(),
         }
     }
 

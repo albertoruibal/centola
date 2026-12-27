@@ -366,16 +366,6 @@ impl CentolaApp {
                     self.dialogs.sandbox_rebuild.start(clean);
                     self.send(Command::RebuildSandboxImage { clean });
                 }
-                DialogAction::ListSandboxContainers => {
-                    self.dialogs.settings.list_sandbox_containers();
-                    self.send(Command::ListSandboxContainers);
-                }
-                DialogAction::StopSandboxContainers { remove } => {
-                    self.dialogs
-                        .settings
-                        .set_sandbox_containers_stopping(remove);
-                    self.send(Command::StopSandboxContainers { remove });
-                }
                 DialogAction::LoadAiModels { provider_id } => {
                     self.send(Command::ListAiModels { provider_id });
                 }

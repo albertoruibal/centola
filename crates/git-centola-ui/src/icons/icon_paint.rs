@@ -515,6 +515,30 @@ pub fn paint(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
                 ));
             }
         }
+        Icon::Box => {
+            // Isometric crate: top diamond, two side faces, and the front seam.
+            let depth = area.height() * 0.26;
+            let top_peak = pos2(mid_x, top);
+            let right_peak = pos2(right, top + depth);
+            let left_peak = pos2(left, top + depth);
+            let center = pos2(mid_x, top + depth * 2.0);
+            painter.add(Shape::closed_line(
+                vec![
+                    top_peak,
+                    right_peak,
+                    pos2(right, bottom - depth),
+                    pos2(mid_x, bottom),
+                    pos2(left, bottom - depth),
+                    left_peak,
+                ],
+                stroke,
+            ));
+            painter.add(Shape::line(
+                vec![left_peak, center, right_peak],
+                stroke,
+            ));
+            painter.add(Shape::line(vec![center, pos2(mid_x, bottom)], stroke));
+        }
         Icon::ChevronDown => {
             let arm_x = area.width() * 0.46;
             let arm_y = area.height() * 0.46;

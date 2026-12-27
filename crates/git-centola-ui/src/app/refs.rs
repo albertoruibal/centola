@@ -57,6 +57,7 @@ pub(super) fn icon_label(icon: Icon) -> &'static str {
         Icon::Sparkles => "✨",
         Icon::Puzzle => "🧩",
         Icon::Book => "📘",
+        Icon::Box => "📦",
         Icon::Commit => "⚫",
         Icon::Branch => "🌿",
         Icon::Push => "⬆",

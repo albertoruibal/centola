@@ -146,6 +146,14 @@ impl CentolaApp {
                     0.0
                 }
             }
+            AppPage::Sandboxes => {
+                let width = self.sandboxes_top_bar_width(ui, compact);
+                if width > 0.0 {
+                    width + 8.0 + 2.0 * ui.spacing().item_spacing.x
+                } else {
+                    0.0
+                }
+            }
             AppPage::Settings | AppPage::About => 0.0,
         }
     }
@@ -158,7 +166,62 @@ impl CentolaApp {
             AppPage::Reviewer => self.agent_top_bar(bar, AppPage::Reviewer),
             AppPage::Auditor => self.agent_top_bar(bar, AppPage::Auditor),
             AppPage::Skills => self.skills_top_bar(bar),
+            AppPage::Sandboxes => self.sandboxes_top_bar(bar),
             AppPage::Settings | AppPage::About => {}
+        }
+    }
+
+    fn sandboxes_top_bar_width(&self, ui: &egui::Ui, compact: bool) -> f32 {
+        let spacing = ui.spacing().item_spacing.x;
+        let items = ["List containers", "Stop inactive", "Remove inactive"];
+        let widths: f32 = items
+            .iter()
+            .map(|label| controls::toolbar_button_width(ui, label, compact))
+            .sum();
+        widths + (items.len() as f32 - 1.0) * spacing
+    }
+
+    fn sandboxes_top_bar(&mut self, bar: &mut TopBar<'_>) {
+        let compact = bar.compact();
+        let ui = bar.ui();
+        let can_list = !self.sandboxes.loading && self.sandboxes.stopping.is_none();
+        let can_stop = can_list && !self.sandboxes.containers.is_empty();
+        let action = |ui: &mut egui::Ui, icon, label, tooltip: &str, enabled: bool| -> bool {
+            if compact {
+                controls::compact_toolbar_button(ui, icon, label, tooltip, enabled).clicked()
+            } else {
+                controls::toolbar_button(ui, icon, label, tooltip, enabled).clicked()
+            }
+        };
+        let list = action(
+            ui,
+            Icon::Refresh,
+            "List containers",
+            "List Centola sandbox containers from the runtime",
+            can_list,
+        );
+        let stop = action(
+            ui,
+            Icon::Pause,
+            "Stop inactive",
+            "Stop inactive containers, including orphaned running ones",
+            can_stop,
+        );
+        let remove = action(
+            ui,
+            Icon::Close,
+            "Remove inactive",
+            "Remove inactive containers and discard their filesystem layers",
+            can_stop,
+        );
+        if list {
+            self.list_sandbox_containers();
+        }
+        if stop {
+            self.stop_inactive_sandboxes(false);
+        }
+        if remove {
+            self.stop_inactive_sandboxes(true);
         }
     }
 
@@ -455,7 +518,11 @@ impl CentolaApp {
     fn title_management_count(&self) -> usize {
         match self.page {
             AppPage::History | AppPage::Coder | AppPage::Reviewer | AppPage::Auditor => 1,
-            AppPage::Editor | AppPage::Settings | AppPage::About | AppPage::Skills => 0,
+            AppPage::Editor
+            | AppPage::Settings
+            | AppPage::About
+            | AppPage::Skills
+            | AppPage::Sandboxes => 0,
         }
     }
 
@@ -554,7 +621,11 @@ impl CentolaApp {
                     self.restore_sidebar_agent_sessions(kind);
                 }
             }
-            AppPage::Editor | AppPage::Settings | AppPage::About | AppPage::Skills => {
+            AppPage::Editor
+            | AppPage::Settings
+            | AppPage::About
+            | AppPage::Skills
+            | AppPage::Sandboxes => {
                 ui.spacing_mut().item_spacing.x = spacing;
             }
         }

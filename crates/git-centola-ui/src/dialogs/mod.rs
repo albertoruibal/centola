@@ -161,10 +161,6 @@ pub enum DialogAction {
     RebuildSandboxImage {
         clean: bool,
     },
-    ListSandboxContainers,
-    StopSandboxContainers {
-        remove: bool,
-    },
     LoadAiModels {
         provider_id: Option<String>,
     },
@@ -734,12 +730,6 @@ impl Dialogs {
             } else if *command == git_centola_types::CommandKind::RebuildSandboxImage {
                 self.settings.fail_sandbox_rebuild(error.message.clone());
                 self.sandbox_rebuild.fail(error.message.clone());
-            } else if matches!(
-                *command,
-                git_centola_types::CommandKind::ListSandboxContainers
-                    | git_centola_types::CommandKind::StopSandboxContainers
-            ) {
-                self.settings.fail_sandbox_containers(error.message.clone());
             }
             return;
         }
@@ -794,13 +784,6 @@ impl Dialogs {
             R::SandboxImageRebuilt { image } => {
                 self.settings.set_sandbox_rebuilt(image.clone());
                 self.sandbox_rebuild.finish(image.clone());
-            }
-            R::SandboxContainers { containers } => {
-                self.settings.set_sandbox_containers(containers.clone());
-            }
-            R::SandboxContainersStopped { stopped, removed } => {
-                self.settings
-                    .set_sandbox_containers_stopped(stopped.clone(), removed.clone());
             }
             R::AiModels { models } => self.settings.set_models(models.clone()),
             R::AiTested { reply } => self.settings.set_status(reply.clone()),
@@ -930,6 +913,26 @@ mod tests {
             Some("centola-coder-build:abc")
         );
         assert!(dialogs.settings.status.contains("centola-coder-build:abc"));
+    }
+
+    #[test]
+    fn sandbox_container_commands_do_not_touch_the_settings_dialog() {
+        use git_centola_types::{CommandResult, RequestId};
+
+        let mut dialogs = Dialogs::default();
+        dialogs.settings.open = true;
+        dialogs.handle_event(&Event::CommandCompleted {
+            request_id: RequestId(6),
+            result: CommandResult::SandboxContainers {
+                containers: vec![git_centola_types::SandboxContainerInfo {
+                    name: "centola-sandbox-a".to_owned(),
+                    running: true,
+                    in_use: false,
+                    persistent: false,
+                }],
+            },
+        });
+        assert!(dialogs.settings.status.is_empty());
     }
 
     #[test]

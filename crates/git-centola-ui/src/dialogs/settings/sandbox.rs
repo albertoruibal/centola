@@ -128,60 +128,6 @@ impl SettingsDialog {
              choose another persistent, shared path if needed.",
         );
         ui.add_space(10.0);
-        ui.label("Sandbox containers");
-        ui.horizontal(|ui| {
-            let can_list =
-                !self.loading_sandbox_containers && self.stopping_sandbox_containers.is_none();
-            if ui
-                .add_enabled(can_list, egui::Button::new("List containers"))
-                .on_hover_text("List Centola sandbox containers from the runtime")
-                .clicked()
-            {
-                actions.push(DialogAction::ListSandboxContainers);
-            }
-            let can_stop = can_list && !self.sandbox_containers.is_empty();
-            if ui
-                .add_enabled(can_stop, egui::Button::new("Stop inactive"))
-                .on_hover_text("Stop inactive containers, including orphaned running ones")
-                .clicked()
-            {
-                actions.push(DialogAction::StopSandboxContainers { remove: false });
-            }
-            if ui
-                .add_enabled(can_stop, egui::Button::new("Remove inactive"))
-                .on_hover_text("Remove inactive containers and discard their filesystem layers")
-                .clicked()
-            {
-                actions.push(DialogAction::StopSandboxContainers { remove: true });
-            }
-        });
-        if self.sandbox_containers.is_empty() {
-            hint(
-                ui,
-                "List containers to see Centola sandbox containers. Stop inactive containers \
-                 preserves their writable layers; Remove inactive resets them.",
-            );
-        } else {
-            for container in &self.sandbox_containers {
-                let state = if container.in_use {
-                    "in use"
-                } else if container.running {
-                    "running"
-                } else {
-                    "stopped"
-                };
-                let persistent = if container.persistent {
-                    "persistent"
-                } else {
-                    "orphan"
-                };
-                ui.horizontal(|ui| {
-                    ui.monospace(&container.name);
-                    ui.weak(format!("{state} · {persistent}"));
-                });
-            }
-        }
-        ui.add_space(10.0);
         ui.label("Containerfile (Dockerfile syntax)");
         ui.add(
             egui::TextEdit::multiline(&mut self.dockerfile)

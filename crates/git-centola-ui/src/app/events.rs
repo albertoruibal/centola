@@ -90,6 +90,7 @@ impl CentolaApp {
                     CommandKind::ListSkills
                         | CommandKind::GetSkill
                         | CommandKind::ListSkillRepositories
+                        | CommandKind::ListSandboxContainers
                         | CommandKind::ListDirectory
                         | CommandKind::SaveSession
                         | CommandKind::DeleteSession
@@ -212,6 +213,7 @@ impl CentolaApp {
                 self.state.set_notice("copied comment");
             }
             self.handle_skills_event(&event);
+            self.handle_sandboxes_event(&event);
             self.handle_editor_event(&event, pending.as_ref());
             self.handle_explorer_event(&event, pending.as_ref());
             self.route_review_event(&event, pending);
