@@ -43,6 +43,9 @@ pub struct AppState {
     pub submodule_log: Option<(String, Vec<Commit>)>,
     pub activity: Option<ActivitySnapshot>,
     pub error: Option<String>,
+    /// Request whose failure produced `error`, so completions of commands sent
+    /// before it cannot dismiss a newer error.
+    pub error_request: Option<RequestId>,
     pub notice: Option<String>,
     pub search: String,
     pub branch_search: String,
@@ -83,15 +86,17 @@ impl AppState {
 
     pub fn set_notice(&mut self, notice: impl Into<String>) {
         self.notice = Some(notice.into());
-        self.error = None;
+        self.clear_error();
     }
 
     pub fn set_error(&mut self, error: impl Into<String>) {
         self.error = Some(error.into());
+        self.error_request = None;
     }
 
     pub fn clear_error(&mut self) {
         self.error = None;
+        self.error_request = None;
     }
 
     pub fn clear_repo_data(&mut self) {
@@ -159,7 +164,7 @@ impl AppState {
                 git_centola_types::CommandResult::RepoOpened { repo } => {
                     self.repo_path = repo.path.display().to_string();
                     self.repo = Some(repo);
-                    self.error = None;
+                    self.clear_error();
                     self.notice = None;
                     self.selected_commit = None;
                     self.commit_details = None;
@@ -544,8 +549,11 @@ impl AppState {
                 }
                 _ => {}
             },
-            Event::CommandFailed { error, .. } => {
+            Event::CommandFailed {
+                request_id, error, ..
+            } => {
                 self.set_error(error.message);
+                self.error_request = Some(request_id);
                 self.history_loading = false;
             }
             Event::Progress { message, .. } => {

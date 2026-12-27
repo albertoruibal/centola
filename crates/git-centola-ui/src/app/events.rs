@@ -72,8 +72,41 @@ impl CentolaApp {
             let user_initiated = pending
                 .as_ref()
                 .is_some_and(|request| request.kind.is_user_initiated());
-            let success_needs_clear =
-                matches!(&event, Event::CommandCompleted { .. }) && user_initiated && !agent_target;
+            // A command that was already in flight when a newer command failed
+            // must not dismiss that failure's error, or the error only flashes
+            // for a frame before disappearing. Background housekeeping commands
+            // (skill listings, directory listings, UI-state saves) also finish
+            // right after a user action and must not dismiss its error.
+            let completes_before_error = match &event {
+                Event::CommandCompleted { request_id, .. } => self
+                    .state
+                    .error_request
+                    .is_some_and(|error_request| request_id.0 < error_request.0),
+                _ => false,
+            };
+            let background_housekeeping = pending.as_ref().is_some_and(|request| {
+                matches!(
+                    request.kind,
+                    CommandKind::ListSkills
+                        | CommandKind::GetSkill
+                        | CommandKind::ListSkillRepositories
+                        | CommandKind::ListDirectory
+                        | CommandKind::SaveSession
+                        | CommandKind::DeleteSession
+                        | CommandKind::SaveReviewSessionComments
+                        | CommandKind::UpdateSettings
+                )
+            });
+            let success_needs_clear = matches!(&event, Event::CommandCompleted { .. })
+                && user_initiated
+                && !agent_target
+                && !workspace_repo
+                && !completes_before_error
+                && !background_housekeeping;
+            // Keep a failure visible across completions that do not represent a
+            // newer successful user action; `apply_event` would otherwise clear
+            // it through `set_notice`.
+            let keep_error = completes_before_error || background_housekeeping;
             if let Event::CommandCompleted {
                 result: git_centola_types::CommandResult::RepoOpened { repo },
                 ..
@@ -185,10 +218,18 @@ impl CentolaApp {
             self.dialogs.handle_event(&event);
             if !stale && !workspace_repo {
                 if !(matches!(&event, Event::CommandFailed { .. }) && agent_target) {
+                    let preserved_error =
+                        keep_error.then(|| (self.state.error.clone(), self.state.error_request));
                     if success_needs_clear {
                         self.state.clear_error();
                     }
                     self.state.apply_event(event);
+                    if let Some((error, error_request)) = preserved_error
+                        && error.is_some()
+                    {
+                        self.state.error = error;
+                        self.state.error_request = error_request;
+                    }
                 }
                 if let Some((remote, branch)) = rejected_push
                     && !self.dialogs.confirm.open

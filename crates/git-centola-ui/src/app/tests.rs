@@ -6692,6 +6692,143 @@ fn a_successful_git_action_clears_the_last_error() {
 }
 
 #[test]
+fn an_older_completion_does_not_dismiss_a_newer_error() {
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/plain"));
+    workspace.set_active(0);
+    let (mut app, _commands) = app_with_workspace(workspace);
+
+    // A completion for a request issued before the failing OpenRepo.
+    app.pending.insert(
+        RequestId(3),
+        PendingRequest {
+            target: None,
+            repo: None,
+            kind: CommandKind::Fetch,
+            label: None,
+        },
+    );
+    app.pending.insert(
+        RequestId(5),
+        PendingRequest {
+            target: None,
+            repo: None,
+            kind: CommandKind::OpenRepo,
+            label: None,
+        },
+    );
+    app.event_tx
+        .try_send(Event::CommandFailed {
+            request_id: RequestId(5),
+            command: CommandKind::OpenRepo,
+            error: git_centola_types::ErrorPayload::new(
+                "not_a_repository",
+                "/tmp/plain is not a git worktree",
+                "",
+            ),
+        })
+        .expect("queue failure");
+    app.drain_events(&egui::Context::default());
+    assert_eq!(
+        app.state.error.as_deref(),
+        Some("/tmp/plain is not a git worktree")
+    );
+
+    app.event_tx
+        .try_send(Event::CommandCompleted {
+            request_id: RequestId(3),
+            result: git_centola_types::CommandResult::PushCompleted,
+        })
+        .expect("queue older completion");
+    app.drain_events(&egui::Context::default());
+    assert_eq!(
+        app.state.error.as_deref(),
+        Some("/tmp/plain is not a git worktree"),
+        "an older command must not clear the newer OpenRepo error"
+    );
+
+    app.pending.insert(
+        RequestId(6),
+        PendingRequest {
+            target: None,
+            repo: None,
+            kind: CommandKind::Push,
+            label: None,
+        },
+    );
+    app.event_tx
+        .try_send(Event::CommandCompleted {
+            request_id: RequestId(6),
+            result: git_centola_types::CommandResult::PushCompleted,
+        })
+        .expect("queue newer completion");
+    app.drain_events(&egui::Context::default());
+    assert!(app.state.error.is_none());
+
+    // Background housekeeping commands sent right after a user action must not
+    // dismiss that action's error either, even when their id is newer.
+    app.pending.insert(
+        RequestId(8),
+        PendingRequest {
+            target: None,
+            repo: None,
+            kind: CommandKind::ListSkills,
+            label: None,
+        },
+    );
+    app.event_tx
+        .try_send(Event::CommandFailed {
+            request_id: RequestId(7),
+            command: CommandKind::OpenRepo,
+            error: git_centola_types::ErrorPayload::new(
+                "not_a_repository",
+                "/tmp/plain is not a git worktree",
+                "",
+            ),
+        })
+        .expect("queue second failure");
+    app.drain_events(&egui::Context::default());
+    app.event_tx
+        .try_send(Event::CommandCompleted {
+            request_id: RequestId(8),
+            result: git_centola_types::CommandResult::Skills { skills: Vec::new() },
+        })
+        .expect("queue housekeeping completion");
+    app.drain_events(&egui::Context::default());
+    assert_eq!(
+        app.state.error.as_deref(),
+        Some("/tmp/plain is not a git worktree"),
+        "background housekeeping must not clear the OpenRepo error"
+    );
+
+    // A background workspace tab opening successfully must not dismiss the
+    // error either.
+    app.pending.insert(
+        RequestId(9),
+        PendingRequest {
+            target: Some(PendingTarget::WorkspaceRepo),
+            repo: None,
+            kind: CommandKind::OpenRepo,
+            label: None,
+        },
+    );
+    app.event_tx
+        .try_send(Event::CommandCompleted {
+            request_id: RequestId(9),
+            result: git_centola_types::CommandResult::RepoOpened {
+                repo: repo("/tmp/other", 11),
+            },
+        })
+        .expect("queue background repo open");
+    app.drain_events(&egui::Context::default());
+    assert_eq!(
+        app.state.error.as_deref(),
+        Some("/tmp/plain is not a git worktree"),
+        "a background workspace repo open must not clear the OpenRepo error"
+    );
+}
+
+#[test]
 fn agent_failures_stay_in_the_agent_status_bar_and_not_git_state() {
     let mut workspace = Workspace::default();
     workspace.open_path(PathBuf::from("/tmp/repo"));
