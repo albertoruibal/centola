@@ -22,16 +22,20 @@ const LAUNCH_TIMEOUT_MS: u64 = 30_000;
 
 /// Build the detached shell command that launches Chromium in the sandbox.
 /// Headed on `DISPLAY` when the sandbox has an X11 display, otherwise headless.
+///
+/// A headed Chromium asks the window manager (openbox) to maximize its window
+/// with `--start-maximized` so it fills the Xvfb screen. Headless Chromium has
+/// no window manager, so it gets an explicit `--window-size` instead.
 pub(super) fn launch_command(has_display: bool) -> String {
     let mode = if has_display {
-        "nohup setsid chromium"
+        "nohup setsid chromium --start-maximized"
     } else {
-        "nohup setsid chromium --headless=new"
+        "nohup setsid chromium --headless=new --window-size=1280,800"
     };
     format!(
         "mkdir -p {PROFILE_DIR} && rm -f {PORT_FILE} && \
          {mode} --no-sandbox --disable-gpu --disable-dev-shm-usage \
-         --window-size=1280,800 --remote-debugging-port=0 \
+         --remote-debugging-port=0 \
          --user-data-dir={PROFILE_DIR} about:blank \
          >{LOG_FILE} 2>&1 </dev/null &"
     )
@@ -296,7 +300,10 @@ mod tests {
     #[test]
     fn launch_command_is_headed_on_a_display_and_headless_otherwise() {
         let headed = launch_command(true);
-        assert!(headed.contains("chromium --no-sandbox"), "{headed}");
+        assert!(
+            headed.contains("chromium --start-maximized --no-sandbox"),
+            "{headed}"
+        );
         assert!(!headed.contains("--headless"), "{headed}");
         assert!(
             headed.contains(&format!("--user-data-dir={PROFILE_DIR}")),
@@ -308,8 +315,22 @@ mod tests {
 
         let headless = launch_command(false);
         assert!(
-            headless.contains("chromium --headless=new --no-sandbox"),
+            headless.contains("chromium --headless=new --window-size=1280,800 --no-sandbox"),
             "{headless}"
+        );
+        assert!(!headless.contains("--start-maximized"), "{headless}");
+    }
+
+    /// A headed window has to fill the whole Xvfb screen: asking the window
+    /// manager to maximize beats a fixed size, and a tiny X11 display must not
+    /// be shrunk to a hardcoded window size.
+    #[test]
+    fn headed_launch_maximizes_on_the_display() {
+        let headed = launch_command(true);
+        assert!(headed.contains("--start-maximized"), "{headed}");
+        assert!(
+            !headed.contains("--window-size"),
+            "headed Chromium must not pin a fixed window size: {headed}"
         );
     }
 

@@ -269,7 +269,9 @@ drives Chromium inside the session's sandbox container over the DevTools protoco
 `docker exec -i` byte relay (Docker only) and returns `consoleErrors`, `pageErrors`,
 `failedRequests`, `finalUrl`, `screenshotPath` (host path to a PNG, or `null`), `domSnapshot`, and
 `evalResult` when `eval` was given. Chromium runs on the sandbox X11 display when `DISPLAY` is set
-and falls back to `--headless=new` otherwise; it is started lazily on the first `browser_run`, lives
+and falls back to `--headless=new` otherwise; the headed window is started with
+`--start-maximized` so it fills the whole Xvfb screen rather than a fixed 1280x800 window; it is
+started lazily on the first `browser_run`, lives
 in `/var/tmp/centola-browser` in the container's writable layer, and stops with the container when
 the session's sandbox stops. The sandbox image must install Chromium by uncommenting the Chromium
 block in Settings -> Sandbox Containerfile (uncomment the X11 block there too if the Chromium
