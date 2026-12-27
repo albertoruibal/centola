@@ -4297,6 +4297,49 @@ fn merging_a_coder_session_keeps_the_tab_open() {
 }
 
 #[test]
+fn merging_a_coder_session_refreshes_its_conversation_transcript() {
+    let (mut app, mut commands) = app_with_workspace(Workspace::default());
+    let repo = RepoId(7);
+    let key = app.coder.add_coder_session(
+        repo,
+        Some(sample_agent_job(
+            "agent-1",
+            git_centola_types::AgentJobState::Done {
+                commits: Vec::new(),
+            },
+        )),
+    );
+
+    app.route_review_event(
+        &Event::CommandCompleted {
+            request_id: RequestId(1),
+            result: git_centola_types::CommandResult::AgentMerged { merged: true },
+        },
+        Some(PendingRequest {
+            target: Some(PendingTarget::CoderWindow { key }),
+            repo: Some(repo),
+            kind: CommandKind::RebaseAndMergeAgent,
+            label: None,
+        }),
+    );
+
+    let mut saw_history = false;
+    let mut saw_status = false;
+    while let Ok(envelope) = commands.try_recv() {
+        match envelope.command {
+            Command::AgentHistory { job_id, .. } if job_id == "agent-1" => saw_history = true,
+            Command::AgentStatus { job_id, .. } if job_id == "agent-1" => saw_status = true,
+            _ => {}
+        }
+    }
+    assert!(
+        saw_history,
+        "merging must fetch the transcript that carries the merge note"
+    );
+    assert!(saw_status, "merging must refresh the job status");
+}
+
+#[test]
 fn closing_a_running_implementation_tab_pauses_its_job() {
     let (mut app, mut commands) = app_with_workspace(Workspace::default());
     let repo = RepoId(7);

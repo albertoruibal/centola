@@ -968,6 +968,11 @@ impl CoderState {
                     self.diff = None;
                     self.diff_for = None;
                     self.diff_loading = false;
+                    // Merge on finish has no command result to trigger an
+                    // explicit fetch, so let the conversation request the
+                    // transcript with the merge note right away.
+                    self.history_loading = false;
+                    self.pending_history_job = None;
                     return true;
                 }
                 if self.is_pausing(&job.id) && !matches!(job.state, AgentJobState::Running) {
@@ -1106,7 +1111,19 @@ impl CoderState {
             CommandResult::AgentMerged { .. } => {
                 // Merging removes the worktree but keeps the session open; the
                 // event layer fetches the updated status and chat transcript.
+                // Mark the transcript fetch pending here so the merge note that
+                // the backend appended is accepted and not requested twice.
                 self.starting = false;
+                self.history_loading = false;
+                self.pending_history_job = None;
+                if let Some(job_id) = self
+                    .selected_job()
+                    .or_else(|| self.jobs.last())
+                    .map(|job| job.id.clone())
+                {
+                    self.history_loading = true;
+                    self.pending_history_job = Some(job_id);
+                }
                 self.poll.request_refresh();
                 self.diff = None;
                 self.diff_for = None;
@@ -1714,6 +1731,25 @@ mod tests {
         }));
         assert_eq!(state.diff_selected, 0);
         assert_eq!(state.diff.as_deref(), Some(reordered.as_str()));
+    }
+
+    #[test]
+    fn merged_job_resets_history_loading_so_the_transcript_reloads() {
+        let mut state = CoderState {
+            history_loading: true,
+            pending_history_job: Some("agent-1".to_owned()),
+            ..CoderState::default()
+        };
+        let mut merged = job(
+            "agent-1",
+            "Fix the flaky test",
+            AgentJobState::Done { commits: vec![] },
+        );
+        merged.merged = true;
+
+        assert!(state.apply_result(&CommandResult::AgentStatus { job: merged }));
+        assert!(!state.history_loading);
+        assert_eq!(state.pending_history_job, None);
     }
 
     #[test]

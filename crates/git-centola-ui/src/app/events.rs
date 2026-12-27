@@ -738,7 +738,17 @@ impl CentolaApp {
                     if let Some(job_id) = job_id {
                         let repo = self.coder.sessions[index].repo;
                         self.send_with(
-                            Command::AgentStatus { repo, job_id },
+                            Command::AgentStatus {
+                                repo,
+                                job_id: job_id.clone(),
+                            },
+                            Some(PendingTarget::CoderWindow { key: *key }),
+                        );
+                        // The merge appends a note to the server-side
+                        // transcript; fetch it so the conversation shows that
+                        // the changes were merged.
+                        self.send_with(
+                            Command::AgentHistory { repo, job_id },
                             Some(PendingTarget::CoderWindow { key: *key }),
                         );
                     }
