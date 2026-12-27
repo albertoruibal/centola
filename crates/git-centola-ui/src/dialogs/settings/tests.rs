@@ -347,7 +347,7 @@ fn sandbox_settings_page_does_not_list_containers() {
             (dialog, Vec::new()),
         );
     harness.run_steps(1);
-    for label in ["Sandbox containers", "List containers", "Stop inactive", "Remove inactive"]
+    for label in ["Sandbox containers", "Reload", "Stop inactive", "Remove inactive"]
     {
         assert!(
             harness.query_by_label(label).is_none(),

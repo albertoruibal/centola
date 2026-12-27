@@ -44,7 +44,7 @@ these build caches too. The default Containerfile includes
 `build-essential` for linking. The container is created on first use and reused
 across runs and restarts. Stale config-hash containers are removed when a
 repository starts a new configuration, and the Sandboxes section at the bottom
-of the sidebar can list, stop, or remove inactive Centola containers (including
+of the sidebar can reload, stop, or remove inactive Centola containers (including
 orphans left by a crash).
 Running orphaned containers are also stopped at backend startup and on
 shutdown. Live sandboxes and open agent session tabs hold cross-process locks,

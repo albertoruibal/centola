@@ -173,7 +173,7 @@ impl CentolaApp {
 
     fn sandboxes_top_bar_width(&self, ui: &egui::Ui, compact: bool) -> f32 {
         let spacing = ui.spacing().item_spacing.x;
-        let items = ["List containers", "Stop inactive", "Remove inactive"];
+        let items = ["Stop inactive", "Remove inactive", "Reload"];
         let widths: f32 = items
             .iter()
             .map(|label| controls::toolbar_button_width(ui, label, compact))
@@ -193,13 +193,6 @@ impl CentolaApp {
                 controls::toolbar_button(ui, icon, label, tooltip, enabled).clicked()
             }
         };
-        let list = action(
-            ui,
-            Icon::Refresh,
-            "List containers",
-            "List Centola sandbox containers from the runtime",
-            can_list,
-        );
         let stop = action(
             ui,
             Icon::Pause,
@@ -214,7 +207,15 @@ impl CentolaApp {
             "Remove inactive containers and discard their filesystem layers",
             can_stop,
         );
-        if list {
+        // Added last so right-to-left layout puts Reload at the left end.
+        let reload = action(
+            ui,
+            Icon::Refresh,
+            "Reload",
+            "Reload the Centola sandbox containers from the runtime",
+            can_list,
+        );
+        if reload {
             self.list_sandbox_containers();
         }
         if stop {

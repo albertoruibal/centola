@@ -935,6 +935,12 @@ fn title_bar_shows_skills_page_actions() {
     for label in ["New skill", "Download skill sets", "Reload"] {
         assert!(harness.query_by_label(label).is_some(), "missing {label}");
     }
+    let reload = harness.get_by_label("Reload").rect();
+    let download = harness.get_by_label("Download skill sets").rect();
+    assert!(
+        reload.right() <= download.left() + 1.0,
+        "Reload should be the leftmost skill action: reload={reload:?} download={download:?}"
+    );
     harness.get_by_label("New skill").click();
     harness.run();
     assert!(harness.state().dialogs.skill_editor.open);
@@ -7691,10 +7697,16 @@ fn title_bar_shows_sandboxes_page_actions() {
         .build_ui_state(|ui, app: &mut CentolaApp| app.toolbar(ui), app);
     harness.run();
 
-    for label in ["List containers", "Stop inactive", "Remove inactive"] {
+    for label in ["Reload", "Stop inactive", "Remove inactive"] {
         assert!(harness.query_by_label(label).is_some(), "missing {label}");
     }
-    harness.get_by_label("List containers").click();
+    let reload = harness.get_by_label("Reload").rect();
+    let stop = harness.get_by_label("Stop inactive").rect();
+    assert!(
+        reload.right() <= stop.left() + 1.0,
+        "Reload should be the leftmost sandbox action: reload={reload:?} stop={stop:?}"
+    );
+    harness.get_by_label("Reload").click();
     harness.run();
     assert!(harness.state().sandboxes.loading);
 }

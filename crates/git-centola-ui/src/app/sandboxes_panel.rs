@@ -192,7 +192,7 @@ impl CentolaApp {
                         if loaded {
                             "No Centola sandbox containers found."
                         } else {
-                            "List containers to see Centola sandbox containers."
+                            "Use Reload to see Centola sandbox containers."
                         },
                     );
                     return;
