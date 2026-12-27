@@ -230,7 +230,9 @@ impl VncViewer {
             Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
             Color32::WHITE,
         );
-        if response.clicked() || response.drag_started() {
+        // Any pointer button press over the viewer captures the keyboard, so
+        // right- and middle-clicks work without a prior primary click.
+        if response.contains_pointer() && ui.input(|input| input.pointer.any_pressed()) {
             response.request_focus();
         }
         if response.has_focus() {
@@ -421,7 +423,8 @@ impl VncViewer {
                     self.send(X11Event::KeyEvent((code, true).into()));
                 } else if let Some(code) = self.keys_down.remove(key) {
                     self.send(X11Event::KeyEvent((code, false).into()));
-                }            }
+                }
+            }
             _ => {}
         }
     }
@@ -606,40 +609,80 @@ async fn connect(host: &str, port: u16) -> Result<vnc::VncClient, String> {
     Ok(client)
 }
 
+/// Frame pacing for framebuffer update requests: one incremental refresh per
+/// frame at most, so the input queue is not flooded with refresh messages that
+/// would delay or drop mouse and keyboard events.
+const FRAME_INTERVAL: Duration = Duration::from_millis(16);
+
 async fn run_client(
     client: vnc::VncClient,
     shared: &Arc<Mutex<Shared>>,
     commands: &mut mpsc::UnboundedReceiver<VncCommand>,
 ) {
+    let mut next_refresh = tokio::time::Instant::now();
     loop {
         // Input commands first: they are cheap and keep the desktop responsive.
         while let Ok(command) = commands.try_recv() {
-            match command {
-                VncCommand::Input(event) => {
-                    if let Err(error) = client.input(event).await {
-                        set_error(shared, format!("VNC input failed: {error}"));
-                        let _ = client.close().await;
-                        return;
-                    }
-                }
-                VncCommand::Close => {
-                    let _ = client.close().await;
-                    return;
-                }
+            if !handle_command(&client, shared, command).await {
+                return;
             }
         }
-        match tokio::time::timeout(Duration::from_millis(16), client.poll_event()).await {
-            Ok(Ok(Some(event))) => apply_event(shared, event),
-            Ok(Ok(None)) => {}
-            Ok(Err(error)) => {
+        // `poll_event` only checks the queue and returns `None` immediately, so
+        // wait for the next frame when it is empty instead of spinning. A queued
+        // input command wakes the wait at once so pointer motion and keys are
+        // sent ahead of the refresh cadence.
+        match client.poll_event().await {
+            Ok(Some(event)) => apply_event(shared, event),
+            Ok(None) => {
+                tokio::select! {
+                    biased;
+                    // Check the frame deadline first so a steady stream of input
+                    // commands cannot starve framebuffer updates.
+                    _ = tokio::time::sleep_until(next_refresh) => {
+                        next_refresh = tokio::time::Instant::now() + FRAME_INTERVAL;
+                        if let Err(error) = client.input(X11Event::Refresh).await {
+                            set_error(shared, format!("VNC refresh failed: {error}"));
+                            return;
+                        }
+                    }
+                    command = commands.recv() => {
+                        let Some(command) = command else {
+                            let _ = client.close().await;
+                            return;
+                        };
+                        if !handle_command(&client, shared, command).await {
+                            return;
+                        }
+                    }
+                }
+            }
+            Err(error) => {
                 set_error(shared, format!("VNC connection closed: {error}"));
                 return;
             }
-            Err(_) => {}
         }
-        if let Err(error) = client.input(X11Event::Refresh).await {
-            set_error(shared, format!("VNC refresh failed: {error}"));
-            return;
+    }
+}
+
+/// Apply one queued UI command. Returns `false` when the connection thread
+/// should stop (close requested, channel dropped, or input failed).
+async fn handle_command(
+    client: &vnc::VncClient,
+    shared: &Arc<Mutex<Shared>>,
+    command: VncCommand,
+) -> bool {
+    match command {
+        VncCommand::Input(event) => {
+            if let Err(error) = client.input(event).await {
+                set_error(shared, format!("VNC input failed: {error}"));
+                let _ = client.close().await;
+                return false;
+            }
+            true
+        }
+        VncCommand::Close => {
+            let _ = client.close().await;
+            false
         }
     }
 }
@@ -1212,5 +1255,86 @@ mod tests {
         assert_eq!(fitted, Vec2::new(640.0, 400.0));
         let small = fit_rect(Vec2::new(2000.0, 2000.0), Vec2::new(320.0, 200.0));
         assert_eq!(small, Vec2::new(320.0, 200.0));
+    }
+
+    #[test]
+    fn hovering_and_clicking_the_viewer_forwards_mouse_and_captures_keyboard() {
+        use egui_kittest::Harness;
+        use egui_kittest::kittest::Queryable;
+
+        let (viewer, mut rx) = channel_viewer();
+        if let Ok(mut shared) = viewer.shared.lock() {
+            *shared = frame(64, 48);
+            if let Shared::Frame(frame) = &mut *shared {
+                frame.dirty = true;
+            }
+        }
+        let mut sent_events: Vec<Sent> = Vec::new();
+        {
+            let mut harness = Harness::builder()
+                .with_size([400.0, 300.0])
+                .allow_missing_glyphs()
+                .build_ui_state(
+                    |ui, viewer: &mut Option<VncViewer>| {
+                        if let Some(viewer) = viewer.as_mut() {
+                            viewer.show(ui);
+                        }
+                    },
+                    Some(viewer),
+                );
+            harness.run_steps(2);
+
+            // The framebuffer is drawn just below the viewer's top row.
+            let top = harness
+                .query_by_label("Reconnect")
+                .expect("reconnect")
+                .rect();
+            let target = egui::pos2(top.left() + 20.0, top.bottom() + 12.0);
+
+            harness.hover_at(target);
+            harness.step();
+            harness.run_steps(2);
+            sent_events.extend(sent(&mut rx));
+            assert!(
+                sent_events
+                    .iter()
+                    .any(|event| matches!(event, Sent::Pointer(..))),
+                "hovering over the viewer should send pointer motion, got {sent_events:?}"
+            );
+            assert!(
+                !harness.state().as_ref().expect("viewer").focused,
+                "hovering alone must not capture the keyboard"
+            );
+
+            // A click over the viewer captures the keyboard and sends the press.
+            harness.drag_at(target);
+            harness.step();
+            harness.run_steps(2);
+            sent_events.clear();
+            sent_events.extend(sent(&mut rx));
+            assert!(
+                sent_events
+                    .iter()
+                    .any(|event| matches!(event, Sent::Pointer(_, _, mask) if mask & 1 != 0)),
+                "pressing over the viewer should send a left button down, got {sent_events:?}"
+            );
+            assert!(
+                harness.state().as_ref().expect("viewer").focused,
+                "clicking the viewer captures the keyboard"
+            );
+
+            // With focus captured, text goes to the remote desktop.
+            harness.event(egui::Event::Text("hi".to_owned()));
+            harness.step();
+            harness.run_steps(2);
+            sent_events.clear();
+            sent_events.extend(sent(&mut rx));
+            assert!(
+                sent_events
+                    .iter()
+                    .any(|event| matches!(event, Sent::Key(_, true))),
+                "keyboard input should reach the server once captured, got {sent_events:?}"
+            );
+        }
     }
 }
