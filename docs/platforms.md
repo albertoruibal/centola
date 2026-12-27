@@ -76,7 +76,9 @@ Containerfile carries a commented Chromium install), drives it over the DevTools
 protocol through a `docker exec -i` byte relay (Docker only), and returns
 console/page errors, failed requests, the final URL, a DOM snapshot, and an
 optional screenshot on the host. Chromium runs on the sandbox X11 display when
-`DISPLAY` is set and falls back to headless rendering otherwise; it starts on
+`DISPLAY` is set (the default Containerfile's X11 + light window manager block,
+commented out, installs `xvfb`, `openbox`, `x11vnc`, and `ENV DISPLAY=:99`)
+and falls back to headless rendering otherwise; it starts on
 the first `browser_run` and stops with the container. Plugin credentials are
 resolved from current settings at start/resume time and are never written to
 session or checkpoint files.

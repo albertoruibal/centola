@@ -91,14 +91,18 @@ async fn ensure_chromium_installed(
 }
 
 async fn has_display(sandbox: &Sandbox, cancel: &CancellationToken) -> Result<bool, BackendError> {
+    // Require both `DISPLAY` and a live X socket so an image that sets
+    // `ENV DISPLAY=:99` without starting Xvfb (or where Xvfb failed) still falls
+    // back to headless Chromium instead of failing to open a window.
     let output = run_shell(
         sandbox,
-        "printf '%s' \"${DISPLAY:-}\"",
+        "if [ -n \"${DISPLAY:-}\" ]; then n=\"${DISPLAY#:}\"; n=\"${n%%.*}\"; \
+         [ -S \"/tmp/.X11-unix/X$n\" ] && printf 1; fi",
         PROBE_TIMEOUT_MS,
         cancel,
     )
     .await?;
-    Ok(output.code == Some(0) && !output.stdout.trim().is_empty())
+    Ok(output.code == Some(0) && output.stdout.trim() == "1")
 }
 
 /// Ask Chromium for `/json/version` through the relay. Any HTTP response means

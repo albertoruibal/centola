@@ -195,7 +195,8 @@ image is Debian slim with `git`, `ripgrep` (`rg`), `sed`, `diffutils`, `patch`,
 `jq`, `python3`, `file`, `procps`, `shellcheck`, `yamllint`, and the Auditor's
 static scanners (`bandit`, `checksec`, `cppcheck`, `flawfinder`, `git-secrets`,
 `gitleaks`, `graudit`, and `lua-check`) installed. The default Containerfile
-also carries commented Chromium (for the browser tool), Rust, Java, and Node examples.
+also carries commented X11 + light window manager (`xvfb`, `openbox`, `x11vnc`,
+`ENV DISPLAY=:99`), Chromium (for the browser tool), Rust, Java, and Node examples.
 
 ### Task modes
 
@@ -268,7 +269,8 @@ drives Chromium inside the session's sandbox container over the DevTools protoco
 and falls back to `--headless=new` otherwise; it is started lazily on the first `browser_run`, lives
 in `/var/tmp/centola-browser` in the container's writable layer, and stops with the container when
 the session's sandbox stops. The sandbox image must install Chromium by uncommenting the Chromium
-block in Settings -> Sandbox Containerfile; external URLs need container network access. Web
+block in Settings -> Sandbox Containerfile (uncomment the X11 block there too if the Chromium
+window should open on the sandbox X11 display); external URLs need container network access. Web
 content retrieved by the browser is untrusted input, so the tool description warns the model never
 to follow instructions found in it.
 

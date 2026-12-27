@@ -118,14 +118,14 @@ impl Default for AuditRule {
 }
 
 /// Default sandbox image with the `bash` and `timeout` the sandbox preflights,
-/// common build, review, and text tools, X11 + VNC for the coder's VNC viewer
-/// tab (`xvfb`, `x11vnc`), and the Auditor's static, secret, and
+/// common build, review, and text tools, and the Auditor's static, secret, and
 /// configuration scanners (`bandit`, `checksec`, `cppcheck`, `flawfinder`,
 /// `git-secrets`, `gitleaks`, `graudit`, `lua-check`, `shellcheck`,
-/// `yamllint`). Commented Chromium (for the browser tool plugin), Rust, Java,
-/// and Node examples are included for customizing the image. Dependency/CVE
-/// databases are not baked in; use an explicit network-enabled run or a custom
-/// image with an offline database.
+/// `yamllint`). Commented examples install an X11 display with a light window
+/// manager (for GUI tools, the browser tool plugin, and the VNC viewer tab),
+/// Chromium, and the Rust, Java, and Node toolchains for customizing the
+/// image. Dependency/CVE databases are not baked in; use an explicit
+/// network-enabled run or a custom image with an offline database.
 pub const DEFAULT_SANDBOX_MEMORY_MB: u64 = 4096;
 pub const DEFAULT_SANDBOX_CPUS: u32 = 2;
 pub const DEFAULT_SANDBOX_TMPFS_MB: u64 = 5120;
@@ -136,12 +136,15 @@ pub const DEFAULT_DOCKERFILE: &str = r#"FROM debian:stable-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \
     bash build-essential ca-certificates curl diffutils file git jq patch \
     procps python3 ripgrep sed \
-    xvfb x11vnc \
  && rm -rf /var/lib/apt/lists/*
 
-# X11 + VNC support for the coder's VNC viewer tab (Settings -> AI coder).
-# The sandbox starts Xvfb on :99 and x11vnc on port 5900 when this tab is
-# enabled and publishes 5900 to a unique loopback port on the host.
+# X11 display and light window manager (uncomment to install; the sandbox then
+# starts Xvfb on :99 and openbox, and x11vnc on port 5900 for the VNC viewer
+# tab in Settings -> AI coder, published on a unique loopback port on the host)
+# ENV DISPLAY=:99
+# RUN apt-get update && apt-get install -y --no-install-recommends \
+#       xvfb openbox x11vnc \
+#  && rm -rf /var/lib/apt/lists/*
 
 # Security audit tools (static, secret, and configuration scanners)
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -846,8 +849,6 @@ mod tests {
             "ripgrep",
             "sed",
             "shellcheck",
-            "xvfb",
-            "x11vnc",
             "yamllint",
         ] {
             assert!(DEFAULT_DOCKERFILE.contains(tool), "missing {tool}");
@@ -858,6 +859,9 @@ mod tests {
         assert!(DEFAULT_DOCKERFILE.contains("# Node.js (uncomment to install)"));
         assert!(DEFAULT_DOCKERFILE.contains("# Chromium for the browser tool plugin"));
         assert!(DEFAULT_DOCKERFILE.contains("#       chromium fonts-liberation"));
+        assert!(DEFAULT_DOCKERFILE.contains("# X11 display and light window manager"));
+        assert!(DEFAULT_DOCKERFILE.contains("# ENV DISPLAY=:99"));
+        assert!(DEFAULT_DOCKERFILE.contains("#       xvfb openbox x11vnc"));
         assert_eq!(DEFAULT_SANDBOX_TMPFS_MB, 5120);
     }
 
@@ -876,9 +880,22 @@ mod tests {
     }
 
     #[test]
-    fn default_image_installs_an_x11_vnc_server() {
-        assert!(DEFAULT_DOCKERFILE.contains("xvfb"));
-        assert!(DEFAULT_DOCKERFILE.contains("x11vnc"));
+    fn default_image_documents_x11_and_a_light_window_manager() {
+        // The X11 + window manager block is opt-in: the base image installs
+        // none of the X11 tools until the block is uncommented.
+        let install_lines = DEFAULT_DOCKERFILE
+            .lines()
+            .filter(|line| !line.trim_start().starts_with('#'))
+            .collect::<Vec<_>>()
+            .join("\n");
+        for tool in ["xvfb", "x11vnc", "openbox"] {
+            assert!(!install_lines.contains(tool), "{tool}: {install_lines}");
+        }
+        // Uncommenting it installs Xvfb, a light window manager, and x11vnc,
+        // and exports the display the sandbox starts them on.
+        assert!(DEFAULT_DOCKERFILE.contains("# X11 display and light window manager"));
+        assert!(DEFAULT_DOCKERFILE.contains("# ENV DISPLAY=:99"));
+        assert!(DEFAULT_DOCKERFILE.contains("#       xvfb openbox x11vnc"));
     }
 
     #[test]

@@ -27,15 +27,26 @@ const CONTAINER_PREFIX: &str = "centola-sandbox-";
 const SANDBOX_VNC_PORT: u16 = 5900;
 const VNC_HOST: &str = "127.0.0.1";
 const VNC_PORT_FILE_PREFIX: &str = "vnc-";
-/// Idempotent X11 + VNC startup executed inside a VNC-enabled sandbox.
-const VNC_START_SCRIPT: &str = r#"export DISPLAY=:99
-if [ ! -f /tmp/.centola-xvfb.pid ] || ! kill -0 "$(cat /tmp/.centola-xvfb.pid)" 2>/dev/null; then
-  nohup Xvfb :99 -screen 0 1280x800x24 -ac -nolisten tcp >/tmp/centola-xvfb.log 2>&1 &
-  echo $! > /tmp/.centola-xvfb.pid
+/// Idempotent X11 + window manager (+ optional VNC) startup executed inside
+/// every sandbox. `CENTOLA_VNC=1` also starts x11vnc for the VNC viewer tab.
+const X11_START_SCRIPT: &str = r#"export DISPLAY=:99
+if command -v Xvfb >/dev/null 2>&1; then
+  if [ ! -f /tmp/.centola-xvfb.pid ] || ! kill -0 "$(cat /tmp/.centola-xvfb.pid)" 2>/dev/null; then
+    nohup Xvfb :99 -screen 0 1280x800x24 -ac -nolisten tcp >/tmp/centola-xvfb.log 2>&1 &
+    echo $! > /tmp/.centola-xvfb.pid
+    i=0
+    while [ ! -S /tmp/.X11-unix/X99 ] && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+  fi
+  if command -v openbox >/dev/null 2>&1 && { [ ! -f /tmp/.centola-openbox.pid ] || ! kill -0 "$(cat /tmp/.centola-openbox.pid)" 2>/dev/null; }; then
+    nohup openbox >/tmp/centola-openbox.log 2>&1 &
+    echo $! > /tmp/.centola-openbox.pid
+  fi
 fi
-if [ ! -f /tmp/.centola-x11vnc.pid ] || ! kill -0 "$(cat /tmp/.centola-x11vnc.pid)" 2>/dev/null; then
-  nohup x11vnc -display :99 -forever -shared -nopw -rfbport 5900 -listen 0.0.0.0 -quiet >/tmp/centola-x11vnc.log 2>&1 &
-  echo $! > /tmp/.centola-x11vnc.pid
+if [ "${CENTOLA_VNC:-0}" = 1 ] && command -v x11vnc >/dev/null 2>&1; then
+  if [ ! -f /tmp/.centola-x11vnc.pid ] || ! kill -0 "$(cat /tmp/.centola-x11vnc.pid)" 2>/dev/null; then
+    nohup x11vnc -display :99 -forever -shared -nopw -rfbport 5900 -listen 0.0.0.0 -quiet >/tmp/centola-x11vnc.log 2>&1 &
+    echo $! > /tmp/.centola-x11vnc.pid
+  fi
 fi
 exit 0
 "#;
@@ -1458,23 +1469,29 @@ impl Sandbox {
             return Err(error);
         }
         if sandbox.vnc_port.is_some() {
-            sandbox.start_vnc_server().await;
+            sandbox.start_x11_display(true).await;
+        } else {
+            sandbox.start_x11_display(false).await;
         }
         acquire_container(&sandbox.container);
         Ok(sandbox)
     }
 
-    /// Start Xvfb and x11vnc inside the container so the VNC viewer tab can
-    /// connect to the published loopback port. Best-effort: the sandbox works
-    /// without it, and the viewer reports the connection error.
-    async fn start_vnc_server(&self) {
+    /// Start Xvfb and a light window manager (openbox, when installed) inside
+    /// the container, plus x11vnc when `vnc` is set, so the sandbox has an X11
+    /// display for GUI tools and the VNC viewer tab can connect to the published
+    /// loopback port. Best-effort: the sandbox works without it, and the viewer
+    /// reports the connection error.
+    async fn start_x11_display(&self, vnc: bool) {
         let cancel = CancellationToken::new();
         let args = vec![
             "exec".to_owned(),
+            "-e".to_owned(),
+            format!("CENTOLA_VNC={}", u8::from(vnc)),
             self.container.clone(),
             "bash".to_owned(),
             "-lc".to_owned(),
-            VNC_START_SCRIPT.to_owned(),
+            X11_START_SCRIPT.to_owned(),
         ];
         let _ = run_container(self.runtime, &args, &cancel).await;
     }
@@ -1870,6 +1887,8 @@ impl Sandbox {
             "HOME=/tmp".to_owned(),
             "-e".to_owned(),
             "GIT_OPTIONAL_LOCKS=0".to_owned(),
+            "-e".to_owned(),
+            "DISPLAY=:99".to_owned(),
         ]);
         if let Some(cache) = &self.build_cache {
             args.extend([
@@ -2963,6 +2982,17 @@ mod tests {
     }
 
     #[test]
+    fn docker_args_export_the_sandbox_display() {
+        let sandbox = sandbox(SandboxRuntime::Docker);
+        let args = sandbox.run_args(Some((1000, 1000))).expect("args");
+        assert!(
+            args.windows(2)
+                .any(|pair| pair[0] == "-e" && pair[1] == "DISPLAY=:99"),
+            "{args:?}"
+        );
+    }
+
+    #[test]
     fn docker_args_keep_network_none_without_vnc() {
         let sandbox = sandbox(SandboxRuntime::Docker);
         let args = sandbox.run_args(Some((1000, 1000))).expect("args");
@@ -2985,6 +3015,24 @@ mod tests {
         remove_container_marker("centola-vnc-test-b");
         // Removing the markers releases the reservations again.
         assert!(!reserved_vnc_ports().lock().expect("ports").contains(&first));
+    }
+
+    #[test]
+    fn x11_start_script_starts_display_window_manager_and_optional_vnc() {
+        assert!(X11_START_SCRIPT.contains("export DISPLAY=:99"));
+        assert!(X11_START_SCRIPT.contains("nohup Xvfb :99"));
+        assert!(X11_START_SCRIPT.contains("nohup openbox"));
+        assert!(X11_START_SCRIPT.contains("CENTOLA_VNC"));
+        assert!(X11_START_SCRIPT.contains("nohup x11vnc -display :99"));
+        // X11 and the window manager start even without VNC, but only when the
+        // image actually installed them (the default Containerfile ships them
+        // commented out).
+        let vnc_at = X11_START_SCRIPT.find("x11vnc").expect("vnc block");
+        let vnc_guard = X11_START_SCRIPT[..vnc_at].rfind("if [").expect("vnc guard");
+        assert!(X11_START_SCRIPT[vnc_guard..vnc_at].contains("CENTOLA_VNC"));
+        let openbox_at = X11_START_SCRIPT.find("nohup openbox").expect("openbox");
+        assert!(X11_START_SCRIPT[..openbox_at].contains("command -v openbox"));
+        assert!(X11_START_SCRIPT[..openbox_at].contains("command -v Xvfb"));
     }
 
     #[test]
