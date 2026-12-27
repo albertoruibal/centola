@@ -633,6 +633,25 @@ fn plugins_tab_firecrawl_save_preserves_blank_key() {
 }
 
 #[test]
+fn browser_plugin_defaults_off_and_patches_through_settings() {
+    let settings = git_centola_backend::Settings::default();
+    assert!(!settings.function_plugins.browser.enabled);
+    assert!(!settings.public().function_plugins.browser.enabled);
+
+    let mut dialog = SettingsDialog::default();
+    dialog.start(Theme::Dark);
+    dialog.load(settings.public());
+    assert!(!dialog.browser_enabled);
+    dialog.browser_enabled = true;
+    let browser = dialog
+        .patch()
+        .function_plugins
+        .and_then(|plugins| plugins.browser)
+        .expect("browser patch");
+    assert_eq!(browser.enabled, Some(true));
+}
+
+#[test]
 fn settings_dialog_loads_skills_plugin_switches_from_public_settings() {
     let mut settings = git_centola_backend::Settings::default();
     settings.skills.enabled = true;
@@ -686,9 +705,11 @@ fn plugins_tab_shows_a_separate_block_per_plugin() {
     harness.run();
     for label in [
         "Firecrawl",
+        "Browser",
         "Skills",
         "Ask the user",
         "Enable Firecrawl LLM functions",
+        "Enable browser tool",
         "Enable skills for the agents",
         "Enable ask_user for the coder",
     ] {
@@ -700,7 +721,7 @@ fn plugins_tab_shows_a_separate_block_per_plugin() {
     // The ask_user block sits below the fold of the scrolled body, so the
     // toggle is exercised through the patch round-trip test above; here we only
     // assert each plugin renders its own block and switch.
-    for title in ["Skills", "Firecrawl", "Ask the user"] {
+    for title in ["Skills", "Firecrawl", "Ask the user", "Browser"] {
         assert!(
             harness
                 .query_by_role_and_label(egui::accesskit::Role::CheckBox, title)
@@ -732,9 +753,10 @@ fn plugins_tab_places_skills_above_firecrawl() {
     let skills_top = harness.get_by_label("Skills").rect().top();
     let firecrawl_top = harness.get_by_label("Firecrawl").rect().top();
     let ask_user_top = harness.get_by_label("Ask the user").rect().top();
+    let browser_top = harness.get_by_label("Browser").rect().top();
     assert!(
-        skills_top < firecrawl_top && firecrawl_top < ask_user_top,
-        "expected Skills above Firecrawl above Ask the user, got {skills_top} / \
-         {firecrawl_top} / {ask_user_top}"
+        skills_top < ask_user_top && ask_user_top < firecrawl_top && firecrawl_top < browser_top,
+        "expected Skills above Ask the user above Firecrawl above Browser, got {skills_top} / \
+         {ask_user_top} / {firecrawl_top} / {browser_top}"
     );
 }

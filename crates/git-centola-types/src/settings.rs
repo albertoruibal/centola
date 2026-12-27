@@ -121,12 +121,13 @@ impl Default for AuditRule {
 /// common build, review, and text tools, and the Auditor's static, secret, and
 /// configuration scanners (`bandit`, `checksec`, `cppcheck`, `flawfinder`,
 /// `git-secrets`, `gitleaks`, `graudit`, `lua-check`, `shellcheck`,
-/// `yamllint`). Commented Rust, Java, and Node toolchain examples are included
-/// for customizing the image. Dependency/CVE databases are not baked in; use
-/// an explicit network-enabled run or a custom image with an offline database.
+/// `yamllint`). Commented Chromium (for the browser tool plugin), Rust, Java,
+/// and Node examples are included for customizing the image. Dependency/CVE
+/// databases are not baked in; use an explicit network-enabled run or a custom
+/// image with an offline database.
 pub const DEFAULT_SANDBOX_MEMORY_MB: u64 = 4096;
 pub const DEFAULT_SANDBOX_CPUS: u32 = 2;
-pub const DEFAULT_SANDBOX_TMPFS_MB: u64 = 512;
+pub const DEFAULT_SANDBOX_TMPFS_MB: u64 = 5120;
 pub const DEFAULT_EXEC_TIMEOUT_MS: u64 = 600_000;
 
 pub const DEFAULT_DOCKERFILE: &str = r#"FROM debian:stable-slim
@@ -158,6 +159,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Node.js (uncomment to install)
 # RUN curl -fsSL https://deb.nodesource.com/setup_lts.x | bash - \
 #  && apt-get install -y --no-install-recommends nodejs \
+#  && rm -rf /var/lib/apt/lists/*
+
+# Chromium for the browser tool plugin (uncomment to install; runs on the sandbox X11 display)
+# RUN apt-get update && apt-get install -y --no-install-recommends \
+#       chromium fonts-liberation \
 #  && rm -rf /var/lib/apt/lists/*
 "#;
 
@@ -454,9 +460,15 @@ pub struct PublicAskUserSettings {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PublicBrowserSettings {
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PublicFunctionPlugins {
     pub firecrawl: PublicFirecrawlSettings,
     pub ask_user: PublicAskUserSettings,
+    pub browser: PublicBrowserSettings,
 }
 
 /// A stored skill as exposed to the UI. The body is omitted; it is fetched on
@@ -720,11 +732,20 @@ pub struct AskUserPluginPatch {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
+pub struct BrowserPluginPatch {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct FunctionPluginsPatch {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub firecrawl: Option<FirecrawlPluginPatch>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ask_user: Option<AskUserPluginPatch>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub browser: Option<BrowserPluginPatch>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -821,6 +842,9 @@ mod tests {
         assert!(DEFAULT_DOCKERFILE.contains("# Rust toolchain (uncomment to install via rustup)"));
         assert!(DEFAULT_DOCKERFILE.contains("# Java (uncomment to install)"));
         assert!(DEFAULT_DOCKERFILE.contains("# Node.js (uncomment to install)"));
+        assert!(DEFAULT_DOCKERFILE.contains("# Chromium for the browser tool plugin"));
+        assert!(DEFAULT_DOCKERFILE.contains("#       chromium fonts-liberation"));
+        assert_eq!(DEFAULT_SANDBOX_TMPFS_MB, 5120);
     }
 
     #[test]

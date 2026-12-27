@@ -7,15 +7,26 @@ use std::sync::Arc;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
+use crate::agent::sandbox::Sandbox;
 use crate::agent::tools::ToolDefinition;
 use crate::config::Settings;
 use crate::error::BackendError;
 
+/// Runtime context a plugin call can use beyond the raw arguments. Only the
+/// browser plugin needs it today (it drives Chromium in the run's sandbox).
+#[derive(Clone, Copy)]
+pub struct PluginContext<'a> {
+    pub sandbox: Option<&'a Sandbox>,
+    pub exec_timeout_ms: u64,
+}
+
 mod ask_user;
+mod browser;
 mod firecrawl;
 mod skills;
 
 pub use ask_user::AskUserPlugin;
+pub use browser::BrowserPlugin;
 pub use firecrawl::FirecrawlPlugin;
 pub use skills::SkillsPlugin;
 
@@ -43,6 +54,17 @@ pub trait FunctionPlugin: Send + Sync {
         args: &'a Value,
         cancel: &'a CancellationToken,
     ) -> PluginFuture<'a, Result<Option<String>, BackendError>>;
+    /// Like [`FunctionPlugin::execute`] but with the run's sandbox context.
+    /// Plugins that do not need the sandbox keep the default delegation.
+    fn execute_in<'a>(
+        &'a self,
+        name: &'a str,
+        args: &'a Value,
+        cancel: &'a CancellationToken,
+        _context: PluginContext<'a>,
+    ) -> PluginFuture<'a, Result<Option<String>, BackendError>> {
+        self.execute(name, args, cancel)
+    }
 }
 
 /// The enabled function plugins for one run. The collection is built from
@@ -91,6 +113,9 @@ impl FunctionPlugins {
         if let Some(plugin) = AskUserPlugin::from_settings(settings) {
             plugins.push(Arc::new(plugin));
         }
+        if let Some(plugin) = BrowserPlugin::from_settings(settings) {
+            plugins.push(Arc::new(plugin));
+        }
         Ok(Self::from_plugins(plugins))
     }
 
@@ -110,6 +135,9 @@ impl FunctionPlugins {
             plugins.push(Arc::new(plugin));
         }
         if let Some(plugin) = AskUserPlugin::from_settings(settings) {
+            plugins.push(Arc::new(plugin));
+        }
+        if let Some(plugin) = BrowserPlugin::from_settings(settings) {
             plugins.push(Arc::new(plugin));
         }
         Self::from_plugins(plugins)
@@ -193,8 +221,29 @@ impl FunctionPlugins {
         args: &Value,
         cancel: &CancellationToken,
     ) -> Result<Option<String>, BackendError> {
+        self.execute_with_context(
+            name,
+            args,
+            cancel,
+            PluginContext {
+                sandbox: None,
+                exec_timeout_ms: 0,
+            },
+        )
+        .await
+    }
+
+    pub async fn execute_with_context(
+        &self,
+        name: &str,
+        args: &Value,
+        cancel: &CancellationToken,
+        context: PluginContext<'_>,
+    ) -> Result<Option<String>, BackendError> {
         if let Some(index) = self.by_name.get(name).copied() {
-            return self.plugins[index].execute(name, args, cancel).await;
+            return self.plugins[index]
+                .execute_in(name, args, cancel, context)
+                .await;
         }
         Ok(None)
     }

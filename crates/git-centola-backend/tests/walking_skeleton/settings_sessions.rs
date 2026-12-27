@@ -141,6 +141,7 @@ async fn persists_firecrawl_and_dockerfile_before_firecrawl_is_usable() {
                             api_key: Some("fc-secret".to_owned()),
                         }),
                         ask_user: None,
+                        browser: None,
                     }),
                     ..git_centola_types::SettingsPatch::default()
                 }),

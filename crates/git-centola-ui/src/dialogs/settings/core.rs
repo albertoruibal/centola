@@ -40,6 +40,7 @@ impl SettingsDialog {
         self.firecrawl_has_api_key = settings.function_plugins.firecrawl.has_api_key;
         self.firecrawl_api_key.clear();
         self.ask_user_enabled = settings.function_plugins.ask_user.enabled;
+        self.browser_enabled = settings.function_plugins.browser.enabled;
         self.skills_enabled = settings.skills.enabled;
         self.skills_allow_editing = settings.skills.allow_editing;
         self.ai_enabled = settings.ai.enabled;
@@ -205,6 +206,9 @@ impl SettingsDialog {
                 }),
                 ask_user: Some(AskUserPluginPatch {
                     enabled: Some(self.ask_user_enabled),
+                }),
+                browser: Some(BrowserPluginPatch {
+                    enabled: Some(self.browser_enabled),
                 }),
             }),
             skills: Some(SkillsPatch {

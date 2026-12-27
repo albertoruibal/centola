@@ -88,7 +88,7 @@ impl SettingsDialog {
         hint(
             ui,
             "Size of the writable in-memory /tmp mount in each sandbox container, shared by the \
-             coder, reviewer, and auditor. The default is 512 MB. /tmp is scratch and holds each \
+             coder, reviewer, and auditor. The default is 5 GB. /tmp is scratch and holds each \
              shell command's temporary script and output while it runs; raise it for builds or \
              downloads that write large temporary files.",
         );

@@ -2,7 +2,7 @@ use git_centola_types::AgentTaskMode;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
-use crate::agent::plugins::FunctionPlugins;
+use crate::agent::plugins::{FunctionPlugins, PluginContext};
 use crate::agent::sandbox::Sandbox;
 use crate::agent::tools::{glob_matches, missing_path_result, safe_repo_path, truncate_head_tail};
 use crate::agent::workspace::AgentWorkspace;
@@ -48,7 +48,19 @@ pub async fn execute_common(
         "write_file" => edit::write_file(context, args)?,
         "edit_file" => edit::edit_file(context, args)?,
         "bash" => edit::bash(context, args).await?,
-        _ => match context.plugins.execute(name, args, cancel).await? {
+        _ => match context
+            .plugins
+            .execute_with_context(
+                name,
+                args,
+                cancel,
+                PluginContext {
+                    sandbox: context.sandbox,
+                    exec_timeout_ms: context.exec_timeout_ms,
+                },
+            )
+            .await?
+        {
             Some(text) => text,
             None => return Ok(None),
         },

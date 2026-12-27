@@ -4,10 +4,11 @@ use eframe::egui;
 use git_centola_backend::Theme;
 use git_centola_types::{
     AgentSettingsPatch, AiModelInfo, AiSettingsPatch, AskUserPluginPatch, AuditRule,
-    AuditRulePatch, AuditSeverity, CommitRule, CommitRulePatch, DiffView, FirecrawlPluginPatch,
-    ForgeInfo, ForgeKind, ForgePreference, FunctionPluginsPatch, GitHubPatch, GitLabPatch,
-    ModelRef, ProviderModel, ProviderPatch, PublicProvider, PublicSettings, ReviewRule,
-    ReviewRulePatch, ReviewSeverity, SandboxBackend, SettingsPatch, SkillsPatch, UiSettingsPatch,
+    AuditRulePatch, AuditSeverity, BrowserPluginPatch, CommitRule, CommitRulePatch, DiffView,
+    FirecrawlPluginPatch, ForgeInfo, ForgeKind, ForgePreference, FunctionPluginsPatch, GitHubPatch,
+    GitLabPatch, ModelRef, ProviderModel, ProviderPatch, PublicProvider, PublicSettings,
+    ReviewRule, ReviewRulePatch, ReviewSeverity, SandboxBackend, SettingsPatch, SkillsPatch,
+    UiSettingsPatch,
 };
 
 use super::{DialogAction, header};
@@ -77,6 +78,7 @@ pub struct SettingsDialog {
     pub ignore_globs: String,
     pub firecrawl_enabled: bool,
     pub ask_user_enabled: bool,
+    pub browser_enabled: bool,
     pub firecrawl_url: String,
     pub firecrawl_api_key: String,
     pub firecrawl_has_api_key: bool,

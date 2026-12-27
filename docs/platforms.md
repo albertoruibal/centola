@@ -66,7 +66,14 @@ and `firecrawl_extract`; it requires `Allow network in the container`, defaults
 to the cloud URL `https://api.firecrawl.dev`, and takes an API key stored in the
 0600 config file; a self-hosted instance on localhost can omit the key.
 Enabling it warns that requests and retrieved content can expose sensitive
-repository or environment information. Plugin credentials are
+repository or environment information. The Browser plugin adds `browser_run`,
+which launches Chromium inside the session's sandbox container (the default
+Containerfile carries a commented Chromium install), drives it over the DevTools
+protocol through a `docker exec -i` byte relay (Docker only), and returns
+console/page errors, failed requests, the final URL, a DOM snapshot, and an
+optional screenshot on the host. Chromium runs on the sandbox X11 display when
+`DISPLAY` is set and falls back to headless rendering otherwise; it starts on
+the first `browser_run` and stops with the container. Plugin credentials are
 resolved from current settings at start/resume time and are never written to
 session or checkpoint files.
 

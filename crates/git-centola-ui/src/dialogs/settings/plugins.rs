@@ -17,6 +17,8 @@ impl SettingsDialog {
         self.show_ask_user_plugin(ui);
         ui.add_space(10.0);
         self.show_firecrawl_plugin(ui);
+        ui.add_space(10.0);
+        self.show_browser_plugin(ui);
     }
 
     fn show_firecrawl_plugin(&mut self, ui: &mut egui::Ui) {
@@ -77,6 +79,28 @@ impl SettingsDialog {
                     );
                 }
             }
+        });
+    }
+
+    fn show_browser_plugin(&mut self, ui: &mut egui::Ui) {
+        plugin_block(ui, "Browser", |ui| {
+            hint(
+                ui,
+                "Lets the models drive Chromium inside the session's sandbox container with a \
+                 `browser_run` tool that returns console errors, page errors, failed requests, \
+                 and the page DOM. Requires Chromium in the sandbox image (uncomment the \
+                 Chromium block on the Sandbox tab), X11 in the sandbox, and container network \
+                 access for external sites.",
+            );
+            ui.add_space(4.0);
+            toggle_row_plain(ui, "Enable browser tool", &mut self.browser_enabled);
+            hint(
+                ui,
+                "Warning: the browser renders untrusted web content and can navigate to any URL \
+                 the sandbox can reach. Only enable it when the model should browse the web. The \
+                 Chromium window opens on the sandbox X11 display and counts against the \
+                 sandbox memory limit; it closes when the session's sandbox stops.",
+            );
         });
     }
 

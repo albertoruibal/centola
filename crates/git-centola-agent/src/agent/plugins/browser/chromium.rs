@@ -1,0 +1,283 @@
+use std::fmt::Write as _;
+use std::time::Duration;
+
+use tokio::time::Instant;
+use tokio_util::sync::CancellationToken;
+
+use crate::agent::sandbox::Sandbox;
+use crate::error::BackendError;
+
+/// Directory inside the sandbox container for Chromium's state. `/var/tmp`
+/// lives in the container's writable layer, so the profile is not charged to
+/// the memory-capped `/tmp` tmpfs.
+pub(super) const BROWSER_DIR: &str = "/var/tmp/centola-browser";
+pub(super) const PROFILE_DIR: &str = "/var/tmp/centola-browser/profile";
+pub(super) const PORT_FILE: &str = "/var/tmp/centola-browser/DevToolsActivePort";
+pub(super) const LOG_FILE: &str = "/var/tmp/centola-browser/chromium.log";
+
+const PROBE_TIMEOUT_MS: u64 = 15_000;
+const LAUNCH_TIMEOUT_MS: u64 = 30_000;
+
+/// Build the detached shell command that launches Chromium in the sandbox.
+/// Headed on `DISPLAY` when the sandbox has an X11 display, otherwise headless.
+pub(super) fn launch_command(has_display: bool) -> String {
+    let mode = if has_display {
+        "nohup setsid chromium"
+    } else {
+        "nohup setsid chromium --headless=new"
+    };
+    format!(
+        "mkdir -p {PROFILE_DIR} && rm -f {PORT_FILE} && \
+         {mode} --no-sandbox --disable-gpu --disable-dev-shm-usage \
+         --window-size=1280,800 --remote-debugging-port=0 \
+         --user-data-dir={PROFILE_DIR} about:blank \
+         >{LOG_FILE} 2>&1 </dev/null &"
+    )
+}
+
+/// Ensure the session sandbox has a live Chromium and return its DevTools
+/// port. Launches Chromium on first use (or after the container restarted) and
+/// reuses a healthy instance afterwards.
+pub(super) async fn ensure(
+    sandbox: &Sandbox,
+    deadline: Instant,
+    cancel: &CancellationToken,
+) -> Result<u16, BackendError> {
+    if let Some(port) = live_port(sandbox, deadline, cancel).await {
+        return Ok(port);
+    }
+    ensure_chromium_installed(sandbox, cancel).await?;
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    if remaining.is_zero() {
+        return Err(BackendError::Upstream(
+            "browser_run exceeded its time budget".to_owned(),
+        ));
+    }
+    // A Chromium killed with an earlier container can leave stale profile
+    // locks; start from a clean profile each launch.
+    let has_display = has_display(sandbox, cancel).await?;
+    let prepare = format!(
+        "pkill -f 'user-data-dir={PROFILE_DIR}' >/dev/null 2>&1; \
+         rm -rf {PROFILE_DIR} && mkdir -p {BROWSER_DIR}"
+    );
+    let _ = run_shell(sandbox, &prepare, PROBE_TIMEOUT_MS, cancel).await?;
+    let launch = launch_command(has_display);
+    run_shell(sandbox, &launch, LAUNCH_TIMEOUT_MS, cancel).await?;
+    let wait = remaining.min(Duration::from_millis(LAUNCH_TIMEOUT_MS));
+    poll_port(sandbox, Instant::now() + wait, cancel).await
+}
+
+async fn ensure_chromium_installed(
+    sandbox: &Sandbox,
+    cancel: &CancellationToken,
+) -> Result<(), BackendError> {
+    let output = sandbox
+        .exec_direct(
+            "chromium",
+            &["--version".to_owned()],
+            &[],
+            PROBE_TIMEOUT_MS,
+            cancel,
+        )
+        .await?;
+    if output.code == Some(0) && !output.stopped {
+        return Ok(());
+    }
+    Err(BackendError::InvalidInput(
+        "Chromium is not installed in the sandbox image; uncomment the Chromium block in \
+         Settings -> Sandbox Containerfile and rebuild the sandbox"
+            .to_owned(),
+    ))
+}
+
+async fn has_display(sandbox: &Sandbox, cancel: &CancellationToken) -> Result<bool, BackendError> {
+    let output = run_shell(
+        sandbox,
+        "printf '%s' \"${DISPLAY:-}\"",
+        PROBE_TIMEOUT_MS,
+        cancel,
+    )
+    .await?;
+    Ok(output.code == Some(0) && !output.stdout.trim().is_empty())
+}
+
+/// Ask Chromium for `/json/version` through the relay. Any HTTP response means
+/// the DevTools listener is alive; a handshake on `port` also implies it.
+async fn live_port(
+    sandbox: &Sandbox,
+    deadline: Instant,
+    cancel: &CancellationToken,
+) -> Option<u16> {
+    let port = read_port(sandbox, cancel).await.ok()?;
+    let _ = probe_devtools(sandbox, port, deadline, cancel).await.ok()?;
+    Some(port)
+}
+
+async fn poll_port(
+    sandbox: &Sandbox,
+    deadline: Instant,
+    cancel: &CancellationToken,
+) -> Result<u16, BackendError> {
+    loop {
+        if let Some(port) = live_port(
+            sandbox,
+            deadline.min(Instant::now() + Duration::from_secs(3)),
+            cancel,
+        )
+        .await
+        {
+            return Ok(port);
+        }
+        if Instant::now() >= deadline {
+            let log = tail_log(sandbox, cancel).await;
+            return Err(BackendError::Upstream(format!(
+                "Chromium did not start its DevTools endpoint in time{log}"
+            )));
+        }
+        tokio::select! {
+            () = cancel.cancelled() => return Err(BackendError::Cancelled),
+            () = tokio::time::sleep(Duration::from_millis(250)) => {}
+        }
+    }
+}
+
+/// Open the relay and fetch `/json/version` from Chromium's HTTP endpoint.
+/// Any HTTP response means the DevTools listener is alive.
+async fn probe_devtools(
+    sandbox: &Sandbox,
+    port: u16,
+    deadline: Instant,
+    cancel: &CancellationToken,
+) -> Result<String, BackendError> {
+    let text = http_get(sandbox, port, "/json/version", deadline, cancel).await?;
+    if !text.starts_with("HTTP/1.") {
+        return Err(BackendError::Upstream(
+            "Chromium DevTools endpoint returned no HTTP response".to_owned(),
+        ));
+    }
+    Ok(text)
+}
+
+/// `GET` one path from Chromium's HTTP DevTools endpoint through the relay.
+pub(super) async fn http_get(
+    sandbox: &Sandbox,
+    port: u16,
+    path: &str,
+    deadline: Instant,
+    cancel: &CancellationToken,
+) -> Result<String, BackendError> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut relay = sandbox.spawn_relay(port)?;
+    let request = format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n");
+    relay.stdin.write_all(request.as_bytes()).await?;
+    relay.stdin.flush().await?;
+    let mut response = Vec::new();
+    let mut chunk = [0u8; 4096];
+    loop {
+        let read = tokio::select! {
+            read = tokio::time::timeout_at(deadline, relay.stdout.read(&mut chunk)) => read,
+            () = cancel.cancelled() => return Err(BackendError::Cancelled),
+        };
+        match read {
+            Ok(Ok(0)) => break,
+            Ok(Ok(n)) => response.extend_from_slice(&chunk[..n]),
+            Ok(Err(error)) => return Err(error.into()),
+            Err(_) => {
+                return Err(BackendError::Upstream(
+                    "Chromium DevTools endpoint did not answer".to_owned(),
+                ));
+            }
+        }
+    }
+    Ok(String::from_utf8_lossy(&response).into_owned())
+}
+
+async fn read_port(sandbox: &Sandbox, cancel: &CancellationToken) -> Result<u16, BackendError> {
+    let output = run_shell(
+        sandbox,
+        &format!("cat {PORT_FILE} 2>/dev/null"),
+        PROBE_TIMEOUT_MS,
+        cancel,
+    )
+    .await?;
+    if output.code != Some(0) {
+        return Err(BackendError::Upstream(
+            "Chromium DevTools port file is missing".to_owned(),
+        ));
+    }
+    let first = output.stdout.lines().next().unwrap_or("").trim();
+    first
+        .parse::<u16>()
+        .ok()
+        .filter(|port| *port != 0)
+        .ok_or_else(|| BackendError::Upstream("Chromium DevTools port file is invalid".to_owned()))
+}
+
+async fn tail_log(sandbox: &Sandbox, cancel: &CancellationToken) -> String {
+    let Ok(output) = run_shell(
+        sandbox,
+        &format!("tail -n 5 {LOG_FILE} 2>/dev/null"),
+        PROBE_TIMEOUT_MS,
+        cancel,
+    )
+    .await
+    else {
+        return String::new();
+    };
+    let log = output.stdout.trim();
+    if log.is_empty() {
+        return String::new();
+    }
+    let mut message = String::from(": ");
+    for (index, line) in log.lines().enumerate() {
+        if index > 0 {
+            message.push_str(" | ");
+        }
+        let _ = write!(message, "{}", line.trim());
+    }
+    message
+}
+
+async fn run_shell(
+    sandbox: &Sandbox,
+    script: &str,
+    timeout_ms: u64,
+    cancel: &CancellationToken,
+) -> Result<crate::agent::sandbox::ExecOutput, BackendError> {
+    let args = vec!["-c".to_owned(), script.to_owned()];
+    sandbox
+        .exec_direct("bash", &args, &[], timeout_ms, cancel)
+        .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn launch_command_is_headed_on_a_display_and_headless_otherwise() {
+        let headed = launch_command(true);
+        assert!(headed.contains("chromium --no-sandbox"), "{headed}");
+        assert!(!headed.contains("--headless"), "{headed}");
+        assert!(
+            headed.contains(&format!("--user-data-dir={PROFILE_DIR}")),
+            "{headed}"
+        );
+        assert!(headed.contains("--remote-debugging-port=0"), "{headed}");
+        assert!(headed.contains(&format!(">{LOG_FILE} 2>&1")), "{headed}");
+        assert!(headed.contains('&'), "{headed}");
+
+        let headless = launch_command(false);
+        assert!(
+            headless.contains("chromium --headless=new --no-sandbox"),
+            "{headless}"
+        );
+    }
+
+    #[test]
+    fn state_paths_live_outside_the_tmp_tmpfs() {
+        assert!(BROWSER_DIR.starts_with("/var/tmp/"));
+        assert!(PROFILE_DIR.starts_with("/var/tmp/"));
+        assert!(PORT_FILE.starts_with("/var/tmp/"));
+    }
+}

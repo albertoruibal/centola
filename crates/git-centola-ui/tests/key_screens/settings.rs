@@ -305,6 +305,7 @@ fn settings_plugins_tab_exposes_skills_and_firecrawl_from_one_place() {
             .query_by_label("Enable skills for the agents")
             .is_some()
     );
+    assert!(harness.query_by_label("Enable browser tool").is_some());
 
     harness
         .get_by_label("Enable Firecrawl LLM functions")

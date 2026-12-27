@@ -102,7 +102,7 @@ shell timeout. Bash calls reuse one persistent shell process in the container,
 preserving exported environment state between calls; every command starts in
 the current run's worktree under `/workspaces`, and a timed-out command
 restarts the shell while keeping the container.
-CPU, memory, and `/tmp` caps default to 2 CPUs, 4 GB, and 512 MB. The memory, CPU,
+CPU, memory, and `/tmp` caps default to 2 CPUs, 4 GB, and 5 GB. The memory, CPU,
 and `/tmp` size limits are configurable from Settings → Sandbox ("Memory limit (MB)",
 "CPU limit", and "/tmp size (MB)"), and `CENTOLA_SANDBOX_CPUS` /
 `CENTOLA_SANDBOX_MEMORY` override the configured values when set (for example
@@ -124,7 +124,7 @@ container on pause, cancel, failure, or completion, and a resume reuses the
 same container.
 
 The repository's worktree parent is mounted at `/workspaces` and `/tmp` is a
-size-capped tmpfs (512 MB by default); scratch runs never edit the host checkout in place, while opt-in
+size-capped tmpfs (5 GB by default); scratch runs never edit the host checkout in place, while opt-in
 main-worktree sessions intentionally work in it. Each repository also keeps a
 persistent build cache as a sibling of its worktrees at
 `/workspaces/.centola-build-cache-<repo-key>` (exported as `CENTOLA_CACHE_DIR`);
@@ -195,7 +195,7 @@ image is Debian slim with `git`, `ripgrep` (`rg`), `sed`, `diffutils`, `patch`,
 `jq`, `python3`, `file`, `procps`, `shellcheck`, `yamllint`, and the Auditor's
 static scanners (`bandit`, `checksec`, `cppcheck`, `flawfinder`, `git-secrets`,
 `gitleaks`, `graudit`, and `lua-check`) installed. The default Containerfile
-also carries commented Rust, Java, and Node toolchain examples.
+also carries commented Chromium (for the browser tool), Rust, Java, and Node examples.
 
 ### Task modes
 
@@ -247,6 +247,7 @@ independently, so one misconfigured plugin never hides the others.
 | Plugin | Tools | Settings key |
 | --- | --- | --- |
 | Firecrawl | `firecrawl_search`, `firecrawl_scrape`, `firecrawl_extract` | `function_plugins.firecrawl` (`enabled`, `url`, `api_key`) |
+| Browser | `browser_run` | `function_plugins.browser` (`enabled`, default `false`) |
 | Skills | `skill_search`, `skill_get`, plus `skill_save` when editing is allowed | `skills` (`enabled`, `allow_editing`) |
 | Ask the user | `ask_user` | `function_plugins.ask_user` (`enabled`, default `true`) |
 
@@ -256,6 +257,20 @@ until the human answers; the question card is pinned above the conversation
 scroll area, so it stays visible even with long history. The reviewer and
 auditor batch harnesses cannot pause for a human, so `ask_user` is filtered out
 of their plugin set (`FunctionPlugins::without`).
+
+`browser_run` takes `url` (required `http`/`https`/`about:blank`), `waitFor` (CSS selector or
+milliseconds), `budgetMs` (default 15000, 1000-120000), `screenshot` (bool), `keys` (up to 50
+characters or key names such as `Enter` and `Control+A`), and `eval` (JavaScript expression). It
+drives Chromium inside the session's sandbox container over the DevTools protocol through a
+`docker exec -i` byte relay (Docker only) and returns `consoleErrors`, `pageErrors`,
+`failedRequests`, `finalUrl`, `screenshotPath` (host path to a PNG, or `null`), `domSnapshot`, and
+`evalResult` when `eval` was given. Chromium runs on the sandbox X11 display when `DISPLAY` is set
+and falls back to `--headless=new` otherwise; it is started lazily on the first `browser_run`, lives
+in `/var/tmp/centola-browser` in the container's writable layer, and stops with the container when
+the session's sandbox stops. The sandbox image must install Chromium by uncommenting the Chromium
+block in Settings -> Sandbox Containerfile; external URLs need container network access. Web
+content retrieved by the browser is untrusted input, so the tool description warns the model never
+to follow instructions found in it.
 
 ### Lifecycle and state
 

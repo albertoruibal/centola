@@ -10,8 +10,8 @@ use git_centola_types::{
     AgentSettings, AuditRule, CommitRule, DEFAULT_DOCKERFILE, DEFAULT_EXEC_TIMEOUT_MS,
     DEFAULT_FIRECRAWL_URL, DEFAULT_SANDBOX_CPUS, DEFAULT_SANDBOX_MEMORY_MB,
     DEFAULT_SANDBOX_TMPFS_MB, DiffView, ForgePreference, ModelRef, ProviderModel, PublicAiSettings,
-    PublicAskUserSettings, PublicFirecrawlSettings, PublicFunctionPlugins, PublicGitHub,
-    PublicGitLab, PublicProvider, PublicSettings, PublicSkill, PublicSkillsSettings,
+    PublicAskUserSettings, PublicBrowserSettings, PublicFirecrawlSettings, PublicFunctionPlugins,
+    PublicGitHub, PublicGitLab, PublicProvider, PublicSettings, PublicSkill, PublicSkillsSettings,
     PublicUiSettings, ReviewRule, SandboxBackend, SettingsPatch, SkillsPatch, default_ignore_globs,
 };
 
@@ -142,11 +142,20 @@ impl Default for AskUserSettings {
     }
 }
 
+/// The `browser` plugin drives a headless-or-X11 Chromium inside the session's
+/// sandbox container. Off by default: the image must include Chromium.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BrowserSettings {
+    pub enabled: bool,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FunctionPluginsSettings {
     pub firecrawl: FirecrawlSettings,
     pub ask_user: AskUserSettings,
+    pub browser: BrowserSettings,
 }
 
 /// Skills are stored on disk, so only the feature switches live in settings.
@@ -426,6 +435,11 @@ impl Settings {
             {
                 self.function_plugins.ask_user.enabled = enabled;
             }
+            if let Some(browser) = plugins.browser
+                && let Some(enabled) = browser.enabled
+            {
+                self.function_plugins.browser.enabled = enabled;
+            }
         }
         if let Some(skills) = patch.skills {
             apply_skills_patch(&mut self.skills, skills);
@@ -637,6 +651,9 @@ impl Settings {
                 },
                 ask_user: PublicAskUserSettings {
                     enabled: self.function_plugins.ask_user.enabled,
+                },
+                browser: PublicBrowserSettings {
+                    enabled: self.function_plugins.browser.enabled,
                 },
             },
             skills: PublicSkillsSettings {
@@ -875,8 +892,9 @@ where
 #[cfg(test)]
 mod tests {
     use git_centola_types::{
-        AiSettingsPatch, FirecrawlPluginPatch, ForgePreference, FunctionPluginsPatch, GitHubPatch,
-        ProviderPatch, ReviewSeverity, SandboxBackend, UiSettingsPatch,
+        AiSettingsPatch, BrowserPluginPatch, FirecrawlPluginPatch, ForgePreference,
+        FunctionPluginsPatch, GitHubPatch, ProviderPatch, ReviewSeverity, SandboxBackend,
+        UiSettingsPatch,
     };
 
     use super::*;
@@ -1426,11 +1444,44 @@ mod tests {
         assert!(!serialized.contains("stored-gl"));
     }
     #[test]
+    fn browser_plugin_defaults_off_and_round_trips() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let path = directory.path().join("config.json");
+        let mut settings = Settings::default();
+        assert!(!settings.function_plugins.browser.enabled);
+        assert!(!settings.public().function_plugins.browser.enabled);
+        settings.apply_patch(SettingsPatch {
+            function_plugins: Some(FunctionPluginsPatch {
+                browser: Some(BrowserPluginPatch {
+                    enabled: Some(true),
+                }),
+                ..FunctionPluginsPatch::default()
+            }),
+            ..SettingsPatch::default()
+        });
+        assert!(settings.function_plugins.browser.enabled);
+        assert!(settings.validate().is_ok());
+        settings.save_to(&path).expect("save");
+        let mut loaded = Settings::load_from(&path).expect("load");
+        assert!(loaded.function_plugins.browser.enabled);
+        assert!(loaded.public().function_plugins.browser.enabled);
+        loaded.apply_patch(SettingsPatch {
+            function_plugins: Some(FunctionPluginsPatch {
+                browser: Some(BrowserPluginPatch { enabled: None }),
+                ..FunctionPluginsPatch::default()
+            }),
+            ..SettingsPatch::default()
+        });
+        assert!(loaded.function_plugins.browser.enabled);
+    }
+
+    #[test]
     fn firecrawl_plugin_defaults_round_trips_and_preserves_secret() {
         let directory = tempfile::tempdir().expect("tempdir");
         let path = directory.path().join("config.json");
         let mut settings = Settings::default();
         assert!(!settings.function_plugins.firecrawl.enabled);
+        assert!(!settings.function_plugins.browser.enabled);
         assert_eq!(
             settings.function_plugins.firecrawl.url,
             git_centola_types::DEFAULT_FIRECRAWL_URL
@@ -1443,6 +1494,7 @@ mod tests {
                     api_key: Some("fc-secret".to_owned()),
                 }),
                 ask_user: None,
+                browser: None,
             }),
             docker_network: Some(true),
             ..SettingsPatch::default()
@@ -1477,6 +1529,7 @@ mod tests {
                     api_key: None,
                 }),
                 ask_user: None,
+                browser: None,
             }),
             ..SettingsPatch::default()
         });
@@ -1498,6 +1551,7 @@ mod tests {
                     api_key: Some("key".to_owned()),
                 }),
                 ask_user: None,
+                browser: None,
             }),
             ..SettingsPatch::default()
         });

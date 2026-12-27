@@ -789,6 +789,48 @@ impl ExecOutput {
     }
 }
 
+/// An interactive `exec` process used as a byte tunnel into the container.
+/// Reading and writing it drives the container process's stdout/stdin.
+pub struct ExecRelay {
+    pub child: tokio::process::Child,
+    pub stdin: tokio::process::ChildStdin,
+    pub stdout: tokio::process::ChildStdout,
+}
+
+impl tokio::io::AsyncRead for ExecRelay {
+    fn poll_read(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.get_mut().stdout).poll_read(cx, buf)
+    }
+}
+
+impl tokio::io::AsyncWrite for ExecRelay {
+    fn poll_write(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &[u8],
+    ) -> std::task::Poll<std::io::Result<usize>> {
+        std::pin::Pin::new(&mut self.get_mut().stdin).poll_write(cx, buf)
+    }
+
+    fn poll_flush(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.get_mut().stdin).poll_flush(cx)
+    }
+
+    fn poll_shutdown(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.get_mut().stdin).poll_shutdown(cx)
+    }
+}
+
 struct ShellProcess {
     child: tokio::process::Child,
     stdin: tokio::process::ChildStdin,
@@ -1123,6 +1165,132 @@ impl Sandbox {
                 Ok(ExecOutput::timeout(seconds, true))
             }
         }
+    }
+
+    /// Run one command directly inside the container, bypassing the persistent
+    /// shell. Used by plugins (for example the browser tool) whose long-lived
+    /// byte streams must not block `bash` calls.
+    pub async fn exec_direct(
+        &self,
+        program: &str,
+        args: &[String],
+        envs: &[(&str, &str)],
+        timeout_ms: u64,
+        cancel: &CancellationToken,
+    ) -> Result<ExecOutput, BackendError> {
+        if self.dead.load(Ordering::Relaxed) {
+            return Ok(ExecOutput::stopped());
+        }
+        let seconds = timeout_ms.div_ceil(1000).max(1);
+        let exec_args = self.direct_exec_args(program, args, envs)?;
+        let mut command = tokio::process::Command::new(self.runtime.program());
+        command
+            .args(&exec_args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
+        let mut child = command.spawn()?;
+        let mut stdout_pipe = child.stdout.take();
+        let mut stderr_pipe = child.stderr.take();
+        let mut stdout = Vec::new();
+        let mut stderr = Vec::new();
+        let collect = async {
+            tokio::join!(
+                read_pipe_capped(&mut stdout_pipe, &mut stdout),
+                read_pipe_capped(&mut stderr_pipe, &mut stderr),
+                child.wait(),
+            )
+        };
+        let deadline = Duration::from_millis(timeout_ms.max(1));
+        let outcome = tokio::select! {
+            outcome = tokio::time::timeout(deadline, collect) => outcome,
+            () = cancel.cancelled() => {
+                let _ = child.start_kill();
+                return Err(BackendError::Cancelled);
+            }
+        };
+        match outcome {
+            Ok((_, _, status)) => {
+                let status = status?;
+                let code = status.code();
+                let timed_out = matches!(code, Some(124 | 137));
+                Ok(ExecOutput {
+                    stdout: truncate_head_tail(&String::from_utf8_lossy(&stdout), 0),
+                    stderr: truncate_head_tail(&String::from_utf8_lossy(&stderr), 0),
+                    code,
+                    timed_out,
+                    stopped: false,
+                    timeout_seconds: timed_out.then_some(seconds),
+                })
+            }
+            Err(_) => {
+                let _ = child.start_kill();
+                Ok(ExecOutput::timeout(seconds, false))
+            }
+        }
+    }
+
+    fn direct_exec_args(
+        &self,
+        program: &str,
+        args: &[String],
+        envs: &[(&str, &str)],
+    ) -> Result<Vec<String>, BackendError> {
+        let mut out = vec!["exec".to_owned()];
+        if !matches!(self.runtime, SandboxRuntime::Wsl)
+            && let Some((uid, gid)) = container_user()?
+        {
+            out.extend(["--user".to_owned(), format!("{uid}:{gid}")]);
+        }
+        out.push(self.container.clone());
+        if !envs.is_empty() {
+            out.push("env".to_owned());
+            for (key, value) in envs {
+                out.push(format!("{key}={value}"));
+            }
+        }
+        out.push(program.to_owned());
+        out.extend(args.iter().cloned());
+        Ok(out)
+    }
+
+    /// Spawn an interactive `exec` process inside the container with piped
+    /// stdin/stdout, used as a byte tunnel by the browser plugin.
+    pub fn spawn_relay(&self, cdp_port: u16) -> Result<ExecRelay, BackendError> {
+        const RELAY_SCRIPT: &str = "exec 3<>/dev/tcp/127.0.0.1/$CENTOLA_CDP_PORT || exit 1; \
+             cat <&3 & __centola_relay=$!; cat >&3; kill $__centola_relay 2>/dev/null; exit 0";
+        let args = vec![
+            "exec".to_owned(),
+            "-i".to_owned(),
+            "-e".to_owned(),
+            format!("CENTOLA_CDP_PORT={cdp_port}"),
+            self.container.clone(),
+            "bash".to_owned(),
+            "-c".to_owned(),
+            RELAY_SCRIPT.to_owned(),
+        ];
+        let mut command = tokio::process::Command::new(self.runtime.program());
+        command
+            .args(&args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .kill_on_drop(true);
+        let mut child = command.spawn()?;
+        let stdin = child
+            .stdin
+            .take()
+            .ok_or_else(|| BackendError::Upstream("relay stdin was not captured".to_owned()))?;
+        let stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| BackendError::Upstream("relay stdout was not captured".to_owned()))?;
+        Ok(ExecRelay {
+            child,
+            stdin,
+            stdout,
+        })
     }
 
     async fn container_running(&self) -> bool {
@@ -1576,6 +1744,27 @@ fn remove_args(runtime: SandboxRuntime, container: &str) -> Vec<String> {
             container.to_owned(),
         ],
         SandboxRuntime::Wsl => vec!["rm".to_owned(), "-f".to_owned(), container.to_owned()],
+    }
+}
+
+async fn read_pipe_capped<R>(pipe: &mut Option<R>, buffer: &mut Vec<u8>)
+where
+    R: tokio::io::AsyncRead + Unpin,
+{
+    const CAP: usize = 4 * 1024 * 1024;
+    let Some(pipe) = pipe.as_mut() else {
+        return;
+    };
+    let mut chunk = [0u8; 8192];
+    loop {
+        match pipe.read(&mut chunk).await {
+            Ok(0) | Err(_) => break,
+            Ok(read) => {
+                if buffer.len() < CAP {
+                    buffer.extend_from_slice(&chunk[..read]);
+                }
+            }
+        }
     }
 }
 
@@ -2312,7 +2501,7 @@ mod tests {
         assert!(args.contains(&"--user".to_owned()));
         assert!(args.contains(&"4g".to_owned()));
         assert!(
-            args.iter().any(|arg| arg.contains("tmpfs-size=512m")),
+            args.iter().any(|arg| arg.contains("tmpfs-size=5g")),
             "{args:?}"
         );
         assert!(args.contains(&"GIT_CONFIG_GLOBAL=/dev/null".to_owned()));
@@ -2403,7 +2592,7 @@ mod tests {
         assert!(!args.contains(&"--pids-limit".to_owned()));
         assert!(args.contains(&"--ulimit".to_owned()));
         assert!(args.contains(&"4G".to_owned()));
-        assert!(args.contains(&"/tmp:size=512M".to_owned()));
+        assert!(args.contains(&"/tmp:size=5G".to_owned()));
         assert!(args.contains(&"GIT_CONFIG_GLOBAL=/dev/null".to_owned()));
         assert!(args.iter().any(|arg| arg == "/tmp:/workspaces"), "{args:?}");
         assert!(
@@ -2421,7 +2610,7 @@ mod tests {
         assert!(!args.contains(&"--read-only".to_owned()));
         assert!(!args.contains(&"--rm".to_owned()));
         assert!(args.contains(&"4G".to_owned()));
-        assert!(args.contains(&"/tmp:size=512M".to_owned()));
+        assert!(args.contains(&"/tmp:size=5G".to_owned()));
         assert!(args.contains(&"GIT_CONFIG_GLOBAL=/dev/null".to_owned()));
         assert!(
             args.iter().any(|arg| arg.ends_with(":/workspaces")),
@@ -2598,7 +2787,8 @@ mod tests {
         assert_eq!(format_tmpfs_limit(SandboxRuntime::Docker, 2048), "2g");
         assert_eq!(format_tmpfs_limit(SandboxRuntime::Apple, 512), "512M");
         assert_eq!(format_tmpfs_limit(SandboxRuntime::Wsl, 1024), "1G");
-        assert_eq!(format_tmpfs_limit(SandboxRuntime::Docker, 0), "512m");
+        assert_eq!(format_tmpfs_limit(SandboxRuntime::Docker, 0), "5g");
+        assert_eq!(format_tmpfs_limit(SandboxRuntime::Docker, 5120), "5g");
         assert_eq!(format_tmpfs_limit(SandboxRuntime::Docker, 1), "16m");
     }
 

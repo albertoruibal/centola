@@ -851,6 +851,7 @@ fn preferred_arguments(tool: &str) -> &'static [&'static str] {
         "firecrawl_search" => &["query"],
         "firecrawl_scrape" => &["url"],
         "firecrawl_extract" => &["url", "urls", "prompt"],
+        "browser_run" => &["url"],
         "add_comment" => &["filePath", "body"],
         "finish" | "finish_batch" => &[],
         _ => &[],
@@ -1346,6 +1347,13 @@ mod tests {
                 &serde_json::json!({ "prompt": "pricing", "url": "https://example.com/pricing" })
             ),
             Some("https://example.com/pricing".to_owned())
+        );
+        assert_eq!(
+            trace_argument_value(
+                "browser_run",
+                &serde_json::json!({ "url": "http://localhost:3000", "screenshot": true })
+            ),
+            Some("http://localhost:3000".to_owned())
         );
         assert_eq!(
             trace_argument_value(
