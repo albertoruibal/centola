@@ -944,18 +944,6 @@ impl CoderState {
             }
             let main_worktree = self.main_worktree;
             let merge_on_finish = !main_worktree && (self.merge_on_finish || merge_command);
-            if crate::widgets::controls::compact_secondary_icon_button(
-                ui,
-                crate::icons::Icon::Image,
-                "Attach image",
-                "Attach images to the prompt",
-                true,
-            )
-            .clicked()
-                && let Some(paths) = crate::host::pick_images()
-            {
-                Self::attach_images(&mut self.status, &mut self.draft_images, &paths);
-            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let start_clicked = if bare {
                     ui.add_enabled(
@@ -978,6 +966,18 @@ impl CoderState {
                     )
                     .clicked()
                 };
+                if crate::widgets::controls::compact_secondary_icon_button(
+                    ui,
+                    crate::icons::Icon::Image,
+                    "Attach image",
+                    "Attach images to the prompt",
+                    true,
+                )
+                .clicked()
+                    && let Some(paths) = crate::host::pick_images()
+                {
+                    Self::attach_images(&mut self.status, &mut self.draft_images, &paths);
+                }
                 let model =
                     super::controls::model_combo(ui, "coding-agent-model", &mut self.model, ai);
                 if (start_clicked || enter_pressed) && can_submit {
@@ -1089,18 +1089,6 @@ impl CoderState {
                     enabled: merge_toggle,
                 });
             }
-            if crate::widgets::controls::compact_secondary_icon_button(
-                ui,
-                crate::icons::Icon::Image,
-                "Attach image",
-                "Attach images to the prompt",
-                true,
-            )
-            .clicked()
-                && let Some(paths) = crate::host::pick_images()
-            {
-                Self::attach_images(&mut self.status, &mut self.follow_up_images, &paths);
-            }
             let starts_implementation =
                 bare && !live && mode != job.mode && bare_command_starts_implementation(&job, mode);
             let label = if live {
@@ -1125,6 +1113,18 @@ impl CoderState {
                         egui::Button::new(label).min_size(egui::vec2(0.0, 30.0)),
                     )
                     .clicked();
+                if crate::widgets::controls::compact_secondary_icon_button(
+                    ui,
+                    crate::icons::Icon::Image,
+                    "Attach image",
+                    "Attach images to the prompt",
+                    true,
+                )
+                .clicked()
+                    && let Some(paths) = crate::host::pick_images()
+                {
+                    Self::attach_images(&mut self.status, &mut self.follow_up_images, &paths);
+                }
                 if (clicked || enter_pressed) && can_submit {
                     self.starting = true;
                     self.scroll_to_bottom = true;

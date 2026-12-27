@@ -1140,6 +1140,58 @@ fn coder_follow_up_send_sits_under_the_input() {
         (send.right() - input.right()).abs() <= 1.0,
         "send should be aligned to the right edge of the input: input={input:?} send={send:?}"
     );
+    let attach = harness.get_by_label("Attach image").rect();
+    assert!(
+        attach.right() <= send.left(),
+        "attach should sit to the left of send: attach={attach:?} send={send:?}"
+    );
+    assert!(
+        input.bottom() <= attach.top(),
+        "attach should sit under the input: input={input:?} attach={attach:?}"
+    );
+    assert!(
+        (attach.center().y - send.center().y).abs() <= 2.0,
+        "attach should share the send row: attach={attach:?} send={send:?}"
+    );
+}
+
+#[test]
+fn coder_draft_attach_sits_before_start() {
+    let mut state = CoderState::default();
+    state.task = "do something".to_owned();
+    let mut harness = Harness::builder()
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, (state, actions): &mut (CoderState, Vec<CoderAction>)| {
+                actions.extend(state.show_composer(
+                    ui,
+                    true,
+                    &git_centola_types::PublicAiSettings::default(),
+                    &mut RepoId(1),
+                    &[(RepoId(1), "repo".to_owned())],
+                ));
+            },
+            (state, Vec::new()),
+        );
+    harness.run_steps(2);
+    let input = harness
+        .get_by_role(egui::accesskit::Role::MultilineTextInput)
+        .rect();
+    let attach = harness.get_by_label("Attach image").rect();
+    let start = harness.get_by_label("Start").rect();
+    assert!(
+        attach.right() <= start.left(),
+        "attach should sit to the left of start: attach={attach:?} start={start:?}"
+    );
+    assert!(
+        input.bottom() <= attach.top(),
+        "attach should sit under the input: input={input:?} attach={attach:?}"
+    );
+    assert!(
+        (attach.center().y - start.center().y).abs() <= 2.0,
+        "attach should share the start row: attach={attach:?} start={start:?}"
+    );
 }
 
 #[test]
