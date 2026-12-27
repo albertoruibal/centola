@@ -444,6 +444,20 @@ fn rendering_sandbox_settings_does_not_clamp_the_shell_timeout() {
         harness.state().0.patch().sandbox_tmpfs_mb,
         Some(git_centola_types::DEFAULT_SANDBOX_TMPFS_MB)
     );
+    assert_eq!(
+        harness.state().0.sandbox_gpu,
+        git_centola_backend::Settings::default().sandbox_gpu
+    );
+    assert_eq!(
+        harness.state().0.patch().sandbox_gpu,
+        Some(git_centola_backend::Settings::default().sandbox_gpu)
+    );
+    assert!(
+        harness
+            .query_by_label("Share the GPU with the container")
+            .is_some(),
+        "sandbox GPU toggle must be visible"
+    );
     assert!(
         harness.query_by_label("Memory limit (MB)").is_some(),
         "sandbox memory field must be visible"
@@ -495,6 +509,19 @@ fn loads_and_patches_the_sandbox_tmpfs_setting() {
 
     dialog.sandbox_tmpfs_mb = 256;
     assert_eq!(dialog.patch().sandbox_tmpfs_mb, Some(256));
+}
+
+#[test]
+fn loads_and_patches_the_sandbox_gpu_setting() {
+    let mut settings = git_centola_backend::Settings::default();
+    settings.sandbox_gpu = true;
+    let mut dialog = SettingsDialog::default();
+    dialog.load(settings.public());
+    assert!(dialog.sandbox_gpu);
+    assert_eq!(dialog.patch().sandbox_gpu, Some(true));
+
+    dialog.sandbox_gpu = false;
+    assert_eq!(dialog.patch().sandbox_gpu, Some(false));
 }
 
 #[test]

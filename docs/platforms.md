@@ -56,7 +56,9 @@ Settings → Sandbox:
 Docker keeps the hardening flags compatible with a writable container layer
 (PID limit, init, capability defaults). Apple container drops `--pids-limit` in
 favour of a `nproc` ulimit. WSL containers use `start`/`stop` and Windows drive
-paths for bind mounts.
+paths for bind mounts. "Share the GPU with the container" in Settings → Sandbox
+(off by default) passes the host GPU devices through to Docker and WSL sandbox
+containers; Apple container has no GPU device passthrough.
 
 Sandbox function plugins add optional host-side tools to the coder, reviewer,
 and auditor. The Firecrawl plugin exposes `firecrawl_search`, `firecrawl_scrape`,

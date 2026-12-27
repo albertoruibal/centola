@@ -27,6 +27,7 @@ pub struct Settings {
     pub sandbox_memory_mb: u64,
     pub sandbox_cpus: u32,
     pub sandbox_tmpfs_mb: u64,
+    pub sandbox_gpu: bool,
     pub exec_timeout_ms: u64,
     pub worktree_root: Option<PathBuf>,
     pub ignore_globs: Vec<String>,
@@ -54,6 +55,7 @@ impl Default for Settings {
             sandbox_memory_mb: DEFAULT_SANDBOX_MEMORY_MB,
             sandbox_cpus: DEFAULT_SANDBOX_CPUS,
             sandbox_tmpfs_mb: DEFAULT_SANDBOX_TMPFS_MB,
+            sandbox_gpu: false,
             exec_timeout_ms: DEFAULT_EXEC_TIMEOUT_MS,
             worktree_root: None,
             ignore_globs: default_ignore_globs(),
@@ -387,6 +389,9 @@ impl Settings {
         if let Some(sandbox_tmpfs_mb) = patch.sandbox_tmpfs_mb {
             self.sandbox_tmpfs_mb = sandbox_tmpfs_mb;
         }
+        if let Some(sandbox_gpu) = patch.sandbox_gpu {
+            self.sandbox_gpu = sandbox_gpu;
+        }
         if let Some(exec_timeout_ms) = patch.exec_timeout_ms {
             self.exec_timeout_ms = exec_timeout_ms;
         }
@@ -619,6 +624,7 @@ impl Settings {
             sandbox_memory_mb: self.sandbox_memory_mb,
             sandbox_cpus: self.sandbox_cpus,
             sandbox_tmpfs_mb: self.sandbox_tmpfs_mb,
+            sandbox_gpu: self.sandbox_gpu,
             exec_timeout_ms: self.exec_timeout_ms,
             worktree_root: self.worktree_root.clone(),
             ignore_globs: self.ignore_globs.clone(),
@@ -974,6 +980,7 @@ mod tests {
         assert_eq!(settings.sandbox_memory_mb, DEFAULT_SANDBOX_MEMORY_MB);
         assert_eq!(settings.sandbox_cpus, DEFAULT_SANDBOX_CPUS);
         assert_eq!(settings.sandbox_tmpfs_mb, DEFAULT_SANDBOX_TMPFS_MB);
+        assert!(!settings.sandbox_gpu);
 
         assert!(settings.dockerfile.contains("shellcheck"));
         settings.apply_patch(SettingsPatch {
@@ -983,6 +990,7 @@ mod tests {
             sandbox_memory_mb: Some(8192),
             sandbox_cpus: Some(4),
             sandbox_tmpfs_mb: Some(1024),
+            sandbox_gpu: Some(true),
             ..SettingsPatch::default()
         });
         settings.save_to(&path).expect("save");
@@ -994,6 +1002,7 @@ mod tests {
         assert_eq!(loaded.sandbox_memory_mb, 8192);
         assert_eq!(loaded.sandbox_cpus, 4);
         assert_eq!(loaded.sandbox_tmpfs_mb, 1024);
+        assert!(loaded.sandbox_gpu);
     }
 
     #[test]

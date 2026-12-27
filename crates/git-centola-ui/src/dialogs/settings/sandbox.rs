@@ -67,6 +67,21 @@ impl SettingsDialog {
              speed up compilation on machines with spare cores.",
         );
         ui.add_space(10.0);
+        toggle_row_plain(
+            ui,
+            "Share the GPU with the container",
+            &mut self.sandbox_gpu,
+        );
+        hint(
+            ui,
+            "Off by default. Passes the host GPUs (/dev/dri and /dev/nvidia* devices, plus the \
+             render/video/nvidia groups) into every sandbox container shared by the coder, \
+             reviewer, and auditor. The image must include the GPU drivers and userspace \
+             libraries (for example Mesa or the NVIDIA container runtime), and the host must \
+             expose the devices. Applies to Docker and WSL containers; Apple container has no \
+             GPU device passthrough.",
+        );
+        ui.add_space(10.0);
         field_row(ui, "/tmp size (MB)", |ui| {
             ui.add(egui::DragValue::new(&mut self.sandbox_tmpfs_mb).range(16..=65_536));
         });

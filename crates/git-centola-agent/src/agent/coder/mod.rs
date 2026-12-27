@@ -167,6 +167,9 @@ pub struct AgentRunConfig {
     pub cpus: u32,
     #[serde(default)]
     pub tmpfs_mb: u64,
+    /// Share the host GPUs with the sandbox container.
+    #[serde(default)]
+    pub gpu: bool,
     pub exec_timeout_ms: u64,
     pub tool_result_chars: usize,
     pub test_command: Option<String>,

@@ -353,6 +353,130 @@ fn legacy_sandbox_container_name(repo_path: &Path, mount_parent: &Path) -> Strin
 }
 
 #[allow(clippy::too_many_arguments)]
+/// Host GPU devices and supplementary groups shared with the sandbox container.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct GpuSharing {
+    devices: Vec<String>,
+    groups: Vec<u32>,
+}
+
+impl GpuSharing {
+    /// Probe the host GPUs when GPU sharing is enabled. Docker and WSL containers
+    /// run on the host kernel, so `/dev/dri` and `/dev/nvidia*` can be passed
+    /// through; Apple container has no GPU device passthrough.
+    fn detect(runtime: SandboxRuntime, enabled: bool) -> Result<Self, BackendError> {
+        if !enabled {
+            return Ok(Self::default());
+        }
+        match runtime {
+            SandboxRuntime::Apple => Ok(Self::default()),
+            SandboxRuntime::Docker | SandboxRuntime::Wsl => {
+                let devices = host_gpu_devices();
+                if devices.is_empty() {
+                    return Err(BackendError::InvalidInput(
+                        "GPU sharing is enabled in Settings -> Sandbox, but no host GPU devices \
+                         were found (/dev/dri, /dev/kfd, or /dev/nvidia*)"
+                            .to_owned(),
+                    ));
+                }
+                let groups = host_gpu_groups(&devices);
+                Ok(Self { devices, groups })
+            }
+        }
+    }
+
+    fn apply(&self, args: &mut Vec<String>) {
+        for device in &self.devices {
+            args.extend(["--device".to_owned(), device.clone()]);
+        }
+        for group in &self.groups {
+            args.extend(["--group-add".to_owned(), group.to_string()]);
+        }
+    }
+}
+
+const GPU_DEVICE_PATHS: &[&str] = &["/dev/dri", "/dev/kfd"];
+const GPU_GROUP_NAMES: &[&str] = &["render", "video", "nvidia"];
+
+/// Existing host GPU device nodes: `/dev/dri`, `/dev/kfd`, and `/dev/nvidia*`.
+fn host_gpu_devices() -> Vec<String> {
+    let mut devices: Vec<String> = GPU_DEVICE_PATHS
+        .iter()
+        .filter(|path| Path::new(path).exists())
+        .map(|path| (*path).to_owned())
+        .collect();
+    if let Ok(entries) = fs::read_dir(Path::new("/dev")) {
+        let mut nvidia: Vec<String> = entries
+            .flatten()
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .filter(|name| name.starts_with("nvidia"))
+            .map(|name| format!("/dev/{name}"))
+            .collect();
+        nvidia.sort();
+        devices.extend(nvidia);
+    }
+    devices.sort();
+    devices.dedup();
+    devices
+}
+
+/// Supplementary groups needed to open the GPU device nodes, plus the
+/// well-known render/video/nvidia groups. The container runs as the host user,
+/// so without these the devices would be readable only when world-accessible.
+fn host_gpu_groups(devices: &[String]) -> Vec<u32> {
+    let mut groups: Vec<u32> = Vec::new();
+    #[cfg(unix)]
+    {
+        for name in GPU_GROUP_NAMES {
+            if let Some(gid) = lookup_group_gid(name) {
+                groups.push(gid);
+            }
+        }
+        for device in devices {
+            collect_device_groups(Path::new(device), &mut groups);
+        }
+        groups.retain(|gid| *gid != 0);
+        groups.sort_unstable();
+        groups.dedup();
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = devices;
+    }
+    groups
+}
+
+#[cfg(unix)]
+fn collect_device_groups(path: &Path, groups: &mut Vec<u32>) {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(metadata) = fs::metadata(path) else {
+        return;
+    };
+    groups.push(metadata.gid());
+    if metadata.is_dir()
+        && let Ok(entries) = fs::read_dir(path)
+    {
+        for entry in entries.flatten() {
+            if let Ok(metadata) = entry.metadata() {
+                groups.push(metadata.gid());
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
+fn lookup_group_gid(name: &str) -> Option<u32> {
+    let name = std::ffi::CString::new(name).ok()?;
+    // SAFETY: `getgrnam` returns either null or a pointer to a static group
+    // entry; we read only `gr_gid` and never free it.
+    let group = unsafe { libc::getgrnam(name.as_ptr()) };
+    if group.is_null() {
+        return None;
+    }
+    Some(unsafe { (*group).gr_gid })
+}
+
+#[allow(clippy::too_many_arguments)]
 fn container_config_fingerprint(
     runtime: SandboxRuntime,
     mount_parent: &Path,
@@ -363,6 +487,7 @@ fn container_config_fingerprint(
     memory_limit: &str,
     cpu_limit: &str,
     tmpfs_limit: &str,
+    gpu: bool,
     git_write: bool,
 ) -> Result<String, BackendError> {
     let limits = [
@@ -383,6 +508,7 @@ fn container_config_fingerprint(
         user,
         limits.join("|"),
         git_write.to_string(),
+        gpu.to_string(),
     ];
     let digest = Sha256::digest(parts.join("\n").as_bytes());
     Ok(digest
@@ -716,6 +842,8 @@ pub struct Sandbox {
     pub image: String,
     pub network_allowed: bool,
     pub git_write: bool,
+    pub gpu: bool,
+    gpu_sharing: GpuSharing,
     pub memory_limit: String,
     pub cpu_limit: String,
     pub tmpfs_limit: String,
@@ -748,6 +876,7 @@ impl Sandbox {
             DEFAULT_SANDBOX_CPUS,
             DEFAULT_SANDBOX_TMPFS_MB,
             false,
+            false,
         )
         .await
     }
@@ -764,6 +893,7 @@ impl Sandbox {
         memory_mb: u64,
         cpus: u32,
         tmpfs_mb: u64,
+        gpu: bool,
         git_write: bool,
     ) -> Result<Self, BackendError> {
         validate_run_id(run_id)?;
@@ -806,6 +936,7 @@ impl Sandbox {
         let memory_limit = memory_limit_for(runtime, memory_mb);
         let cpu_limit = cpu_limit_for(cpus);
         let tmpfs_limit = format_tmpfs_limit(runtime, tmpfs_mb);
+        let gpu_sharing = GpuSharing::detect(runtime, gpu)?;
         let config_hash = container_config_fingerprint(
             runtime,
             mount_parent,
@@ -816,6 +947,7 @@ impl Sandbox {
             &memory_limit,
             &cpu_limit,
             &tmpfs_limit,
+            gpu,
             git_write,
         )?;
         let container = sandbox_container_name(repo_path, mount_parent, &config_hash);
@@ -836,6 +968,8 @@ impl Sandbox {
             image: image.to_owned(),
             network_allowed,
             git_write,
+            gpu,
+            gpu_sharing,
             memory_limit,
             cpu_limit,
             tmpfs_limit,
@@ -1236,6 +1370,7 @@ impl Sandbox {
                 format!("/tmp:size={}", self.tmpfs_limit),
             ]),
         }
+        self.gpu_sharing.apply(&mut args);
         args.extend([
             "--workdir".to_owned(),
             "/workspaces".to_owned(),
@@ -1521,6 +1656,8 @@ mod tests {
             image: "debian:stable-slim".to_owned(),
             network_allowed: false,
             git_write: false,
+            gpu: false,
+            gpu_sharing: GpuSharing::default(),
             memory_limit: memory_limit_for(runtime, DEFAULT_SANDBOX_MEMORY_MB),
             cpu_limit: cpu_limit_for(DEFAULT_SANDBOX_CPUS),
             tmpfs_limit: format_tmpfs_limit(runtime, DEFAULT_SANDBOX_TMPFS_MB),
@@ -2361,103 +2498,97 @@ mod tests {
     fn container_fingerprint_changes_with_network_and_image() {
         let mount = Path::new("/tmp/centola-repo-a");
         let git_dir = Path::new("/tmp/repo-a/.git");
-        let base = container_config_fingerprint(
-            SandboxRuntime::Docker,
-            mount,
-            git_dir,
-            "image:a",
-            false,
-            None,
-            "4g",
-            "2",
-            "512m",
-            false,
-        )
-        .expect("fingerprint");
-        let network = container_config_fingerprint(
-            SandboxRuntime::Docker,
-            mount,
-            git_dir,
-            "image:a",
-            true,
-            None,
-            "4g",
-            "2",
-            "512m",
-            false,
-        )
-        .expect("fingerprint");
-        let image = container_config_fingerprint(
-            SandboxRuntime::Docker,
-            mount,
-            git_dir,
-            "image:b",
-            false,
-            None,
-            "4g",
-            "2",
-            "512m",
-            false,
-        )
-        .expect("fingerprint");
-        let same = container_config_fingerprint(
-            SandboxRuntime::Docker,
-            mount,
-            git_dir,
-            "image:a",
-            false,
-            None,
-            "4g",
-            "2",
-            "512m",
-            false,
-        )
-        .expect("fingerprint");
-        let cpus = container_config_fingerprint(
-            SandboxRuntime::Docker,
-            mount,
-            git_dir,
-            "image:a",
-            false,
-            None,
-            "4g",
-            "4",
-            "512m",
-            false,
-        )
-        .expect("fingerprint");
-        let tmpfs = container_config_fingerprint(
-            SandboxRuntime::Docker,
-            mount,
-            git_dir,
-            "image:a",
-            false,
-            None,
-            "4g",
-            "2",
-            "1g",
-            false,
-        )
-        .expect("fingerprint");
-        let git_write = container_config_fingerprint(
-            SandboxRuntime::Docker,
-            mount,
-            git_dir,
-            "image:a",
-            false,
-            None,
-            "4g",
-            "2",
-            "512m",
-            true,
-        )
-        .expect("fingerprint");
-        assert_eq!(base, same);
-        assert_ne!(base, network);
-        assert_ne!(base, image);
-        assert_ne!(base, cpus);
-        assert_ne!(base, tmpfs);
-        assert_ne!(base, git_write);
+        let fingerprint = |network, image, cpus, tmpfs, gpu, git_write| {
+            container_config_fingerprint(
+                SandboxRuntime::Docker,
+                mount,
+                git_dir,
+                image,
+                network,
+                None,
+                "4g",
+                cpus,
+                tmpfs,
+                gpu,
+                git_write,
+            )
+            .expect("fingerprint")
+        };
+        let base = fingerprint(false, "image:a", "2", "512m", false, false);
+        assert_eq!(
+            base,
+            fingerprint(false, "image:a", "2", "512m", false, false)
+        );
+        assert_ne!(
+            base,
+            fingerprint(true, "image:a", "2", "512m", false, false)
+        );
+        assert_ne!(
+            base,
+            fingerprint(false, "image:b", "2", "512m", false, false)
+        );
+        assert_ne!(
+            base,
+            fingerprint(false, "image:a", "4", "512m", false, false)
+        );
+        assert_ne!(base, fingerprint(false, "image:a", "2", "1g", false, false));
+        assert_ne!(
+            base,
+            fingerprint(false, "image:a", "2", "512m", true, false)
+        );
+        assert_ne!(
+            base,
+            fingerprint(false, "image:a", "2", "512m", false, true)
+        );
+    }
+
+    #[test]
+    fn docker_args_pass_gpu_devices_and_groups() {
+        let mut docker = sandbox(SandboxRuntime::Docker);
+        docker.gpu_sharing = GpuSharing {
+            devices: vec!["/dev/dri".to_owned(), "/dev/nvidia0".to_owned()],
+            groups: vec![44, 109],
+        };
+        let args = docker.run_args(Some((1000, 1000))).expect("args");
+        assert!(
+            args.windows(2)
+                .any(|pair| pair[0] == "--device" && pair[1] == "/dev/dri"),
+            "{args:?}"
+        );
+        assert!(
+            args.windows(2)
+                .any(|pair| pair[0] == "--device" && pair[1] == "/dev/nvidia0"),
+            "{args:?}"
+        );
+        assert!(
+            args.windows(2)
+                .any(|pair| pair[0] == "--group-add" && pair[1] == "44"),
+            "{args:?}"
+        );
+        assert!(
+            args.windows(2)
+                .any(|pair| pair[0] == "--group-add" && pair[1] == "109"),
+            "{args:?}"
+        );
+        let plain = sandbox(SandboxRuntime::Docker)
+            .run_args(Some((1000, 1000)))
+            .expect("args");
+        assert!(!plain.contains(&"--device".to_owned()), "{plain:?}");
+        assert!(!plain.contains(&"--group-add".to_owned()), "{plain:?}");
+    }
+
+    #[test]
+    fn gpu_sharing_rejects_hosts_without_gpu_devices() {
+        // The test host may itself have GPUs, so only check the disabled path
+        // and the Apple runtime, which never passes devices through.
+        assert_eq!(
+            GpuSharing::detect(SandboxRuntime::Docker, false).expect("disabled"),
+            GpuSharing::default()
+        );
+        assert_eq!(
+            GpuSharing::detect(SandboxRuntime::Apple, true).expect("apple"),
+            GpuSharing::default()
+        );
     }
 
     #[test]

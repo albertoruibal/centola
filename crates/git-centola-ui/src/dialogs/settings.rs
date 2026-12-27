@@ -71,6 +71,7 @@ pub struct SettingsDialog {
     pub sandbox_memory_mb: u64,
     pub sandbox_cpus: u32,
     pub sandbox_tmpfs_mb: u64,
+    pub sandbox_gpu: bool,
     pub exec_timeout_ms: u64,
     pub worktree_root: String,
     pub ignore_globs: String,

@@ -21,6 +21,8 @@ pub struct RunSandboxConfig {
     pub cpus: u32,
     #[serde(default)]
     pub tmpfs_mb: u64,
+    #[serde(default)]
+    pub gpu: bool,
     pub exec_timeout_ms: u64,
     pub worktree_root: Option<PathBuf>,
     #[serde(default)]
@@ -28,6 +30,7 @@ pub struct RunSandboxConfig {
 }
 
 impl RunSandboxConfig {
+    #[allow(clippy::too_many_arguments)]
     pub fn from_settings(
         settings: &AgentSettings,
         dockerfile: &str,
@@ -36,6 +39,7 @@ impl RunSandboxConfig {
         memory_mb: u64,
         cpus: u32,
         tmpfs_mb: u64,
+        gpu: bool,
     ) -> Self {
         Self {
             enabled: true,
@@ -45,6 +49,7 @@ impl RunSandboxConfig {
             memory_mb,
             cpus,
             tmpfs_mb,
+            gpu,
             exec_timeout_ms: settings.exec_timeout_ms,
             worktree_root: settings.worktree_root.clone(),
             git_write: false,
@@ -61,6 +66,7 @@ impl RunSandboxConfig {
             memory_mb: git_centola_types::DEFAULT_SANDBOX_MEMORY_MB,
             cpus: git_centola_types::DEFAULT_SANDBOX_CPUS,
             tmpfs_mb: git_centola_types::DEFAULT_SANDBOX_TMPFS_MB,
+            gpu: false,
             exec_timeout_ms: git_centola_types::DEFAULT_EXEC_TIMEOUT_MS,
             worktree_root: root,
             git_write: false,
@@ -100,6 +106,7 @@ pub(crate) async fn start_run_sandbox(
         config.memory_mb,
         config.cpus,
         config.tmpfs_mb,
+        config.gpu,
         config.git_write,
     )
     .await

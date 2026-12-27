@@ -106,7 +106,11 @@ CPU, memory, and `/tmp` caps default to 2 CPUs, 4 GB, and 512 MB. The memory, CP
 and `/tmp` size limits are configurable from Settings → Sandbox ("Memory limit (MB)",
 "CPU limit", and "/tmp size (MB)"), and `CENTOLA_SANDBOX_CPUS` /
 `CENTOLA_SANDBOX_MEMORY` override the configured values when set (for example
-`CENTOLA_SANDBOX_MEMORY=8g`).
+`CENTOLA_SANDBOX_MEMORY=8g`). "Share the GPU with the container" (off by default)
+passes host GPU devices through (`/dev/dri`, `/dev/kfd`, and `/dev/nvidia*`) with
+the render, video, and nvidia groups added so the host user can open them;
+the image must include the matching drivers and userspace libraries. Apple
+container has no GPU device passthrough.
 Plan and Ask modes are inspection-only: builds, tests, installs, and dependency
 fetches are refused so planning or answering does not get stuck compiling or polling OOM builds. The repository container is created on first use and stopped—not removed—when
 the sandbox ends, so its writable filesystem layer persists across later runs.
