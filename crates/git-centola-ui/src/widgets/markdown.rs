@@ -382,6 +382,9 @@ fn show_quote(ui: &mut egui::Ui, text: &str) {
     selectable_label(ui, egui::Label::new(job).wrap());
 }
 
+const COLUMN_SPACING: f32 = 12.0;
+const ROW_SPACING: f32 = 4.0;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TableAlignment {
     Left,
@@ -497,8 +500,6 @@ fn show_table(ui: &mut egui::Ui, table: Table) -> usize {
     let header_font = FontId::new(body_font.size, crate::theme::semibold_family());
     let header_color = ui.visuals().strong_text_color();
     let body_color = ui.visuals().text_color();
-    let max_width = widths.iter().copied().fold(0.0_f32, f32::max);
-    let id = ui.next_auto_id();
     ui.scope(|ui| {
         ui.visuals_mut().override_text_color = Some(body_color);
         egui::Frame::new()
@@ -506,39 +507,28 @@ fn show_table(ui: &mut egui::Ui, table: Table) -> usize {
             .corner_radius(egui::CornerRadius::same(6))
             .inner_margin(egui::Margin::symmetric(10, 8))
             .show(ui, |ui| {
-                egui::Grid::new(id.with("table"))
-                    .num_columns(columns)
-                    .spacing([12.0, 4.0])
-                    .max_col_width(max_width)
-                    .with_row_color(|row, style| (row == 0).then_some(style.visuals.faint_bg_color))
-                    .show(ui, |ui| {
-                        for (row_index, row) in std::iter::once(&table.header)
-                            .chain(table.rows.iter())
-                            .enumerate()
-                        {
-                            let header = row_index == 0;
-                            let font = if header {
-                                header_font.clone()
-                            } else {
-                                body_font.clone()
-                            };
-                            let color = if header { header_color } else { body_color };
+                // Lay rows out by hand instead of with `egui::Grid`: a grid
+                // measures cells from its own cached column widths, and a cell
+                // whose text wraps to more lines than the grid reserved then
+                // painted straight over the row below. Explicit rows size each
+                // row to its tallest wrapped cell.
+                ui.spacing_mut().item_spacing = egui::vec2(COLUMN_SPACING, ROW_SPACING);
+                for (row_index, row) in std::iter::once(&table.header)
+                    .chain(table.rows.iter())
+                    .enumerate()
+                {
+                    let header = row_index == 0;
+                    let font = if header {
+                        header_font.clone()
+                    } else {
+                        body_font.clone()
+                    };
+                    let color = if header { header_color } else { body_color };
+                    let show_row = |ui: &mut egui::Ui| {
+                        ui.horizontal_top(|ui| {
                             for column in 0..columns {
                                 let cell = row.get(column).map(String::as_str).unwrap_or_default();
                                 let width = widths.get(column).copied().unwrap_or(1.0).max(1.0);
-                                let mut job = egui::text::LayoutJob::default();
-                                job.wrap.max_width = width;
-                                append_inline(
-                                    &mut job,
-                                    ui,
-                                    cell,
-                                    &font,
-                                    color,
-                                    InlineStyle {
-                                        bold: header,
-                                        ..Default::default()
-                                    },
-                                );
                                 let align = match table.alignments.get(column) {
                                     Some(TableAlignment::Center) => egui::Align::Center,
                                     Some(TableAlignment::Right) => egui::Align::RIGHT,
@@ -548,13 +538,39 @@ fn show_table(ui: &mut egui::Ui, table: Table) -> usize {
                                     egui::vec2(width, 0.0),
                                     egui::Layout::top_down(align),
                                     |ui| {
+                                        // Pin the wrap width to this column so a
+                                        // long cell wraps inside its box and the
+                                        // row grows to fit it.
+                                        ui.set_max_width(width);
+                                        let mut job = egui::text::LayoutJob::default();
+                                        job.wrap.max_width = width;
+                                        append_inline(
+                                            &mut job,
+                                            ui,
+                                            cell,
+                                            &font,
+                                            color,
+                                            InlineStyle {
+                                                bold: header,
+                                                ..Default::default()
+                                            },
+                                        );
                                         selectable_label(ui, egui::Label::new(job).wrap());
                                     },
                                 );
                             }
-                            ui.end_row();
-                        }
-                    });
+                        });
+                    };
+                    if header {
+                        egui::Frame::new()
+                            .fill(ui.visuals().faint_bg_color)
+                            .corner_radius(egui::CornerRadius::same(4))
+                            .inner_margin(egui::Margin::symmetric(0, 2))
+                            .show(ui, show_row);
+                    } else {
+                        show_row(ui);
+                    }
+                }
             });
     });
     table.next_index
@@ -562,7 +578,6 @@ fn show_table(ui: &mut egui::Ui, table: Table) -> usize {
 
 fn table_column_widths(ui: &egui::Ui, table: &Table, columns: usize) -> Vec<f32> {
     const MIN_COLUMN_WIDTH: f32 = 48.0;
-    const COLUMN_SPACING: f32 = 12.0;
     let font = TextStyle::Body.resolve(ui.style());
     let color = ui.visuals().text_color();
     let mut natural = vec![0.0_f32; columns];
@@ -1214,6 +1229,41 @@ mod tests {
         assert_eq!(
             after, before,
             "wheel-scrolling must not drop the text selection"
+        );
+    }
+
+    #[test]
+    fn wrapped_table_cells_do_not_overlap_the_next_row() {
+        use egui_kittest::Harness;
+        use egui_kittest::kittest::Queryable as _;
+
+        let long = "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi";
+        let doc = format!("| Name | Notes |\n| --- | --- |\n| first | {long} |\n| second | tail |");
+        let mut harness = Harness::builder()
+            .with_size([300.0, 400.0])
+            .allow_missing_glyphs()
+            .with_accessibility_check(false)
+            .build_ui(move |ui| {
+                show(ui, &doc);
+            });
+        harness.run();
+        harness.run();
+
+        let first = harness.get_by_label("first").rect();
+        let long_rect = harness.get_by_label(long).rect();
+        let second = harness.get_by_label("second").rect();
+        let tail = harness.get_by_label("tail").rect();
+        assert!(
+            long_rect.max.y <= second.min.y + 0.5,
+            "long cell {long_rect:?} overlaps next row cell {second:?}"
+        );
+        assert!(
+            long_rect.max.y <= tail.min.y + 0.5,
+            "long cell {long_rect:?} overlaps next row cell {tail:?}"
+        );
+        assert!(
+            first.min.y < long_rect.min.y || first.min.y <= long_rect.min.y,
+            "header/first row sanity: {first:?} {long_rect:?}"
         );
     }
 
