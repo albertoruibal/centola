@@ -347,10 +347,44 @@ fn path_hash(path: &Path) -> String {
 }
 
 const CONTAINER_CONFIG_HASH_BYTES: usize = 8;
+const CONTAINER_REPO_NAME_MAX_CHARS: usize = 24;
+
+/// Human-readable repository name embedded in container names: the repository
+/// directory name (without a `.git` suffix) reduced to `[a-z0-9-]`.
+fn container_repo_name(repo_path: &Path) -> String {
+    let raw = repo_path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let raw = raw.strip_suffix(".git").unwrap_or(&raw);
+    let mut slug = String::new();
+    let mut last_dash = false;
+    for ch in raw.chars() {
+        if ch.is_ascii_alphanumeric() {
+            slug.push(ch.to_ascii_lowercase());
+            last_dash = false;
+        } else if !last_dash && !slug.is_empty() {
+            slug.push('-');
+            last_dash = true;
+        }
+        if slug.len() >= CONTAINER_REPO_NAME_MAX_CHARS {
+            break;
+        }
+    }
+    while slug.ends_with('-') {
+        slug.pop();
+    }
+    if slug.is_empty() {
+        "repo".to_owned()
+    } else {
+        slug
+    }
+}
 
 fn container_base_prefix(repo_path: &Path, mount_parent: &Path) -> String {
     format!(
-        "{CONTAINER_PREFIX}{}-{}-",
+        "{CONTAINER_PREFIX}{}-{}-{}-",
+        container_repo_name(repo_path),
         repo_key(repo_path),
         path_hash(mount_parent)
     )
@@ -369,6 +403,12 @@ fn legacy_sandbox_container_name(repo_path: &Path, mount_parent: &Path) -> Strin
         repo_key(repo_path),
         path_hash(mount_parent)
     )
+}
+
+/// Base prefix of the containers named before the repository name was embedded:
+/// `centola-sandbox-<repo-key>-<mount-hash>-<config-hash>`.
+fn previous_container_base_prefix(repo_path: &Path, mount_parent: &Path) -> String {
+    format!("{}-", legacy_sandbox_container_name(repo_path, mount_parent))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -914,9 +954,13 @@ fn sandbox_cleanup_targets(
     for repo_path in repo_paths {
         for configured_root in configured_roots {
             let mount_parent = repo_worktree_parent(repo_path, configured_root.as_deref());
-            let prefix = container_base_prefix(repo_path, &mount_parent);
-            if !prefixes.contains(&prefix) {
-                prefixes.push(prefix);
+            for prefix in [
+                container_base_prefix(repo_path, &mount_parent),
+                previous_container_base_prefix(repo_path, &mount_parent),
+            ] {
+                if !prefixes.contains(&prefix) {
+                    prefixes.push(prefix);
+                }
             }
             let legacy_name = legacy_sandbox_container_name(repo_path, &mount_parent);
             if !legacy.contains(&legacy_name) {
@@ -1349,6 +1393,7 @@ impl Sandbox {
             shell: ShellSlot::default(),
         };
         let base_prefix = container_base_prefix(repo_path, mount_parent);
+        let previous_prefix = previous_container_base_prefix(repo_path, mount_parent);
         let legacy_container = legacy_sandbox_container_name(repo_path, mount_parent);
 
         let _guard = container_start_lock().lock().await;
@@ -1361,6 +1406,7 @@ impl Sandbox {
             )));
         }
         cleanup_stale_containers(runtime, &base_prefix, Some(&sandbox.container), false).await;
+        cleanup_stale_containers(runtime, &previous_prefix, Some(&sandbox.container), false).await;
         if container_in_use(&legacy_container) == 0 {
             remove_container(runtime, &legacy_container).await;
         }
@@ -2824,8 +2870,13 @@ mod tests {
             &[repo.clone(), repo.clone()],
             &[root.clone(), root.clone(), None],
         );
-        assert_eq!(prefixes.len(), 2);
+        assert_eq!(prefixes.len(), 4);
         assert_eq!(legacy.len(), 2);
+        assert!(
+            prefixes
+                .iter()
+                .any(|prefix| prefix.starts_with("centola-sandbox-repo-a-"))
+        );
         let mut unique = prefixes.clone();
         unique.sort();
         unique.dedup();
@@ -3097,7 +3148,29 @@ mod tests {
         assert_ne!(first, other_config);
         assert_ne!(first, other_repo);
         assert_ne!(first, other_root);
-        assert!(first.starts_with("centola-sandbox-"));
+        assert!(first.starts_with("centola-sandbox-repo-a-"), "{first}");
+        assert!(
+            first
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
+        );
+    }
+
+    #[test]
+    fn container_names_include_the_sanitized_repository_name() {
+        assert_eq!(container_repo_name(Path::new("/src/My Project")), "my-project");
+        assert_eq!(container_repo_name(Path::new("/src/centola.git")), "centola");
+        assert_eq!(container_repo_name(Path::new("/src/a/b_c.d")), "b-c-d");
+        assert_eq!(container_repo_name(Path::new("/")), "repo");
+        let long = container_repo_name(Path::new("/src/abcdefghijklmnopqrstuvwxyz0123456789"));
+        assert!(long.len() <= CONTAINER_REPO_NAME_MAX_CHARS, "{long}");
+        assert!(!long.ends_with('-'), "{long}");
+        let name = sandbox_container_name(
+            Path::new("/src/My Project"),
+            Path::new("/tmp/centola-repo-a"),
+            "abc123",
+        );
+        assert!(name.starts_with("centola-sandbox-my-project-"), "{name}");
     }
 
     #[test]
