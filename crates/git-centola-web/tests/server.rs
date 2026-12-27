@@ -369,6 +369,22 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     // min-width media query.
     assert!(body.contains("@media (min-width: 820px)"));
     assert!(body.contains(".turn.right"));
+    // Tool calls stay on a single ellipsized line like the desktop conversation.
+    let tool_call_rule = body
+        .split(".tool-call {")
+        .nth(1)
+        .and_then(|rest| rest.split('}').next())
+        .expect("tool-call rule");
+    assert!(!tool_call_rule.contains("flex-wrap: wrap"));
+    assert!(tool_call_rule.contains("white-space: nowrap"));
+    let tool_arg_rule = body
+        .split(".tool-arg {")
+        .nth(1)
+        .and_then(|rest| rest.split('}').next())
+        .expect("tool-arg rule");
+    assert!(tool_arg_rule.contains("text-overflow: ellipsis"));
+    assert!(tool_arg_rule.contains("white-space: nowrap"));
+    assert!(tool_arg_rule.contains("min-width: 0"));
 
     let (status, _, body) =
         raw_request(addr, "GET", "/", &host, &[("Authorization", "x")], None).await;
