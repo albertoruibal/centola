@@ -210,6 +210,11 @@ impl CentolaApp {
                     } else {
                         ("orphan", palette.warning)
                     };
+                    let repo_text = if container.repo.is_empty() {
+                        "—"
+                    } else {
+                        container.repo.as_str()
+                    };
                     let _ = table_row(
                         ui,
                         row_height,
@@ -223,6 +228,13 @@ impl CentolaApp {
                                 row_height,
                                 egui::RichText::new(&container.name).monospace(),
                                 container.name.as_str(),
+                            );
+                            table_cell_with_tooltip(
+                                row,
+                                columns.repo,
+                                row_height,
+                                egui::RichText::new(repo_text),
+                                repo_text,
                             );
                             table_cell(
                                 row,
@@ -245,19 +257,22 @@ impl CentolaApp {
 
 struct SandboxColumns {
     name: f32,
+    repo: f32,
     state: f32,
     persistence: f32,
 }
 
 impl SandboxColumns {
     fn for_width(width: f32) -> Self {
-        let spacing = TABLE_SPACING * 2.0;
+        let spacing = TABLE_SPACING * 3.0;
         let usable = (width - spacing).max(0.0);
+        let repo = 160.0_f32.min(usable * 0.22);
         let state = 120.0_f32.min(usable * 0.18);
         let persistence = 120.0_f32.min(usable * 0.18);
-        let name = (usable - state - persistence).max(0.0);
+        let name = (usable - repo - state - persistence).max(0.0);
         Self {
             name,
+            repo,
             state,
             persistence,
         }
@@ -273,6 +288,7 @@ fn sandboxes_header(
     let response = table_row(ui, height, false, false, egui::Sense::hover(), |row| {
         for (label, width) in [
             ("Name", columns.name),
+            ("Repo", columns.repo),
             ("State", columns.state),
             ("Persistence", columns.persistence),
         ] {

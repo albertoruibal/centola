@@ -268,6 +268,8 @@ pub struct WorktreeInfo {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SandboxContainerInfo {
     pub name: String,
+    #[serde(default)]
+    pub repo: String,
     pub running: bool,
     pub in_use: bool,
     pub persistent: bool,

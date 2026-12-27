@@ -392,6 +392,25 @@ fn container_repo_name(repo_path: &Path) -> String {
     }
 }
 
+/// Repository name embedded in a sandbox container name, or an empty string
+/// for the older layouts that only carry hashes:
+/// `centola-sandbox-{repo_name}-{repo_key}-{path_hash}-{config_hash}`.
+fn container_repo_from_name(name: &str) -> String {
+    let Some(rest) = name.strip_prefix(CONTAINER_PREFIX) else {
+        return String::new();
+    };
+    let parts: Vec<&str> = rest.split('-').collect();
+    if parts.len() < 4 {
+        return String::new();
+    }
+    let repo_key = parts[parts.len() - 3];
+    let path_hash = parts[parts.len() - 2];
+    if !is_repo_key_segment(repo_key) || !is_repo_key_segment(path_hash) {
+        return String::new();
+    }
+    parts[..parts.len() - 3].join("-")
+}
+
 fn container_base_prefix(repo_path: &Path, mount_parent: &Path) -> String {
     format!(
         "{CONTAINER_PREFIX}{}-{}-{}-",
@@ -1192,6 +1211,7 @@ pub async fn list_sandbox_containers(
     Ok(parse_container_listing(runtime, &output.stdout)
         .into_iter()
         .map(|container| SandboxContainerInfo {
+            repo: container_repo_from_name(&container.name),
             in_use: active.contains(&container.name) || container_cleanup_blocked(&container.name),
             persistent: container_marker_exists(&container.name),
             running: container.running,
@@ -3577,6 +3597,21 @@ mod tests {
             "abc123",
         );
         assert!(name.starts_with("centola-sandbox-my-project-"), "{name}");
+    }
+
+    #[test]
+    fn container_names_expose_the_embedded_repository_name() {
+        let key = "a".repeat(32);
+        let mount_hash = "b".repeat(32);
+        let config_hash = "0123456789abcdef";
+        let name = format!("centola-sandbox-my-project-{key}-{mount_hash}-{config_hash}");
+        assert_eq!(container_repo_from_name(&name), "my-project");
+        let previous = format!("centola-sandbox-{key}-{mount_hash}-{config_hash}");
+        assert_eq!(container_repo_from_name(&previous), "");
+        let legacy = format!("centola-sandbox-{key}-{mount_hash}");
+        assert_eq!(container_repo_from_name(&legacy), "");
+        assert_eq!(container_repo_from_name("centola-sandbox-a"), "");
+        assert_eq!(container_repo_from_name("other-container"), "");
     }
 
     #[test]

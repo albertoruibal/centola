@@ -184,19 +184,6 @@ impl CentolaApp {
             if nav_item(
                 ui,
                 &palette,
-                "Sandboxes",
-                NavIcon::Glyph(Icon::Box),
-                self.page == AppPage::Sandboxes,
-                false,
-                collapsed,
-            ) {
-                selected = Some(AppPage::Sandboxes);
-            }
-            ui.add_space(4.0);
-            ui.separator();
-            if nav_item(
-                ui,
-                &palette,
                 "About",
                 NavIcon::Glyph(Icon::Info),
                 self.page == AppPage::About,
@@ -228,6 +215,17 @@ impl CentolaApp {
                 )
             {
                 selected = Some(AppPage::Skills);
+            }
+            if nav_item(
+                ui,
+                &palette,
+                "Sandboxes",
+                NavIcon::Glyph(Icon::Box),
+                self.page == AppPage::Sandboxes,
+                false,
+                collapsed,
+            ) {
+                selected = Some(AppPage::Sandboxes);
             }
             ui.add_space(4.0);
             ui.separator();

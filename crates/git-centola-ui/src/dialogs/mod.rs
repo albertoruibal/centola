@@ -926,6 +926,7 @@ mod tests {
             result: CommandResult::SandboxContainers {
                 containers: vec![git_centola_types::SandboxContainerInfo {
                     name: "centola-sandbox-a".to_owned(),
+                    repo: String::new(),
                     running: true,
                     in_use: false,
                     persistent: false,

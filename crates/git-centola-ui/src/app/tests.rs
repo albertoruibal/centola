@@ -7640,6 +7640,7 @@ fn sandboxes_sidebar_item_opens_the_sandboxes_page_and_lists_containers() {
     use egui_kittest::{Harness, kittest::Queryable};
 
     let (mut app, mut commands) = app_with_workspace(Workspace::default());
+    app.skills.skills_enabled = true;
     let mut harness = Harness::builder()
         .with_size([240.0, 640.0])
         .allow_missing_glyphs()
@@ -7656,10 +7657,10 @@ fn sandboxes_sidebar_item_opens_the_sandboxes_page_and_lists_containers() {
     harness.run();
 
     let sandboxes = harness.get_by_label("Sandboxes").rect();
-    let about = harness.get_by_label("About").rect();
+    let skills = harness.get_by_label("Skills").rect();
     assert!(
-        sandboxes.top() > about.top(),
-        "Sandboxes should sit in a section at the bottom of the sidebar"
+        sandboxes.top() < skills.top(),
+        "Sandboxes should sit before Skills in the sidebar: {sandboxes:?} vs {skills:?}"
     );
 
     harness.get_by_label("Sandboxes").click();
@@ -7678,6 +7679,7 @@ fn title_bar_shows_sandboxes_page_actions() {
     app.sandboxes.loaded = true;
     app.sandboxes.containers = vec![git_centola_types::SandboxContainerInfo {
         name: "centola-sandbox-a".to_owned(),
+        repo: "centola".to_owned(),
         running: true,
         in_use: false,
         persistent: true,
@@ -7705,12 +7707,14 @@ fn sandboxes_page_lists_containers_in_a_table() {
     app.sandboxes.set_containers(vec![
         git_centola_types::SandboxContainerInfo {
             name: "centola-sandbox-a".to_owned(),
+            repo: "centola".to_owned(),
             running: true,
             in_use: true,
             persistent: true,
         },
         git_centola_types::SandboxContainerInfo {
             name: "centola-sandbox-b".to_owned(),
+            repo: String::new(),
             running: false,
             in_use: false,
             persistent: false,
@@ -7725,8 +7729,10 @@ fn sandboxes_page_lists_containers_in_a_table() {
 
     for label in [
         "Name",
+        "Repo",
         "State",
         "Persistence",
+        "centola",
         "centola-sandbox-a",
         "centola-sandbox-b",
         "persistent",
@@ -7751,6 +7757,7 @@ fn sandboxes_page_tracks_listing_and_cleanup() {
         result: git_centola_types::CommandResult::SandboxContainers {
             containers: vec![git_centola_types::SandboxContainerInfo {
                 name: "centola-sandbox-a".to_owned(),
+                repo: "centola".to_owned(),
                 running: true,
                 in_use: false,
                 persistent: false,
