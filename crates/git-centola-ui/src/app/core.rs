@@ -12,17 +12,21 @@ impl CentolaApp {
         let ui_state_path = paths.state_dir().join("ui-state.json");
         let mut workspace = Workspace::load(&ui_state_path);
         let reviewer_restore_state = workspace.take_reviewer_restore();
-        let reviewer_restore = reviewer_restore_state
+        let reviewer_restore: Vec<Option<PersistedAgentSession>> = reviewer_restore_state
             .sessions
             .into_iter()
             .map(Some)
             .collect();
         let reviewer_restore_active = reviewer_restore_state.active;
         let coder_restore_state = workspace.take_coder_restore();
-        let coder_restore = coder_restore_state.sessions.into_iter().map(Some).collect();
+        let coder_restore: Vec<Option<PersistedAgentSession>> = coder_restore_state
+            .sessions
+            .into_iter()
+            .map(Some)
+            .collect();
         let coder_restore_active = coder_restore_state.active;
         let auditor_restore_state = workspace.take_auditor_restore();
-        let auditor_restore = auditor_restore_state
+        let auditor_restore: Vec<Option<PersistedAgentSession>> = auditor_restore_state
             .sessions
             .into_iter()
             .map(Some)
