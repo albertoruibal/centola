@@ -158,6 +158,12 @@ pub struct CentolaApp {
     coder_restore_active: Option<usize>,
     auditor_restore: Vec<Option<PersistedAgentSession>>,
     auditor_restore_active: Option<usize>,
+    /// Repositories with at least one open agent session tab, mirrored into the backend
+    /// so their sandbox containers are never stopped or removed while a tab
+    /// stays open.
+    open_session_repos: Vec<PathBuf>,
+    /// Cross-process session holds for [`Self::open_session_repos`].
+    open_session_holds: Vec<git_centola_backend::agent::sandbox::OpenSessionHold>,
 }
 
 impl CentolaApp {
@@ -174,6 +180,7 @@ impl eframe::App for CentolaApp {
             theme::apply(ui.ctx(), theme);
         }
         self.drain_events(ui.ctx());
+        self.sync_open_session_repos();
         self.poll_terminals(ui.ctx());
         self.poll_activity(ui);
         self.poll_reviewer_jobs(ui);
@@ -290,6 +297,7 @@ impl eframe::App for CentolaApp {
 impl Drop for CentolaApp {
     fn drop(&mut self) {
         self.persist_workspace();
+        self.open_session_holds.clear();
         self.cancel.cancel();
         self.watcher_repo = None;
         self.watcher_stop_deadline = None;

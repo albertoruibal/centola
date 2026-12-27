@@ -3,6 +3,60 @@ use crate::editor::EditorKey;
 use std::path::Path;
 
 impl CentolaApp {
+    /// Repositories with at least one open agent session tab (coder, reviewer,
+    /// or auditor). Their sandbox containers must survive cleanup while the tab
+    /// stays open, even when no agent run is currently active.
+    pub(in crate::app) fn open_session_repo_paths(&self) -> Vec<PathBuf> {
+        let mut paths: Vec<PathBuf> = Vec::new();
+        for session in self
+            .coder
+            .sessions
+            .iter()
+            .chain(self.reviewer.sessions.iter())
+            .chain(self.auditor.sessions.iter())
+        {
+            let path = if session.repo_path.as_os_str().is_empty() {
+                self.repo_path_for(session.repo)
+            } else {
+                Some(session.repo_path.clone())
+            };
+            let Some(path) = path else {
+                continue;
+            };
+            if !paths.contains(&path) {
+                paths.push(path);
+            }
+        }
+        paths.sort();
+        paths
+    }
+
+    /// Mirror the open agent session repositories to the backend so its
+    /// container cleanup never kills a sandbox that has an open session tab.
+    pub(in crate::app) fn sync_open_session_repos(&mut self) {
+        let paths = self.open_session_repo_paths();
+        if paths == self.open_session_repos {
+            return;
+        }
+        // Keep the existing holds where possible so a repository that stays
+        // open never drops its lock, even for a moment.
+        let old_paths = std::mem::take(&mut self.open_session_repos);
+        let old_holds = std::mem::take(&mut self.open_session_holds);
+        let mut kept: Vec<(PathBuf, git_centola_backend::agent::sandbox::OpenSessionHold)> =
+            old_paths.into_iter().zip(old_holds).collect();
+        for path in paths {
+            if let Some(position) = kept.iter().position(|(known, _)| *known == path) {
+                let (known, hold) = kept.remove(position);
+                self.open_session_repos.push(known);
+                self.open_session_holds.push(hold);
+            } else {
+                let hold = git_centola_backend::agent::sandbox::hold_open_session_repo(&path);
+                self.open_session_repos.push(path);
+                self.open_session_holds.push(hold);
+            }
+        }
+    }
+
     /// A running (or still starting) agent session belonging to `repo_path`,
     /// which must block closing the repository until it finishes or is
     /// cancelled.

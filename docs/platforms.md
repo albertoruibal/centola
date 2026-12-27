@@ -47,9 +47,12 @@ repository starts a new configuration, and the Sandboxes section at the bottom
 of the sidebar can list, stop, or remove inactive Centola containers (including
 orphans left by a crash).
 Running orphaned containers are also stopped at backend startup and on
-shutdown. Rebuild sandboxes refreshes the image and resets the containers,
-reusing cached layers where possible, while Clean rebuild bypasses the build
-cache. Progress and build output appear in a dialog. The sandbox runtime is selected automatically unless pinned in
+shutdown. Live sandboxes and open agent session tabs hold cross-process locks,
+so cleanup or a startup sweep never stops or removes a container that an
+active session still uses, even when the cleanup runs from another Centola
+process (CLI or server). Rebuild sandboxes refreshes the image and resets the
+containers, reusing cached layers where possible, while Clean rebuild bypasses
+the build cache. Progress and build output appear in a dialog. The sandbox runtime is selected automatically unless pinned in
 Settings → Sandbox:
 
 - **Docker** on Linux, macOS, and Windows when a working daemon is available.

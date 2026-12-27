@@ -691,6 +691,9 @@ fn stale_container_names(prefix: &str) -> Vec<String> {
     let mut names: Vec<String> = entries
         .flatten()
         .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|name| !name.starts_with(VNC_PORT_FILE_PREFIX))
+        .filter(|name| !name.starts_with(SESSION_REPO_LOCK_PREFIX))
+        .filter(|name| !name.ends_with(SESSION_LOCK_SUFFIX))
         .filter(|name| name.starts_with(prefix))
         .collect();
     names.sort();
@@ -812,6 +815,323 @@ fn active_container_name_set() -> HashSet<String> {
         .collect()
 }
 
+const SESSION_LOCK_SUFFIX: &str = ".lock";
+
+fn session_lock_path(container: &str) -> PathBuf {
+    sandbox_state_dir().join(format!("{container}{SESSION_LOCK_SUFFIX}"))
+}
+
+const SESSION_REPO_LOCK_PREFIX: &str = "centola-session-";
+
+fn session_repo_lock_key(repo: &Path) -> String {
+    format!("{SESSION_REPO_LOCK_PREFIX}{}", repo_key(repo))
+}
+
+/// A held repo-key session lock, released when dropped. A container that
+/// belongs to this repository is never stopped or removed while any hold (in
+/// this or another Centola process) is alive.
+#[derive(Debug)]
+pub struct OpenSessionHold {
+    keys: Vec<String>,
+}
+
+impl Drop for OpenSessionHold {
+    fn drop(&mut self) {
+        for key in &self.keys {
+            release_session_lock(key);
+        }
+    }
+}
+
+/// Mark a repository as having an open agent session tab. The shared
+/// cross-process lock keeps another Centola process (CLI or server) from
+/// reaping its containers, and the container stop path keeps the sandbox
+/// running when the last run releases it. Both the given path and its
+/// canonical form are claimed, so a container named from either spelling is
+/// protected.
+pub fn hold_open_session_repo(repo: &Path) -> OpenSessionHold {
+    let mut keys = vec![session_repo_lock_key(repo)];
+    if let Ok(canonical) = fs::canonicalize(repo) {
+        let key = session_repo_lock_key(&canonical);
+        if !keys.contains(&key) {
+            keys.push(key);
+        }
+    }
+    for key in &keys {
+        if let Ok(lease) = acquire_session_lock(key) {
+            lease.keep();
+        }
+    }
+    OpenSessionHold { keys }
+}
+
+fn is_repo_key_segment(part: &str) -> bool {
+    part.len() == 32 && part.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+fn repo_key_protected(repo_key: &str) -> bool {
+    let key = format!("{SESSION_REPO_LOCK_PREFIX}{repo_key}");
+    session_lock_held(&key)
+}
+
+/// Container names are `centola-sandbox-{repo_name}-{repo_key}-{path_hash}-{config}`
+/// (or the previous `centola-sandbox-{repo_key}-{path_hash}-{config}` and the
+/// legacy `centola-sandbox-{repo_key}-{path_hash}`), so the repository key is
+/// always one of the dash-separated segments after the prefix.
+fn container_repo_protected(container: &str) -> bool {
+    container
+        .strip_prefix(CONTAINER_PREFIX)
+        .is_some_and(|rest| {
+            rest.split('-')
+                .filter(|part| is_repo_key_segment(part))
+                .any(repo_key_protected)
+        })
+}
+
+struct SessionLockEntry {
+    _file: Option<std::fs::File>,
+    count: usize,
+}
+
+fn session_locks() -> &'static Mutex<HashMap<String, SessionLockEntry>> {
+    static LOCKS: OnceLock<Mutex<HashMap<String, SessionLockEntry>>> = OnceLock::new();
+    LOCKS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Held for as long as a sandbox owns its container. The OS file lock keeps a
+/// second Centola process (CLI, server, or another window) from stopping,
+/// removing, or restarting a container that a live session still uses.
+#[derive(Debug)]
+struct SessionLease {
+    container: String,
+    kept: bool,
+}
+
+impl SessionLease {
+    /// Transfer ownership of the lock to the started sandbox, which releases
+    /// it when its last holder finishes.
+    fn keep(mut self) {
+        self.kept = true;
+    }
+}
+
+impl Drop for SessionLease {
+    fn drop(&mut self) {
+        if !self.kept {
+            release_session_lock(&self.container);
+        }
+    }
+}
+
+#[cfg(unix)]
+fn try_flock(file: &std::fs::File, exclusive: bool) -> std::io::Result<bool> {
+    use std::os::unix::io::AsRawFd;
+    let operation = if exclusive {
+        libc::LOCK_EX | libc::LOCK_NB
+    } else {
+        libc::LOCK_SH | libc::LOCK_NB
+    };
+    let result = unsafe { libc::flock(file.as_raw_fd(), operation) };
+    if result == 0 {
+        return Ok(true);
+    }
+    let error = std::io::Error::last_os_error();
+    if error.kind() == std::io::ErrorKind::WouldBlock {
+        Ok(false)
+    } else {
+        Err(error)
+    }
+}
+
+/// Open the container's lock file and take its lock, returning `None` when a
+/// conflicting lock is held. Active sessions take a shared lock (several
+/// processes may share one per-repository container); cleanup probes with an
+/// exclusive lock, which only succeeds when no session still uses it.
+#[cfg(unix)]
+fn lock_session_file(
+    path: &Path,
+    create: bool,
+    exclusive: bool,
+) -> std::io::Result<Option<std::fs::File>> {
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(create)
+        .truncate(false)
+        .open(path)?;
+    if try_flock(&file, exclusive)? {
+        Ok(Some(file))
+    } else {
+        Ok(None)
+    }
+}
+
+#[cfg(windows)]
+fn lock_session_file(
+    path: &Path,
+    create: bool,
+    exclusive: bool,
+) -> std::io::Result<Option<std::fs::File>> {
+    use std::os::windows::fs::OpenOptionsExt;
+    const FILE_SHARE_READ: u32 = 0x1;
+    const FILE_SHARE_WRITE: u32 = 0x2;
+    // Another process holds a conflicting share mode.
+    const ERROR_SHARING_VIOLATION: i32 = 32;
+    let share_mode = if exclusive {
+        0
+    } else {
+        FILE_SHARE_READ | FILE_SHARE_WRITE
+    };
+    match std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(create)
+        .truncate(false)
+        .share_mode(share_mode)
+        .open(path)
+    {
+        Ok(file) => Ok(Some(file)),
+        Err(error) if error.raw_os_error() == Some(ERROR_SHARING_VIOLATION) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
+fn lock_session_file(
+    path: &Path,
+    create: bool,
+    exclusive: bool,
+) -> std::io::Result<Option<std::fs::File>> {
+    let _ = exclusive;
+    std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(create)
+        .truncate(false)
+        .open(path)
+        .map(Some)
+}
+
+fn session_lock_held_in_process(container: &str) -> bool {
+    session_locks()
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .contains_key(container)
+}
+
+/// Whether the container's session lock is currently held, here or by another
+/// Centola process.
+fn session_lock_held(container: &str) -> bool {
+    let path = session_lock_path(container);
+    if !path.is_file() {
+        return false;
+    }
+    if session_lock_held_in_process(container) {
+        return true;
+    }
+    match lock_session_file(&path, false, true) {
+        Ok(Some(_)) => false,
+        Ok(None) => true,
+        Err(_) => false,
+    }
+}
+
+/// Held while a cleanup stops or removes a container. The exclusive file lock
+/// guarantees no session in this or another process can start using the
+/// container meanwhile; a failed claim means a live session still owns it.
+struct CleanupClaim {
+    file: Option<std::fs::File>,
+}
+
+impl Drop for CleanupClaim {
+    fn drop(&mut self) {
+        // Releasing the exclusive lock is enough: a lingering empty lock file is
+        // harmless and removing it could race with a new session opening it.
+        drop(self.file.take());
+    }
+}
+
+fn claim_cleanup(container: &str) -> Option<CleanupClaim> {
+    if container_cleanup_blocked(container) {
+        return None;
+    }
+    let path = session_lock_path(container);
+    if let Some(parent) = path.parent()
+        && fs::create_dir_all(parent).is_err()
+    {
+        return None;
+    }
+    let file = lock_session_file(&path, true, true).ok()??;
+    Some(CleanupClaim { file: Some(file) })
+}
+
+/// Whether a live sandbox owns the container: an active in-process sandbox
+/// (or one draining an agent run) or a session lock held by any process.
+fn container_has_live_sandbox(container: &str) -> bool {
+    container_in_use(container) > 0 || session_lock_held(container)
+}
+
+/// Whether a live sandbox in this process owns the container.
+fn container_live_in_process(container: &str) -> bool {
+    container_in_use(container) > 0 || session_lock_held_in_process(container)
+}
+
+/// Whether cleanup must leave the container alone: a live sandbox, a session
+/// still open in another process, or an open agent session tab for its
+/// repository.
+fn container_cleanup_blocked(container: &str) -> bool {
+    container_has_live_sandbox(container) || container_repo_protected(container)
+}
+
+fn acquire_session_lock(container: &str) -> Result<SessionLease, BackendError> {
+    let mut locks = session_locks()
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    if let Some(entry) = locks.get_mut(container) {
+        entry.count += 1;
+        return Ok(SessionLease {
+            container: container.to_owned(),
+            kept: false,
+        });
+    }
+    let path = session_lock_path(container);
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let Some(file) = lock_session_file(&path, true, false)? else {
+        return Err(BackendError::Conflict(format!(
+            "sandbox container {container} is busy; retry after the active agent finishes"
+        )));
+    };
+    locks.insert(
+        container.to_owned(),
+        SessionLockEntry {
+            _file: Some(file),
+            count: 1,
+        },
+    );
+    Ok(SessionLease {
+        container: container.to_owned(),
+        kept: false,
+    })
+}
+
+fn release_session_lock(container: &str) {
+    let mut locks = session_locks()
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    let remove = match locks.get_mut(container) {
+        Some(entry) => {
+            entry.count = entry.count.saturating_sub(1);
+            entry.count == 0
+        }
+        None => false,
+    };
+    if remove {
+        locks.remove(container);
+    }
+}
+
 /// Stop running containers and/or remove containers that no live sandbox owns.
 /// `remove` takes precedence over `stop`: a removed container counts as removed.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -828,9 +1148,15 @@ async fn reap_entries(
 ) -> ReapOutcome {
     let mut outcome = ReapOutcome::default();
     for entry in entries {
-        if active.contains(&entry.name) {
+        if active.contains(&entry.name) || container_cleanup_blocked(&entry.name) {
             continue;
         }
+        if !remove && !entry.running {
+            continue;
+        }
+        let Some(_claim) = claim_cleanup(&entry.name) else {
+            continue;
+        };
         if remove {
             remove_container(runtime, &entry.name).await;
             remove_container_marker(&entry.name);
@@ -866,7 +1192,7 @@ pub async fn list_sandbox_containers(
     Ok(parse_container_listing(runtime, &output.stdout)
         .into_iter()
         .map(|container| SandboxContainerInfo {
-            in_use: active.contains(&container.name),
+            in_use: active.contains(&container.name) || container_cleanup_blocked(&container.name),
             persistent: container_marker_exists(&container.name),
             running: container.running,
             name: container.name,
@@ -900,6 +1226,11 @@ pub fn active_container_names() -> Vec<String> {
 pub async fn stop_active_sandbox_containers(runtime: SandboxRuntime) {
     let _guard = container_start_lock().lock().await;
     for name in active_container_names() {
+        // An open session tab in this or another process keeps the container
+        // alive across shutdown sweeps.
+        if container_repo_protected(&name) {
+            continue;
+        }
         stop_container(runtime, &name).await;
     }
 }
@@ -918,16 +1249,20 @@ async fn cleanup_stale_containers(
     }
     names.sort();
     names.dedup();
+    let active = active_container_name_set();
     for name in names {
         if Some(name.as_str()) == keep {
             continue;
         }
-        if container_in_use(&name) > 0 {
-            if invalidate_active {
+        if active.contains(&name) || container_cleanup_blocked(&name) {
+            if invalidate_active && container_live_in_process(&name) {
                 remove_container_marker(&name);
             }
             continue;
         }
+        let Some(_claim) = claim_cleanup(&name) else {
+            continue;
+        };
         remove_container(runtime, &name).await;
         remove_container_marker(&name);
     }
@@ -945,9 +1280,12 @@ async fn stop_container(runtime: SandboxRuntime, container: &str) {
 
 async fn stop_or_remove_released_container(runtime: SandboxRuntime, container: &str) {
     let _guard = container_start_lock().lock().await;
-    if container_in_use(container) > 0 {
+    if container_cleanup_blocked(container) {
         return;
     }
+    let Some(_claim) = claim_cleanup(container) else {
+        return;
+    };
     if container_marker_exists(container) {
         stop_container(runtime, container).await;
     } else {
@@ -1009,20 +1347,26 @@ pub async fn remove_sandbox_containers(
     }
     let mut removals = Vec::new();
     for name in names {
-        if container_in_use(&name) > 0 {
+        if container_live_in_process(&name) {
+            // Keep matching the previous behavior: an in-use container is not
+            // removed, but its marker is dropped so the next start rebuilds it.
             remove_container_marker(&name);
-        } else {
-            removals.push(name);
+        } else if container_cleanup_blocked(&name) {
+            continue;
+        } else if let Some(claim) = claim_cleanup(&name) {
+            removals.push((name, claim));
         }
     }
     const CONCURRENT_REMOVALS: usize = 4;
-    for chunk in removals.chunks(CONCURRENT_REMOVALS) {
+    while !removals.is_empty() {
+        let take = CONCURRENT_REMOVALS.min(removals.len());
+        let chunk: Vec<(String, CleanupClaim)> = removals.drain(..take).collect();
         let mut tasks = tokio::task::JoinSet::new();
-        for name in chunk {
-            let name = name.clone();
+        for (name, claim) in chunk {
             tasks.spawn(async move {
                 remove_container(runtime, &name).await;
                 remove_container_marker(&name);
+                drop(claim);
             });
         }
         while tasks.join_next().await.is_some() {}
@@ -1410,15 +1754,16 @@ impl Sandbox {
         let _guard = container_start_lock().lock().await;
         let marker_exists = container_marker_exists(&sandbox.container);
         let active = container_in_use(&sandbox.container);
-        if (reset_container || !marker_exists) && active > 0 {
+        if (reset_container || !marker_exists) && container_has_live_sandbox(&sandbox.container) {
             return Err(BackendError::Conflict(format!(
                 "sandbox container {} is busy; retry after the active agent finishes",
                 sandbox.container
             )));
         }
+        let lease = acquire_session_lock(&sandbox.container)?;
         cleanup_stale_containers(runtime, &base_prefix, Some(&sandbox.container), false).await;
         cleanup_stale_containers(runtime, &previous_prefix, Some(&sandbox.container), false).await;
-        if container_in_use(&legacy_container) == 0 {
+        if !container_cleanup_blocked(&legacy_container) {
             remove_container(runtime, &legacy_container).await;
         }
         if reset_container || !marker_exists {
@@ -1473,6 +1818,10 @@ impl Sandbox {
         } else {
             sandbox.start_x11_display(false).await;
         }
+        // Ownership of the session lock moves to the Sandbox; release_async
+        // and release_on_drop release it after the last holder stops/removes
+        // the container.
+        lease.keep();
         acquire_container(&sandbox.container);
         Ok(sandbox)
     }
@@ -1832,7 +2181,12 @@ impl Sandbox {
         }
         self.dead.store(true, Ordering::Relaxed);
         if release_container(&self.container) {
+            // Drop this holder's shared lock first so the stop/remove decision
+            // below still sees any sandbox held by another process.
+            release_session_lock(&self.container);
             stop_or_remove_released_container(self.runtime, &self.container).await;
+        } else {
+            release_session_lock(&self.container);
         }
     }
 
@@ -1841,7 +2195,9 @@ impl Sandbox {
             return;
         }
         self.dead.store(true, Ordering::Relaxed);
-        if !release_container(&self.container) {
+        let last = release_container(&self.container);
+        release_session_lock(&self.container);
+        if !last {
             return;
         }
         let runtime = self.runtime;
@@ -1850,19 +2206,21 @@ impl Sandbox {
             handle.spawn(async move {
                 stop_or_remove_released_container(runtime, &container).await;
             });
-        } else if container_marker_exists(&container) {
-            let _ = Command::new(runtime.program())
-                .args(stop_args(&container))
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status();
-        } else {
-            let _ = Command::new(runtime.program())
-                .args(remove_args(runtime, &container))
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status();
-            remove_container_marker(&container);
+        } else if !container_cleanup_blocked(&container) {
+            if container_marker_exists(&container) {
+                let _ = Command::new(runtime.program())
+                    .args(stop_args(&container))
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status();
+            } else {
+                let _ = Command::new(runtime.program())
+                    .args(remove_args(runtime, &container))
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status();
+                remove_container_marker(&container);
+            }
         }
     }
 
@@ -3524,6 +3882,108 @@ mod tests {
         assert_eq!(stale_container_names(&prefix), vec![marker_name.clone()]);
         remove_container_marker(&marker_name);
         assert!(stale_container_names(&prefix).is_empty());
+    }
+
+    #[test]
+    fn open_session_repos_protect_their_containers() {
+        let token = next_shell_token();
+        let repo = std::env::temp_dir().join(format!("centola-session-repo-{token}"));
+        let mount_parent = std::env::temp_dir().join(format!("centola-session-parent-{token}"));
+        let container = sandbox_container_name(&repo, &mount_parent, "abc123");
+        assert!(!container_cleanup_blocked(&container));
+        let hold = hold_open_session_repo(&repo);
+        assert!(container_repo_protected(&container));
+        assert!(container_cleanup_blocked(&container));
+        // A container for a different repository stays eligible for cleanup.
+        let other_repo = std::env::temp_dir().join(format!("centola-session-other-{token}"));
+        let other = sandbox_container_name(&other_repo, &mount_parent, "abc123");
+        assert!(!container_cleanup_blocked(&other));
+        drop(hold);
+        assert!(!container_repo_protected(&container));
+        assert!(!container_cleanup_blocked(&container));
+        let _ = fs::remove_file(session_lock_path(&session_repo_lock_key(&repo)));
+    }
+
+    #[test]
+    fn stale_container_names_ignore_session_lock_files() {
+        let token = next_shell_token();
+        let prefix = format!("centola-sandbox-lockname-test-{token}-");
+        let container = format!("{prefix}case");
+        let lease = acquire_session_lock(&container).expect("lease");
+        assert!(!container_marker_path(&container).is_file());
+        assert!(session_lock_path(&container).is_file());
+        assert!(stale_container_names(&prefix).is_empty());
+        drop(lease);
+        let _ = fs::remove_file(session_lock_path(&container));
+    }
+
+    #[test]
+    fn active_session_lock_is_shared_in_process() {
+        let token = next_shell_token();
+        let container = format!("centola-sandbox-lock-test-{token}");
+        let lease = acquire_session_lock(&container).expect("first lease");
+        assert!(session_lock_held_in_process(&container));
+        assert!(container_cleanup_blocked(&container));
+        let second = acquire_session_lock(&container).expect("reentrant lease");
+        drop(lease);
+        assert!(session_lock_held_in_process(&container));
+        drop(second);
+        assert!(!session_lock_held_in_process(&container));
+        assert!(!container_cleanup_blocked(&container));
+        let _ = fs::remove_file(session_lock_path(&container));
+    }
+
+    #[test]
+    fn session_leases_release_their_os_lock_for_other_processes() {
+        let token = next_shell_token();
+        let container = format!("centola-sandbox-oslock-test-{token}");
+        let lease = acquire_session_lock(&container).expect("lease");
+        #[cfg(any(unix, windows))]
+        {
+            // An exclusive cleanup probe cannot lock while the session holds it.
+            assert!(
+                lock_session_file(&session_lock_path(&container), false, true)
+                    .expect("probe")
+                    .is_none()
+            );
+            // A second active session (even another process) may share it.
+            assert!(
+                lock_session_file(&session_lock_path(&container), false, false)
+                    .expect("shared probe")
+                    .is_some()
+            );
+        }
+        drop(lease);
+        #[cfg(any(unix, windows))]
+        assert!(
+            lock_session_file(&session_lock_path(&container), false, true)
+                .expect("probe after release")
+                .is_some()
+        );
+        let _ = fs::remove_file(session_lock_path(&container));
+    }
+
+    #[test]
+    fn session_leases_keep_their_os_lock_when_kept() {
+        let token = next_shell_token();
+        let container = format!("centola-sandbox-kept-lock-test-{token}");
+        let lease = acquire_session_lock(&container).expect("lease");
+        lease.keep();
+        assert!(session_lock_held_in_process(&container));
+        #[cfg(any(unix, windows))]
+        assert!(
+            lock_session_file(&session_lock_path(&container), false, true)
+                .expect("probe")
+                .is_none()
+        );
+        release_session_lock(&container);
+        #[cfg(any(unix, windows))]
+        assert!(
+            lock_session_file(&session_lock_path(&container), false, true)
+                .expect("probe after release")
+                .is_some()
+        );
+        let _ = fs::remove_file(session_lock_path(&container));
     }
 
     #[tokio::test]

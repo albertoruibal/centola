@@ -33,6 +33,25 @@ impl CentolaApp {
             .active
             .and_then(|index| editor_restore_state.tabs.get(index).cloned());
         let editor_restore = editor_restore_state.tabs;
+        let mut open_session_repos: Vec<PathBuf> = Vec::new();
+        for entry in coder_restore
+            .iter()
+            .chain(reviewer_restore.iter())
+            .chain(auditor_restore.iter())
+            .flatten()
+        {
+            if !open_session_repos.contains(&entry.repo_path) {
+                open_session_repos.push(entry.repo_path.clone());
+            }
+        }
+        open_session_repos.sort();
+        // Claim the open session repositories before the startup sweep so its
+        // orphan cleanup never stops a container that a restored session uses.
+        let open_session_holds: Vec<git_centola_backend::agent::sandbox::OpenSessionHold> =
+            open_session_repos
+                .iter()
+                .map(|path| git_centola_backend::agent::sandbox::hold_open_session_repo(path))
+                .collect();
         theme::apply(&creation_context.egui_ctx, settings.ui.theme);
         store_layout(&creation_context.egui_ctx, diff_view);
         let diff_viewer = DiffViewer::with_layout(diff_view);
@@ -112,6 +131,8 @@ impl CentolaApp {
             coder_restore_active,
             auditor_restore,
             auditor_restore_active,
+            open_session_repos,
+            open_session_holds,
         };
 
         if let Some(path) = host::initial_repository() {

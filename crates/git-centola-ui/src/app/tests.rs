@@ -105,6 +105,8 @@ fn app_with_workspace(workspace: Workspace) -> (CentolaApp, mpsc::Receiver<Comma
         coder_restore_active: None,
         auditor_restore: Vec::new(),
         auditor_restore_active: None,
+        open_session_repos: Vec::new(),
+        open_session_holds: Vec::new(),
     };
     (app, command_rx)
 }
