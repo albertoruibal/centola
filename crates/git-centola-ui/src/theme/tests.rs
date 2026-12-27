@@ -156,6 +156,17 @@ fn every_palette_distinguishes_surfaces() {
 }
 
 #[test]
+fn borders_stay_subtle_but_visible_in_every_palette() {
+    for palette in all_palettes() {
+        let contrast = contrast_ratio(palette.border, palette.panel);
+        assert!(
+            (1.05..=1.25).contains(&contrast),
+            "border/panel contrast {contrast} is not subtle for {palette:?}"
+        );
+    }
+}
+
+#[test]
 fn idle_controls_stand_out_from_every_surface() {
     for palette in all_palettes() {
         let widgets = visuals_from(&palette).widgets;
