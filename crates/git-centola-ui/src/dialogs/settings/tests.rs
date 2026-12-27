@@ -641,7 +641,7 @@ fn plugins_tab_shows_skills_and_firecrawl_controls() {
     for label in [
         "New skill",
         "Download skill sets",
-        "Manage skills",
+        "Reload",
         "Code review",
         "View / Edit",
         "Remove",

@@ -932,7 +932,7 @@ fn title_bar_shows_skills_page_actions() {
         .build_ui_state(|ui, app: &mut CentolaApp| app.toolbar(ui), app);
     harness.run();
 
-    for label in ["New skill", "Download skill sets", "Manage skills"] {
+    for label in ["New skill", "Download skill sets", "Reload"] {
         assert!(harness.query_by_label(label).is_some(), "missing {label}");
     }
     harness.get_by_label("New skill").click();

@@ -227,7 +227,7 @@ impl CentolaApp {
 
     fn skills_top_bar_width(&self, ui: &egui::Ui, compact: bool) -> f32 {
         let spacing = ui.spacing().item_spacing.x;
-        let items = ["New skill", "Download skill sets", "Manage skills"];
+        let items = ["New skill", "Download skill sets", "Reload"];
         let widths: f32 = items
             .iter()
             .map(|label| controls::toolbar_button_width(ui, label, compact))
@@ -252,10 +252,10 @@ impl CentolaApp {
             "Download skill sets",
             "Install skills from a repository",
         );
-        let manage = skill_action(
+        let reload = skill_action(
             ui,
             Icon::Refresh,
-            "Manage skills",
+            "Reload",
             "Reload the installed skills",
         );
         if new_skill {
@@ -265,7 +265,7 @@ impl CentolaApp {
             self.send(Command::ListSkillRepositories);
             self.dialogs.skill_download.start();
         }
-        if manage {
+        if reload {
             self.reload_skills_page();
         }
     }
