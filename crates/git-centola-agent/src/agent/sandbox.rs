@@ -57,6 +57,7 @@ const BACKSTOP_SLACK_MS: u64 = 5_000;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 const INSPECT_TIMEOUT: Duration = Duration::from_secs(30);
 const LIST_TIMEOUT: Duration = Duration::from_secs(10);
+const PORT_TIMEOUT: Duration = Duration::from_secs(5);
 const BUILT_IMAGE_PREFIX: &str = "centola-coder-build";
 const BUILT_IMAGE_HASH_BYTES: usize = 16;
 
@@ -657,22 +658,109 @@ fn allocate_vnc_port() -> Result<u16, BackendError> {
 
 /// The host port already published for a reused sandbox container, or a fresh
 /// one for a container that is about to be created.
-fn sandbox_vnc_port(container: &str, reuse_existing: bool) -> Result<u16, BackendError> {
+///
+/// The port published by the runtime is authoritative: a container keeps its
+/// `-p 127.0.0.1:<port>:5900` mapping for its whole life, so reusing it must
+/// dial that port rather than a state file that may have been dropped or
+/// reallocated. Only a container about to be created gets a newly allocated
+/// port, which is then recorded so a later reuse can find it again after a
+/// restart.
+fn sandbox_vnc_port(
+    container: &str,
+    reuse_existing: bool,
+    published: Option<u16>,
+) -> Result<u16, BackendError> {
     if reuse_existing
-        && let Some(port) = fs::read_to_string(vnc_port_path(container))
-            .ok()
-            .and_then(|text| text.trim().parse::<u16>().ok())
+        && let Some(port) = published.or_else(|| read_vnc_port_file(container))
     {
         reserved_vnc_ports()
             .lock()
             .unwrap_or_else(|error| error.into_inner())
             .insert(port);
+        let _ = write_vnc_port_file(container, port);
         return Ok(port);
     }
     let port = allocate_vnc_port()?;
+    write_vnc_port_file(container, port)?;
+    Ok(port)
+}
+
+fn read_vnc_port_file(container: &str) -> Option<u16> {
+    fs::read_to_string(vnc_port_path(container))
+        .ok()
+        .and_then(|text| text.trim().parse::<u16>().ok())
+}
+
+fn write_vnc_port_file(container: &str, port: u16) -> Result<(), BackendError> {
     fs::create_dir_all(sandbox_state_dir())?;
     fs::write(vnc_port_path(container), port.to_string())?;
-    Ok(port)
+    Ok(())
+}
+
+/// Record a port as published by `container` and reserve it for this process.
+/// The create/recreate paths clear the marker (and with it the port file) after
+/// a port has been chosen, so the port must be recorded once the container the
+/// viewer will dial actually exists.
+fn record_vnc_port(container: &str, port: u16) -> Result<(), BackendError> {
+    write_vnc_port_file(container, port)?;
+    reserved_vnc_ports()
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .insert(port);
+    Ok(())
+}
+
+/// Ask the runtime which host port a container currently publishes for the
+/// sandbox VNC port. Returns `None` when the container is absent, not running,
+/// or publishes nothing, so the caller can fall back to a fresh allocation.
+///
+/// `docker port <container> 5900` prints e.g. `127.0.0.1:38617`; Apple container
+/// and WSL emit the same `host:port` shape, possibly with a trailing
+/// `-> 5900/tcp` (the form `docker ps` uses), so both are accepted.
+fn parse_published_vnc_port(output: &str, container: &str) -> Option<u16> {
+    let needle = format!("{VNC_HOST}:");
+    for line in output.lines() {
+        let line = line.trim();
+        if !line.is_empty() && !line.contains(container) && !line.contains(&needle) {
+            continue;
+        }
+        for token in line.split([',', ' ', '\t']) {
+            let Some(rest) = token.strip_prefix(&needle) else {
+                continue;
+            };
+            let port = rest.split([':', '-']).next()?;
+            if let Ok(port) = port.parse::<u16>()
+                && port != 0
+            {
+                return Some(port);
+            }
+        }
+    }
+    None
+}
+
+/// The container's published VNC port as reported by the runtime, if any.
+async fn published_vnc_port(runtime: SandboxRuntime, container: &str) -> Option<u16> {
+    let cancel = CancellationToken::new();
+    let args = port_args(runtime, container);
+    let output = tokio::time::timeout(PORT_TIMEOUT, run_container(runtime, &args, &cancel))
+        .await
+        .ok()
+        .and_then(Result::ok)?;
+    if !output.status.success() {
+        return None;
+    }
+    parse_published_vnc_port(&output.stdout, container)
+}
+
+fn port_args(runtime: SandboxRuntime, container: &str) -> Vec<String> {
+    match runtime {
+        SandboxRuntime::Docker | SandboxRuntime::Apple | SandboxRuntime::Wsl => vec![
+            "port".to_owned(),
+            container.to_owned(),
+            SANDBOX_VNC_PORT.to_string(),
+        ],
+    }
 }
 
 fn container_marker_exists(container: &str) -> bool {
@@ -689,10 +777,7 @@ fn write_container_marker(container: &str) -> Result<(), BackendError> {
 /// Read and remember the published port of a container before its marker is
 /// removed, so the reservation can be released for reuse.
 fn release_vnc_port(container: &str) {
-    if let Some(port) = fs::read_to_string(vnc_port_path(container))
-        .ok()
-        .and_then(|text| text.trim().parse::<u16>().ok())
-    {
+    if let Some(port) = read_vnc_port_file(container) {
         reserved_vnc_ports()
             .lock()
             .unwrap_or_else(|error| error.into_inner())
@@ -1739,12 +1824,6 @@ impl Sandbox {
             &display,
         )?;
         let container = sandbox_container_name(repo_path, mount_parent, &config_hash);
-        let reuse_existing = !reset_container && container_marker_exists(&container);
-        let vnc_port = if vnc_enabled {
-            Some(sandbox_vnc_port(&container, reuse_existing)?)
-        } else {
-            None
-        };
         let cache_name = format!("{BUILD_CACHE_PREFIX}{}", repo_key(repo_path));
         let host_cache_dir = mount_parent.join(&cache_name);
         fs::create_dir_all(&host_cache_dir)?;
@@ -1753,7 +1832,7 @@ impl Sandbox {
             .join("Cargo.toml")
             .is_file()
             .then(|| format!("{container_cache_dir}/cargo-target"));
-        let sandbox = Self {
+        let mut sandbox = Self {
             runtime,
             container,
             worktree_root: worktree_root.to_path_buf(),
@@ -1763,7 +1842,7 @@ impl Sandbox {
             network_allowed,
             git_write,
             gpu,
-            vnc_port,
+            vnc_port: None,
             gpu_sharing,
             display,
             memory_limit,
@@ -1810,6 +1889,24 @@ impl Sandbox {
                     .unwrap_or(false);
         }
 
+        // Resolve the viewer's port against the container the runtime actually
+        // has. A reused container keeps the `-p 127.0.0.1:<port>:5900` mapping it
+        // was created with, so dial that published port; anything else would
+        // point the viewer at a loopback port nothing is listening on. A live
+        // container that publishes no VNC port is recreated below so its
+        // mapping and the dialed port always agree.
+        if vnc_enabled {
+            let published = if reused {
+                published_vnc_port(runtime, &sandbox.container).await
+            } else {
+                None
+            };
+            if reused && published.is_none() {
+                reused = false;
+            }
+            sandbox.vnc_port = Some(sandbox_vnc_port(&sandbox.container, reused, published)?);
+        }
+
         if !reused {
             remove_container(runtime, &sandbox.container).await;
             remove_container_marker(&sandbox.container);
@@ -1839,6 +1936,13 @@ impl Sandbox {
             }
         }
         if let Err(error) = write_container_marker(&sandbox.container) {
+            remove_container(runtime, &sandbox.container).await;
+            remove_container_marker(&sandbox.container);
+            return Err(error);
+        }
+        if let Some(port) = sandbox.vnc_port
+            && let Err(error) = record_vnc_port(&sandbox.container, port)
+        {
             remove_container(runtime, &sandbox.container).await;
             remove_container_marker(&sandbox.container);
             return Err(error);
@@ -3397,15 +3501,41 @@ mod tests {
 
     #[test]
     fn vnc_ports_are_unique_and_stable_per_container() {
-        let first = sandbox_vnc_port("centola-vnc-test-a", false).expect("port");
-        let second = sandbox_vnc_port("centola-vnc-test-b", false).expect("port");
+        let first = sandbox_vnc_port("centola-vnc-test-a", false, None).expect("port");
+        let second = sandbox_vnc_port("centola-vnc-test-b", false, None).expect("port");
         assert_ne!(first, second, "each sandbox needs its own host port");
-        let reused = sandbox_vnc_port("centola-vnc-test-a", true).expect("port");
-        assert_eq!(first, reused, "a reused container keeps its published port");
+        // A reused container dials the port it actually publishes, even when the
+        // recorded file is missing (e.g. cleared by a marker reset).
+        remove_container_marker("centola-vnc-test-a");
+        let reused = sandbox_vnc_port("centola-vnc-test-a", true, Some(45901)).expect("port");
+        assert_eq!(reused, 45901, "reuse must trust the published port");
+        assert_eq!(
+            read_vnc_port_file("centola-vnc-test-a"),
+            Some(45901),
+            "reuse must re-record the published port"
+        );
         remove_container_marker("centola-vnc-test-a");
         remove_container_marker("centola-vnc-test-b");
         // Removing the markers releases the reservations again.
         assert!(!reserved_vnc_ports().lock().expect("ports").contains(&first));
+        assert!(!reserved_vnc_ports().lock().expect("ports").contains(&45901));
+    }
+
+    #[test]
+    fn published_vnc_port_parses_runtime_output() {
+        assert_eq!(
+            parse_published_vnc_port("127.0.0.1:38617\n", "centola-sandbox-x"),
+            Some(38617)
+        );
+        assert_eq!(
+            parse_published_vnc_port("127.0.0.1:45901 -> 5900/tcp\n", "centola-sandbox-x"),
+            Some(45901)
+        );
+        assert_eq!(parse_published_vnc_port("", "centola-sandbox-x"), None);
+        assert_eq!(
+            parse_published_vnc_port("127.0.0.1:0\n", "centola-sandbox-x"),
+            None
+        );
     }
 
     #[test]
