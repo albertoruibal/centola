@@ -505,6 +505,8 @@ pub(super) async fn run_agent_loop(
         handle.push_prompt(prompt);
         handle.append_assistant_turn(result.content.clone(), step as u32);
 
+        let mut finish_summary: Option<String> = None;
+        let calls = result.tool_calls.clone();
         if result.tool_calls.is_empty() {
             let truncated = result.finish_reason.as_deref() == Some("length");
             messages.push(ChatMessage::assistant(result.content.clone(), Vec::new()));
@@ -549,9 +551,33 @@ pub(super) async fn run_agent_loop(
                 continue;
             }
             if !limit_ask && !truncated && !result.content.trim().is_empty() {
-                let summary = result.content.clone();
-                mark_todos_done(&mut todos);
-                handle.set_todos(todos.clone());
+                // A plain-text reply ends the turn through the same finish path
+                // as the `finish` tool, so merge-on-finish applies here too.
+                finish_summary = Some(result.content.clone());
+            } else {
+                if limit_ask {
+                    capped_rounds = capped_rounds.saturating_add(1);
+                    if capped_rounds >= limits.max_capped_rounds {
+                        return paused_state(
+                            handle,
+                            workspace,
+                            &config.base_ref,
+                            "round limit reached",
+                        )
+                        .await;
+                    }
+                }
+                nudges = nudges.saturating_add(1);
+                if nudges > 2 {
+                    return paused_state(
+                        handle,
+                        workspace,
+                        &config.base_ref,
+                        "the model stopped calling tools",
+                    )
+                    .await;
+                }
+                messages.push(ChatMessage::user(TEXT_NUDGE));
                 set_checkpoint(
                     handle,
                     step,
@@ -565,173 +591,91 @@ pub(super) async fn run_agent_loop(
                     &todos,
                     last_commit.clone(),
                 );
-                if handle.has_pending_prompts() {
-                    continue;
-                }
-                let state = finish_state(handle, workspace, &config.base_ref, &summary).await;
-                if handle.has_pending_prompts() {
-                    handle.set_state(AgentJobState::Running);
-                    continue;
-                }
-                return state;
-            }
-            if limit_ask {
-                capped_rounds = capped_rounds.saturating_add(1);
-                if capped_rounds >= limits.max_capped_rounds {
-                    return paused_state(
-                        handle,
-                        workspace,
-                        &config.base_ref,
-                        "round limit reached",
-                    )
-                    .await;
-                }
-            }
-            nudges = nudges.saturating_add(1);
-            if nudges > 2 {
-                return paused_state(
-                    handle,
-                    workspace,
-                    &config.base_ref,
-                    "the model stopped calling tools",
-                )
-                .await;
-            }
-            messages.push(ChatMessage::user(TEXT_NUDGE));
-            set_checkpoint(
-                handle,
-                step,
-                turn_start_step,
-                &messages,
-                llm_ms,
-                turn_start_llm_ms,
-                questions_asked,
-                capped_rounds,
-                pending_question.clone(),
-                &todos,
-                last_commit.clone(),
-            );
-            continue;
-        }
-
-        messages.push(ChatMessage::assistant(
-            result.content.clone(),
-            result.tool_calls.clone(),
-        ));
-
-        let mut finish_summary: Option<String> = None;
-        let mut made_progress = false;
-        let calls = result.tool_calls.clone();
-        let parallel_ready = !limit_ask
-            && !forced_mutation
-            && !calls.is_empty()
-            && calls.iter().all(|call| {
-                is_parallel_read_tool(&call.name)
-                    && tool_allowed_in_mode(current.mode, &call.name, plugins)
-            })
-            && empty_searches.saturating_add(
-                calls
-                    .iter()
-                    .filter(|call| call.name == "search_code")
-                    .count(),
-            ) <= limits.max_empty_searches as usize
-            && typo_reads
-                .saturating_add(calls.iter().filter(|call| call.name == "read_file").count())
-                <= limits.max_typo_reads as usize;
-        if parallel_ready {
-            let context = AgentToolContext {
-                workspace,
-                sandbox,
-                plugins,
-                exec_timeout_ms: config.exec_timeout_ms,
-                tool_result_chars: config.tool_result_chars,
-                mode: Some(current.mode),
-            };
-            let duplicates: Vec<bool> = calls
-                .iter()
-                .map(|call| !seen_calls.insert(call_key(call)))
-                .collect();
-            let futures = calls.iter().map(|call| async {
-                let started_at_ms = crate::agent::sessions::now_ms();
-                let started = Instant::now();
-                let outcome = crate::agent::coder::tools::execute(&context, call, &cancel).await;
-                (
-                    outcome,
-                    started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64,
-                    started_at_ms,
-                )
-            });
-            let outcomes = futures_util::future::join_all(futures).await;
-            for (index, (call, (outcome, duration_ms, started_at_ms))) in
-                calls.iter().zip(outcomes).enumerate()
-            {
-                let text = match outcome {
-                    Ok(AgentToolOutcome::Result(mut text)) => {
-                        if call.name == "search_code" && text.starts_with("(no matches for ") {
-                            empty_searches = empty_searches.saturating_add(1);
-                        }
-                        if call.name == "read_file"
-                            && (text.starts_with("error") || text.starts_with("fatal"))
-                        {
-                            typo_reads = typo_reads.saturating_add(1);
-                        }
-                        text = adjust_bash_result(
-                            call,
-                            text,
-                            current.mode,
-                            &mut bash_timeouts,
-                            &mut background_polls,
-                        );
-                        text
-                    }
-                    Ok(_) => "(unknown tool: expected a read-only result)".to_owned(),
-                    Err(BackendError::Cancelled) => {
-                        return stopped_state(handle, workspace, &config.base_ref).await;
-                    }
-                    Err(error) => format!("error: {error}"),
-                };
-                let text = if duplicates[index] {
-                    format!(
-                        "{text}\n(hint: this exact tool call already ran. Do not repeat it; use the earlier result or call finish.)"
-                    )
-                } else {
-                    text
-                };
-                handle.push_trace(ReviewTraceStep {
-                    batch_index: 0,
-                    step: step as u32,
-                    tool: call.name.clone(),
-                    args: call.args.clone(),
-                    result_summary: summarize_result(&text),
-                    result: text.clone(),
-                    duration_ms,
-                    started_at_ms,
-                });
-                messages.push(ChatMessage::tool(call.id.clone(), text));
+                continue;
             }
         } else {
-            for (index, call) in calls.iter().enumerate() {
-                let duplicate = !seen_calls.insert(call_key(call));
-                let started_at_ms = crate::agent::sessions::now_ms();
-                let tool_started = Instant::now();
-                // During an automatic merge conflict turn the model may give up
-                // with `finish` instead of resolving the rebase. Do not accept
-                // it as a completed turn: let the merge loop count the attempt,
-                // abort the stale rebase, and retry (or fail after the limit).
-                if call.name == "finish"
-                    && handle.merge_in_progress()
-                    && workspace.rebase_in_progress().await.unwrap_or(false)
+            messages.push(ChatMessage::assistant(
+                result.content.clone(),
+                result.tool_calls.clone(),
+            ));
+
+            let mut made_progress = false;
+            let parallel_ready = !limit_ask
+                && !forced_mutation
+                && !calls.is_empty()
+                && calls.iter().all(|call| {
+                    is_parallel_read_tool(&call.name)
+                        && tool_allowed_in_mode(current.mode, &call.name, plugins)
+                })
+                && empty_searches.saturating_add(
+                    calls
+                        .iter()
+                        .filter(|call| call.name == "search_code")
+                        .count(),
+                ) <= limits.max_empty_searches as usize
+                && typo_reads
+                    .saturating_add(calls.iter().filter(|call| call.name == "read_file").count())
+                    <= limits.max_typo_reads as usize;
+            if parallel_ready {
+                let context = AgentToolContext {
+                    workspace,
+                    sandbox,
+                    plugins,
+                    exec_timeout_ms: config.exec_timeout_ms,
+                    tool_result_chars: config.tool_result_chars,
+                    mode: Some(current.mode),
+                };
+                let duplicates: Vec<bool> = calls
+                    .iter()
+                    .map(|call| !seen_calls.insert(call_key(call)))
+                    .collect();
+                let futures = calls.iter().map(|call| async {
+                    let started_at_ms = crate::agent::sessions::now_ms();
+                    let started = Instant::now();
+                    let outcome =
+                        crate::agent::coder::tools::execute(&context, call, &cancel).await;
+                    (
+                        outcome,
+                        started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64,
+                        started_at_ms,
+                    )
+                });
+                let outcomes = futures_util::future::join_all(futures).await;
+                for (index, (call, (outcome, duration_ms, started_at_ms))) in
+                    calls.iter().zip(outcomes).enumerate()
                 {
-                    let summary = call
-                        .args
-                        .get("summary")
-                        .and_then(Value::as_str)
-                        .map(str::trim)
-                        .unwrap_or("")
-                        .to_owned();
-                    finish_summary = Some(summary.clone());
-                    let text =
-                        format!("rebase conflicts remain; retrying merge after finish: {summary}");
+                    let text = match outcome {
+                        Ok(AgentToolOutcome::Result(mut text)) => {
+                            if call.name == "search_code" && text.starts_with("(no matches for ") {
+                                empty_searches = empty_searches.saturating_add(1);
+                            }
+                            if call.name == "read_file"
+                                && (text.starts_with("error") || text.starts_with("fatal"))
+                            {
+                                typo_reads = typo_reads.saturating_add(1);
+                            }
+                            text = adjust_bash_result(
+                                call,
+                                text,
+                                current.mode,
+                                &mut bash_timeouts,
+                                &mut background_polls,
+                            );
+                            text
+                        }
+                        Ok(_) => "(unknown tool: expected a read-only result)".to_owned(),
+                        Err(BackendError::Cancelled) => {
+                            return stopped_state(handle, workspace, &config.base_ref).await;
+                        }
+                        Err(error) => format!("error: {error}"),
+                    };
+                    let text = if duplicates[index] {
+                        format!(
+                            "{text}\n(hint: this exact tool call already ran. Do not repeat it; use the earlier result or call finish.)"
+                        )
+                    } else {
+                        text
+                    };
                     handle.push_trace(ReviewTraceStep {
                         batch_index: 0,
                         step: step as u32,
@@ -739,15 +683,54 @@ pub(super) async fn run_agent_loop(
                         args: call.args.clone(),
                         result_summary: summarize_result(&text),
                         result: text.clone(),
-                        duration_ms: tool_started.elapsed().as_millis().min(u128::from(u64::MAX))
-                            as u64,
+                        duration_ms,
                         started_at_ms,
                     });
                     messages.push(ChatMessage::tool(call.id.clone(), text));
-                    continue;
                 }
-                let text = if limit_ask && !allowed_at_round_limit(&call.name, plugins) {
-                    match current.mode {
+            } else {
+                for (index, call) in calls.iter().enumerate() {
+                    let duplicate = !seen_calls.insert(call_key(call));
+                    let started_at_ms = crate::agent::sessions::now_ms();
+                    let tool_started = Instant::now();
+                    // During an automatic merge conflict turn the model may give up
+                    // with `finish` instead of resolving the rebase. Do not accept
+                    // it as a completed turn: let the merge loop count the attempt,
+                    // abort the stale rebase, and retry (or fail after the limit).
+                    if call.name == "finish"
+                        && handle.merge_in_progress()
+                        && workspace.rebase_in_progress().await.unwrap_or(false)
+                    {
+                        let summary = call
+                            .args
+                            .get("summary")
+                            .and_then(Value::as_str)
+                            .map(str::trim)
+                            .unwrap_or("")
+                            .to_owned();
+                        finish_summary = Some(summary.clone());
+                        let text = format!(
+                            "rebase conflicts remain; retrying merge after finish: {summary}"
+                        );
+                        handle.push_trace(ReviewTraceStep {
+                            batch_index: 0,
+                            step: step as u32,
+                            tool: call.name.clone(),
+                            args: call.args.clone(),
+                            result_summary: summarize_result(&text),
+                            result: text.clone(),
+                            duration_ms: tool_started
+                                .elapsed()
+                                .as_millis()
+                                .min(u128::from(u64::MAX))
+                                as u64,
+                            started_at_ms,
+                        });
+                        messages.push(ChatMessage::tool(call.id.clone(), text));
+                        continue;
+                    }
+                    let text = if limit_ask && !allowed_at_round_limit(&call.name, plugins) {
+                        match current.mode {
                         AgentTaskMode::Plan => {
                             "(round limit: only finish and ask_user are executable — call finish with the implementation plan, or ask_user if a decision blocks it.)"
                         }
@@ -759,8 +742,8 @@ pub(super) async fn run_agent_loop(
                         }
                     }
                     .to_owned()
-                } else if !tool_allowed_in_mode(current.mode, &call.name, plugins) {
-                    match current.mode {
+                    } else if !tool_allowed_in_mode(current.mode, &call.name, plugins) {
+                        match current.mode {
                         AgentTaskMode::Ask => {
                             "(this run does not allow file writes or commits; inspect the repository and call finish with the answer.)"
                         }
@@ -769,280 +752,296 @@ pub(super) async fn run_agent_loop(
                         }
                     }
                     .to_owned()
-                } else if call.name == "search_code"
-                    && (empty_searches as u32) >= limits.max_empty_searches
-                {
-                    "(search budget: too many searches returned no matches; use what you have or call finish.)"
+                    } else if call.name == "search_code"
+                        && (empty_searches as u32) >= limits.max_empty_searches
+                    {
+                        "(search budget: too many searches returned no matches; use what you have or call finish.)"
                     .to_owned()
-                } else if call.name == "read_file" && (typo_reads as u32) >= limits.max_typo_reads {
-                    "(read budget: too many failed reads; run list_files to find the exact path or call finish.)"
+                    } else if call.name == "read_file"
+                        && (typo_reads as u32) >= limits.max_typo_reads
+                    {
+                        "(read budget: too many failed reads; run list_files to find the exact path or call finish.)"
                     .to_owned()
-                } else if forced_mutation && !is_mutation_phase_tool(&call.name) {
-                    "(mutation phase: stop exploring; call edit_file or write_file to make the change, or finish.)"
+                    } else if forced_mutation && !is_mutation_phase_tool(&call.name) {
+                        "(mutation phase: stop exploring; call edit_file or write_file to make the change, or finish.)"
                     .to_owned()
-                } else if build_poll_guard
-                    && call.name == "bash"
-                    && is_background_poll_command(bash_command(call))
-                {
-                    "(build guard: background commands and log polling are blocked after repeated timeouts; run a bounded foreground command, make the change, or finish.)"
+                    } else if build_poll_guard
+                        && call.name == "bash"
+                        && is_background_poll_command(bash_command(call))
+                    {
+                        "(build guard: background commands and log polling are blocked after repeated timeouts; run a bounded foreground command, make the change, or finish.)"
                     .to_owned()
-                } else {
-                    let context = AgentToolContext {
-                        workspace,
-                        sandbox,
-                        plugins,
-                        exec_timeout_ms: config.exec_timeout_ms,
-                        tool_result_chars: config.tool_result_chars,
-                        mode: Some(current.mode),
-                    };
-                    match crate::agent::coder::tools::execute(&context, call, &cancel).await {
-                        Ok(AgentToolOutcome::Result(mut text)) => {
-                            if call.name == "search_code" && text.starts_with("(no matches for ") {
-                                empty_searches = empty_searches.saturating_add(1);
+                    } else {
+                        let context = AgentToolContext {
+                            workspace,
+                            sandbox,
+                            plugins,
+                            exec_timeout_ms: config.exec_timeout_ms,
+                            tool_result_chars: config.tool_result_chars,
+                            mode: Some(current.mode),
+                        };
+                        match crate::agent::coder::tools::execute(&context, call, &cancel).await {
+                            Ok(AgentToolOutcome::Result(mut text)) => {
+                                if call.name == "search_code"
+                                    && text.starts_with("(no matches for ")
+                                {
+                                    empty_searches = empty_searches.saturating_add(1);
+                                }
+                                if call.name == "read_file"
+                                    && (text.starts_with("error") || text.starts_with("fatal"))
+                                {
+                                    typo_reads = typo_reads.saturating_add(1);
+                                }
+                                if call.name == "scratch_commit"
+                                    && let Some(sha) = text.strip_prefix("committed ")
+                                {
+                                    last_commit = Some(sha.trim().to_owned());
+                                }
+                                text = adjust_bash_result(
+                                    call,
+                                    text,
+                                    current.mode,
+                                    &mut bash_timeouts,
+                                    &mut background_polls,
+                                );
+                                if is_progress_tool(&call.name)
+                                    && !text.starts_with("error")
+                                    && !text.starts_with("fatal")
+                                {
+                                    made_progress = true;
+                                }
+                                text
                             }
-                            if call.name == "read_file"
-                                && (text.starts_with("error") || text.starts_with("fatal"))
-                            {
-                                typo_reads = typo_reads.saturating_add(1);
-                            }
-                            if call.name == "scratch_commit"
-                                && let Some(sha) = text.strip_prefix("committed ")
-                            {
-                                last_commit = Some(sha.trim().to_owned());
-                            }
-                            text = adjust_bash_result(
-                                call,
-                                text,
-                                current.mode,
-                                &mut bash_timeouts,
-                                &mut background_polls,
-                            );
-                            if is_progress_tool(&call.name)
-                                && !text.starts_with("error")
-                                && !text.starts_with("fatal")
-                            {
+                            Ok(AgentToolOutcome::RebaseFinished {
+                                base,
+                                commits,
+                                diff,
+                            }) => {
+                                config.base_ref = base.clone();
+                                handle.apply_rebased(&base, &commits, &diff);
+                                last_commit = commits.last().cloned();
                                 made_progress = true;
+                                format!(
+                                    "rebase completed onto {base}; {} commit(s) on the scratch branch",
+                                    commits.len()
+                                )
                             }
-                            text
-                        }
-                        Ok(AgentToolOutcome::RebaseFinished {
-                            base,
-                            commits,
-                            diff,
-                        }) => {
-                            config.base_ref = base.clone();
-                            handle.apply_rebased(&base, &commits, &diff);
-                            last_commit = commits.last().cloned();
-                            made_progress = true;
-                            format!(
-                                "rebase completed onto {base}; {} commit(s) on the scratch branch",
-                                commits.len()
-                            )
-                        }
-                        Ok(AgentToolOutcome::OperationFinished {
-                            operation,
-                            base,
-                            commits,
-                            diff,
-                        }) => {
-                            config.base_ref = base.clone();
-                            handle.apply_rebased(&base, &commits, &diff);
-                            last_commit = commits.last().cloned();
-                            made_progress = true;
-                            format!(
-                                "{} completed; {} new commit(s) since {base}",
-                                match operation {
-                                    git_centola_types::OperationKind::Merge => "merge",
-                                    git_centola_types::OperationKind::CherryPick => "cherry-pick",
-                                    git_centola_types::OperationKind::Revert => "revert",
-                                    git_centola_types::OperationKind::Rebase => "rebase",
-                                },
-                                commits.len()
-                            )
-                        }
-                        Ok(AgentToolOutcome::Finish { summary }) => {
-                            handle.push_trace(ReviewTraceStep {
-                                batch_index: 0,
-                                step: step as u32,
-                                tool: call.name.clone(),
-                                args: call.args.clone(),
-                                result_summary: summarize_result(&summary),
-                                result: summary.clone(),
-                                duration_ms: tool_started
-                                    .elapsed()
-                                    .as_millis()
-                                    .min(u128::from(u64::MAX))
-                                    as u64,
-                                started_at_ms,
-                            });
-                            handle.append_finish_turn(summary.clone(), step as u32);
-                            finish_summary = Some(summary);
-                            messages
-                                .push(ChatMessage::tool(call.id.clone(), "finished".to_owned()));
-                            for remaining in &calls[index + 1..] {
+                            Ok(AgentToolOutcome::OperationFinished {
+                                operation,
+                                base,
+                                commits,
+                                diff,
+                            }) => {
+                                config.base_ref = base.clone();
+                                handle.apply_rebased(&base, &commits, &diff);
+                                last_commit = commits.last().cloned();
+                                made_progress = true;
+                                format!(
+                                    "{} completed; {} new commit(s) since {base}",
+                                    match operation {
+                                        git_centola_types::OperationKind::Merge => "merge",
+                                        git_centola_types::OperationKind::CherryPick =>
+                                            "cherry-pick",
+                                        git_centola_types::OperationKind::Revert => "revert",
+                                        git_centola_types::OperationKind::Rebase => "rebase",
+                                    },
+                                    commits.len()
+                                )
+                            }
+                            Ok(AgentToolOutcome::Finish { summary }) => {
+                                handle.push_trace(ReviewTraceStep {
+                                    batch_index: 0,
+                                    step: step as u32,
+                                    tool: call.name.clone(),
+                                    args: call.args.clone(),
+                                    result_summary: summarize_result(&summary),
+                                    result: summary.clone(),
+                                    duration_ms: tool_started
+                                        .elapsed()
+                                        .as_millis()
+                                        .min(u128::from(u64::MAX))
+                                        as u64,
+                                    started_at_ms,
+                                });
+                                handle.append_finish_turn(summary.clone(), step as u32);
+                                finish_summary = Some(summary);
                                 messages.push(ChatMessage::tool(
-                                    remaining.id.clone(),
-                                    "(not executed: the run finished.)".to_owned(),
+                                    call.id.clone(),
+                                    "finished".to_owned(),
                                 ));
-                            }
-                            break;
-                        }
-                        Ok(AgentToolOutcome::UpdateTodos(items)) => {
-                            todos = items;
-                            handle.set_todos(todos.clone());
-                            format!("updated {} items", todos.len())
-                        }
-                        Ok(AgentToolOutcome::AskUser(request)) => {
-                            if questions_asked >= limits.max_questions {
-                                "(question budget exhausted; decide with the information you have and call finish.)"
-                                .to_owned()
-                            } else {
-                                questions_asked = questions_asked.saturating_add(1);
-                                let question = make_question(call, request, questions_asked);
-                                handle.append_question_turn(&question, step as u32);
-                                // Give every remaining tool call a result so the
-                                // wire history stays valid while parked.
                                 for remaining in &calls[index + 1..] {
                                     messages.push(ChatMessage::tool(
+                                        remaining.id.clone(),
+                                        "(not executed: the run finished.)".to_owned(),
+                                    ));
+                                }
+                                break;
+                            }
+                            Ok(AgentToolOutcome::UpdateTodos(items)) => {
+                                todos = items;
+                                handle.set_todos(todos.clone());
+                                format!("updated {} items", todos.len())
+                            }
+                            Ok(AgentToolOutcome::AskUser(request)) => {
+                                if questions_asked >= limits.max_questions {
+                                    "(question budget exhausted; decide with the information you have and call finish.)"
+                                .to_owned()
+                                } else {
+                                    questions_asked = questions_asked.saturating_add(1);
+                                    let question = make_question(call, request, questions_asked);
+                                    handle.append_question_turn(&question, step as u32);
+                                    // Give every remaining tool call a result so the
+                                    // wire history stays valid while parked.
+                                    for remaining in &calls[index + 1..] {
+                                        messages.push(ChatMessage::tool(
                                         remaining.id.clone(),
                                         "(not executed: the run is waiting for the user's answer.)"
                                             .to_owned(),
                                     ));
-                                }
-                                handle.set_checkpoint(Some(make_checkpoint(
-                                    step,
-                                    turn_start_step,
-                                    &messages,
-                                    llm_ms,
-                                    turn_start_llm_ms,
-                                    questions_asked,
-                                    capped_rounds,
-                                    Some(question.clone()),
-                                    &todos,
-                                    last_commit.clone(),
-                                )));
-                                match ask_question(handle, &question, config.question_timeout_ms)
+                                    }
+                                    handle.set_checkpoint(Some(make_checkpoint(
+                                        step,
+                                        turn_start_step,
+                                        &messages,
+                                        llm_ms,
+                                        turn_start_llm_ms,
+                                        questions_asked,
+                                        capped_rounds,
+                                        Some(question.clone()),
+                                        &todos,
+                                        last_commit.clone(),
+                                    )));
+                                    match ask_question(
+                                        handle,
+                                        &question,
+                                        config.question_timeout_ms,
+                                    )
                                     .await
-                                {
-                                    ParkOutcome::Answered(text) => {
-                                        handle.append_answer_turn(text.clone(), step as u32);
-                                        handle.push_trace(ReviewTraceStep {
-                                            batch_index: 0,
-                                            step: step as u32,
-                                            tool: call.name.clone(),
-                                            args: call.args.clone(),
-                                            result_summary: summarize_result(&text),
-                                            result: text.clone(),
-                                            duration_ms: tool_started
-                                                .elapsed()
-                                                .as_millis()
-                                                .min(u128::from(u64::MAX))
-                                                as u64,
-                                            started_at_ms,
-                                        });
-                                        messages.push(ChatMessage::tool(call.id.clone(), text));
-                                        pending_question = None;
-                                        handle.set_state(AgentJobState::Running);
-                                        break;
-                                    }
-                                    ParkOutcome::Paused | ParkOutcome::TimedOut => {
-                                        return paused_state(
-                                            handle,
-                                            workspace,
-                                            &config.base_ref,
-                                            "paused while waiting for an answer",
-                                        )
-                                        .await;
-                                    }
-                                    ParkOutcome::Cancelled => {
-                                        return stopped_state(handle, workspace, &config.base_ref)
+                                    {
+                                        ParkOutcome::Answered(text) => {
+                                            handle.append_answer_turn(text.clone(), step as u32);
+                                            handle.push_trace(ReviewTraceStep {
+                                                batch_index: 0,
+                                                step: step as u32,
+                                                tool: call.name.clone(),
+                                                args: call.args.clone(),
+                                                result_summary: summarize_result(&text),
+                                                result: text.clone(),
+                                                duration_ms: tool_started
+                                                    .elapsed()
+                                                    .as_millis()
+                                                    .min(u128::from(u64::MAX))
+                                                    as u64,
+                                                started_at_ms,
+                                            });
+                                            messages.push(ChatMessage::tool(call.id.clone(), text));
+                                            pending_question = None;
+                                            handle.set_state(AgentJobState::Running);
+                                            break;
+                                        }
+                                        ParkOutcome::Paused | ParkOutcome::TimedOut => {
+                                            return paused_state(
+                                                handle,
+                                                workspace,
+                                                &config.base_ref,
+                                                "paused while waiting for an answer",
+                                            )
                                             .await;
+                                        }
+                                        ParkOutcome::Cancelled => {
+                                            return stopped_state(
+                                                handle,
+                                                workspace,
+                                                &config.base_ref,
+                                            )
+                                            .await;
+                                        }
                                     }
                                 }
                             }
+                            Err(BackendError::Cancelled) => {
+                                return stopped_state(handle, workspace, &config.base_ref).await;
+                            }
+                            Err(error) => format!("error: {error}"),
                         }
-                        Err(BackendError::Cancelled) => {
-                            return stopped_state(handle, workspace, &config.base_ref).await;
-                        }
-                        Err(error) => format!("error: {error}"),
-                    }
-                };
+                    };
 
-                let mut text = if duplicate {
-                    format!(
-                        "{text}\n(hint: this exact tool call already ran. Do not repeat it; use the earlier result or call finish.)"
-                    )
-                } else {
-                    text
-                };
-                let duration_ms =
-                    tool_started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
-                note_bash_result(call, &mut text, duration_ms, &mut verification_runs);
-                handle.push_trace(ReviewTraceStep {
-                    batch_index: 0,
-                    step: step as u32,
-                    tool: call.name.clone(),
-                    args: call.args.clone(),
-                    result_summary: summarize_result(&text),
-                    result: text.clone(),
-                    duration_ms,
-                    started_at_ms,
-                });
-                messages.push(ChatMessage::tool(call.id.clone(), text));
-            }
-        }
-
-        if made_progress {
-            bash_timeouts = 0;
-            background_polls = 0;
-            build_poll_guard = false;
-            progress_nudged = false;
-            forced_mutation = false;
-        }
-        if !forced_wrapup && (bash_timeouts >= 2 || background_polls >= 2) {
-            if current.mode.is_read_only() {
-                forced_wrapup = true;
-            } else if !build_poll_guard {
-                build_poll_guard = true;
-                messages.push(ChatMessage::user(BUILD_POLL_GUARD_NUDGE));
-            }
-        }
-        if !current.mode.is_read_only()
-            && !limit_ask
-            && finish_summary.is_none()
-            && !build_poll_guard
-        {
-            if made_progress {
-                progress_step = step;
-                progress_llm_ms = llm_ms;
-            } else {
-                let threshold_rounds = if progress_nudged {
-                    (progress_rounds / 2).max(1)
-                } else {
-                    progress_rounds
-                };
-                let threshold_llm_ms = if progress_nudged {
-                    progress_llm_budget / 2
-                } else {
-                    progress_llm_budget
-                };
-                if step.saturating_sub(progress_step) >= threshold_rounds
-                    || llm_ms.saturating_sub(progress_llm_ms) >= threshold_llm_ms
-                {
-                    if progress_nudged {
-                        forced_mutation = true;
-                        messages.push(ChatMessage::user(BUILD_MUTATION_NUDGE));
+                    let mut text = if duplicate {
+                        format!(
+                            "{text}\n(hint: this exact tool call already ran. Do not repeat it; use the earlier result or call finish.)"
+                        )
                     } else {
-                        progress_nudged = true;
-                        messages.push(ChatMessage::user(BUILD_PROGRESS_NUDGE));
-                    }
-                    progress_step = step;
-                    progress_llm_ms = llm_ms;
+                        text
+                    };
+                    let duration_ms =
+                        tool_started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
+                    note_bash_result(call, &mut text, duration_ms, &mut verification_runs);
+                    handle.push_trace(ReviewTraceStep {
+                        batch_index: 0,
+                        step: step as u32,
+                        tool: call.name.clone(),
+                        args: call.args.clone(),
+                        result_summary: summarize_result(&text),
+                        result: text.clone(),
+                        duration_ms,
+                        started_at_ms,
+                    });
+                    messages.push(ChatMessage::tool(call.id.clone(), text));
                 }
             }
-        }
 
-        set_messages(handle, &messages);
+            if made_progress {
+                bash_timeouts = 0;
+                background_polls = 0;
+                build_poll_guard = false;
+                progress_nudged = false;
+                forced_mutation = false;
+            }
+            if !forced_wrapup && (bash_timeouts >= 2 || background_polls >= 2) {
+                if current.mode.is_read_only() {
+                    forced_wrapup = true;
+                } else if !build_poll_guard {
+                    build_poll_guard = true;
+                    messages.push(ChatMessage::user(BUILD_POLL_GUARD_NUDGE));
+                }
+            }
+            if !current.mode.is_read_only()
+                && !limit_ask
+                && finish_summary.is_none()
+                && !build_poll_guard
+            {
+                if made_progress {
+                    progress_step = step;
+                    progress_llm_ms = llm_ms;
+                } else {
+                    let threshold_rounds = if progress_nudged {
+                        (progress_rounds / 2).max(1)
+                    } else {
+                        progress_rounds
+                    };
+                    let threshold_llm_ms = if progress_nudged {
+                        progress_llm_budget / 2
+                    } else {
+                        progress_llm_budget
+                    };
+                    if step.saturating_sub(progress_step) >= threshold_rounds
+                        || llm_ms.saturating_sub(progress_llm_ms) >= threshold_llm_ms
+                    {
+                        if progress_nudged {
+                            forced_mutation = true;
+                            messages.push(ChatMessage::user(BUILD_MUTATION_NUDGE));
+                        } else {
+                            progress_nudged = true;
+                            messages.push(ChatMessage::user(BUILD_PROGRESS_NUDGE));
+                        }
+                        progress_step = step;
+                        progress_llm_ms = llm_ms;
+                    }
+                }
+            }
+
+            set_messages(handle, &messages);
+        }
 
         if let Some(summary) = finish_summary {
             mark_todos_done(&mut todos);

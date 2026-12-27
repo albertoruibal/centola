@@ -1093,6 +1093,39 @@ async fn merge_on_finish_merges_the_result_without_a_manual_action() {
 }
 
 #[tokio::test]
+async fn merge_on_finish_merges_a_prose_finish_reply() {
+    // A model that answers with plain text (no `finish` tool call) still ends
+    // the run through the finish path, so merge on finish must apply too.
+    let responses = vec![
+        tool_response(vec![(
+            "write_file",
+            json!({ "path": "auto.txt", "content": "auto\n" }),
+        )]),
+        json!({
+            "choices": [{
+                "message": { "content": "Done." },
+                "finish_reason": "stop"
+            }],
+            "usage": { "prompt_tokens": 10, "completion_tokens": 5 }
+        }),
+    ];
+    let (fixture, task) = setup_then(responses, "auto merge", AgentTaskMode::Build, |config| {
+        config.merge_on_finish = true
+    })
+    .await;
+    let state = wait_done(task).await;
+    assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
+    assert!(
+        fixture._repo.path().join("auto.txt").is_file(),
+        "merge on finish must fast-forward the host checkout"
+    );
+    assert!(
+        !fixture.workspace.root.exists(),
+        "merged scratch worktree must be removed"
+    );
+}
+
+#[tokio::test]
 async fn follow_up_after_rebase_and_merge_recreates_the_worktree_and_merges_again() {
     let responses = vec![
         tool_response(vec![(
