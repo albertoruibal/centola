@@ -365,7 +365,7 @@ pub fn dock_style(ui: &eframe::egui::Ui, reserve_tab_arrows: bool) -> egui_dock:
     build_dock_style(
         ui,
         DockStyleSpec {
-            main_surface_rounding: 8,
+            main_surface_rounding: 0,
             dock_area_padding: None,
             tab_bar_bg: palette.panel,
             tab_bar_height: 36.0,
@@ -375,11 +375,11 @@ pub fn dock_style(ui: &eframe::egui::Ui, reserve_tab_arrows: bool) -> egui_dock:
                 top: 3,
                 bottom: 3,
             },
-            tab_bar_rounding: 8,
+            tab_bar_rounding: 0,
             inactive_bg: palette.panel,
             tab_spacing: SIDEBAR_TAB_SPACING,
             tab_body_margin: DOCK_TAB_BODY_MARGIN,
-            tab_body_rounding: 8,
+            tab_body_rounding: 0,
             tab_body_bg: palette.panel,
             add_button_colors: false,
         },
