@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Centola Coder</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <h1>Centola Coder</h1>
+      <p class="subtitle">AI coding agent sessions from this Centola instance</p>
+    </div>
+    <div class="topbar-actions">
+      <span id="connection-status" class="status-pill">Connecting…</span>
+      <button id="refresh-all" class="secondary" type="button">Refresh</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <section class="panel">
+        <h2>Repository</h2>
+        <label for="repo-select" class="sr-only">Repository</label>
+        <select id="repo-select"></select>
+        <form id="open-repo-form" class="stack">
+          <label for="repo-path" class="sr-only">Repository path</label>
+          <input id="repo-path" type="text" placeholder="/path/to/repository" autocomplete="off">
+          <button type="submit" class="secondary">Open repository</button>
+        </form>
+        <p id="repo-error" class="error" role="alert"></p>
+      </section>
+
+      <section class="panel sessions-panel">
+        <div class="panel-heading">
+          <h2>Sessions</h2>
+          <button id="new-session" type="button">New session</button>
+        </div>
+        <div id="session-list" class="session-list"></div>
+        <p id="session-empty" class="muted">No coder sessions for this repository yet.</p>
+      </section>
+    </aside>
+
+    <main class="content">
+      <section id="new-session-panel" class="panel hidden">
+        <div class="panel-heading">
+          <h2>New coder session</h2>
+          <button id="cancel-new-session" type="button" class="secondary">Cancel</button>
+        </div>
+        <form id="new-session-form" class="stack">
+          <label for="task-input">Task</label>
+          <textarea id="task-input" rows="5" placeholder="Describe the task (fix a bug, add a feature, write tests…)" required></textarea>
+          <div class="form-row">
+            <label for="mode-select">Mode</label>
+            <select id="mode-select">
+              <option value="build">Build</option>
+              <option value="plan">Plan (read-only)</option>
+              <option value="ask">Ask (read-only)</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label for="model-select">Model</label>
+            <select id="model-select"></select>
+          </div>
+          <div class="form-row">
+            <label for="base-ref-input">Base ref</label>
+            <input id="base-ref-input" type="text" placeholder="HEAD" autocomplete="off">
+          </div>
+          <label class="checkbox-row"><input id="merge-on-finish" type="checkbox"> Merge on finish</label>
+          <label class="checkbox-row"><input id="main-worktree" type="checkbox"> Run in the main worktree</label>
+          <div class="form-row">
+            <label for="task-images">Images</label>
+            <input id="task-images" type="file" accept="image/png,image/jpeg" multiple>
+          </div>
+          <p id="new-session-error" class="error" role="alert"></p>
+          <div class="actions">
+            <button type="submit">Start session</button>
+          </div>
+        </form>
+      </section>
+
+      <section id="session-panel" class="panel hidden">
+        <div class="session-header">
+          <div>
+            <h2 id="session-title">Session</h2>
+            <p id="session-meta" class="muted"></p>
+          </div>
+          <div class="session-controls">
+            <label for="session-mode" class="sr-only">Mode</label>
+            <select id="session-mode">
+              <option value="build">Build</option>
+              <option value="plan">Plan</option>
+              <option value="ask">Ask</option>
+            </select>
+            <label class="checkbox-row"><input id="session-merge-on-finish" type="checkbox"> Merge on finish</label>
+          </div>
+        </div>
+        <div id="session-actions" class="actions action-row"></div>
+        <p id="session-error" class="error" role="alert"></p>
+        <div id="conversation-view">
+          <div id="question-panel" class="question hidden"></div>
+          <div id="todos" class="todos hidden"></div>
+          <div id="transcript" class="transcript"></div>
+        </div>
+        <form id="follow-up-form" class="composer">
+          <label for="follow-up-input" class="sr-only">Follow-up prompt</label>
+          <textarea id="follow-up-input" rows="3" placeholder="Send a follow-up prompt…"></textarea>
+          <div class="composer-row">
+            <input id="follow-up-images" type="file" accept="image/png,image/jpeg" multiple>
+            <button type="submit">Send</button>
+          </div>
+        </form>
+      </section>
+
+      <section id="welcome-panel" class="panel welcome">
+        <h2>Select or start a coder session</h2>
+        <p class="muted">Pick a repository, open an existing session, or start a new task. Sessions are shared with the Centola desktop app.</p>
+      </section>
+    </main>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

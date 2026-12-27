@@ -107,6 +107,7 @@ fn app_with_workspace(workspace: Workspace) -> (CentolaApp, mpsc::Receiver<Comma
         auditor_restore_active: None,
         open_session_repos: Vec::new(),
         open_session_holds: Vec::new(),
+        web: web::WebInterface::default(),
     };
     (app, command_rx)
 }
@@ -7672,7 +7673,9 @@ fn sandboxes_sidebar_item_opens_the_sandboxes_page_and_lists_containers() {
     harness.get_by_label("Sandboxes").click();
     harness.run();
     assert_eq!(harness.state().page, AppPage::Sandboxes);
-    let command = commands.try_recv().expect("list sandbox containers command");
+    let command = commands
+        .try_recv()
+        .expect("list sandbox containers command");
     assert!(matches!(command.command, Command::ListSandboxContainers));
 }
 
@@ -8503,4 +8506,92 @@ fn closing_a_repo_closes_its_editor_tabs_and_agent_sessions() {
             .any(|command| matches!(command, Command::CloseRepo { repo } if *repo == RepoId(7))),
         "closing the tab must tell the backend to close the repo: {closed:?}"
     );
+}
+
+#[test]
+fn web_interface_lifecycle_follows_coder_settings() {
+    let (mut app, _commands) = app_with_workspace(Workspace::default());
+    let (bridge_tx, _bridge_rx) = mpsc::channel(8);
+    let bridge = git_centola_web::CommandBridge::new(bridge_tx);
+    let (notice_tx, notice_rx) = mpsc::unbounded_channel();
+    app.web = web::WebInterface::new(bridge, notice_tx, notice_rx);
+
+    let mut settings = git_centola_types::AgentSettings {
+        web_enabled: true,
+        web_bind_ip: "127.0.0.1".parse().expect("ip"),
+        web_port: 0,
+        ..Default::default()
+    };
+
+    app.configure_web_interface(&settings);
+    assert!(
+        app.dialogs
+            .settings
+            .coder_web_runtime_status
+            .contains("running"),
+        "{}",
+        app.dialogs.settings.coder_web_runtime_status
+    );
+    let url = app.dialogs.settings.coder_web_url.clone();
+    assert!(url.starts_with("http://127.0.0.1:"), "{url}");
+    assert!(url.contains("?token="), "{url}");
+
+    let port = url
+        .trim_start_matches("http://127.0.0.1:")
+        .split('?')
+        .next()
+        .and_then(|port| port.parse::<u16>().ok())
+        .expect("ephemeral port");
+    settings.web_port = port;
+    app.configure_web_interface(&settings);
+    assert_eq!(app.dialogs.settings.coder_web_url, url);
+
+    settings.web_enabled = false;
+    app.configure_web_interface(&settings);
+    assert!(app.dialogs.settings.coder_web_url.is_empty());
+    assert!(
+        app.dialogs
+            .settings
+            .coder_web_runtime_status
+            .contains("off")
+    );
+}
+
+#[test]
+fn web_notices_refresh_coder_sessions() {
+    let (mut app, mut commands) = app_with_workspace(Workspace::default());
+    let (bridge_tx, _bridge_rx) = mpsc::channel(8);
+    let bridge = git_centola_web::CommandBridge::new(bridge_tx);
+    let (notice_tx, notice_rx) = mpsc::unbounded_channel();
+    app.web = web::WebInterface::new(bridge, notice_tx.clone(), notice_rx);
+
+    notice_tx
+        .send(git_centola_web::WebNotice::CoderSessionsChanged { repo: RepoId(3) })
+        .expect("notice");
+    app.drain_web_notices();
+    let envelope = commands.try_recv().expect("refresh command");
+    assert!(matches!(
+        envelope.command,
+        Command::ListAgentSessions { repo } if repo == RepoId(3)
+    ));
+    assert!(matches!(
+        app.pending.get(&envelope.request_id).and_then(|pending| pending.target.as_ref()),
+        Some(PendingTarget::CoderJobList { repo }) if *repo == RepoId(3)
+    ));
+}
+
+#[test]
+fn web_origin_command_results_are_ignored_by_the_desktop_ui() {
+    let (mut app, _commands) = app_with_workspace(Workspace::default());
+    app.state.repo = None;
+    app.event_tx
+        .try_send(Event::CommandCompleted {
+            request_id: RequestId(git_centola_web::WEB_REQUEST_ID_BASE),
+            result: git_centola_types::CommandResult::RepoOpened {
+                repo: repo("/tmp/web-origin", 9),
+            },
+        })
+        .expect("event");
+    app.drain_events(&egui::Context::default());
+    assert!(app.state.repo.is_none());
 }

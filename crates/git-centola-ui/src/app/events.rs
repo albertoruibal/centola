@@ -43,9 +43,16 @@ impl CentolaApp {
     }
 
     pub(in crate::app) fn drain_events(&mut self, context: &egui::Context) {
+        self.drain_web_notices();
         let mut opened = None;
         let mut agent_finished = false;
         while let Ok(event) = self.event_rx.try_recv() {
+            if let Event::CommandCompleted { request_id, .. }
+            | Event::CommandFailed { request_id, .. } = &event
+                && git_centola_web::is_web_request_id(*request_id)
+            {
+                continue;
+            }
             if matches!(
                 &event,
                 Event::CommandCompleted {
@@ -197,6 +204,7 @@ impl CentolaApp {
                 self.skills.skills_enabled = settings.skills.enabled;
                 self.skills.skills = settings.skills.skills.clone();
                 self.skills.loaded = true;
+                self.configure_web_interface(&settings.agent);
             }
             if let (
                 Event::CommandCompleted {

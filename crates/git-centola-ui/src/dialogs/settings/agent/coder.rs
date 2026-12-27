@@ -1,7 +1,11 @@
 use super::super::*;
 
 impl SettingsDialog {
-    pub(in crate::dialogs::settings) fn show_coder(&mut self, ui: &mut egui::Ui) {
+    pub(in crate::dialogs::settings) fn show_coder(
+        &mut self,
+        ui: &mut egui::Ui,
+        actions: &mut Vec<DialogAction>,
+    ) {
         hint(
             ui,
             "The coding agent edits a scratch git worktree and runs shell commands in an isolated \
@@ -38,5 +42,67 @@ impl SettingsDialog {
              sandboxes to run X11. Port publishing needs container networking, so enabling \
              this also allows network in the sandbox container.",
         );
+        ui.add_space(10.0);
+        toggle_row_plain(ui, "Enable web interface", &mut self.coder_web_enabled);
+        hint(
+            ui,
+            "Off by default. Serves a browser interface for coder sessions on the selected \
+             address and port while Centola is running. A per-run access token is required; \
+             binding outside loopback exposes the interface to your network.",
+        );
+        if self.coder_web_enabled {
+            field_row(ui, "Bind IP", |ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.coder_web_bind_ip)
+                        .hint_text("127.0.0.1")
+                        .desired_width(FIELD_WIDTH),
+                );
+            });
+            hint(
+                ui,
+                "IP address to listen on: 127.0.0.1 for local access only, 0.0.0.0 for all IPv4 \
+                 interfaces, :: for all IPv6 interfaces, or a specific interface address.",
+            );
+            if self.coder_web_bind_ip.trim().parse::<IpAddr>().is_err() {
+                ui.colored_label(
+                    egui::Color32::from_rgb(220, 120, 40),
+                    "Enter a valid IPv4 or IPv6 address.",
+                );
+            } else if let Ok(ip) = self.coder_web_bind_ip.trim().parse::<IpAddr>()
+                && !ip.is_loopback()
+            {
+                ui.colored_label(
+                    egui::Color32::from_rgb(220, 120, 40),
+                    "This address is not loopback; the web interface will be reachable from the network.",
+                );
+            }
+            field_row(ui, "Port", |ui| {
+                ui.add(egui::DragValue::new(&mut self.coder_web_port).range(1..=65_535));
+            });
+            hint(
+                ui,
+                "TCP port for the browser interface. Use a free port above 1024 unless Centola \
+                 runs with elevated privileges.",
+            );
+            if !self.coder_web_runtime_status.is_empty() {
+                ui.add_space(4.0);
+                hint(ui, &self.coder_web_runtime_status);
+            }
+            if !self.coder_web_url.is_empty() {
+                ui.horizontal_wrapped(|ui| {
+                    ui.add(
+                        egui::Label::new(egui::RichText::new(self.coder_web_url.clone()).small())
+                            .selectable(true),
+                    );
+                    if ui.button("Copy URL").clicked() {
+                        ui.ctx().copy_text(self.coder_web_url.clone());
+                    }
+                    let url = self.coder_web_url.clone();
+                    if ui.button("Open").clicked() {
+                        actions.push(DialogAction::OpenUrl(url));
+                    }
+                });
+            }
+        }
     }
 }

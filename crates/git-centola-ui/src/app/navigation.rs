@@ -548,6 +548,7 @@ impl CentolaApp {
                     self.handle_auditor_response(response);
                 }
                 AppPage::Settings => {
+                    self.sync_web_status_to_dialog();
                     let actions = self.dialogs.settings.show_page(ui);
                     self.handle_dialog_actions(ui.ctx(), actions);
                     if !self.dialogs.settings.open {

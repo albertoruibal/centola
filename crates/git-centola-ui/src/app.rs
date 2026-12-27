@@ -93,6 +93,7 @@ mod tests;
 mod title_tabs;
 mod toolbar;
 mod top_bar;
+mod web;
 mod worktree_panels;
 
 const REFRESH_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(100);
@@ -164,6 +165,7 @@ pub struct CentolaApp {
     open_session_repos: Vec<PathBuf>,
     /// Cross-process session holds for [`Self::open_session_repos`].
     open_session_holds: Vec<git_centola_backend::agent::sandbox::OpenSessionHold>,
+    web: web::WebInterface,
 }
 
 impl CentolaApp {
@@ -297,6 +299,7 @@ impl eframe::App for CentolaApp {
 impl Drop for CentolaApp {
     fn drop(&mut self) {
         self.persist_workspace();
+        self.web.shutdown();
         self.open_session_holds.clear();
         self.cancel.cancel();
         self.watcher_repo = None;

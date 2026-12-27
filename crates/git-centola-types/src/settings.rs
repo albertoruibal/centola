@@ -1,4 +1,5 @@
 use crate::is_false;
+use std::net::{IpAddr, Ipv4Addr};
 use std::path::PathBuf;
 
 use serde::{Deserialize, Deserializer, Serialize};
@@ -221,6 +222,13 @@ pub struct AgentSettings {
     /// Show the VNC viewer tab on coder sessions and publish each sandbox's
     /// VNC server on a unique loopback port.
     pub vnc_enabled: bool,
+    /// Serve the browser-based Centola Coder interface while the desktop app
+    /// is running.
+    pub web_enabled: bool,
+    /// Address the coder web interface binds to. Defaults to loopback.
+    pub web_bind_ip: IpAddr,
+    /// Port the coder web interface listens on.
+    pub web_port: u16,
     /// Parent directory for scratch worktrees; `None` =
     /// `$XDG_STATE_HOME/centola/worktrees` (default
     /// `~/.local/state/centola/worktrees`).
@@ -234,6 +242,9 @@ impl Default for AgentSettings {
             question_timeout_ms: 0,
             context_budget_percent: DEFAULT_CONTEXT_BUDGET_PERCENT,
             vnc_enabled: false,
+            web_enabled: false,
+            web_bind_ip: IpAddr::V4(Ipv4Addr::LOCALHOST),
+            web_port: 7070,
             worktree_root: None,
         }
     }
@@ -254,6 +265,12 @@ pub struct AgentSettingsPatch {
     pub context_budget_percent: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub vnc_enabled: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub web_enabled: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub web_bind_ip: Option<IpAddr>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub web_port: Option<u16>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -877,6 +894,29 @@ mod tests {
         assert_eq!(encoded, r#"{"vnc_enabled":true}"#);
         let decoded: AgentSettingsPatch = serde_json::from_str(&encoded).expect("deserialize");
         assert_eq!(decoded.vnc_enabled, Some(true));
+    }
+
+    #[test]
+    fn web_interface_setting_round_trips_through_the_agent_patch() {
+        let settings = AgentSettings::default();
+        assert!(!settings.web_enabled, "the web interface is opt-in");
+        assert_eq!(settings.web_bind_ip.to_string(), "127.0.0.1");
+        assert_eq!(settings.web_port, 7070);
+        let patch = AgentSettingsPatch {
+            web_enabled: Some(true),
+            web_bind_ip: Some("0.0.0.0".parse().expect("ip")),
+            web_port: Some(8080),
+            ..AgentSettingsPatch::default()
+        };
+        let encoded = serde_json::to_string(&patch).expect("serialize");
+        assert_eq!(
+            encoded,
+            r#"{"web_enabled":true,"web_bind_ip":"0.0.0.0","web_port":8080}"#
+        );
+        let decoded: AgentSettingsPatch = serde_json::from_str(&encoded).expect("deserialize");
+        assert_eq!(decoded.web_enabled, Some(true));
+        assert_eq!(decoded.web_bind_ip, Some("0.0.0.0".parse().expect("ip")));
+        assert_eq!(decoded.web_port, Some(8080));
     }
 
     #[test]

@@ -240,6 +240,7 @@ pub enum DialogAction {
         value: String,
     },
     SetTheme(git_centola_backend::Theme),
+    OpenUrl(String),
     CloseAll,
 }
 

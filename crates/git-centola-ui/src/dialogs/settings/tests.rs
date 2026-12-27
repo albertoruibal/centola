@@ -79,6 +79,76 @@ fn coder_vnc_setting_loads_renders_and_patches() {
 }
 
 #[test]
+fn coder_web_setting_loads_validates_renders_and_patches() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut settings = git_centola_backend::Settings::default();
+    settings.agent.web_enabled = true;
+    settings.agent.web_bind_ip = "0.0.0.0".parse().expect("ip");
+    settings.agent.web_port = 9090;
+    let mut dialog = SettingsDialog::default();
+    dialog.start(Theme::Dark);
+    dialog.load(settings.public());
+    assert!(dialog.coder_web_enabled);
+    assert_eq!(dialog.coder_web_bind_ip, "0.0.0.0");
+    assert_eq!(dialog.coder_web_port, 9090);
+    assert!(dialog.coder_web_input_valid());
+    let agent = dialog.patch().agent.clone().expect("agent patch");
+    assert_eq!(agent.web_enabled, Some(true));
+    assert_eq!(agent.web_bind_ip, Some("0.0.0.0".parse().expect("ip")));
+    assert_eq!(agent.web_port, Some(9090));
+    assert!(
+        dialog
+            .patch()
+            .reviewer
+            .as_ref()
+            .is_some_and(|agent| agent.web_enabled.is_none() && agent.web_port.is_none())
+    );
+
+    dialog.coder_web_bind_ip = "not-an-ip".to_owned();
+    assert!(!dialog.coder_web_input_valid());
+    assert!(
+        dialog
+            .patch()
+            .agent
+            .as_ref()
+            .is_some_and(|agent| agent.web_bind_ip.is_none())
+    );
+
+    dialog.coder_web_bind_ip = "127.0.0.1".to_owned();
+    dialog.coder_web_url = "http://127.0.0.1:9090?token=abc".to_owned();
+    dialog.coder_web_runtime_status = "Web interface is running".to_owned();
+    dialog.tab = Some(SettingsTab::Coder);
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 900.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (SettingsDialog, Vec<DialogAction>)| {
+                state.1.extend(state.0.show(ui.ctx()));
+            },
+            (dialog, Vec::new()),
+        );
+    harness.run();
+    assert!(harness.query_by_label("Enable web interface").is_some());
+    assert!(harness.query_by_label("Bind IP").is_some());
+    assert!(harness.query_by_label("Port").is_some());
+    harness.get_by_label("Enable web interface").click();
+    harness.run();
+    assert!(!harness.state().0.coder_web_enabled);
+    assert_eq!(
+        harness
+            .state()
+            .0
+            .patch()
+            .agent
+            .as_ref()
+            .and_then(|agent| agent.web_enabled),
+        Some(false)
+    );
+}
+
+#[test]
 fn builds_a_partial_patch_that_preserves_blank_secrets() {
     let mut dialog = SettingsDialog::default();
     dialog.loaded = true;
@@ -347,8 +417,12 @@ fn sandbox_settings_page_does_not_list_containers() {
             (dialog, Vec::new()),
         );
     harness.run_steps(1);
-    for label in ["Sandbox containers", "Reload", "Stop inactive", "Remove inactive"]
-    {
+    for label in [
+        "Sandbox containers",
+        "Reload",
+        "Stop inactive",
+        "Remove inactive",
+    ] {
         assert!(
             harness.query_by_label(label).is_none(),
             "sandbox containers moved out of settings: {label}"

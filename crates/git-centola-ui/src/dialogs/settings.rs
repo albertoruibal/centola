@@ -1,3 +1,4 @@
+use std::net::IpAddr;
 use std::path::PathBuf;
 
 use eframe::egui;
@@ -53,6 +54,11 @@ pub struct SettingsDialog {
     pub coder_question_timeout_ms: u64,
     pub coder_context_budget_percent: u32,
     pub coder_vnc_enabled: bool,
+    pub coder_web_enabled: bool,
+    pub coder_web_bind_ip: String,
+    pub coder_web_port: u16,
+    pub coder_web_url: String,
+    pub coder_web_runtime_status: String,
     pub auditor_instructions: String,
     pub auditor_severity: AuditSeverity,
     pub auditor_max_findings: u32,

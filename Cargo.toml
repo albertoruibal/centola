@@ -30,6 +30,7 @@ members = [
     "crates/git-centola-ai",
     "crates/git-centola-agent",
     "crates/git-centola-backend",
+    "crates/git-centola-web",
     "crates/git-centola-ui",
     "crates/git-centola-cli",
 ]
@@ -48,6 +49,7 @@ git-centola-forge = { path = "crates/git-centola-forge", version = "0.13.0" }
 git-centola-ai = { path = "crates/git-centola-ai", version = "0.13.0" }
 git-centola-agent = { path = "crates/git-centola-agent", version = "0.13.0" }
 git-centola-backend = { path = "crates/git-centola-backend", version = "0.13.0" }
+git-centola-web = { path = "crates/git-centola-web", version = "0.13.0" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
@@ -56,6 +58,7 @@ tokio = { version = "1", features = [
     "macros",
     "process",
     "fs",
+    "net",
     "sync",
     "time",
     "io-util",

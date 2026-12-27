@@ -1762,6 +1762,7 @@ dependencies = [
  "git-centola-backend",
  "git-centola-core",
  "git-centola-types",
+ "git-centola-web",
  "image",
  "insta",
  "portable-pty",
@@ -1776,6 +1777,20 @@ dependencies = [
  "vnc-rs",
  "windows-sys 0.61.2",
  "winit",
+]
+
+[[package]]
+name = "git-centola-web"
+version = "0.13.0"
+dependencies = [
+ "getrandom 0.2.17",
+ "git-centola-core",
+ "git-centola-types",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
 ]
 
 [[package]]

@@ -79,6 +79,9 @@ expression: settings
       "question_timeout_ms": 0,
       "context_budget_percent": 50,
       "vnc_enabled": false,
+      "web_enabled": false,
+      "web_bind_ip": "127.0.0.1",
+      "web_port": 7070,
       "worktree_root": null
     },
     "reviewer": {
@@ -86,6 +89,9 @@ expression: settings
       "question_timeout_ms": 0,
       "context_budget_percent": 50,
       "vnc_enabled": false,
+      "web_enabled": false,
+      "web_bind_ip": "127.0.0.1",
+      "web_port": 7070,
       "worktree_root": null
     },
     "auditor": {
@@ -93,6 +99,9 @@ expression: settings
       "question_timeout_ms": 0,
       "context_budget_percent": 50,
       "vnc_enabled": false,
+      "web_enabled": false,
+      "web_bind_ip": "127.0.0.1",
+      "web_port": 7070,
       "worktree_root": null
     },
     "gitlab": {

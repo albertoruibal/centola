@@ -19,11 +19,8 @@ impl CentolaApp {
             .collect();
         let reviewer_restore_active = reviewer_restore_state.active;
         let coder_restore_state = workspace.take_coder_restore();
-        let coder_restore: Vec<Option<PersistedAgentSession>> = coder_restore_state
-            .sessions
-            .into_iter()
-            .map(Some)
-            .collect();
+        let coder_restore: Vec<Option<PersistedAgentSession>> =
+            coder_restore_state.sessions.into_iter().map(Some).collect();
         let coder_restore_active = coder_restore_state.active;
         let auditor_restore_state = workspace.take_auditor_restore();
         let auditor_restore: Vec<Option<PersistedAgentSession>> = auditor_restore_state
@@ -63,17 +60,47 @@ impl CentolaApp {
         let backend = Backend::new(paths)?;
         let (commands, command_rx) = mpsc::channel(64);
         let (event_tx, event_rx) = mpsc::channel(256);
+        let (dispatch_tx, mut dispatch_rx) = mpsc::channel(256);
+        let (web_notice_raw_tx, mut web_notice_raw_rx) =
+            mpsc::unbounded_channel::<git_centola_web::WebNotice>();
+        let (web_notice_tx, web_notice_rx) =
+            mpsc::unbounded_channel::<git_centola_web::WebNotice>();
         let repaint_context = creation_context.egui_ctx.clone();
         let event_tx = EventChannel::with_wake(event_tx, move || {
             repaint_context.request_repaint();
         });
+        let repaint_dispatch = creation_context.egui_ctx.clone();
+        let dispatch_tx = EventChannel::with_wake(dispatch_tx, move || {
+            repaint_dispatch.request_repaint();
+        });
         let cancel = CancellationToken::new();
         let runtime = Runtime::new()?;
+
+        let repaint_notices = creation_context.egui_ctx.clone();
+        runtime.spawn(async move {
+            while let Some(notice) = web_notice_raw_rx.recv().await {
+                repaint_notices.request_repaint();
+                if web_notice_tx.send(notice).is_err() {
+                    break;
+                }
+            }
+        });
+        let web_bridge = git_centola_web::CommandBridge::new(commands.clone());
+        let dispatch_bridge = web_bridge.clone();
+        let ui_event_tx = event_tx.clone();
+        runtime.spawn(async move {
+            while let Some(event) = dispatch_rx.recv().await {
+                dispatch_bridge.publish(&event);
+                if ui_event_tx.send(event).await.is_err() {
+                    break;
+                }
+            }
+        });
         runtime.block_on(backend.sweep_orphaned_sandboxes());
         runtime.spawn(run_dispatcher(
             backend,
             command_rx,
-            event_tx.clone(),
+            dispatch_tx,
             cancel.clone(),
         ));
 
@@ -137,7 +164,10 @@ impl CentolaApp {
             auditor_restore_active,
             open_session_repos,
             open_session_holds,
+            web: web::WebInterface::new(web_bridge, web_notice_raw_tx, web_notice_rx),
         };
+        let agent_settings = settings.agent.clone();
+        app.configure_web_interface(&agent_settings);
 
         if let Some(path) = host::initial_repository() {
             app.state.repo_path = path.display().to_string();

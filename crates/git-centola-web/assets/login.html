@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Centola Coder — Sign in</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body class="login-page">
+  <main class="login-card">
+    <h1>Centola Coder</h1>
+    <p class="muted">Open the web interface from Settings → AI coder or enter the access token shown there.</p>
+    <form method="get" action="/" class="stack">
+      <label for="token-input">Access token</label>
+      <input id="token-input" name="token" type="password" autocomplete="off" autofocus required>
+      <button type="submit">Continue</button>
+    </form>
+    <p class="error">The token is required and changes when Centola restarts.</p>
+  </main>
+</body>
+</html>

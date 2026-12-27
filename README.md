@@ -2,9 +2,11 @@
 
 Centola is a fully native local git GUI with AI agents.
 It is a ground-up Rust implementation: no webview, no JavaScript, no Electron or
-Tauri. The `egui`/`eframe` desktop app talks to an in-process backend that
-shells out to the `git` CLI, so git behavior stays the same while the UI and
-host are native on Linux, Windows, and macOS.
+Tauri in the desktop app. The `egui`/`eframe` desktop app talks to an in-process
+backend that shells out to the `git` CLI, so git behavior stays the same while
+the UI and host are native on Linux, Windows, and macOS. An optional local web
+interface for the Coder can be enabled in Settings → AI coder and opened in
+your own browser.
 
 It supports a commit graph, commit / merge / rebase (interactive and
 non-interactive) / cherry-pick / revert, tags, branches and remotes, stash,
@@ -29,6 +31,7 @@ read-only security Auditor in the Centola Auditor window.
 | `git-centola-ai` | AI providers, completions, model discovery, and commit messages |
 | `git-centola-agent` | Coder, reviewer, and auditor loops, tools, sandbox, skills, and sessions |
 | `git-centola-backend` | Command dispatcher, events, repository registry, and watching |
+| `git-centola-web` | Isolated HTTP server, auth, and embedded browser UI for the Coder |
 | `git-centola-ui` | `eframe`/`egui` desktop app, dialogs, diff, graph, terminal |
 | `git-centola-cli` | Headless `centola-cli` command surface and NDJSON server for automation |
 | `git-centola` (root) | Desktop binary (`centola`) |

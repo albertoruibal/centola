@@ -4,6 +4,7 @@ impl CentolaApp {
     pub(in crate::app) fn open_settings(&mut self) {
         self.page = AppPage::Settings;
         self.dialogs.settings.start(self.theme);
+        self.sync_web_status_to_dialog();
         self.send(Command::GetSettings);
     }
 
@@ -738,6 +739,11 @@ impl CentolaApp {
                             ..SettingsPatch::default()
                         }),
                     });
+                }
+                DialogAction::OpenUrl(url) => {
+                    if host::is_openable_url(&url) {
+                        host::open_external(ctx, &url);
+                    }
                 }
                 DialogAction::CloseAll => {}
             }

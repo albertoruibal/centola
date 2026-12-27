@@ -1,0 +1,374 @@
+use std::net::{IpAddr, Ipv4Addr};
+use std::time::Duration;
+
+use git_centola_core::Settings;
+use git_centola_types::{
+    ActivitySnapshot, AgentJob, AgentTurn, Command, CommandResult, Event, RepoId, RepoInfo,
+};
+use git_centola_web::{CommandBridge, WebBindConfig, WebNotice, WebServer};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+use tokio::sync::mpsc;
+
+async fn raw_request(
+    addr: std::net::SocketAddr,
+    method: &str,
+    target: &str,
+    host: &str,
+    extra_headers: &[(&str, &str)],
+    body: Option<&str>,
+) -> (u16, String, String) {
+    let mut stream = TcpStream::connect(addr).await.expect("connect");
+    let body = body.unwrap_or("");
+    let mut request =
+        format!("{method} {target} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n");
+    for (name, value) in extra_headers {
+        request.push_str(&format!("{name}: {value}\r\n"));
+    }
+    if !body.is_empty() {
+        request.push_str("Content-Type: application/json\r\n");
+        request.push_str(&format!("Content-Length: {}\r\n", body.len()));
+    }
+    request.push_str("\r\n");
+    request.push_str(body);
+    stream.write_all(request.as_bytes()).await.expect("write");
+    let mut response = Vec::new();
+    stream.read_to_end(&mut response).await.expect("read");
+    let text = String::from_utf8_lossy(&response).into_owned();
+    let (head, body) = text.split_once("\r\n\r\n").unwrap_or((&text, ""));
+    let status = head
+        .lines()
+        .next()
+        .and_then(|line| line.split_whitespace().nth(1))
+        .and_then(|code| code.parse::<u16>().ok())
+        .unwrap_or(0);
+    (status, head.to_owned(), body.to_owned())
+}
+
+fn sample_job(id: &str) -> AgentJob {
+    serde_json::from_value(serde_json::json!({
+        "id": id,
+        "title": "Fix the bug",
+        "mode": "build",
+        "state": "running",
+        "resumable": true,
+        "diffBytes": 0,
+        "diffPreview": ""
+    }))
+    .expect("sample job")
+}
+
+async fn fake_bridge() -> (CommandBridge, tokio::task::JoinHandle<()>) {
+    let (tx, mut rx) = mpsc::channel(32);
+    let bridge = CommandBridge::new(tx);
+    let responder = bridge.clone();
+    let handle = tokio::spawn(async move {
+        while let Some(envelope) = rx.recv().await {
+            let result = match envelope.command {
+                Command::GetSettings => CommandResult::SettingsLoaded {
+                    settings: Settings::default().public(),
+                },
+                Command::ListRepos => CommandResult::RepoList {
+                    repos: vec![RepoInfo {
+                        id: RepoId(1),
+                        path: "/repo".into(),
+                        git_dir: "/repo/.git".into(),
+                        name: "repo".to_owned(),
+                    }],
+                },
+                Command::OpenRepo { path } => CommandResult::RepoOpened {
+                    repo: RepoInfo {
+                        id: RepoId(2),
+                        git_dir: path.join(".git"),
+                        path,
+                        name: "opened".to_owned(),
+                    },
+                },
+                Command::ListAgentSessions { .. } => CommandResult::AgentSessions {
+                    sessions: vec![sample_job("agent-1")],
+                },
+                Command::StartAgentJob { .. } => CommandResult::AgentStarted {
+                    job: sample_job("agent-new"),
+                },
+                Command::AgentStatus { job_id, .. } => CommandResult::AgentStatus {
+                    job: sample_job(&job_id),
+                },
+                Command::AgentHistory { job_id, .. } => CommandResult::AgentHistory {
+                    job_id,
+                    turns: vec![AgentTurn {
+                        role: git_centola_types::AgentTurnRole::User,
+                        text: "hello".to_owned(),
+                        step: 0,
+                        at: 0,
+                        images: Vec::new(),
+                    }],
+                },
+                Command::SendAgentPrompt { .. } => CommandResult::AgentPromptQueued {
+                    job: sample_job("agent-1"),
+                },
+                Command::SetAgentMode { job_id, .. } => CommandResult::AgentStatus {
+                    job: sample_job(&job_id),
+                },
+                Command::SetAgentMergeOnFinish { job_id, .. } => CommandResult::AgentStatus {
+                    job: sample_job(&job_id),
+                },
+                Command::PauseAgent { .. } => CommandResult::AgentPaused { paused: true },
+                Command::ResumeAgent { job_id, .. } => CommandResult::AgentResumed {
+                    job: sample_job(&job_id),
+                },
+                Command::CancelAgent { .. } => CommandResult::AgentCancelled { cancelled: true },
+                Command::DiscardAgent { .. } => CommandResult::AgentDiscarded { discarded: true },
+                Command::MergeAgentResult { .. } => CommandResult::AgentMerged { merged: true },
+                Command::RebaseAndMergeAgent { .. } => CommandResult::AgentMerged { merged: true },
+                Command::RebaseAgentWorktree { job_id, .. } => CommandResult::AgentRebased {
+                    job: sample_job(&job_id),
+                },
+                Command::ContinueAgentRebase { job_id, .. } => {
+                    CommandResult::AgentRebaseFixStarted {
+                        job: sample_job(&job_id),
+                    }
+                }
+                _ => CommandResult::Activity {
+                    activity: ActivitySnapshot::default(),
+                },
+            };
+            responder.publish(&Event::CommandCompleted {
+                request_id: envelope.request_id,
+                result,
+            });
+        }
+    });
+    (bridge, handle)
+}
+
+async fn start_server() -> (
+    WebServer,
+    std::net::SocketAddr,
+    String,
+    mpsc::UnboundedReceiver<WebNotice>,
+) {
+    let (bridge, _responder) = fake_bridge().await;
+    let (notices_tx, notices_rx) = mpsc::unbounded_channel();
+    let server = WebServer::start(
+        WebBindConfig {
+            bind_ip: IpAddr::V4(Ipv4Addr::LOCALHOST),
+            port: 0,
+        },
+        bridge,
+        Some(notices_tx),
+    )
+    .await
+    .expect("server starts");
+    let addr = server.local_addr();
+    let token = server.token().to_owned();
+    (server, addr, token, notices_rx)
+}
+
+#[tokio::test]
+async fn authentication_and_host_checks_protect_the_api() {
+    let (_server, addr, token, _notices) = start_server().await;
+    let port = addr.port();
+    let host = format!("127.0.0.1:{port}");
+
+    let (status, _, body) = raw_request(addr, "GET", "/", &host, &[], None).await;
+    assert_eq!(status, 401);
+    assert!(body.contains("Centola Coder"));
+
+    let (status, headers, body) =
+        raw_request(addr, "GET", &format!("/?token={token}"), &host, &[], None).await;
+    assert_eq!(status, 200);
+    assert!(body.contains("Centola Coder"));
+    assert!(
+        headers
+            .to_ascii_lowercase()
+            .contains(&format!("set-cookie: centola_web={token}")),
+        "{headers}"
+    );
+
+    let (status, _, _) = raw_request(addr, "GET", "/api/repos", &host, &[], None).await;
+    assert_eq!(status, 401);
+
+    let (status, _, body) = raw_request(
+        addr,
+        "GET",
+        "/api/repos",
+        &host,
+        &[("Authorization", &format!("Bearer {token}"))],
+        None,
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert!(body.contains("repo_list"));
+
+    let (status, _, _) = raw_request(
+        addr,
+        "GET",
+        "/api/repos",
+        &format!("evil.example:{port}"),
+        &[("Authorization", &format!("Bearer {token}"))],
+        None,
+    )
+    .await;
+    assert_eq!(status, 400);
+
+    let (status, _, _) = raw_request(
+        addr,
+        "POST",
+        "/api/repos/open",
+        &host,
+        &[
+            ("Authorization", &format!("Bearer {token}")),
+            ("Origin", "http://evil.example"),
+        ],
+        Some(r#"{"path":"/repo"}"#),
+    )
+    .await;
+    assert_eq!(status, 403);
+
+    let (status, _, body) = raw_request(
+        addr,
+        "POST",
+        "/api/repos/open",
+        &host,
+        &[
+            ("Authorization", &format!("Bearer {token}")),
+            ("Origin", &format!("http://{host}")),
+        ],
+        Some(r#"{"path":"/repo"}"#),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert!(body.contains("repo_opened"));
+}
+
+#[tokio::test]
+async fn coder_routes_bridge_commands_and_notify_the_desktop_ui() {
+    let (_server, addr, token, mut notices) = start_server().await;
+    let host = format!("127.0.0.1:{}", addr.port());
+    let auth = format!("Bearer {token}");
+    let headers = [("Authorization", auth.as_str())];
+
+    let (status, _, body) = raw_request(addr, "GET", "/api/state", &host, &headers, None).await;
+    assert_eq!(status, 200);
+    assert!(body.contains("\"settings\""));
+    assert!(body.contains("\"port\""));
+
+    let (status, _, body) = raw_request(
+        addr,
+        "POST",
+        "/api/repos/1/coder/sessions",
+        &host,
+        &headers,
+        Some(r#"{"task":"Fix it","mode":"build","mergeOnFinish":true}"#),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert!(body.contains("agent_started"));
+    assert!(body.contains("agent-new"));
+    let notice = tokio::time::timeout(Duration::from_secs(2), notices.recv())
+        .await
+        .expect("notice timeout")
+        .expect("notice");
+    assert_eq!(notice, WebNotice::CoderSessionsChanged { repo: RepoId(1) });
+
+    let (status, _, body) = raw_request(
+        addr,
+        "GET",
+        "/api/repos/1/coder/sessions",
+        &host,
+        &headers,
+        None,
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert!(body.contains("agent_sessions"));
+
+    let (status, _, body) = raw_request(
+        addr,
+        "GET",
+        "/api/repos/1/coder/sessions/agent-1",
+        &host,
+        &headers,
+        None,
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert!(body.contains("agent_status"));
+
+    let (status, _, body) = raw_request(
+        addr,
+        "GET",
+        "/api/repos/1/coder/sessions/agent-1/history",
+        &host,
+        &headers,
+        None,
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert!(body.contains("hello"));
+
+    let (status, _, body) = raw_request(
+        addr,
+        "POST",
+        "/api/repos/1/coder/sessions/agent-1/prompt",
+        &host,
+        &headers,
+        Some(r#"{"prompt":"Keep going"}"#),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert!(body.contains("agent_prompt_queued"));
+
+    let (status, _, body) = raw_request(
+        addr,
+        "PATCH",
+        "/api/repos/1/coder/sessions/agent-1/mode",
+        &host,
+        &headers,
+        Some(r#"{"mode":"plan"}"#),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert!(body.contains("agent_status"));
+
+    let (status, _, body) = raw_request(
+        addr,
+        "POST",
+        "/api/repos/1/coder/sessions/agent-1/pause",
+        &host,
+        &headers,
+        Some("{}"),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert!(body.contains("agent_paused"));
+
+    let (status, _, _) = raw_request(
+        addr,
+        "GET",
+        "/api/repos/1/coder/sessions/agent-1/unknown",
+        &host,
+        &headers,
+        None,
+    )
+    .await;
+    assert_eq!(status, 405);
+}
+
+#[tokio::test]
+async fn static_assets_are_served_and_shutdown_stops_listening() {
+    let (mut server, addr, _token, _notices) = start_server().await;
+    let host = format!("127.0.0.1:{}", addr.port());
+    let (status, headers, body) = raw_request(addr, "GET", "/app.js", &host, &[], None).await;
+    assert_eq!(status, 200);
+    assert!(headers.contains("text/javascript"));
+    assert!(body.contains("/api/state"));
+
+    let (status, _, body) = raw_request(addr, "GET", "/styles.css", &host, &[], None).await;
+    assert_eq!(status, 200);
+    assert!(body.contains("--bg"));
+
+    server.shutdown();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(TcpStream::connect(addr).await.is_err());
+}

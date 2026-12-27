@@ -65,6 +65,9 @@ impl SettingsDialog {
         self.coder_question_timeout_ms = settings.agent.question_timeout_ms;
         self.coder_context_budget_percent = settings.agent.context_budget_percent;
         self.coder_vnc_enabled = settings.agent.vnc_enabled;
+        self.coder_web_enabled = settings.agent.web_enabled;
+        self.coder_web_bind_ip = settings.agent.web_bind_ip.to_string();
+        self.coder_web_port = settings.agent.web_port;
         let audit: AuditRule = settings.audit;
         self.auditor_instructions = audit.instructions;
         self.auditor_severity = audit.severity_threshold;
@@ -235,6 +238,9 @@ impl SettingsDialog {
                 question_timeout_ms: None,
                 context_budget_percent: None,
                 vnc_enabled: None,
+                web_enabled: None,
+                web_bind_ip: None,
+                web_port: None,
                 worktree_root: None,
             }),
             audit: Some(AuditRulePatch {
@@ -253,6 +259,9 @@ impl SettingsDialog {
                 question_timeout_ms: Some(self.coder_question_timeout_ms),
                 context_budget_percent: Some(self.coder_context_budget_percent.clamp(1, 100)),
                 vnc_enabled: Some(self.coder_vnc_enabled),
+                web_enabled: Some(self.coder_web_enabled),
+                web_bind_ip: self.coder_web_bind_ip.trim().parse::<IpAddr>().ok(),
+                web_port: (self.coder_web_port != 0).then_some(self.coder_web_port),
                 worktree_root: None,
             }),
             auditor: Some(AgentSettingsPatch {
@@ -260,6 +269,9 @@ impl SettingsDialog {
                 question_timeout_ms: None,
                 context_budget_percent: None,
                 vnc_enabled: None,
+                web_enabled: None,
+                web_bind_ip: None,
+                web_port: None,
                 worktree_root: None,
             }),
             gitlab: Some(GitLabPatch {
@@ -374,7 +386,7 @@ impl SettingsDialog {
                             SettingsTab::General => self.show_general(ui),
                             SettingsTab::Sandbox => self.show_sandbox(ui, actions),
                             SettingsTab::Ai => self.show_ai(ui, actions),
-                            SettingsTab::Coder => self.show_coder(ui),
+                            SettingsTab::Coder => self.show_coder(ui, actions),
                             SettingsTab::Reviewer => self.show_reviewer(ui),
                             SettingsTab::Auditor => self.show_auditor(ui),
                             SettingsTab::Commit => self.show_commit(ui),
@@ -392,7 +404,7 @@ impl SettingsDialog {
         let close = false;
         ui.add_space(8.0);
         crate::dialogs::footer_bar(ui, &status, |ui| {
-            if controls_primary_enabled(ui, self.loaded, "Save") {
+            if controls_primary_enabled(ui, self.loaded && self.coder_web_input_valid(), "Save") {
                 self.status = "Saving…".to_owned();
                 self.saving = true;
                 actions.push(DialogAction::UpdateSettings {
@@ -401,6 +413,10 @@ impl SettingsDialog {
             }
         });
         close
+    }
+
+    pub(in crate::dialogs::settings) fn coder_web_input_valid(&self) -> bool {
+        !self.coder_web_enabled || self.coder_web_bind_ip.trim().parse::<IpAddr>().is_ok()
     }
 
     pub fn show_page(&mut self, ui: &mut egui::Ui) -> Vec<DialogAction> {

@@ -97,6 +97,17 @@ fn apply_agent_patch(target: &mut AgentSettings, patch: git_centola_types::Agent
     if let Some(vnc_enabled) = patch.vnc_enabled {
         target.vnc_enabled = vnc_enabled;
     }
+    if let Some(web_enabled) = patch.web_enabled {
+        target.web_enabled = web_enabled;
+    }
+    if let Some(web_bind_ip) = patch.web_bind_ip {
+        target.web_bind_ip = web_bind_ip;
+    }
+    if let Some(web_port) = patch.web_port
+        && web_port != 0
+    {
+        target.web_port = web_port;
+    }
     if let Some(worktree_root) = patch.worktree_root {
         target.worktree_root = worktree_root;
     }
@@ -968,6 +979,50 @@ mod tests {
             ..SettingsPatch::default()
         });
         assert_eq!(settings.agent.context_budget_percent, 100);
+    }
+
+    #[test]
+    fn patch_persists_the_coder_web_interface_settings() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let path = directory.path().join("config.json");
+        let mut settings = Settings::default();
+        assert!(!settings.agent.web_enabled);
+        assert_eq!(settings.agent.web_bind_ip.to_string(), "127.0.0.1");
+        assert_eq!(settings.agent.web_port, 7070);
+
+        settings.apply_patch(SettingsPatch {
+            agent: Some(git_centola_types::AgentSettingsPatch {
+                web_enabled: Some(true),
+                web_bind_ip: Some("192.168.1.5".parse().expect("ip")),
+                web_port: Some(9090),
+                ..Default::default()
+            }),
+            ..SettingsPatch::default()
+        });
+        assert!(settings.agent.web_enabled);
+        assert_eq!(settings.agent.web_bind_ip.to_string(), "192.168.1.5");
+        assert_eq!(settings.agent.web_port, 9090);
+        assert!(settings.public().agent.web_enabled);
+        assert_eq!(settings.public().agent.web_port, 9090);
+
+        // Port 0 is not a selectable listening port and leaves the stored port
+        // untouched; the reviewer and auditor settings are unaffected.
+        settings.apply_patch(SettingsPatch {
+            agent: Some(git_centola_types::AgentSettingsPatch {
+                web_port: Some(0),
+                ..Default::default()
+            }),
+            ..SettingsPatch::default()
+        });
+        assert_eq!(settings.agent.web_port, 9090);
+        assert!(!settings.reviewer.web_enabled);
+        assert!(!settings.auditor.web_enabled);
+
+        settings.save_to(&path).expect("save");
+        let loaded = Settings::load_from(&path).expect("load");
+        assert!(loaded.agent.web_enabled);
+        assert_eq!(loaded.agent.web_bind_ip.to_string(), "192.168.1.5");
+        assert_eq!(loaded.agent.web_port, 9090);
     }
 
     #[test]
