@@ -27,6 +27,7 @@ impl SettingsDialog {
         self.sandbox_memory_mb = settings.sandbox_memory_mb;
         self.sandbox_cpus = settings.sandbox_cpus;
         self.sandbox_tmpfs_mb = settings.sandbox_tmpfs_mb;
+        self.sandbox_display = settings.sandbox_display;
         self.sandbox_gpu = settings.sandbox_gpu;
         self.exec_timeout_ms = settings.exec_timeout_ms;
         self.worktree_root = settings
@@ -187,6 +188,9 @@ impl SettingsDialog {
             sandbox_memory_mb: Some(self.sandbox_memory_mb),
             sandbox_cpus: Some(self.sandbox_cpus),
             sandbox_tmpfs_mb: Some(self.sandbox_tmpfs_mb),
+            sandbox_display: Some(git_centola_types::normalize_sandbox_display(
+                &self.sandbox_display,
+            )),
             sandbox_gpu: Some(self.sandbox_gpu),
             exec_timeout_ms: Some(self.exec_timeout_ms),
             worktree_root: Some(
@@ -404,7 +408,11 @@ impl SettingsDialog {
         let close = false;
         ui.add_space(8.0);
         crate::dialogs::footer_bar(ui, &status, |ui| {
-            if controls_primary_enabled(ui, self.loaded && self.coder_web_input_valid(), "Save") {
+            if controls_primary_enabled(
+                ui,
+                self.loaded && self.coder_web_input_valid() && self.sandbox_display_valid(),
+                "Save",
+            ) {
                 self.status = "Saving…".to_owned();
                 self.saving = true;
                 actions.push(DialogAction::UpdateSettings {
@@ -417,6 +425,13 @@ impl SettingsDialog {
 
     pub(in crate::dialogs::settings) fn coder_web_input_valid(&self) -> bool {
         !self.coder_web_enabled || self.coder_web_bind_ip.trim().parse::<IpAddr>().is_ok()
+    }
+
+    /// The display resolution is only invalid when it is non-empty and cannot
+    /// be parsed; an empty field falls back to the default on save.
+    pub(in crate::dialogs::settings) fn sandbox_display_valid(&self) -> bool {
+        let value = self.sandbox_display.trim();
+        value.is_empty() || git_centola_types::parse_sandbox_display(value).is_some()
     }
 
     pub fn show_page(&mut self, ui: &mut egui::Ui) -> Vec<DialogAction> {

@@ -173,6 +173,9 @@ pub struct AgentRunConfig {
     /// Share the host GPUs with the sandbox container.
     #[serde(default)]
     pub gpu: bool,
+    /// X11 screen resolution (`WIDTHxHEIGHT`) for the sandbox display.
+    #[serde(default)]
+    pub display: String,
     /// Publish a VNC server from the sandbox container on a unique loopback
     /// port and show the VNC viewer tab for this session.
     #[serde(default)]

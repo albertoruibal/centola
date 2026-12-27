@@ -12,8 +12,8 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio_util::sync::CancellationToken;
 
 use git_centola_types::{
-    DEFAULT_SANDBOX_CPUS, DEFAULT_SANDBOX_MEMORY_MB, DEFAULT_SANDBOX_TMPFS_MB, SandboxBackend,
-    SandboxContainerInfo,
+    DEFAULT_SANDBOX_CPUS, DEFAULT_SANDBOX_DISPLAY, DEFAULT_SANDBOX_MEMORY_MB,
+    DEFAULT_SANDBOX_TMPFS_MB, SandboxBackend, SandboxContainerInfo, normalize_sandbox_display,
 };
 
 use crate::agent::tools::truncate_head_tail;
@@ -28,11 +28,12 @@ const SANDBOX_VNC_PORT: u16 = 5900;
 const VNC_HOST: &str = "127.0.0.1";
 const VNC_PORT_FILE_PREFIX: &str = "vnc-";
 /// Idempotent X11 + window manager (+ optional VNC) startup executed inside
-/// every sandbox. `CENTOLA_VNC=1` also starts x11vnc for the VNC viewer tab.
+/// every sandbox. `CENTOLA_VNC=1` also starts x11vnc for the VNC viewer tab,
+/// and `CENTOLA_DISPLAY` sets the Xvfb screen resolution (`WIDTHxHEIGHT`).
 const X11_START_SCRIPT: &str = r#"export DISPLAY=:99
 if command -v Xvfb >/dev/null 2>&1; then
   if [ ! -f /tmp/.centola-xvfb.pid ] || ! kill -0 "$(cat /tmp/.centola-xvfb.pid)" 2>/dev/null; then
-    nohup Xvfb :99 -screen 0 1920x1080x24 -ac -nolisten tcp >/tmp/centola-xvfb.log 2>&1 &
+    nohup Xvfb :99 -screen 0 ${CENTOLA_DISPLAY:-1920x1080}x24 -ac -nolisten tcp >/tmp/centola-xvfb.log 2>&1 &
     echo $! > /tmp/.centola-xvfb.pid
     i=0
     while [ ! -S /tmp/.X11-unix/X99 ] && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
@@ -579,6 +580,7 @@ fn container_config_fingerprint(
     gpu: bool,
     git_write: bool,
     vnc_enabled: bool,
+    display: &str,
 ) -> Result<String, BackendError> {
     let limits = [
         memory_limit.to_owned(),
@@ -600,6 +602,7 @@ fn container_config_fingerprint(
         git_write.to_string(),
         gpu.to_string(),
         vnc_enabled.to_string(),
+        normalize_sandbox_display(display),
     ];
     let digest = Sha256::digest(parts.join("\n").as_bytes());
     Ok(digest
@@ -1616,6 +1619,8 @@ pub struct Sandbox {
     pub network_allowed: bool,
     pub git_write: bool,
     pub gpu: bool,
+    /// X11 screen resolution (`WIDTHxHEIGHT`) for the sandbox Xvfb display.
+    pub display: String,
     /// Host loopback port publishing the sandbox's VNC server (port 5900
     /// inside the container), when the VNC viewer is enabled.
     pub vnc_port: Option<u16>,
@@ -1654,6 +1659,7 @@ impl Sandbox {
             false,
             false,
             false,
+            DEFAULT_SANDBOX_DISPLAY,
         )
         .await
     }
@@ -1673,6 +1679,7 @@ impl Sandbox {
         gpu: bool,
         git_write: bool,
         vnc_enabled: bool,
+        display: &str,
     ) -> Result<Self, BackendError> {
         validate_run_id(run_id)?;
         if image.trim().is_empty() {
@@ -1715,6 +1722,7 @@ impl Sandbox {
         let cpu_limit = cpu_limit_for(cpus);
         let tmpfs_limit = format_tmpfs_limit(runtime, tmpfs_mb);
         let gpu_sharing = GpuSharing::detect(runtime, gpu)?;
+        let display = normalize_sandbox_display(display);
         let config_hash = container_config_fingerprint(
             runtime,
             mount_parent,
@@ -1728,6 +1736,7 @@ impl Sandbox {
             gpu,
             git_write,
             vnc_enabled,
+            &display,
         )?;
         let container = sandbox_container_name(repo_path, mount_parent, &config_hash);
         let reuse_existing = !reset_container && container_marker_exists(&container);
@@ -1756,6 +1765,7 @@ impl Sandbox {
             gpu,
             vnc_port,
             gpu_sharing,
+            display,
             memory_limit,
             cpu_limit,
             tmpfs_limit,
@@ -1857,6 +1867,8 @@ impl Sandbox {
             "exec".to_owned(),
             "-e".to_owned(),
             format!("CENTOLA_VNC={}", u8::from(vnc)),
+            "-e".to_owned(),
+            format!("CENTOLA_DISPLAY={}", self.display),
             self.container.clone(),
             "bash".to_owned(),
             "-lc".to_owned(),
@@ -2640,6 +2652,7 @@ mod tests {
             gpu: false,
             vnc_port: None,
             gpu_sharing: GpuSharing::default(),
+            display: DEFAULT_SANDBOX_DISPLAY.to_owned(),
             memory_limit: memory_limit_for(runtime, DEFAULT_SANDBOX_MEMORY_MB),
             cpu_limit: cpu_limit_for(DEFAULT_SANDBOX_CPUS),
             tmpfs_limit: format_tmpfs_limit(runtime, DEFAULT_SANDBOX_TMPFS_MB),
@@ -3398,7 +3411,11 @@ mod tests {
     #[test]
     fn x11_start_script_starts_display_window_manager_and_optional_vnc() {
         assert!(X11_START_SCRIPT.contains("export DISPLAY=:99"));
-        assert!(X11_START_SCRIPT.contains("nohup Xvfb :99 -screen 0 1920x1080x24"));
+        assert!(X11_START_SCRIPT.contains("nohup Xvfb :99 -screen 0"));
+        assert!(
+            X11_START_SCRIPT.contains("${CENTOLA_DISPLAY:-1920x1080}x24"),
+            "Xvfb resolution must come from CENTOLA_DISPLAY with a 1920x1080 default"
+        );
         assert!(X11_START_SCRIPT.contains("nohup openbox"));
         assert!(X11_START_SCRIPT.contains("CENTOLA_VNC"));
         assert!(X11_START_SCRIPT.contains("nohup x11vnc -display :99"));
@@ -3431,10 +3448,46 @@ mod tests {
                 false,
                 false,
                 vnc,
+                DEFAULT_SANDBOX_DISPLAY,
             )
             .expect("fingerprint")
         };
         assert_ne!(fingerprint(false), fingerprint(true));
+    }
+
+    #[test]
+    fn fingerprint_changes_with_display_resolution() {
+        let mount = Path::new("/tmp/centola-repo-a");
+        let git_dir = Path::new("/tmp/repo-a/.git");
+        let fingerprint = |display| {
+            container_config_fingerprint(
+                SandboxRuntime::Docker,
+                mount,
+                git_dir,
+                "image:a",
+                false,
+                None,
+                "4g",
+                "2",
+                "512m",
+                false,
+                false,
+                false,
+                display,
+            )
+            .expect("fingerprint")
+        };
+        assert_ne!(fingerprint("1920x1080"), fingerprint("1280x800"));
+        // Unparsable values normalize to the default, so they reuse its hash.
+        assert_eq!(fingerprint("1920x1080"), fingerprint("not-a-resolution"));
+    }
+
+    #[test]
+    fn x11_start_script_uses_configured_display() {
+        let mut sandbox = sandbox(SandboxRuntime::Docker);
+        sandbox.display = "1280x720".to_owned();
+        assert_eq!(sandbox.display, "1280x720");
+        assert!(X11_START_SCRIPT.contains("CENTOLA_DISPLAY"));
     }
 
     #[test]
@@ -3632,6 +3685,7 @@ mod tests {
                 gpu,
                 git_write,
                 false,
+                DEFAULT_SANDBOX_DISPLAY,
             )
             .expect("fingerprint")
         };

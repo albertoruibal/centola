@@ -36,15 +36,16 @@ pub use settings::{
     AUDIT_DOCKERFILE, AgentSettings, AgentSettingsPatch, AiModelInfo, AiSettingsPatch,
     AskUserPluginPatch, AuditRule, AuditRulePatch, BrowserPluginPatch, CommitRule, CommitRulePatch,
     DEFAULT_CONTEXT_BUDGET_PERCENT, DEFAULT_DOCKERFILE, DEFAULT_EXEC_TIMEOUT_MS,
-    DEFAULT_FIRECRAWL_URL, DEFAULT_SANDBOX_CPUS, DEFAULT_SANDBOX_MEMORY_MB,
-    DEFAULT_SANDBOX_TMPFS_MB, DiffView, FirecrawlPluginPatch, ForgeInfo, ForgeKind,
-    ForgePreference, FunctionPluginsPatch, GitHubPatch, GitLabPatch, ModelRef, ProviderModel,
-    ProviderPatch, PublicAgentSettings, PublicAiSettings, PublicAskUserSettings,
-    PublicBrowserSettings, PublicFirecrawlSettings, PublicFunctionPlugins, PublicGitHub,
-    PublicGitLab, PublicProvider, PublicSettings, PublicSkill, PublicSkillDocument,
+    DEFAULT_FIRECRAWL_URL, DEFAULT_SANDBOX_CPUS, DEFAULT_SANDBOX_DISPLAY,
+    DEFAULT_SANDBOX_DISPLAY_SIZE, DEFAULT_SANDBOX_MEMORY_MB, DEFAULT_SANDBOX_TMPFS_MB, DiffView,
+    FirecrawlPluginPatch, ForgeInfo, ForgeKind, ForgePreference, FunctionPluginsPatch, GitHubPatch,
+    GitLabPatch, ModelRef, ProviderModel, ProviderPatch, PublicAgentSettings, PublicAiSettings,
+    PublicAskUserSettings, PublicBrowserSettings, PublicFirecrawlSettings, PublicFunctionPlugins,
+    PublicGitHub, PublicGitLab, PublicProvider, PublicSettings, PublicSkill, PublicSkillDocument,
     PublicSkillsSettings, PublicUiSettings, REVIEWER_DOCKERFILE, ReviewRule, ReviewRulePatch,
     ReviewSeverity, SandboxBackend, SettingsPatch, SkillInstallReport, SkillRepositoryInfo,
-    SkillsPatch, Theme, UiSettingsPatch, default_ignore_globs,
+    SkillsPatch, Theme, UiSettingsPatch, default_ignore_globs, normalize_sandbox_display,
+    parse_sandbox_display,
 };
 
 pub(crate) fn is_false(value: &bool) -> bool {

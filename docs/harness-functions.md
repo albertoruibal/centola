@@ -110,7 +110,10 @@ and `/tmp` size limits are configurable from Settings → Sandbox ("Memory limit
 passes host GPU devices through (`/dev/dri`, `/dev/kfd`, and `/dev/nvidia*`) with
 the render, video, and nvidia groups added so the host user can open them;
 the image must include the matching drivers and userspace libraries. Apple
-container has no GPU device passthrough.
+container has no GPU device passthrough. The Xvfb X11 display resolution is
+configurable from Settings → Sandbox ("X11 display resolution", `WIDTHxHEIGHT`,
+default 1920x1080); it is passed to the container as `CENTOLA_DISPLAY` and
+defaults to 1920x1080, and changing it starts a new container.
 Plan and Ask modes are inspection-only: builds, tests, installs, and dependency
 fetches are refused so planning or answering does not get stuck compiling or polling OOM builds. The repository container is created on first use and stopped—not removed—when
 the sandbox ends, so its writable filesystem layer persists across later runs.

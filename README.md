@@ -95,7 +95,9 @@ Centola uses XDG-style paths on every platform.
   keyboard input. Port publishing needs container networking, so enabling the
   switch also allows network in the coder sandbox. The sandbox always starts
   Xvfb on `:99` and a light window manager (`openbox`) at startup, so GUI tools
-  have a display (when the image installs them); the image must install
+  have a display (when the image installs them); the display resolution defaults
+  to 1920x1080 and is configurable in Settings → Sandbox ("X11 display
+  resolution"). The image must install
   `xvfb`, `openbox`, and `x11vnc` — the default Containerfile carries that block
   commented out, so uncomment it and rebuild sandboxes to enable X11. The
   runtime is selected automatically among Docker, Apple container (macOS 26+

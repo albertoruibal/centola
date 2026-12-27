@@ -23,6 +23,9 @@ pub struct RunSandboxConfig {
     pub tmpfs_mb: u64,
     #[serde(default)]
     pub gpu: bool,
+    /// X11 screen resolution (`WIDTHxHEIGHT`) for the sandbox display.
+    #[serde(default)]
+    pub display: String,
     pub exec_timeout_ms: u64,
     pub worktree_root: Option<PathBuf>,
     #[serde(default)]
@@ -44,6 +47,7 @@ impl RunSandboxConfig {
         cpus: u32,
         tmpfs_mb: u64,
         gpu: bool,
+        display: &str,
     ) -> Self {
         Self {
             enabled: true,
@@ -54,6 +58,7 @@ impl RunSandboxConfig {
             cpus,
             tmpfs_mb,
             gpu,
+            display: git_centola_types::normalize_sandbox_display(display),
             exec_timeout_ms: settings.exec_timeout_ms,
             worktree_root: settings.worktree_root.clone(),
             git_write: false,
@@ -72,6 +77,7 @@ impl RunSandboxConfig {
             cpus: git_centola_types::DEFAULT_SANDBOX_CPUS,
             tmpfs_mb: git_centola_types::DEFAULT_SANDBOX_TMPFS_MB,
             gpu: false,
+            display: git_centola_types::DEFAULT_SANDBOX_DISPLAY.to_owned(),
             exec_timeout_ms: git_centola_types::DEFAULT_EXEC_TIMEOUT_MS,
             worktree_root: root,
             git_write: false,
@@ -115,6 +121,7 @@ pub(crate) async fn start_run_sandbox(
         config.gpu,
         config.git_write,
         config.vnc_enabled,
+        &config.display,
     )
     .await
     .map(Some)
