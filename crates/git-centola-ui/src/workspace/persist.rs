@@ -48,6 +48,7 @@ impl Workspace {
                 .sidebar_width
                 .clamp(MIN_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH),
             editor: persisted.editor,
+            last_open_dir: persisted.last_open_dir,
         };
         workspace.sync_dock_active();
         workspace
@@ -82,6 +83,17 @@ impl Workspace {
     /// Store the current open auditor sessions for the next save.
     pub fn set_auditor_state(&mut self, agent: PersistedAgentWindow) {
         self.auditor_agent = agent;
+    }
+
+    /// The directory last chosen in a host folder picker.
+    pub fn last_open_dir(&self) -> Option<&Path> {
+        self.last_open_dir.as_deref()
+    }
+
+    /// Remember the directory chosen in a host folder picker so the next one
+    /// starts there.
+    pub fn set_last_open_dir(&mut self, directory: Option<PathBuf>) {
+        self.last_open_dir = directory;
     }
 
     pub fn sidebar_collapsed(&self) -> bool {
@@ -157,6 +169,7 @@ impl Workspace {
                 tabs: self.editor.tabs.clone(),
                 active: self.editor.active,
             },
+            last_open_dir: self.last_open_dir.clone(),
         };
         let bytes = serde_json::to_vec_pretty(&persisted)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;

@@ -555,3 +555,17 @@ fn persists_editor_tabs_and_active_selection() {
     assert_eq!(editor.tabs[1].source.kind, "commit");
     assert!(loaded.take_editor_restore().tabs.is_empty());
 }
+
+#[test]
+fn persists_the_last_folder_picked_in_a_system_dialog() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let path = directory.path().join("ui-state.json");
+    let mut workspace = Workspace::default();
+    assert_eq!(workspace.last_open_dir(), None);
+    let picked = directory.path().join("projects");
+    workspace.set_last_open_dir(Some(picked.clone()));
+    workspace.save(&path).expect("save");
+
+    let loaded = Workspace::load(&path);
+    assert_eq!(loaded.last_open_dir(), Some(picked.as_path()));
+}

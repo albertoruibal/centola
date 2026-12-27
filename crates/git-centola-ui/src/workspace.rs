@@ -213,6 +213,9 @@ pub struct Workspace {
     sidebar_collapsed: bool,
     sidebar_width: f32,
     editor: PersistedEditor,
+    /// The folder chosen last in a host folder picker, so the dialog reopens
+    /// there next time.
+    last_open_dir: Option<PathBuf>,
 }
 
 impl Default for Workspace {
@@ -229,6 +232,7 @@ impl Default for Workspace {
             sidebar_collapsed: false,
             sidebar_width: DEFAULT_SIDEBAR_WIDTH,
             editor: PersistedEditor::default(),
+            last_open_dir: None,
         }
     }
 }
@@ -255,6 +259,8 @@ struct PersistedWorkspace {
     sidebar_width: f32,
     #[serde(default)]
     editor: PersistedEditor,
+    #[serde(default)]
+    last_open_dir: Option<PathBuf>,
 }
 
 fn default_sidebar_width() -> f32 {

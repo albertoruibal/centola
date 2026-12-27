@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use eframe::egui;
 use git_centola_backend::AppPaths;
@@ -201,18 +201,30 @@ pub fn initial_repository() -> Option<PathBuf> {
     path.is_dir().then_some(path)
 }
 
-/// Open a native folder picker for selecting a repository.
-pub fn pick_repository_folder() -> Option<PathBuf> {
-    rfd::FileDialog::new()
-        .set_title("Open Git repository")
-        .pick_folder()
+/// The directory a folder picker should start in: the last one used, if it
+/// still exists.
+fn picker_start_directory(last: Option<&Path>) -> Option<&Path> {
+    last.filter(|directory| directory.is_dir())
 }
 
-/// Open a native folder picker for choosing where to initialize a repository.
-pub fn pick_initialize_folder() -> Option<PathBuf> {
-    rfd::FileDialog::new()
-        .set_title("Initialize Git repository")
-        .pick_folder()
+fn pick_folder(title: &str, start_directory: Option<&Path>) -> Option<PathBuf> {
+    let mut dialog = rfd::FileDialog::new().set_title(title);
+    if let Some(directory) = picker_start_directory(start_directory) {
+        dialog = dialog.set_directory(directory);
+    }
+    dialog.pick_folder()
+}
+
+/// Open a native folder picker for selecting a repository, starting in the
+/// directory last used by the picker.
+pub fn pick_repository_folder(start_directory: Option<&Path>) -> Option<PathBuf> {
+    pick_folder("Open Git repository", start_directory)
+}
+
+/// Open a native folder picker for choosing where to initialize a repository,
+/// starting in the directory last used by the picker.
+pub fn pick_initialize_folder(start_directory: Option<&Path>) -> Option<PathBuf> {
+    pick_folder("Initialize Git repository", start_directory)
 }
 
 /// Open a native file picker for selecting one or more images to attach.
@@ -414,6 +426,20 @@ mod tests {
         assert!(!is_openable_url("javascript:alert(1)"));
         assert!(!is_openable_url("https://"));
         assert!(!is_openable_url("not a url"));
+    }
+
+    #[test]
+    fn picker_only_starts_in_an_existing_directory() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        assert_eq!(
+            picker_start_directory(Some(directory.path())),
+            Some(directory.path())
+        );
+        assert_eq!(
+            picker_start_directory(Some(&directory.path().join("missing"))),
+            None
+        );
+        assert_eq!(picker_start_directory(None), None);
     }
 
     #[test]

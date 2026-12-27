@@ -11,13 +11,15 @@ impl CentolaApp {
 
     pub(in crate::app) fn repo_content(&mut self, ui: &mut egui::Ui) {
         let Some(index) = self.workspace.active_index() else {
+            let start_directory = self.workspace.last_open_dir().map(PathBuf::from);
             if controls::empty_state(
                 ui,
                 "No repository open",
                 "Open a local repository to browse history, review changes, and commit.",
                 Some("Open repository"),
-            ) && let Some(path) = host::pick_repository_folder()
+            ) && let Some(path) = host::pick_repository_folder(start_directory.as_deref())
             {
+                self.workspace.set_last_open_dir(Some(path.clone()));
                 self.state.repo_path = path.display().to_string();
                 self.send(Command::OpenRepo {
                     path: self.state.repo_path.clone().into(),

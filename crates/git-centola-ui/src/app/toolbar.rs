@@ -501,13 +501,20 @@ impl CentolaApp {
                         }
                     });
                 ui.spacing_mut().item_spacing.x = spacing;
-                if open_repo && let Some(path) = host::pick_repository_folder() {
+                let start_directory = self.workspace.last_open_dir().map(PathBuf::from);
+                if open_repo
+                    && let Some(path) = host::pick_repository_folder(start_directory.as_deref())
+                {
+                    self.workspace.set_last_open_dir(Some(path.clone()));
                     self.state.repo_path = path.display().to_string();
                     self.send(Command::OpenRepo {
                         path: self.state.repo_path.clone().into(),
                     });
                 }
-                if init_repo && let Some(path) = host::pick_initialize_folder() {
+                if init_repo
+                    && let Some(path) = host::pick_initialize_folder(start_directory.as_deref())
+                {
+                    self.workspace.set_last_open_dir(Some(path.clone()));
                     self.state.repo_path = path.display().to_string();
                     self.send(Command::InitRepo {
                         path: self.state.repo_path.clone().into(),
