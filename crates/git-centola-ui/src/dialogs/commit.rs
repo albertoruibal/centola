@@ -401,6 +401,12 @@ fn show_changes(
                     }
                 });
         });
+    if let Some(index) = clicked
+        && *selected_file != index
+    {
+        *selected_file = index;
+        viewer.reset();
+    }
     let diff_width = (ui.available_width() - 8.0).max(120.0);
     ui.allocate_ui_with_layout(
         egui::vec2(diff_width, height),
@@ -422,9 +428,6 @@ fn show_changes(
             }
         },
     );
-    if let Some(index) = clicked {
-        *selected_file = index;
-    }
     actions
 }
 
@@ -458,6 +461,7 @@ fn status_label(status: &StatusEntry) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::widgets::diff::UNIFIED_SCROLL_TEST_KEY;
 
     fn file(path: &str) -> StatusFile {
         StatusFile {
@@ -548,6 +552,75 @@ mod tests {
 
         dialog.open(Some(RepoId(2)), vec![file("b.rs")]);
         assert!(dialog.message.is_empty());
+    }
+
+    #[test]
+    fn switching_files_scrolls_to_the_first_change() {
+        use egui_kittest::Harness;
+        use egui_kittest::kittest::Queryable as _;
+
+        let make = |first_change: usize| {
+            let mut patch = String::from(
+                "diff --git a/a.rs b/a.rs\n--- a/a.rs\n+++ b/a.rs\n@@ -1,400 +1,400 @@\n",
+            );
+            for line in 0..400 {
+                if line == first_change {
+                    patch.push_str("-old\n+new\n");
+                } else {
+                    patch.push_str(&format!(" line {line}\n"));
+                }
+            }
+            patch
+        };
+        let mut dialog = CommitDialog::default();
+        dialog.open(Some(RepoId(1)), vec![file("src/a.rs"), file("src/b.rs")]);
+        dialog.load_diff("src/a.rs".to_owned(), make(300));
+        dialog.load_diff("src/b.rs".to_owned(), make(5));
+        let mut harness = Harness::builder()
+            .with_size([900.0, 400.0])
+            .with_max_steps(16)
+            .allow_missing_glyphs()
+            .with_accessibility_check(false)
+            .build_ui_state(
+                move |ui, state: &mut (CommitDialog, Vec<DialogAction>)| {
+                    let (dialog, actions) = state;
+                    let height = ui.available_height();
+                    actions.extend(show_changes(
+                        ui,
+                        &dialog.files,
+                        &mut dialog.selected,
+                        &mut dialog.selected_file,
+                        &dialog.diffs,
+                        &mut dialog.viewer,
+                        height,
+                    ));
+                },
+                (dialog, Vec::new()),
+            );
+        harness.run();
+        let offset_a = harness
+            .ctx
+            .data(|data| data.get_temp::<f32>(egui::Id::unique(UNIFIED_SCROLL_TEST_KEY)))
+            .expect("unified scroll offset was recorded");
+        assert!(
+            offset_a > 1000.0,
+            "first change of file a should be scrolled to, got {offset_a}"
+        );
+        harness.get_by_label_contains("src/b.rs").click();
+        for _ in 0..4 {
+            harness.run();
+        }
+        let state = harness.state();
+        assert_eq!(state.0.selected_file, 1);
+        assert_eq!(state.0.viewer.change_index, 0);
+        let offset_b = harness
+            .ctx
+            .data(|data| data.get_temp::<f32>(egui::Id::unique(UNIFIED_SCROLL_TEST_KEY)))
+            .expect("unified scroll offset was recorded");
+        assert!(
+            offset_b < offset_a - 500.0,
+            "switching files should scroll to the first change of the new file: a={offset_a} b={offset_b}"
+        );
     }
 
     #[test]

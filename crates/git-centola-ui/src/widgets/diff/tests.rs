@@ -209,6 +209,117 @@ fn resets_to_the_first_diff_when_the_file_changes() {
 }
 
 #[test]
+fn switching_files_scrolls_to_the_first_change_of_the_new_file() {
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::Queryable as _;
+    use git_centola_types::ReviewFile;
+
+    let make = |first_change: usize, lines: usize| {
+        let mut patch = String::from(
+            "diff --git a/a.rs b/a.rs\n--- a/a.rs\n+++ b/a.rs\n@@ -1,2000 +1,2000 @@\n",
+        );
+        for line in 0..lines {
+            if line == first_change {
+                patch.push_str("-old\n+new\n");
+            } else {
+                patch.push_str(&format!(" line {line}\n"));
+            }
+        }
+        patch
+    };
+    let file = |path: &str, diff: String| ReviewFile {
+        old_path: path.to_owned(),
+        new_path: path.to_owned(),
+        new_file: false,
+        deleted_file: false,
+        renamed_file: false,
+        diff,
+        binary: None,
+        is_submodule: None,
+    };
+    // The first file is short; the second one is long and its first change is
+    // far down the file, so the target offset exceeds the previous content height.
+    let files = [
+        file("src/a.rs", make(0, 10)),
+        file("src/b.rs", make(180, 400)),
+    ];
+    for layout in [DiffView::Unified, DiffView::Split] {
+        let files = files.clone();
+        let mut harness = Harness::builder()
+            .with_size([900.0, 320.0])
+            .with_max_steps(16)
+            .allow_missing_glyphs()
+            .build_ui_state(
+                move |ui, state: &mut (DiffViewer, usize)| {
+                    let (viewer, selected) = state;
+                    let height = ui.available_height();
+                    crate::agent::show_file_changes(
+                        ui,
+                        &files,
+                        selected,
+                        viewer,
+                        height,
+                        "test-files",
+                    );
+                },
+                (DiffViewer::with_layout(layout), 0usize),
+            );
+        let scroll = |harness: &Harness<'_, _>| match layout {
+            DiffView::Unified => harness
+                .ctx
+                .data(|data| data.get_temp::<f32>(egui::Id::unique(UNIFIED_SCROLL_TEST_KEY)))
+                .expect("unified scroll offset was recorded"),
+            DiffView::Split => {
+                harness
+                    .ctx
+                    .data(|data| {
+                        data.get_temp::<(f32, f32)>(egui::Id::unique(SPLIT_SCROLL_TEST_KEY))
+                    })
+                    .expect("split scroll offset was recorded")
+                    .0
+            }
+        };
+        harness.run();
+        harness.get_by_label_contains("src/b.rs").click();
+        for _ in 0..4 {
+            harness.run();
+        }
+        let offset_b = scroll(&harness);
+        assert!(
+            offset_b > 1500.0,
+            "{layout:?}: switching files should scroll to the first change of the new file, got {offset_b}"
+        );
+    }
+}
+
+#[test]
+fn reused_patch_buffer_is_treated_as_a_new_file() {
+    let mut viewer = DiffViewer::default();
+    let mut buffer = String::with_capacity(256);
+    let first = "diff --git a/a.rs b/a.rs\n--- a/a.rs\n+++ b/a.rs\n@@ -1,2 +1,2 @@\n-one\n+two\n three\n-four\n+five\n";
+    let second = "diff --git a/a.rs b/a.rs\n--- a/a.rs\n+++ b/a.rs\n@@ -1,2 +1,2 @@\n-one\n+two\n three\n-six\n+seven\n";
+    assert_eq!(first.len(), second.len());
+    buffer.push_str(first);
+    let address = buffer.as_ptr();
+    egui::__run_test_ui(|ui| {
+        viewer.show(ui, &buffer, "src/a.rs");
+        viewer.change_index = 1;
+        buffer.clear();
+        buffer.push_str(second);
+        assert_eq!(
+            buffer.as_ptr(),
+            address,
+            "the buffer should reuse its allocation"
+        );
+        viewer.show(ui, &buffer, "src/a.rs");
+    });
+    assert_eq!(
+        viewer.change_index, 0,
+        "different patch content at the same address must reset navigation"
+    );
+}
+
+#[test]
 fn changed_lines_use_a_background_fill() {
     let palette = HighlightPalette::for_visuals(&egui::Visuals::dark());
     let font = FontId::monospace(12.0);

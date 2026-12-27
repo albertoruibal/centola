@@ -141,6 +141,12 @@ pub fn show_file_changes(
                     }
                 });
         });
+    if let Some(index) = clicked
+        && *selected_file != index
+    {
+        *selected_file = index;
+        diff.reset();
+    }
     let diff_width = (ui.available_width() - 8.0).max(120.0);
     ui.allocate_ui_with_layout(
         egui::vec2(diff_width, height),
@@ -161,7 +167,4 @@ pub fn show_file_changes(
             }
         },
     );
-    if let Some(index) = clicked {
-        *selected_file = index;
-    }
 }

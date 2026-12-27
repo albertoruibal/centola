@@ -218,15 +218,18 @@ impl PreparedDiff {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct PatchKey {
     path: String,
-    ptr: usize,
+    hash: u64,
     len: usize,
 }
 
 impl PatchKey {
     fn new(path: &str, patch: &str) -> Self {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        patch.hash(&mut hasher);
         Self {
             path: path.to_owned(),
-            ptr: patch.as_ptr() as usize,
+            hash: hasher.finish(),
             len: patch.len(),
         }
     }
@@ -436,7 +439,8 @@ impl DiffViewer {
         if let Some(offset) = target_offset {
             area = area.vertical_scroll_offset(offset);
         }
-        show_virtual_rows(
+        #[cfg_attr(not(test), allow(unused_variables))]
+        let output = show_virtual_rows(
             area,
             ui,
             row_height,
@@ -453,6 +457,13 @@ impl DiffViewer {
                 );
             },
         );
+        #[cfg(test)]
+        ui.ctx().data_mut(|data| {
+            data.insert_temp(
+                egui::Id::unique(UNIFIED_SCROLL_TEST_KEY),
+                output.state.clamped_offset().y,
+            );
+        });
         self.pending_scroll = None;
         ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover())
     }

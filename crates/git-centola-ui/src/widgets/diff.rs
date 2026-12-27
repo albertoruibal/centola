@@ -15,6 +15,9 @@ const DIFF_VIEW_KEY: &str = "centola.diff-view";
 #[cfg(test)]
 const SPLIT_SCROLL_TEST_KEY: &str = "centola.diff-split-scroll-offsets";
 
+#[cfg(test)]
+pub(crate) const UNIFIED_SCROLL_TEST_KEY: &str = "centola.diff-unified-scroll-offset";
+
 /// The layout shared by every diff viewer in the running app, if one has been set.
 pub fn shared_layout(ctx: &egui::Context) -> Option<DiffView> {
     ctx.data(|data| data.get_temp(egui::Id::unique(DIFF_VIEW_KEY)))
