@@ -172,14 +172,20 @@ pub(super) fn show_assistant_turn(ui: &mut egui::Ui, text: &str) {
 }
 
 /// Content surface for agent sessions. The session body sits directly on the
-/// page background instead of inside a framed box.
+/// page background instead of inside a framed box, inset from the side edges
+/// while the second-level tab bar above it runs flush with the window.
 pub(super) fn session_content(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui)) {
-    let size = ui.available_size();
-    ui.add_space(4.0);
-    ui.allocate_ui_with_layout(
-        egui::vec2(size.x, size.y.max(0.0)),
-        egui::Layout::top_down(egui::Align::LEFT),
+    let rect = ui.available_rect_before_wrap();
+    let content_rect = egui::Rect::from_min_max(
+        rect.min + egui::vec2(8.0, 4.0),
+        egui::pos2((rect.max.x - 8.0).max(rect.min.x + 8.0), rect.max.y),
+    );
+    ui.scope_builder(
+        egui::UiBuilder::new()
+            .max_rect(content_rect)
+            .layout(egui::Layout::top_down(egui::Align::LEFT)),
         |ui| {
+            let size = ui.available_size();
             ui.set_min_size(egui::vec2(size.x, (size.y - 4.0).max(0.0)));
             add_contents(ui);
         },
@@ -212,12 +218,12 @@ pub(super) fn session_tab_bar<T: PartialEq + Copy>(
         .map(|(_, label)| tab_label_width(ui, label))
         .sum::<f32>()
         + spacing * tabs.len().saturating_sub(1) as f32;
-    let bar_width = ui.available_width();
-    let inset = ((bar_width - total) * 0.5).max(0.0);
-    egui::Frame::new()
+    let response = egui::Frame::new()
         .fill(palette.panel)
         .inner_margin(egui::Margin::symmetric(0, 6))
         .show(ui, |ui| {
+            let bar_width = ui.available_width();
+            let inset = ((bar_width - total) * 0.5).max(0.0);
             ui.set_min_width(bar_width);
             let item_spacing = ui.spacing().item_spacing;
             ui.horizontal(|ui| {
@@ -230,6 +236,12 @@ pub(super) fn session_tab_bar<T: PartialEq + Copy>(
                 }
             });
         });
+    let rect = response.response.rect;
+    ui.painter().hline(
+        rect.x_range(),
+        rect.bottom() - 0.5,
+        egui::Stroke::new(1.0, palette.border),
+    );
 }
 
 /// Compact "current/total context" token ratio shared by status labels and

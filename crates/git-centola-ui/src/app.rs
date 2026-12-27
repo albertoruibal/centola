@@ -221,6 +221,7 @@ impl eframe::App for CentolaApp {
             .show(ui, |ui| {
                 self.toolbar(ui);
             });
+        paint_title_bar_border(ui, _title_bar.response.rect, palette);
 
         #[cfg(target_os = "macos")]
         {
@@ -232,9 +233,9 @@ impl eframe::App for CentolaApp {
         }
 
         if self.page == AppPage::History {
-            egui::Panel::bottom("status-bar")
-                .frame(controls::status_bar_frame(palette))
-                .show(ui, |ui| self.status_bar(ui));
+            controls::show_status_bar_panel(ui, egui::Panel::bottom("status-bar"), palette, |ui| {
+                self.status_bar(ui)
+            });
         }
 
         let open_repos: Vec<_> = self
@@ -266,7 +267,7 @@ impl eframe::App for CentolaApp {
 
         let viewport = ui.ctx().input(|input| input.viewport().clone());
         if !viewport.fullscreen.unwrap_or(false) && !self.dialogs.any_open() {
-            paint_window_border(ui, palette.border_strong);
+            paint_window_border(ui, palette.border);
         }
         let custom_resize = !cfg!(target_os = "macos")
             && !viewport.maximized.unwrap_or(false)

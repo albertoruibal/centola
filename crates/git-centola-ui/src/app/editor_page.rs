@@ -461,14 +461,16 @@ impl CentolaApp {
         if self.editor.active_tab().is_none() {
             // Reserve the same (empty) status bar strip the agent pages always
             // draw, so the empty state centers like the agent empty states.
-            egui::Panel::bottom(ui.scope_id().with("editor-status-bar"))
-                .resizable(false)
-                .frame(controls::status_bar_frame(&palette))
-                .show(ui, |ui| {
+            controls::show_status_bar_panel(
+                ui,
+                egui::Panel::bottom(ui.scope_id().with("editor-status-bar")).resizable(false),
+                &palette,
+                |ui| {
                     controls::status_bar_row(ui, |ui| {
                         ui.set_min_height(controls::STATUS_BAR_CONTENT_HEIGHT);
                     });
-                });
+                },
+            );
             controls::centered_empty_state(ui, "editor-empty-state", "No file open", "");
             return;
         }
@@ -486,10 +488,11 @@ impl CentolaApp {
             };
             (source, tab.status.text().to_owned(), tab.status.is_error())
         };
-        egui::Panel::bottom(ui.scope_id().with("editor-status-bar"))
-            .resizable(false)
-            .frame(controls::status_bar_frame(&palette))
-            .show(ui, |ui| {
+        controls::show_status_bar_panel(
+            ui,
+            egui::Panel::bottom(ui.scope_id().with("editor-status-bar")).resizable(false),
+            &palette,
+            |ui| {
                 controls::status_bar_row(ui, |ui| {
                     if !status_text.is_empty() {
                         let color = if status_error {
@@ -527,7 +530,8 @@ impl CentolaApp {
                         }
                     });
                 });
-            });
+            },
+        );
 
         if escape && let Some(tab) = self.editor.active_tab_mut() {
             if tab.replace_open {

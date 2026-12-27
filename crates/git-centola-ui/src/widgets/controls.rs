@@ -975,6 +975,25 @@ pub fn status_bar_frame(palette: &Palette) -> egui::Frame {
         .inner_margin(egui::Margin::symmetric(12, 2))
 }
 
+/// Show a bottom status bar panel with a single separator line above it.
+pub fn show_status_bar_panel<R>(
+    ui: &mut egui::Ui,
+    panel: egui::Panel,
+    palette: &Palette,
+    add_contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    let response = panel
+        .frame(status_bar_frame(palette))
+        .show(ui, add_contents);
+    let rect = response.response.rect;
+    ui.painter().hline(
+        rect.x_range(),
+        rect.top() + 0.5,
+        egui::Stroke::new(1.0, palette.border),
+    );
+    response.inner
+}
+
 /// Shared content height for the git and agent status bars.
 pub const STATUS_BAR_CONTENT_HEIGHT: f32 = 24.0;
 

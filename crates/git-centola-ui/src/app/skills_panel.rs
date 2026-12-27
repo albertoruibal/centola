@@ -129,10 +129,12 @@ impl CentolaApp {
         let mut actions: Vec<DialogAction> = Vec::new();
         self.skills.retain_selection();
 
-        egui::Panel::bottom(ui.scope_id().with("skills-status-bar"))
-            .resizable(false)
-            .frame(controls::status_bar_frame(&palette))
-            .show(ui, |ui| self.skills_status_bar(ui));
+        controls::show_status_bar_panel(
+            ui,
+            egui::Panel::bottom(ui.scope_id().with("skills-status-bar")).resizable(false),
+            &palette,
+            |ui| self.skills_status_bar(ui),
+        );
 
         egui::Frame::new()
             .inner_margin(egui::Margin::symmetric(18, 14))

@@ -245,7 +245,6 @@ impl AuditorState {
         ai: &PublicAiSettings,
     ) -> Vec<AuditorAction> {
         let mut actions = Vec::new();
-        ui.add_space(8.0);
         let palette = crate::theme::active_palette(ui);
 
         let scope_label = self.scope_label();
@@ -258,11 +257,6 @@ impl AuditorState {
                 job.findings.len()
             )
         });
-        ui.add(egui::Label::new(egui::RichText::new(scope_label).strong()).truncate());
-        if let Some(summary) = &summary {
-            ui.add(egui::Label::new(egui::RichText::new(summary).weak()).truncate());
-        }
-        ui.add_space(4.0);
         let issue_count = self.job.as_ref().map(|job| job.findings.len()).unwrap_or(0);
         let issues_label = if issue_count > 0 {
             format!("Issues ({issue_count})")
@@ -280,6 +274,11 @@ impl AuditorState {
         ui.add_space(8.0);
 
         super::controls::session_content(ui, |ui| {
+            ui.add(egui::Label::new(egui::RichText::new(scope_label).strong()).truncate());
+            if let Some(summary) = &summary {
+                ui.add(egui::Label::new(egui::RichText::new(summary).weak()).truncate());
+            }
+            ui.add_space(4.0);
             egui::ScrollArea::vertical()
                 .id_salt(ui.scope_id().with("auditor-body"))
                 .auto_shrink([false, false])

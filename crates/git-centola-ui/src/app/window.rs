@@ -25,6 +25,15 @@ pub(super) fn title_bar_frame(palette: &theme::Palette) -> egui::Frame {
         })
 }
 
+/// Paint the separator between the title bar and the content below it.
+pub(super) fn paint_title_bar_border(ui: &egui::Ui, rect: egui::Rect, palette: &theme::Palette) {
+    ui.painter().hline(
+        rect.x_range(),
+        rect.bottom() - 0.5,
+        egui::Stroke::new(WINDOW_BORDER_WIDTH, palette.border),
+    );
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct ResizeBand {
     pub(super) rect: egui::Rect,

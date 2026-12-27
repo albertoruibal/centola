@@ -657,9 +657,11 @@ impl AgentWindowState {
                 .unwrap_or_else(|| self.notice.clone())
         };
         let mut log_action = None;
-        egui::Panel::bottom(("centola-session-status", kind.id_prefix()))
-            .frame(crate::widgets::controls::status_bar_frame(palette))
-            .show(ui, |ui| {
+        crate::widgets::controls::show_status_bar_panel(
+            ui,
+            egui::Panel::bottom(("centola-session-status", kind.id_prefix())),
+            palette,
+            |ui| {
                 ui.set_min_width(ui.available_width());
                 crate::widgets::controls::status_bar_row(ui, |ui| {
                     egui::Sides::new()
@@ -685,7 +687,8 @@ impl AgentWindowState {
                             },
                         );
                 });
-            });
+            },
+        );
         if let Some(action) = log_action {
             match action {
                 SessionLogAction::Reviewer(action) => {
@@ -785,58 +788,49 @@ impl TabViewer for AgentDockViewer<'_> {
             return;
         };
         *self.active = Some(index);
-        egui::Frame::new()
-            .inner_margin(egui::Margin {
-                left: 8,
-                right: 8,
-                top: 0,
-                bottom: 0,
-            })
-            .show(ui, |ui| {
-                if self.sessions[index].is_auditor() {
-                    let repos = self.repos;
-                    let actions = {
-                        let session = &mut self.sessions[index];
-                        if let Some(auditor) = session.auditor.as_mut() {
-                            auditor.show(ui, &mut session.repo, repos, self.ai)
-                        } else {
-                            Vec::new()
-                        }
-                    };
-                    let status = self.sessions[index]
-                        .auditor
-                        .as_ref()
-                        .map(|auditor| auditor.status.clone())
-                        .unwrap_or_default();
-                    self.sessions[index].status = status;
-                    self.auditor_actions
-                        .extend(actions.into_iter().map(|action| (*tab, action)));
-                    return;
+        if self.sessions[index].is_auditor() {
+            let repos = self.repos;
+            let actions = {
+                let session = &mut self.sessions[index];
+                if let Some(auditor) = session.auditor.as_mut() {
+                    auditor.show(ui, &mut session.repo, repos, self.ai)
+                } else {
+                    Vec::new()
                 }
-                if self.sessions[index].is_implementation() {
-                    let repos = self.repos;
-                    let actions = {
-                        let session = &mut self.sessions[index];
-                        if let Some(agent) = session.coder.as_mut() {
-                            agent.show_session(ui, true, self.ai, &mut session.repo, repos)
-                        } else {
-                            Vec::new()
-                        }
-                    };
-                    let status = self.sessions[index]
-                        .coder
-                        .as_ref()
-                        .map(|agent| agent.status.clone())
-                        .unwrap_or_default();
-                    self.sessions[index].status = status;
-                    self.coding_actions
-                        .extend(actions.into_iter().map(|action| (*tab, action)));
-                    return;
+            };
+            let status = self.sessions[index]
+                .auditor
+                .as_ref()
+                .map(|auditor| auditor.status.clone())
+                .unwrap_or_default();
+            self.sessions[index].status = status;
+            self.auditor_actions
+                .extend(actions.into_iter().map(|action| (*tab, action)));
+            return;
+        }
+        if self.sessions[index].is_implementation() {
+            let repos = self.repos;
+            let actions = {
+                let session = &mut self.sessions[index];
+                if let Some(agent) = session.coder.as_mut() {
+                    agent.show_session(ui, true, self.ai, &mut session.repo, repos)
+                } else {
+                    Vec::new()
                 }
-                let actions = self.sessions[index].show(ui, self.diff, self.ai);
-                self.actions
-                    .extend(actions.into_iter().map(|action| (index, action)));
-            });
+            };
+            let status = self.sessions[index]
+                .coder
+                .as_ref()
+                .map(|agent| agent.status.clone())
+                .unwrap_or_default();
+            self.sessions[index].status = status;
+            self.coding_actions
+                .extend(actions.into_iter().map(|action| (*tab, action)));
+            return;
+        }
+        let actions = self.sessions[index].show(ui, self.diff, self.ai);
+        self.actions
+            .extend(actions.into_iter().map(|action| (index, action)));
     }
 
     fn on_tab_button(&mut self, tab: &mut Self::Tab, response: &egui::Response) {

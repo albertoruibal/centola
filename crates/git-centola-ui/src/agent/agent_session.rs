@@ -774,102 +774,100 @@ impl AgentSession {
             return actions;
         }
         let pending_review = self.pending_review.clone();
-        ui.add_space(8.0);
         let is_merge_request = self.is_merge_request();
-
         let iid = self.changes.mr.iid;
         let diff_refs = self.changes.diff_refs.clone();
         let forge = is_merge_request.then_some(self.changes.forge);
         let comment_count = self.job.as_ref().map(|job| job.comments.len()).unwrap_or(0);
-
-        egui::Sides::new().shrink_left().truncate().show(
-            ui,
-            |ui| {
-                if let Some(target) = &pending_review {
-                    ui.add(
-                        egui::Label::new(egui::RichText::new(target.label()).strong()).truncate(),
-                    );
-                    return;
-                }
-                let (description, strong) = if let Some(compare) = &self.changes.compare {
-                    (
-                        format!(
-                            "{} → {} · {:?} · {} ahead / {} behind",
-                            compare.base_ref,
-                            compare.head_ref,
-                            compare.mode,
-                            compare.ahead,
-                            compare.behind
-                        ),
-                        false,
-                    )
-                } else if let Some(commit) = &self.changes.commit {
-                    (
-                        format!("Commit: {} {}", commit.short_hash, commit.subject),
-                        true,
-                    )
-                } else {
-                    let kind = match self.changes.forge {
-                        ForgeKind::GitLab => "Merge request",
-                        ForgeKind::GitHub => "Pull request",
-                    };
-                    (
-                        format!(
-                            "{}: {} → {} · {:?}",
-                            kind,
-                            self.changes.mr.source_branch,
-                            self.changes.mr.target_branch,
-                            self.changes.forge
-                        ),
-                        false,
-                    )
-                };
-                author_icon(ui, self.tab_author());
-                let description_text = description;
-                let description = egui::RichText::new(&description_text);
-                let description = if strong {
-                    description.strong()
-                } else {
-                    description.weak()
-                };
-                let elided = egui::WidgetText::from(description.clone())
-                    .into_galley(
-                        ui,
-                        Some(egui::TextWrapMode::Truncate),
-                        ui.available_width(),
-                        egui::FontSelection::Default,
-                    )
-                    .elided;
-                let response = ui.add(
-                    egui::Label::new(description)
-                        .truncate()
-                        .show_tooltip_when_elided(false),
-                );
-                if elided {
-                    response.on_hover_text_at_pointer(description_text);
-                }
-            },
-            |ui| {
-                if pending_review.is_some() {
-                    return;
-                }
-                if let Some(job) = &self.job
-                    && let Some(batch) = job.stalled_batch
-                {
-                    ui.colored_label(
-                        theme::WARNING,
-                        format!("batch {} appears stalled", batch.max(1)),
-                    );
-                }
-            },
-        );
-
         show_panel_tabs(ui, &mut self.panel, comment_count);
         let comments_salt = format!(
             "agent-comments-{}",
             self.job_id().unwrap_or("pending").to_owned()
         );
         super::controls::session_content(ui, |ui| {
+            egui::Sides::new().shrink_left().truncate().show(
+                ui,
+                |ui| {
+                    if let Some(target) = &pending_review {
+                        ui.add(
+                            egui::Label::new(egui::RichText::new(target.label()).strong())
+                                .truncate(),
+                        );
+                        return;
+                    }
+                    let (description, strong) = if let Some(compare) = &self.changes.compare {
+                        (
+                            format!(
+                                "{} → {} · {:?} · {} ahead / {} behind",
+                                compare.base_ref,
+                                compare.head_ref,
+                                compare.mode,
+                                compare.ahead,
+                                compare.behind
+                            ),
+                            false,
+                        )
+                    } else if let Some(commit) = &self.changes.commit {
+                        (
+                            format!("Commit: {} {}", commit.short_hash, commit.subject),
+                            true,
+                        )
+                    } else {
+                        let kind = match self.changes.forge {
+                            ForgeKind::GitLab => "Merge request",
+                            ForgeKind::GitHub => "Pull request",
+                        };
+                        (
+                            format!(
+                                "{}: {} → {} · {:?}",
+                                kind,
+                                self.changes.mr.source_branch,
+                                self.changes.mr.target_branch,
+                                self.changes.forge
+                            ),
+                            false,
+                        )
+                    };
+                    author_icon(ui, self.tab_author());
+                    let description_text = description;
+                    let description = egui::RichText::new(&description_text);
+                    let description = if strong {
+                        description.strong()
+                    } else {
+                        description.weak()
+                    };
+                    let elided = egui::WidgetText::from(description.clone())
+                        .into_galley(
+                            ui,
+                            Some(egui::TextWrapMode::Truncate),
+                            ui.available_width(),
+                            egui::FontSelection::Default,
+                        )
+                        .elided;
+                    let response = ui.add(
+                        egui::Label::new(description)
+                            .truncate()
+                            .show_tooltip_when_elided(false),
+                    );
+                    if elided {
+                        response.on_hover_text_at_pointer(description_text);
+                    }
+                },
+                |ui| {
+                    if pending_review.is_some() {
+                        return;
+                    }
+                    if let Some(job) = &self.job
+                        && let Some(batch) = job.stalled_batch
+                    {
+                        ui.colored_label(
+                            theme::WARNING,
+                            format!("batch {} appears stalled", batch.max(1)),
+                        );
+                    }
+                },
+            );
+
             let panel_height = ui.available_height().max(160.0);
             match self.panel {
                 ReviewerPanelTab::Conversation => {
