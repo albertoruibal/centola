@@ -209,7 +209,11 @@ pub(super) async fn run_agent_loop(
     handle.set_state(AgentJobState::Running);
     handle.set_todos(todos.clone());
     if checkpoint.is_none() && handle.history().is_empty() {
-        handle.append_user_turn(config.task.clone(), step as u32);
+        handle.append_user_turn_with_images(
+            config.task.clone(),
+            config.images.clone(),
+            step as u32,
+        );
         handle.persist();
     }
     // Seed a checkpoint before the first model call so pausing immediately
@@ -343,7 +347,8 @@ pub(super) async fn run_agent_loop(
         if !prompts.is_empty() {
             strip_stale_turn_guards(&mut messages);
             for prompt in prompts {
-                messages.push(ChatMessage::user(&prompt));
+                messages
+                    .push(ChatMessage::user(&prompt.text).with_images(chat_images(&prompt.images)));
             }
             turn_start_step = step;
             turn_start_llm_ms = llm_ms;

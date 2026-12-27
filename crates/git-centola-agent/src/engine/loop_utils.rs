@@ -148,6 +148,19 @@ pub(crate) fn to_wire(message: &ChatMessage) -> Value {
             })).collect::<Vec<_>>(),
         });
     }
+    if message.role == "user" && !message.images.is_empty() {
+        let mut parts = Vec::new();
+        if !message.content.is_empty() {
+            parts.push(json!({ "type": "text", "text": message.content }));
+        }
+        for image in &message.images {
+            parts.push(json!({
+                "type": "image_url",
+                "image_url": { "url": image.data_uri() },
+            }));
+        }
+        return json!({ "role": "user", "content": parts });
+    }
     json!({ "role": message.role, "content": message.content })
 }
 
@@ -165,7 +178,22 @@ pub(crate) fn messages_from_prompt(text: &str) -> Option<Vec<ChatMessage>> {
             content: raw["content"].as_str().unwrap_or_default().to_owned(),
             tool_call_id: raw["tool_call_id"].as_str().map(ToOwned::to_owned),
             tool_calls: Vec::new(),
+            images: Vec::new(),
         };
+        if let Some(parts) = raw["content"].as_array() {
+            let mut text = String::new();
+            for part in parts {
+                if let Some(chunk) = part["text"].as_str() {
+                    text.push_str(chunk);
+                } else if part["type"].as_str() == Some("image_url")
+                    && let Some(url) = part["image_url"]["url"].as_str()
+                    && let Some(image) = crate::agent::tools::ChatImage::from_data_uri(url)
+                {
+                    message.images.push(image);
+                }
+            }
+            message.content = text;
+        }
         if role == "assistant"
             && let Some(calls) = raw["tool_calls"].as_array()
         {
@@ -526,7 +554,49 @@ mod tests {
             content: content.to_owned(),
             tool_call_id: (role == "tool").then(|| "call".to_owned()),
             tool_calls: Vec::new(),
+            images: Vec::new(),
         }
+    }
+
+    #[test]
+    fn user_messages_with_images_go_to_wire_as_content_parts() {
+        let message =
+            ChatMessage::user("what is this?").with_images(vec![crate::agent::tools::ChatImage {
+                media_type: "image/png".to_owned(),
+                data: "Zm9v".to_owned(),
+            }]);
+        assert_eq!(
+            to_wire(&message),
+            json!({
+                "role": "user",
+                "content": [
+                    { "type": "text", "text": "what is this?" },
+                    { "type": "image_url", "image_url": { "url": "data:image/png;base64,Zm9v" } }
+                ]
+            })
+        );
+        assert_eq!(
+            to_wire(&ChatMessage::user("plain")),
+            json!({ "role": "user", "content": "plain" })
+        );
+    }
+
+    #[test]
+    fn messages_from_prompt_recovers_attached_images() {
+        let request = json!({
+            "messages": [{
+                "role": "user",
+                "content": [
+                    { "type": "text", "text": "look" },
+                    { "type": "image_url", "image_url": { "url": "data:image/jpeg;base64,AAAA" } }
+                ]
+            }]
+        });
+        let messages = messages_from_prompt(&request.to_string()).expect("parse");
+        assert_eq!(messages[0].content, "look");
+        assert_eq!(messages[0].images.len(), 1);
+        assert_eq!(messages[0].images[0].media_type, "image/jpeg");
+        assert_eq!(messages[0].images[0].data, "AAAA");
     }
 
     #[test]
@@ -724,6 +794,7 @@ mod tests {
                     name: "edit_file".to_owned(),
                     args: args.clone(),
                 }],
+                images: Vec::new(),
             });
             messages.push(message(
                 "tool",

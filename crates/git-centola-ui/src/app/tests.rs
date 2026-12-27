@@ -3073,6 +3073,7 @@ fn fixing_every_conflict_with_ai_starts_a_live_coder_session() {
             repo: RepoId(7),
             mode: git_centola_types::AgentTaskMode::Build,
             task: String::new(),
+            images: Vec::new(),
             base_ref: None,
             provider_id: None,
             model: None,
@@ -3512,6 +3513,7 @@ fn the_conflict_dialog_action_starts_the_live_conflict_fix_session() {
             repo: RepoId(7),
             mode: git_centola_types::AgentTaskMode::Build,
             task: String::new(),
+            images: Vec::new(),
             base_ref: None,
             provider_id: None,
             model: None,
@@ -3706,6 +3708,7 @@ fn implementation_session_start_does_not_reopen_the_prompt_editor() {
                 CoderAction::Start {
                     mode: git_centola_types::AgentTaskMode::Build,
                     task: "build it".to_owned(),
+                    images: Vec::new(),
                     model: None,
                     merge_on_finish: false,
                     main_worktree: false,
@@ -3723,6 +3726,7 @@ fn implementation_session_start_does_not_reopen_the_prompt_editor() {
             repo,
             mode: git_centola_types::AgentTaskMode::Build,
             task: "build it".to_owned(),
+            images: Vec::new(),
             base_ref: None,
             provider_id: None,
             model: None,
@@ -3793,6 +3797,7 @@ fn fix_with_ai_prefills_the_coder_conversation() {
                 CoderAction::Start {
                     mode: git_centola_types::AgentTaskMode::Build,
                     task: "edited fix prompt".to_owned(),
+                    images: Vec::new(),
                     model: None,
                     merge_on_finish: false,
                     main_worktree: false,
@@ -7142,6 +7147,7 @@ fn chosen_model_is_sent_with_coder_and_reviewer_starts() {
                 CoderAction::Start {
                     mode: git_centola_types::AgentTaskMode::Build,
                     task: "build it".to_owned(),
+                    images: Vec::new(),
                     model: Some(model.clone()),
                     merge_on_finish: false,
                     main_worktree: false,

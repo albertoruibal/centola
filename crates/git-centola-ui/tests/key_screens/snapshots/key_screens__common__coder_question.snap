@@ -145,6 +145,10 @@ expression: tree
                                               "role": "CheckBox"
                                             },
                                             {
+                                              "label": "Attach image",
+                                              "role": "Button"
+                                            },
+                                            {
                                               "children": [
                                                 {
                                                   "label": "Queue prompt",

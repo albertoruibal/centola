@@ -421,7 +421,7 @@ pub(crate) fn prompt_step(
     request: &Value,
     nudges: u32,
 ) -> ReviewPromptStep {
-    let text = serde_json::to_string_pretty(request).unwrap_or_default();
+    let text = serde_json::to_string_pretty(&redact_images(request)).unwrap_or_default();
     let chars = text.chars().count();
     ReviewPromptStep {
         batch_index,
@@ -437,6 +437,32 @@ pub(crate) fn prompt_step(
         nudges,
         segments: Vec::new(),
         error: None,
+    }
+}
+
+/// Replace bulky base64 image payloads in a logged model request with a short
+/// marker, so the prompt journal and model log do not duplicate megabytes of
+/// image data per step. The live request and the session checkpoint keep the
+/// full image.
+fn redact_images(value: &Value) -> Value {
+    match value {
+        Value::String(text) => {
+            let payload = text.len();
+            if payload > 256
+                && text.starts_with("data:")
+                && let Some((meta, _)) = text.split_once(',')
+            {
+                return Value::String(format!("{meta},<image data omitted, {payload} bytes>"));
+            }
+            Value::String(text.clone())
+        }
+        Value::Array(items) => Value::Array(items.iter().map(redact_images).collect()),
+        Value::Object(map) => Value::Object(
+            map.iter()
+                .map(|(key, value)| (key.clone(), redact_images(value)))
+                .collect(),
+        ),
+        other => other.clone(),
     }
 }
 

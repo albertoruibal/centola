@@ -160,12 +160,14 @@ fn coder_subtabs_switch_between_conversation_and_diff() {
             text: "fix the test".to_owned(),
             step: 0,
             at: 0,
+            images: Vec::new(),
         },
         AgentTurn {
             role: AgentTurnRole::Assistant,
             text: "I fixed it".to_owned(),
             step: 1,
             at: 0,
+            images: Vec::new(),
         },
     ];
     state.diff = Some(
@@ -930,12 +932,14 @@ fn coder_history_shows_questions_and_answers() {
             text: "which option?".to_owned(),
             step: 1,
             at: 0,
+            images: Vec::new(),
         },
         AgentTurn {
             role: AgentTurnRole::Answer,
             text: "selected: safe".to_owned(),
             step: 1,
             at: 0,
+            images: Vec::new(),
         },
     ];
 
@@ -992,18 +996,21 @@ fn coder_tool_calls_are_interleaved_between_turns() {
             text: "fix the test".to_owned(),
             step: 0,
             at: 0,
+            images: Vec::new(),
         },
         AgentTurn {
             role: AgentTurnRole::Assistant,
             text: "first reply".to_owned(),
             step: 1,
             at: 0,
+            images: Vec::new(),
         },
         AgentTurn {
             role: AgentTurnRole::Assistant,
             text: "last reply".to_owned(),
             step: 3,
             at: 0,
+            images: Vec::new(),
         },
     ];
 
@@ -1060,12 +1067,14 @@ fn coder_user_turns_are_right_aligned() {
             text: "fix the test".to_owned(),
             step: 0,
             at: 0,
+            images: Vec::new(),
         },
         AgentTurn {
             role: AgentTurnRole::Assistant,
             text: "short reply".to_owned(),
             step: 1,
             at: 0,
+            images: Vec::new(),
         },
     ];
 
@@ -1151,6 +1160,7 @@ fn coder_conversation_offers_a_jump_to_bottom_when_scrolled_up() {
             text: format!("turn {index} with enough text to wrap across the conversation pane"),
             step: index,
             at: 0,
+            images: Vec::new(),
         })
         .collect();
 
@@ -1214,6 +1224,7 @@ fn sending_a_prompt_scrolls_the_conversation_to_the_bottom() {
             text: format!("turn {index} with enough text to wrap across the conversation pane"),
             step: index,
             at: 0,
+            images: Vec::new(),
         })
         .collect();
 
@@ -1258,4 +1269,106 @@ fn sending_a_prompt_scrolls_the_conversation_to_the_bottom() {
         "sending a prompt should return to the bottom of the conversation"
     );
     assert!(harness.query_by_label_contains("turn 29").is_some());
+}
+
+#[test]
+fn coder_attaches_pasted_and_previewed_images() {
+    use git_centola_types::AgentImage;
+
+    let state = CoderState::default();
+    let mut harness = Harness::builder()
+        .with_size([900.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, (state, actions): &mut (CoderState, Vec<CoderAction>)| {
+                actions.extend(state.show_in_session(ui, true));
+            },
+            (state, Vec::new()),
+        );
+    harness.run_steps(2);
+
+    // Pasting a clipboard image queues it for the draft prompt.
+    let clipboard = egui::ColorImage::from_rgba_unmultiplied(
+        [2, 2],
+        &[
+            255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 0, 255,
+        ],
+    );
+    harness
+        .input_mut()
+        .events
+        .push(egui::Event::PasteImage(std::sync::Arc::new(clipboard)));
+    harness.run_steps(2);
+    assert_eq!(
+        harness.state().0.draft_images.len(),
+        1,
+        "the pasted image should be queued"
+    );
+    assert!(harness.query_by_label("Attached image 1").is_some());
+    assert!(
+        harness.query_by_label("Start").is_some(),
+        "an attached image alone can be submitted"
+    );
+
+    harness.state_mut().0.task = "describe this".to_owned();
+    harness.run_steps(2);
+    harness.get_by_label("Start").click();
+    harness.run_steps(2);
+    let actions = &harness.state().1;
+    let start = actions
+        .iter()
+        .find_map(|action| match action {
+            CoderAction::Start { task, images, .. } => Some((task.clone(), images.clone())),
+            _ => None,
+        })
+        .expect("start action");
+    assert_eq!(start.0, "describe this");
+    assert_eq!(start.1.len(), 1);
+    assert_eq!(start.1[0].media_type, "image/png");
+    assert!(harness.state().0.draft_images.is_empty());
+
+    // A history turn with an image shows its preview; clicking it opens the viewer.
+    let mut state = CoderState::default();
+    let image = AgentImage {
+        media_type: "image/png".to_owned(),
+        data: "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP4z8AARAwQCgAf7gP9i18U1AAAAABJRU5ErkJggg==".to_owned(),
+    };
+    assert!(git_centola_ui::agent::image::decode_image(&image).is_ok());
+    let mut job = agent_job(
+        "agent-img",
+        AgentJobState::Done {
+            commits: Vec::new(),
+        },
+    );
+    job.history_count = 1;
+    state.jobs = vec![job];
+    state.selected = Some("agent-img".to_owned());
+    state.history = vec![AgentTurn {
+        role: AgentTurnRole::User,
+        text: "what is this?".to_owned(),
+        step: 0,
+        at: 0,
+        images: vec![image.clone()],
+    }];
+    let mut harness = Harness::builder()
+        .with_size([900.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut CoderState| {
+                let _ = state.show_in_session(ui, true);
+            },
+            state,
+        );
+    harness.run_steps(2);
+    assert!(harness.query_by_label("what is this?").is_some());
+    assert!(harness.query_by_label("Attached image 1").is_some());
+    harness.get_by_label("Attached image 1").click();
+    harness.run_steps(2);
+    assert!(
+        harness.state().image_viewer.is_some(),
+        "clicking the preview opens the image dialog"
+    );
+    assert!(harness.query_by_label("image/png").is_some());
 }

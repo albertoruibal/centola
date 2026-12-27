@@ -18,6 +18,8 @@ use crate::widgets::diff::{
     diff_line_counts, excerpt_lines, show_code_excerpt,
 };
 
+pub mod image;
+
 /// Inert changes for sessions that do not render a review (implementation
 /// sessions). The fields are never shown, but keep `AgentSession` uniform.
 fn placeholder_changes() -> ReviewChanges {

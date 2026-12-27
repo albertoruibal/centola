@@ -196,6 +196,36 @@ pub enum AgentTurnRole {
 /// One human-readable turn in an agent session's conversation. The raw model
 /// requests and outputs stay in the prompt journal; this is the transcript the
 /// session tab renders.
+/// One image attached to a user prompt. `data` is base64 without the
+/// `data:<media-type>;base64,` prefix so the same value can be sent to
+/// OpenAI-compatible and Anthropic endpoints and persisted in sessions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentImage {
+    pub media_type: String,
+    pub data: String,
+}
+
+impl AgentImage {
+    pub fn data_uri(&self) -> String {
+        format!("data:{};base64,{}", self.media_type, self.data)
+    }
+
+    /// Parse a `data:<media-type>;base64,<data>` URL into an image.
+    pub fn from_data_uri(uri: &str) -> Option<Self> {
+        let rest = uri.trim().strip_prefix("data:")?;
+        let (meta, data) = rest.split_once(',')?;
+        let media_type = meta.strip_suffix(";base64")?;
+        if media_type.is_empty() || data.is_empty() {
+            return None;
+        }
+        Some(Self {
+            media_type: media_type.to_owned(),
+            data: data.to_owned(),
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentTurn {
@@ -206,6 +236,9 @@ pub struct AgentTurn {
     pub step: u32,
     #[serde(default)]
     pub at: u64,
+    /// Images attached to this user prompt, in attachment order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<AgentImage>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

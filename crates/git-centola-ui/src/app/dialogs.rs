@@ -38,6 +38,7 @@ impl CentolaApp {
                     repo,
                     mode: git_centola_types::AgentTaskMode::Build,
                     task: String::new(),
+                    images: Vec::new(),
                     base_ref: None,
                     provider_id: None,
                     model: None,

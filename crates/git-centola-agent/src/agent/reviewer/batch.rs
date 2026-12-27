@@ -66,6 +66,7 @@ impl BatchHarness<StoredReviewSession> for ReviewBatchHarness {
                 ),
                 tool_call_id: None,
                 tool_calls: Vec::new(),
+                images: Vec::new(),
             },
         ]
     }

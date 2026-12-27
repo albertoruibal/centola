@@ -482,6 +482,9 @@ pub enum Command {
         repo: RepoId,
         mode: AgentTaskMode,
         task: String,
+        /// Images attached to the task prompt.
+        #[serde(default)]
+        images: Vec<AgentImage>,
         base_ref: Option<String>,
         provider_id: Option<String>,
         #[serde(default)]
@@ -558,6 +561,9 @@ pub enum Command {
         repo: RepoId,
         job_id: String,
         prompt: String,
+        /// Images attached to the follow-up prompt.
+        #[serde(default)]
+        images: Vec<AgentImage>,
         #[serde(default)]
         mode: Option<AgentTaskMode>,
         #[serde(default)]

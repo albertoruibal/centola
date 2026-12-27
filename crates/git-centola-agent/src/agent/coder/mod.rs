@@ -9,8 +9,8 @@ use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 
 use git_centola_types::{
-    AgentAnswer, AgentJob, AgentJobState, AgentLogExport, AgentPromptStep, AgentQuestion,
-    AgentTaskMode, AgentTodo, AgentTodoStatus, AgentTurn, AgentTurnRole,
+    AgentAnswer, AgentImage, AgentJob, AgentJobState, AgentLogExport, AgentPromptStep,
+    AgentQuestion, AgentTaskMode, AgentTodo, AgentTodoStatus, AgentTurn, AgentTurnRole,
     DEFAULT_CONTEXT_BUDGET_PERCENT, ReviewTraceStep, StoredSession,
 };
 
@@ -26,7 +26,7 @@ use crate::agent::engine::run::chat_error;
 use crate::agent::plugins::FunctionPlugins;
 use crate::agent::sandbox::{Sandbox, SandboxRuntime};
 use crate::agent::sessions;
-use crate::agent::tools::{ChatMessage, summarize_result, truncate_head_tail};
+use crate::agent::tools::{ChatImage, ChatMessage, summarize_result, truncate_head_tail};
 use crate::agent::workspace::AgentWorkspace;
 use crate::ai::ChatError;
 use crate::config::StoredProvider;
@@ -143,6 +143,9 @@ pub struct AgentRunConfig {
     pub base_ref_spec: Option<String>,
     pub mode: AgentTaskMode,
     pub task: String,
+    /// Images attached to the task prompt.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<AgentImage>,
     pub worktree_root: Option<PathBuf>,
     pub dockerfile: String,
     pub network_allowed: bool,
@@ -198,6 +201,60 @@ pub struct AgentDeps {
     pub checkpoint: Option<AgentCheckpoint>,
     pub handle: Arc<AgentHandle>,
     pub plugins: FunctionPlugins,
+}
+
+/// A queued follow-up prompt with its attached images. Sessions written before
+/// images existed stored plain strings; deserialization accepts both forms.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentPrompt {
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<AgentImage>,
+}
+
+impl AgentPrompt {
+    pub fn text(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            images: Vec::new(),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for AgentPrompt {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Repr {
+            Text(String),
+            Full {
+                text: String,
+                #[serde(default)]
+                images: Vec<AgentImage>,
+            },
+        }
+        Ok(match Repr::deserialize(deserializer)? {
+            Repr::Text(text) => Self {
+                text,
+                images: Vec::new(),
+            },
+            Repr::Full { text, images } => Self { text, images },
+        })
+    }
+}
+
+pub(super) fn chat_images(images: &[AgentImage]) -> Vec<ChatImage> {
+    images
+        .iter()
+        .map(|image| ChatImage {
+            media_type: image.media_type.clone(),
+            data: image.data.clone(),
+        })
+        .collect()
 }
 
 mod checkpoint;

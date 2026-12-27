@@ -608,5 +608,23 @@ pub fn paint(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
             );
             painter.rect_stroke(front, 1.5, stroke, egui::StrokeKind::Inside);
         }
+        Icon::Image => {
+            painter.rect_stroke(area, 2.0, stroke, egui::StrokeKind::Inside);
+            painter.add(Shape::closed_line(
+                vec![
+                    pos2(left + area.width() * 0.12, bottom - area.height() * 0.18),
+                    pos2(left + area.width() * 0.38, mid_y - area.height() * 0.08),
+                    pos2(left + area.width() * 0.58, bottom - area.height() * 0.32),
+                    pos2(left + area.width() * 0.74, mid_y),
+                    pos2(right - area.width() * 0.12, bottom - area.height() * 0.18),
+                ],
+                stroke,
+            ));
+            painter.circle_filled(
+                pos2(left + area.width() * 0.32, top + area.height() * 0.3),
+                1.6,
+                color,
+            );
+        }
     }
 }

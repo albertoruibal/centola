@@ -4,9 +4,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub use git_centola_core::protocol::{
-    ChatMessage, MAX_TOKEN_DRIFT, ToolCall, estimate_tokens, glob_matches, matches_any_glob,
-    message_tokens, messages_tokens, summarize_result, truncate, truncate_head_tail,
-    truncate_with_suffix,
+    ChatImage, ChatMessage, MAX_TOKEN_DRIFT, ToolCall, estimate_tokens, glob_matches,
+    matches_any_glob, message_tokens, messages_tokens, summarize_result, truncate,
+    truncate_head_tail, truncate_with_suffix,
 };
 
 use git_centola_core::error::BackendError;

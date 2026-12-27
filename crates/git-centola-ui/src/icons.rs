@@ -43,6 +43,7 @@ pub enum Icon {
     WindowMinimize,
     WindowMaximize,
     WindowRestore,
+    Image,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

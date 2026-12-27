@@ -415,6 +415,7 @@ impl BatchHarness<StoredAuditSession> for AuditBatchHarness {
                 content: self.fitted_system_prompt(budget),
                 tool_call_id: None,
                 tool_calls: Vec::new(),
+                images: Vec::new(),
             },
             ChatMessage {
                 role: "user".to_owned(),
@@ -426,6 +427,7 @@ impl BatchHarness<StoredAuditSession> for AuditBatchHarness {
                 ),
                 tool_call_id: None,
                 tool_calls: Vec::new(),
+                images: Vec::new(),
             },
         ]
     }

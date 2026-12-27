@@ -9,7 +9,7 @@ pub(super) struct AgentRecord {
     prompts: Vec<AgentPromptStep>,
     messages: Vec<ChatMessage>,
     history: Vec<AgentTurn>,
-    pending_prompts: VecDeque<String>,
+    pending_prompts: VecDeque<AgentPrompt>,
     /// Attempts spent by the current rebase -> fix conflicts -> merge loop.
     merge_attempts: u32,
     /// Prompt-journal cache, shared with review sessions.
@@ -119,7 +119,18 @@ impl AgentHandle {
     }
 
     pub fn append_user_turn(&self, text: String, step: u32) {
-        self.push_turn(AgentTurnRole::User, text, step);
+        self.append_user_turn_with_images(text, Vec::new(), step);
+    }
+
+    pub fn append_user_turn_with_images(&self, text: String, images: Vec<AgentImage>, step: u32) {
+        let mut record = self.lock_record();
+        record.history.push(AgentTurn {
+            role: AgentTurnRole::User,
+            text,
+            step,
+            at: sessions::now_ms(),
+            images,
+        });
     }
 
     pub fn append_assistant_turn(&self, text: String, step: u32) {
@@ -147,6 +158,7 @@ impl AgentHandle {
             text,
             step,
             at: sessions::now_ms(),
+            images: Vec::new(),
         });
     }
 
@@ -179,14 +191,15 @@ impl AgentHandle {
             text,
             step,
             at: sessions::now_ms(),
+            images: Vec::new(),
         });
     }
 
-    pub fn enqueue_prompt(&self, prompt: String) {
+    pub fn enqueue_prompt(&self, prompt: AgentPrompt) {
         self.lock_record().pending_prompts.push_back(prompt);
     }
 
-    pub fn drain_prompts(&self) -> Vec<String> {
+    pub fn drain_prompts(&self) -> Vec<AgentPrompt> {
         let mut record = self.lock_record();
         record.pending_prompts.drain(..).collect()
     }
@@ -269,6 +282,7 @@ impl AgentHandle {
                 text: MERGED_MESSAGE.to_owned(),
                 step,
                 at: sessions::now_ms(),
+                images: Vec::new(),
             });
         }
         self.persist();
@@ -297,7 +311,7 @@ impl AgentHandle {
         self.persist();
     }
 
-    pub fn set_pending_prompts(&self, prompts: Vec<String>) {
+    pub fn set_pending_prompts(&self, prompts: Vec<AgentPrompt>) {
         self.lock_record().pending_prompts = prompts.into();
     }
 

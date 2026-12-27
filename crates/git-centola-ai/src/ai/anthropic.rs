@@ -188,7 +188,7 @@ pub(super) async fn chat_completion(
     Ok(parse_response(&raw))
 }
 
-fn translate_request(provider: &StoredProvider, body: &Value) -> Value {
+pub(super) fn translate_request(provider: &StoredProvider, body: &Value) -> Value {
     let mut system_parts = Vec::new();
     let mut messages: Vec<Value> = Vec::new();
 
@@ -258,6 +258,18 @@ fn translate_request(provider: &StoredProvider, body: &Value) -> Value {
                         for part in parts {
                             if let Some(text) = part["text"].as_str() {
                                 blocks.push(json_text_block(text.to_owned()));
+                            } else if part["type"].as_str() == Some("image_url")
+                                && let Some(url) = part["image_url"]["url"].as_str()
+                                && let Some((media_type, data)) = parse_image_data_uri(url)
+                            {
+                                blocks.push(serde_json::json!({
+                                    "type": "image",
+                                    "source": {
+                                        "type": "base64",
+                                        "media_type": media_type,
+                                        "data": data,
+                                    }
+                                }));
                             }
                         }
                     } else if let Some(text) = content_text(&entry["content"])
@@ -348,6 +360,18 @@ fn content_text(content: &Value) -> Option<String> {
 
 fn json_text_block(text: String) -> Value {
     serde_json::json!({ "type": "text", "text": text })
+}
+
+/// Split a `data:<media-type>;base64,<payload>` URL into its media type and
+/// base64 payload for Anthropic's `base64` image source.
+fn parse_image_data_uri(url: &str) -> Option<(&str, &str)> {
+    let rest = url.trim().strip_prefix("data:")?;
+    let (meta, data) = rest.split_once(',')?;
+    let media_type = meta.strip_suffix(";base64")?;
+    if media_type.is_empty() || data.is_empty() {
+        return None;
+    }
+    Some((media_type, data))
 }
 
 fn cache_control() -> Value {

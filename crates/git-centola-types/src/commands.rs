@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::agent::auditor::{AuditReportFormat, AuditScope};
 use crate::agent::reviewer::{DiffRefs, ReviewChanges, ReviewComment};
-use crate::agent::{AgentAnswer, AgentTaskMode};
+use crate::agent::{AgentAnswer, AgentImage, AgentTaskMode};
 use crate::models::{ConflictResolution, RebaseTodoItem, RepoId, ResetMode};
 use crate::sessions::StoredSession;
 use crate::settings::{AuditRule, ForgeKind, ReviewRule, SettingsPatch};

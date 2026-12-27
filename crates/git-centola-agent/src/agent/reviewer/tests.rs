@@ -1511,6 +1511,7 @@ fn request_tokens_count_the_tool_schema() {
         content: "review this".to_owned(),
         tool_call_id: None,
         tool_calls: Vec::new(),
+        images: Vec::new(),
     }];
     assert!(tools_tokens(false, &FunctionPlugins::default()) > 0);
     assert!(
@@ -1539,12 +1540,14 @@ fn prunes_a_large_recent_tool_result() {
             content: "rules".to_owned(),
             tool_call_id: None,
             tool_calls: Vec::new(),
+            images: Vec::new(),
         },
         ChatMessage {
             role: "user".to_owned(),
             content: "review".to_owned(),
             tool_call_id: None,
             tool_calls: Vec::new(),
+            images: Vec::new(),
         },
         ChatMessage {
             role: "assistant".to_owned(),
@@ -1555,12 +1558,14 @@ fn prunes_a_large_recent_tool_result() {
                 name: "read_file".to_owned(),
                 args: json!({ "path": "a.txt" }),
             }],
+            images: Vec::new(),
         },
         ChatMessage {
             role: "tool".to_owned(),
             content: "x".repeat(100_000),
             tool_call_id: Some("call_1".to_owned()),
             tool_calls: Vec::new(),
+            images: Vec::new(),
         },
     ];
     let budget = 500;

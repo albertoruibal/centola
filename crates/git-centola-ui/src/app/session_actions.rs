@@ -92,6 +92,7 @@ impl CentolaApp {
                 CoderAction::Start {
                     mode,
                     task,
+                    images,
                     model,
                     merge_on_finish,
                     main_worktree,
@@ -111,6 +112,7 @@ impl CentolaApp {
                                 repo,
                                 mode,
                                 task,
+                                images,
                                 base_ref,
                                 provider_id: model.as_ref().map(|model| model.provider_id.clone()),
                                 model: model.as_ref().map(|model| model.model_id.clone()),
@@ -136,12 +138,14 @@ impl CentolaApp {
                 CoderAction::SendPrompt {
                     job_id,
                     text,
+                    images,
                     mode,
                     merge_on_finish,
                 } => Command::SendAgentPrompt {
                     repo,
                     job_id,
                     prompt: text,
+                    images,
                     mode,
                     merge_on_finish,
                 },

@@ -2317,6 +2317,7 @@ fn pending_question_card_sits_between_the_conversation_and_the_composer() {
             text: format!("turn {index}"),
             step: index,
             at: 0,
+            images: Vec::new(),
         })
         .collect();
     harness.state_mut().0.sessions[0]
@@ -2376,6 +2377,7 @@ fn implementation_finish_status_lives_in_the_conversation() {
         text: "implemented".to_owned(),
         step: 1,
         at: 0,
+        images: Vec::new(),
     }];
     harness.run_steps(2);
     let conversation = harness.get_by_label("Conversation").rect();
@@ -2421,6 +2423,7 @@ fn implementation_renders_assistant_markdown_and_keeps_finish_summary_out_of_too
         text: plan.to_owned(),
         step: 2,
         at: 0,
+        images: Vec::new(),
     }];
     harness.run_steps(2);
     assert!(harness.query_by_label_contains("Plan").is_some());
@@ -2453,6 +2456,7 @@ fn implementation_renders_markdown_tables_as_cells() {
         text: table.to_owned(),
         step: 2,
         at: 0,
+        images: Vec::new(),
     }];
     harness.run_steps(2);
     assert!(harness.query_by_label_contains("Name").is_some());

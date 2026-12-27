@@ -1760,7 +1760,9 @@ dependencies = [
  "egui_dock",
  "egui_kittest",
  "git-centola-backend",
+ "git-centola-core",
  "git-centola-types",
+ "image",
  "insta",
  "portable-pty",
  "rfd",
@@ -2212,6 +2214,8 @@ dependencies = [
  "num-traits",
  "png",
  "tiff",
+ "zune-core",
+ "zune-jpeg",
 ]
 
 [[package]]

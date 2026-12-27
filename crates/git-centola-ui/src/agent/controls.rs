@@ -177,8 +177,13 @@ pub(super) fn show_user_role_label(ui: &mut egui::Ui, label: &str, color: egui::
 const USER_BUBBLE_MAX_WIDTH_FRACTION: f32 = 0.8;
 
 /// A user/answer turn, framed so it stands apart from the agent's prose and
-/// aligned to the right edge of the conversation column.
-pub(super) fn show_user_turn(ui: &mut egui::Ui, text: &str) {
+/// aligned to the right edge of the conversation column. `show_images` renders
+/// the attached-image previews above the text inside the same bubble.
+pub(super) fn show_user_turn_with_images(
+    ui: &mut egui::Ui,
+    text: &str,
+    show_images: impl FnOnce(&mut egui::Ui),
+) {
     let palette = crate::theme::active_palette(ui);
     let max_bubble = (ui.available_width() * USER_BUBBLE_MAX_WIDTH_FRACTION).max(160.0);
     // Right-to-left places the frame (which shrinks to its text) at the right
@@ -192,9 +197,16 @@ pub(super) fn show_user_turn(ui: &mut egui::Ui, text: &str) {
             .inner_margin(egui::Margin::symmetric(10, 6))
             .show(ui, |ui| {
                 ui.set_max_width(max_bubble);
-                crate::widgets::markdown::selectable_label(ui, egui::Label::new(text).wrap());
+                show_images(ui);
+                if !text.is_empty() {
+                    crate::widgets::markdown::selectable_label(ui, egui::Label::new(text).wrap());
+                }
             });
     });
+}
+
+pub(super) fn show_user_turn(ui: &mut egui::Ui, text: &str) {
+    show_user_turn_with_images(ui, text, |_| {});
 }
 
 pub(super) fn show_assistant_turn(ui: &mut egui::Ui, text: &str) {

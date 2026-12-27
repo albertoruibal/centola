@@ -215,6 +215,14 @@ pub fn pick_initialize_folder() -> Option<PathBuf> {
         .pick_folder()
 }
 
+/// Open a native file picker for selecting one or more images to attach.
+pub fn pick_images() -> Option<Vec<PathBuf>> {
+    rfd::FileDialog::new()
+        .set_title("Attach images")
+        .add_filter("Images", &["png", "jpg", "jpeg"])
+        .pick_files()
+}
+
 /// Open a native save dialog for exporting a model log.
 pub fn save_model_log(default_name: &str) -> Option<PathBuf> {
     rfd::FileDialog::new()

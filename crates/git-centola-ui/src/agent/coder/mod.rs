@@ -1,12 +1,28 @@
 use eframe::egui;
 use git_centola_types::{
-    AgentAnswer, AgentJob, AgentJobState, AgentPromptStep, AgentTaskMode, AgentTodoStatus,
-    AgentTurn, AgentTurnRole, CommandResult, ModelRef, PublicAiSettings, ReviewFile,
-    ReviewTraceStep,
+    AgentAnswer, AgentImage, AgentJob, AgentJobState, AgentPromptStep, AgentTaskMode,
+    AgentTodoStatus, AgentTurn, AgentTurnRole, CommandResult, ModelRef, PublicAiSettings,
+    ReviewFile, ReviewTraceStep,
 };
 
+use super::image::PendingImages;
 use crate::status::StatusMessage;
 use crate::widgets::diff::DiffViewer;
+
+/// Images are shown from the conversation as small clickable thumbnails.
+const CONVERSATION_THUMBNAIL_SIZE: f32 = 72.0;
+
+fn attachment_label(index: usize) -> String {
+    format!("Attached image {}", index + 1)
+}
+
+fn image_hash(image: &git_centola_types::AgentImage) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    image.media_type.hash(&mut hasher);
+    image.data.hash(&mut hasher);
+    hasher.finish()
+}
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum CoderPanel {
@@ -16,7 +32,6 @@ pub enum CoderPanel {
     Vnc,
 }
 
-#[derive(Debug)]
 pub struct CoderState {
     pub task: String,
     pub base_ref: Option<String>,
@@ -50,6 +65,14 @@ pub struct CoderState {
     /// The VNC viewer for the selected job's sandbox, keyed by port so a new
     /// sandbox port reconnects.
     vnc: Option<(u16, crate::widgets::vnc::VncViewer)>,
+    /// Attachments queued for the draft task prompt.
+    pub draft_images: PendingImages,
+    /// Attachments queued for the next follow-up prompt.
+    pub follow_up_images: PendingImages,
+    /// Preview textures for images already shown in the conversation.
+    image_textures: std::collections::HashMap<u64, egui::TextureHandle>,
+    /// The attached image open in the viewer dialog, with its caption.
+    pub image_viewer: Option<(AgentImage, String)>,
     poll: super::controls::PollState,
     log_loading: bool,
     diff_loading: bool,
@@ -89,6 +112,10 @@ impl Default for CoderState {
             main_worktree: false,
             vnc_enabled: false,
             vnc: None,
+            draft_images: PendingImages::default(),
+            follow_up_images: PendingImages::default(),
+            image_textures: std::collections::HashMap::new(),
+            image_viewer: None,
             poll: super::controls::PollState::default(),
             log_loading: false,
             diff_loading: false,
@@ -108,6 +135,7 @@ pub enum CoderAction {
     Start {
         mode: AgentTaskMode,
         task: String,
+        images: Vec<AgentImage>,
         model: Option<ModelRef>,
         merge_on_finish: bool,
         main_worktree: bool,
@@ -122,6 +150,7 @@ pub enum CoderAction {
     SendPrompt {
         job_id: String,
         text: String,
+        images: Vec<AgentImage>,
         mode: Option<AgentTaskMode>,
         merge_on_finish: Option<bool>,
     },
@@ -452,6 +481,7 @@ impl CoderState {
                 index,
             });
         }
+        self.show_image_viewer(ui.ctx());
 
         actions
     }
@@ -553,7 +583,8 @@ impl CoderState {
             }
         }
         let mut trace_index = 0;
-        for (index, turn) in self.history.iter().enumerate() {
+        let history = self.history.clone();
+        for (index, turn) in history.iter().enumerate() {
             // Tool calls from steps before this turn belong between the previous
             // turn and this one.
             let before = trace_index;
@@ -574,7 +605,9 @@ impl CoderState {
             let user_turn = matches!(turn.role, AgentTurnRole::User | AgentTurnRole::Answer);
             if user_turn {
                 super::controls::show_user_role_label(ui, label, color);
-                super::controls::show_user_turn(ui, &turn.text);
+                super::controls::show_user_turn_with_images(ui, &turn.text, |ui| {
+                    self.show_turn_images(ui, &turn.images)
+                });
             } else {
                 super::controls::show_role_label(ui, label, color);
                 super::controls::show_assistant_turn(ui, &turn.text);
@@ -582,7 +615,7 @@ impl CoderState {
 
             // Hold a step's tool calls until the last turn of that step, so a
             // question and its answer stay together before the call's trace.
-            let next_step = self.history.get(index + 1).map(|next| next.step);
+            let next_step = history.get(index + 1).map(|next| next.step);
             if next_step != Some(turn.step) {
                 let before = trace_index;
                 while trace_index < job.trace.len() && job.trace[trace_index].step <= turn.step {
@@ -617,6 +650,124 @@ impl CoderState {
                     );
                 }
             });
+        }
+    }
+
+    fn show_edit_attachment_shelf(ui: &mut egui::Ui, pending: &mut PendingImages, _id_salt: &str) {
+        if pending.is_empty() {
+            return;
+        }
+        pending.ensure_textures(ui.ctx());
+        let mut remove = None;
+        ui.horizontal_wrapped(|ui| {
+            for (index, item) in pending.images.iter().enumerate() {
+                if let Some(texture) = &item.texture {
+                    crate::agent::image::thumbnail(
+                        ui,
+                        texture,
+                        48.0,
+                        &format!("Attached image {}", index + 1),
+                    );
+                }
+                if crate::widgets::controls::compact_secondary_icon_button(
+                    ui,
+                    crate::icons::Icon::Close,
+                    "Remove image",
+                    "Remove attached image",
+                    true,
+                )
+                .clicked()
+                {
+                    remove = Some(index);
+                }
+            }
+        });
+        if let Some(index) = remove {
+            pending.images.remove(index);
+        }
+    }
+
+    fn attach_images(
+        status: &mut StatusMessage,
+        pending: &mut PendingImages,
+        paths: &[std::path::PathBuf],
+    ) {
+        let mut errors = Vec::new();
+        for path in paths {
+            if let Err(error) = pending.add_path(path) {
+                errors.push(error);
+            }
+        }
+        if let Some(error) = errors.into_iter().next() {
+            status.set_error(error);
+        } else {
+            status.clear();
+        }
+    }
+
+    fn paste_clipboard_image(ui: &egui::Ui, pending: &mut PendingImages) -> Result<bool, String> {
+        let pasted: Vec<std::sync::Arc<egui::ColorImage>> = {
+            let mut events = Vec::new();
+            ui.ctx().input_mut(|input| {
+                input.events.retain(|event| {
+                    if let egui::Event::PasteImage(image) = event {
+                        events.push(image.clone());
+                        false
+                    } else {
+                        true
+                    }
+                });
+            });
+            events
+        };
+        if pasted.is_empty() {
+            return Ok(false);
+        }
+        for image in pasted {
+            pending.add_color_image(&image)?;
+        }
+        Ok(true)
+    }
+
+    /// Conversation thumbnails for a user turn's attached images. Clicking one
+    /// opens it in the image viewer dialog.
+    fn show_turn_images(&mut self, ui: &mut egui::Ui, images: &[git_centola_types::AgentImage]) {
+        if images.is_empty() {
+            return;
+        }
+        for (index, image) in images.iter().enumerate() {
+            let hash = image_hash(image);
+            if !self.image_textures.contains_key(&hash)
+                && let Ok(color) = super::image::decode_image(image)
+            {
+                let texture = ui.ctx().load_texture(
+                    format!("agent-turn-image-{index}"),
+                    color,
+                    egui::TextureOptions::LINEAR,
+                );
+                self.image_textures.insert(hash, texture);
+            }
+            if let Some(texture) = self.image_textures.get(&hash)
+                && super::image::thumbnail(
+                    ui,
+                    texture,
+                    CONVERSATION_THUMBNAIL_SIZE,
+                    &attachment_label(index),
+                )
+                .clicked()
+            {
+                self.image_viewer = Some((image.clone(), attachment_label(index)));
+            }
+        }
+    }
+
+    fn show_image_viewer(&mut self, ctx: &egui::Context) {
+        let Some((image, title)) = self.image_viewer.clone() else {
+            return;
+        };
+        let texture = self.image_textures.get(&image_hash(&image)).cloned();
+        if !super::image::show_viewer(ctx, &image, &title, texture.as_ref()) {
+            self.image_viewer = None;
         }
     }
 
@@ -733,13 +884,14 @@ impl CoderState {
         }
         let (mode, task, bare) = parse_sticky_prompt(&self.task, self.mode);
         let (task, merge_command) = git_centola_types::strip_merge_command(&task);
+        Self::show_edit_attachment_shelf(ui, &mut self.draft_images, "draft-images");
         let response = ui.add(
             egui::TextEdit::multiline(&mut self.task)
                 .id_salt("coding-agent-task")
                 .desired_rows(3)
                 .desired_width(f32::INFINITY)
                 .hint_text(
-                    "Describe the task (fix a bug, add a feature, write tests…). Start with /plan, /ask, or /build to switch modes.",
+                    "Describe the task (fix a bug, add a feature, write tests…). Start with /plan, /ask, or /build to switch modes. Paste or attach images.",
                 )
                 .return_key(egui::KeyboardShortcut::new(
                     egui::Modifiers::SHIFT,
@@ -749,8 +901,17 @@ impl CoderState {
         if std::mem::take(&mut self.focus_prompt) {
             response.request_focus();
         }
+        // egui-winit only emits `PasteImage` when the clipboard has no usable
+        // text, so handling it while the composer is visible cannot steal an
+        // ordinary text paste from the focused text field.
+        match Self::paste_clipboard_image(ui, &mut self.draft_images) {
+            Ok(true) => self.status.clear(),
+            Ok(false) => {}
+            Err(error) => self.status.set_error(error),
+        }
         let enter_pressed = response.has_focus() && plain_enter_pressed(ui);
-        let can_submit = !self.starting && (!task.is_empty() || bare);
+        let can_submit =
+            !self.starting && (!task.is_empty() || bare || !self.draft_images.is_empty());
         ui.horizontal(|ui| {
             let repo_caption = super::controls::show_composer_caption(ui, "Repo:");
             egui::ComboBox::from_id_salt("coding-agent-repo")
@@ -783,6 +944,18 @@ impl CoderState {
             }
             let main_worktree = self.main_worktree;
             let merge_on_finish = !main_worktree && (self.merge_on_finish || merge_command);
+            if crate::widgets::controls::compact_secondary_icon_button(
+                ui,
+                crate::icons::Icon::Image,
+                "Attach image",
+                "Attach images to the prompt",
+                true,
+            )
+            .clicked()
+                && let Some(paths) = crate::host::pick_images()
+            {
+                Self::attach_images(&mut self.status, &mut self.draft_images, &paths);
+            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let start_clicked = if bare {
                     ui.add_enabled(
@@ -810,10 +983,12 @@ impl CoderState {
                 if (start_clicked || enter_pressed) && can_submit {
                     // The mode is sticky: it follows the last command sent.
                     self.mode = mode;
-                    if bare {
+                    if bare && self.draft_images.is_empty() {
                         self.task.clear();
                         return;
                     }
+                    let images = self.draft_images.agent_images();
+                    self.draft_images.clear();
                     self.starting = true;
                     self.status.set_info("Starting…");
                     self.selected = None;
@@ -824,9 +999,11 @@ impl CoderState {
                     self.diff_for = None;
                     self.diff_selected = 0;
                     self.diff_viewer.reset();
+                    self.task.clear();
                     actions.push(CoderAction::Start {
                         mode,
                         task,
+                        images,
                         model,
                         merge_on_finish,
                         main_worktree,
@@ -869,7 +1046,9 @@ impl CoderState {
         );
         let (mode, raw_prompt, bare) = parse_sticky_prompt(&self.follow_up_text, job.mode);
         let (prompt, merge_command) = git_centola_types::strip_merge_command(&raw_prompt);
-        let can_submit = !self.starting && (!prompt.is_empty() || bare);
+        Self::show_edit_attachment_shelf(ui, &mut self.follow_up_images, "follow-up-images");
+        let can_submit =
+            !self.starting && (!prompt.is_empty() || bare || !self.follow_up_images.is_empty());
         let response = ui.add(
             egui::TextEdit::multiline(&mut self.follow_up_text)
                 .id_salt(("coding-agent-follow-up", job.id.as_str()))
@@ -885,6 +1064,11 @@ impl CoderState {
         );
         if std::mem::take(&mut self.focus_prompt) {
             response.request_focus();
+        }
+        match Self::paste_clipboard_image(ui, &mut self.follow_up_images) {
+            Ok(true) => self.status.clear(),
+            Ok(false) => {}
+            Err(error) => self.status.set_error(error),
         }
         let enter_pressed = response.has_focus() && plain_enter_pressed(ui);
         let merge_on_finish = (!job.live && !job.main_worktree && merge_command).then_some(true);
@@ -904,6 +1088,18 @@ impl CoderState {
                     job_id: job.id.clone(),
                     enabled: merge_toggle,
                 });
+            }
+            if crate::widgets::controls::compact_secondary_icon_button(
+                ui,
+                crate::icons::Icon::Image,
+                "Attach image",
+                "Attach images to the prompt",
+                true,
+            )
+            .clicked()
+                && let Some(paths) = crate::host::pick_images()
+            {
+                Self::attach_images(&mut self.status, &mut self.follow_up_images, &paths);
             }
             let starts_implementation =
                 bare && !live && mode != job.mode && bare_command_starts_implementation(&job, mode);
@@ -935,15 +1131,18 @@ impl CoderState {
                     if starts_implementation {
                         self.status.set_info("Sending prompt…");
                         self.follow_up_text.clear();
+                        let images = self.follow_up_images.agent_images();
+                        self.follow_up_images.clear();
                         actions.push(CoderAction::SendPrompt {
                             job_id: job.id.clone(),
                             text: IMPLEMENT_PLAN_PROMPT.to_owned(),
+                            images,
                             mode: Some(mode),
                             merge_on_finish: None,
                         });
                         return;
                     }
-                    if bare {
+                    if bare && self.follow_up_images.is_empty() {
                         self.follow_up_text.clear();
                         if mode != job.mode {
                             self.status.set_info(format!("{} mode", mode.label()));
@@ -957,9 +1156,12 @@ impl CoderState {
                         return;
                     }
                     self.status.set_info("Sending prompt…");
+                    let images = self.follow_up_images.agent_images();
+                    self.follow_up_images.clear();
                     actions.push(CoderAction::SendPrompt {
                         job_id: job.id.clone(),
                         text: prompt,
+                        images,
                         mode: Some(mode),
                         merge_on_finish,
                     });

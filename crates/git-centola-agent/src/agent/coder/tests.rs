@@ -341,6 +341,7 @@ async fn setup_with_plugins(
         base_ref_spec: Some("HEAD".to_owned()),
         mode,
         task: task.to_owned(),
+        images: Vec::new(),
         worktree_root: Some(parent.path().to_path_buf()),
         dockerfile: String::new(),
         network_allowed: false,
@@ -423,6 +424,7 @@ async fn fixture_with(
     provider: StoredProvider,
     task: &str,
     mode: AgentTaskMode,
+    images: Vec<AgentImage>,
     seed: impl FnOnce(&AgentWorkspace),
 ) -> (Fixture, tokio::task::JoinHandle<AgentJobState>) {
     let repo = tempfile::tempdir().expect("repo");
@@ -444,6 +446,7 @@ async fn fixture_with(
         base_ref_spec: Some("HEAD".to_owned()),
         mode,
         task: task.to_owned(),
+        images,
         worktree_root: Some(parent.path().to_path_buf()),
         dockerfile: String::new(),
         network_allowed: false,
@@ -525,6 +528,59 @@ async fn wait_done(task: tokio::task::JoinHandle<AgentJobState>) -> AgentJobStat
         .await
         .expect("agent job timed out")
         .expect("agent task panicked")
+}
+
+#[tokio::test]
+async fn attached_images_are_sent_with_the_prompt() {
+    let (base_url, requests) = recording_server(vec![finish_response("described")]).await;
+    let provider = StoredProvider {
+        base_url,
+        model: "test".to_owned(),
+        context_window: 65_536,
+        max_tokens: 1024,
+        tool_result_chars: 4096,
+        ..StoredProvider::default()
+    };
+    let image = AgentImage {
+        media_type: "image/png".to_owned(),
+        data: "Zm9v".to_owned(),
+    };
+    let (fixture, task) = fixture_with(
+        provider,
+        "what is in this image?",
+        AgentTaskMode::Ask,
+        vec![image.clone()],
+        |_| {},
+    )
+    .await;
+    let state = wait_done(task).await;
+    assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
+
+    let requests = requests.lock().unwrap();
+    let raw = requests.first().expect("request");
+    let body = raw
+        .split_once("\r\n\r\n")
+        .map_or(raw.as_str(), |(_, body)| body);
+    let body: Value = serde_json::from_str(body).expect("request json");
+    let message = body["messages"]
+        .as_array()
+        .expect("messages")
+        .iter()
+        .find(|message| message["role"] == "user")
+        .expect("user message");
+    let parts = message["content"].as_array().expect("content parts");
+    assert_eq!(parts[0]["type"], "text");
+    assert_eq!(parts[0]["text"], "what is in this image?");
+    assert_eq!(parts[1]["type"], "image_url");
+    assert_eq!(parts[1]["image_url"]["url"], "data:image/png;base64,Zm9v");
+
+    // The transcript turn records the attachment for the UI preview.
+    let history = fixture.handle.history();
+    let user_turn = history
+        .iter()
+        .find(|turn| turn.role == AgentTurnRole::User)
+        .expect("user turn");
+    assert_eq!(user_turn.images, vec![image]);
 }
 
 #[tokio::test]
@@ -769,6 +825,7 @@ async fn rebase_conflict_fix_resumes_the_same_session_and_finishes() {
         .send_prompt(
             "job",
             REBASE_CONFLICT_PROMPT.to_owned(),
+            Vec::new(),
             None,
             None,
             provider,
@@ -1194,6 +1251,7 @@ async fn follow_up_after_rebase_and_merge_recreates_the_worktree_and_merges_agai
         .send_prompt(
             "job",
             "add second.txt".to_owned(),
+            Vec::new(),
             None,
             None,
             provider,
@@ -1283,6 +1341,7 @@ async fn setup_then(
         base_ref_spec: Some("HEAD".to_owned()),
         mode,
         task: task.to_owned(),
+        images: Vec::new(),
         worktree_root: Some(parent.path().to_path_buf()),
         dockerfile: String::new(),
         network_allowed: false,
@@ -1993,6 +2052,7 @@ async fn plan_follow_up_can_switch_to_implementation_mode() {
         .send_prompt(
             "job",
             "implement it".to_owned(),
+            Vec::new(),
             Some(AgentTaskMode::Build),
             None,
             provider,
@@ -2101,6 +2161,7 @@ async fn follow_up_after_done_continues_and_keeps_history() {
         .send_prompt(
             "job",
             "do more".to_owned(),
+            Vec::new(),
             None,
             None,
             provider,
@@ -2179,6 +2240,7 @@ async fn follow_up_rebases_worktree_onto_the_advanced_base() {
         .send_prompt(
             "job",
             "do more".to_owned(),
+            Vec::new(),
             None,
             None,
             provider,
@@ -2248,6 +2310,7 @@ async fn follow_up_rejected_for_cancelled_job() {
         .send_prompt(
             "job",
             "continue".to_owned(),
+            Vec::new(),
             None,
             None,
             provider,
@@ -2468,6 +2531,7 @@ async fn live_agent_smoke() {
             base_ref_spec: None,
             mode: AgentTaskMode::Build,
             task: "The test in this repository fails. Find the bug, fix it so `cargo test` passes, commit the change with a clear message, and call finish.".to_owned(),
+            images: Vec::new(),
             worktree_root: Some(shared_root.clone()),
             dockerfile: "FROM rust:1-slim\n".to_owned(),
             network_allowed: false,
@@ -2643,6 +2707,7 @@ async fn retries_after_context_overflow_with_the_reported_context() {
         base_ref_spec: Some("HEAD".to_owned()),
         mode: AgentTaskMode::Build,
         task: "finish".to_owned(),
+        images: Vec::new(),
         worktree_root: Some(parent.path().to_path_buf()),
         dockerfile: String::new(),
         network_allowed: false,
@@ -2726,6 +2791,7 @@ fn system_prompt_mentions_ask_user_only_when_the_plugin_is_enabled() {
         base_ref_spec: None,
         mode: AgentTaskMode::Plan,
         task: "plan a change".to_owned(),
+        images: Vec::new(),
         worktree_root: None,
         dockerfile: String::new(),
         network_allowed: false,
@@ -2775,6 +2841,7 @@ fn main_worktree_prompt_and_tools_advertise_writable_git() {
         base_ref_spec: None,
         mode: AgentTaskMode::Build,
         task: "change it".to_owned(),
+        images: Vec::new(),
         worktree_root: None,
         dockerfile: String::new(),
         network_allowed: false,
@@ -3093,6 +3160,7 @@ fn build_prompt_encourages_batching_edits_and_avoiding_debug_probes() {
         base_ref_spec: None,
         mode: AgentTaskMode::Build,
         task: "change it".to_owned(),
+        images: Vec::new(),
         worktree_root: None,
         dockerfile: String::new(),
         network_allowed: false,
@@ -3461,6 +3529,7 @@ async fn plan_round_limit_nudge_does_not_leak_into_a_follow_up_prompt() {
         .send_prompt(
             "job",
             "GO".to_owned(),
+            Vec::new(),
             Some(AgentTaskMode::Build),
             None,
             provider,
@@ -3594,8 +3663,14 @@ async fn queued_prompt_can_switch_mode_mid_run() {
         tool_result_chars: 4096,
         ..StoredProvider::default()
     };
-    let (fixture, task) =
-        fixture_with(provider, "plan the change", AgentTaskMode::Plan, |_| {}).await;
+    let (fixture, task) = fixture_with(
+        provider,
+        "plan the change",
+        AgentTaskMode::Plan,
+        Vec::new(),
+        |_| {},
+    )
+    .await;
 
     // Wait until the loop is parked on the first model request, then switch
     // the mode and queue a prompt while the run is live.
@@ -3625,7 +3700,9 @@ async fn queued_prompt_can_switch_mode_mid_run() {
     fixture
         .handle
         .append_user_turn("implement it".to_owned(), 1);
-    fixture.handle.enqueue_prompt("implement it".to_owned());
+    fixture
+        .handle
+        .enqueue_prompt(AgentPrompt::text("implement it"));
     fixture.handle.persist();
     let _ = gate_tx.send(());
 
@@ -3825,6 +3902,7 @@ async fn a_live_session_resolves_every_conflicted_file_and_continues_the_cherry_
             git_centola_types::OperationKind::CherryPick,
             &["a.txt".to_owned(), "b.txt".to_owned()],
         ),
+        images: Vec::new(),
         worktree_root: None,
         dockerfile: String::new(),
         network_allowed: false,
@@ -3963,6 +4041,7 @@ async fn a_main_worktree_session_writes_in_the_checkout_without_scratch_commit()
         base_ref_spec: None,
         mode: AgentTaskMode::Build,
         task: "write files".to_owned(),
+        images: Vec::new(),
         worktree_root: None,
         dockerfile: String::new(),
         network_allowed: false,

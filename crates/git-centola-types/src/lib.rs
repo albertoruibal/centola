@@ -18,7 +18,7 @@ pub use agent::reviewer::{
     ReviewSessionView, ReviewTraceStep,
 };
 pub use agent::{
-    AgentAnswer, AgentJob, AgentJobState, AgentLogExport, AgentOption, AgentPromptStep,
+    AgentAnswer, AgentImage, AgentJob, AgentJobState, AgentLogExport, AgentOption, AgentPromptStep,
     AgentQuestion, AgentTaskMode, AgentTodo, AgentTodoStatus, AgentTurn, AgentTurnRole,
     ContextUsage, RunJobState,
 };

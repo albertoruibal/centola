@@ -81,5 +81,6 @@ pub(super) fn icon_label(icon: Icon) -> &'static str {
         Icon::WindowMinimize => "−",
         Icon::WindowMaximize => "□",
         Icon::WindowRestore => "❐",
+        Icon::Image => "▣",
     }
 }

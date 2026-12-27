@@ -8,7 +8,7 @@ pub(super) fn fresh_messages(
 ) -> Vec<ChatMessage> {
     vec![
         ChatMessage::system(system_prompt(config, plugins)),
-        ChatMessage::user(config.task.clone()),
+        ChatMessage::user(config.task.clone()).with_images(super::chat_images(&config.images)),
     ]
 }
 

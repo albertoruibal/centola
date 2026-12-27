@@ -245,6 +245,7 @@ impl Backend {
                 repo,
                 mode,
                 task,
+                images,
                 base_ref,
                 provider_id,
                 model,
@@ -308,6 +309,7 @@ impl Backend {
                     base_ref_spec: None,
                     mode,
                     task,
+                    images,
                     worktree_root: self
                         .settings
                         .worktree_root
@@ -560,6 +562,7 @@ impl Backend {
                 repo,
                 job_id,
                 prompt,
+                images,
                 mode,
                 merge_on_finish,
             } => {
@@ -583,6 +586,7 @@ impl Backend {
                     .send_prompt(
                         &job_id,
                         prompt,
+                        images,
                         mode,
                         merge_on_finish,
                         provider,
@@ -763,6 +767,7 @@ impl Backend {
                     .send_prompt(
                         &job_id,
                         crate::agent::coder::REBASE_CONFLICT_PROMPT.to_owned(),
+                        Vec::new(),
                         None,
                         None,
                         provider,

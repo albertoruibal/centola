@@ -135,7 +135,7 @@ impl AgentManager {
             let pending_prompts = session
                 .content
                 .get("pendingPrompts")
-                .and_then(|value| serde_json::from_value::<Vec<String>>(value.clone()).ok())
+                .and_then(|value| serde_json::from_value::<Vec<AgentPrompt>>(value.clone()).ok())
                 .unwrap_or_default();
             let handle =
                 AgentHandle::new(job, config.clone(), workspace, self.sessions_dir.clone());
@@ -244,7 +244,7 @@ impl AgentManager {
             workspace,
             self.sessions_dir.clone(),
         ));
-        handle.append_user_turn(handle.config().task, 0);
+        handle.append_user_turn_with_images(handle.config().task, handle.config().images, 0);
         handle.persist();
         self.handles
             .lock_or_recover()
@@ -361,6 +361,7 @@ impl AgentManager {
         &self,
         id: &str,
         prompt: String,
+        images: Vec<AgentImage>,
         mode: Option<AgentTaskMode>,
         merge_on_finish: Option<bool>,
         provider: StoredProvider,
@@ -374,7 +375,7 @@ impl AgentManager {
         } else {
             prompt.trim().to_owned()
         };
-        if prompt.is_empty() && merge_on_finish != Some(true) {
+        if prompt.is_empty() && images.is_empty() && merge_on_finish != Some(true) {
             return Err(BackendError::InvalidInput(
                 "the prompt cannot be empty".to_owned(),
             ));
@@ -385,7 +386,7 @@ impl AgentManager {
         if let Some(enabled) = merge_on_finish {
             handle.set_merge_on_finish(enabled);
         }
-        if prompt.is_empty() {
+        if prompt.is_empty() && images.is_empty() {
             return Ok(handle.status());
         }
         let state = handle.status().state;
@@ -398,8 +399,15 @@ impl AgentManager {
                     // loop run in the requested mode.
                     handle.set_mode(mode);
                 }
-                handle.append_user_turn(prompt.clone(), handle.status().prompt_count + 1);
-                handle.enqueue_prompt(prompt);
+                handle.append_user_turn_with_images(
+                    prompt.clone(),
+                    images.clone(),
+                    handle.status().prompt_count + 1,
+                );
+                handle.enqueue_prompt(AgentPrompt {
+                    text: prompt,
+                    images,
+                });
                 handle.persist();
                 Ok(handle.status())
             }
@@ -453,8 +461,15 @@ impl AgentManager {
                 if let Some(mode) = mode {
                     handle.set_mode(mode);
                 }
-                handle.append_user_turn(prompt.clone(), checkpoint.step as u32 + 1);
-                handle.enqueue_prompt(prompt);
+                handle.append_user_turn_with_images(
+                    prompt.clone(),
+                    images.clone(),
+                    checkpoint.step as u32 + 1,
+                );
+                handle.enqueue_prompt(AgentPrompt {
+                    text: prompt,
+                    images,
+                });
                 let config = handle.config();
                 let context_window = coder_context_window(
                     &provider,
@@ -848,7 +863,7 @@ impl AgentManager {
                         )
                     };
                     handle.append_user_turn(prompt.clone(), step as u32 + 1);
-                    handle.enqueue_prompt(prompt);
+                    handle.enqueue_prompt(AgentPrompt::text(prompt));
                     handle.reset_for_resume();
                     handle.set_context_window(context_window);
                     handle.set_state(AgentJobState::Running);
@@ -1047,6 +1062,7 @@ fn reconstruct_history(task: &str, checkpoint: Option<&AgentCheckpoint>) -> Vec<
             text: task.to_owned(),
             step: 0,
             at: 0,
+            images: Vec::new(),
         });
     }
     let Some(checkpoint) = checkpoint else {
@@ -1065,6 +1081,14 @@ fn reconstruct_history(task: &str, checkpoint: Option<&AgentCheckpoint>) -> Vec<
                     text: message.content.clone(),
                     step: assistant_step,
                     at: 0,
+                    images: message
+                        .images
+                        .iter()
+                        .map(|image| AgentImage {
+                            media_type: image.media_type.clone(),
+                            data: image.data.clone(),
+                        })
+                        .collect(),
                 });
             }
             "assistant" => {
@@ -1075,6 +1099,7 @@ fn reconstruct_history(task: &str, checkpoint: Option<&AgentCheckpoint>) -> Vec<
                         text: message.content.clone(),
                         step: assistant_step,
                         at: 0,
+                        images: Vec::new(),
                     });
                 }
                 for call in &message.tool_calls {
@@ -1086,6 +1111,7 @@ fn reconstruct_history(task: &str, checkpoint: Option<&AgentCheckpoint>) -> Vec<
                             text,
                             step: assistant_step.saturating_add(1),
                             at: 0,
+                            images: Vec::new(),
                         });
                         questions.insert(call.id.clone(), ());
                     }
@@ -1101,6 +1127,7 @@ fn reconstruct_history(task: &str, checkpoint: Option<&AgentCheckpoint>) -> Vec<
                         text: message.content.clone(),
                         step: assistant_step,
                         at: 0,
+                        images: Vec::new(),
                     });
                 }
             }

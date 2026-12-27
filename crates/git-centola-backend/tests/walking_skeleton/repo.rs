@@ -570,6 +570,7 @@ async fn refuses_to_close_a_repo_with_an_active_agent_session() {
                 repo,
                 mode: git_centola_types::AgentTaskMode::Ask,
                 task: "describe the project".to_owned(),
+                images: Vec::new(),
                 base_ref: None,
                 provider_id: None,
                 model: None,

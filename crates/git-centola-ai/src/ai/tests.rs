@@ -383,6 +383,34 @@ fn maps_ollama_api_base_to_openai_compatible_surface() {
 }
 
 #[test]
+fn translates_image_attachments_to_anthropic_image_blocks() {
+    let provider = StoredProvider {
+        model: "claude-sonnet-4".to_owned(),
+        ..StoredProvider::default()
+    };
+    let body = serde_json::json!({
+        "model": "claude-sonnet-4",
+        "messages": [{
+            "role": "user",
+            "content": [
+                { "type": "text", "text": "what is in this screenshot?" },
+                { "type": "image_url", "image_url": { "url": "data:image/png;base64,Zm9v" } }
+            ]
+        }]
+    });
+    let translated = super::anthropic::translate_request(&provider, &body);
+    let content = translated["messages"][0]["content"]
+        .as_array()
+        .expect("blocks");
+    assert_eq!(content[0]["type"], "text");
+    assert_eq!(content[0]["text"], "what is in this screenshot?");
+    assert_eq!(content[1]["type"], "image");
+    assert_eq!(content[1]["source"]["type"], "base64");
+    assert_eq!(content[1]["source"]["media_type"], "image/png");
+    assert_eq!(content[1]["source"]["data"], "Zm9v");
+}
+
+#[test]
 fn detects_and_normalizes_anthropic_bases() {
     assert!(is_anthropic("https://api.anthropic.com"));
     assert!(is_anthropic("https://api.anthropic.com/v1"));
