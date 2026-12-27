@@ -12,7 +12,9 @@ use crate::error::BackendError;
 /// the memory-capped `/tmp` tmpfs.
 pub(super) const BROWSER_DIR: &str = "/var/tmp/centola-browser";
 pub(super) const PROFILE_DIR: &str = "/var/tmp/centola-browser/profile";
-pub(super) const PORT_FILE: &str = "/var/tmp/centola-browser/DevToolsActivePort";
+/// Chromium writes `DevToolsActivePort` inside its `--user-data-dir`, not in
+/// the directory we launch it from, so the file lives in `PROFILE_DIR`.
+pub(super) const PORT_FILE: &str = "/var/tmp/centola-browser/profile/DevToolsActivePort";
 pub(super) const LOG_FILE: &str = "/var/tmp/centola-browser/chromium.log";
 
 const PROBE_TIMEOUT_MS: u64 = 15_000;
@@ -176,17 +178,32 @@ pub(super) async fn http_get(
     relay.stdin.write_all(request.as_bytes()).await?;
     relay.stdin.flush().await?;
     let mut response = Vec::new();
+    let mut expected: Option<usize> = None;
     let mut chunk = [0u8; 4096];
     loop {
+        if expected.is_some_and(|total| response.len() >= total) {
+            break;
+        }
         let read = tokio::select! {
             read = tokio::time::timeout_at(deadline, relay.stdout.read(&mut chunk)) => read,
             () = cancel.cancelled() => return Err(BackendError::Cancelled),
         };
         match read {
             Ok(Ok(0)) => break,
-            Ok(Ok(n)) => response.extend_from_slice(&chunk[..n]),
+            Ok(Ok(n)) => {
+                response.extend_from_slice(&chunk[..n]);
+                if expected.is_none() {
+                    expected = expected_response_len(&response);
+                }
+            }
             Ok(Err(error)) => return Err(error.into()),
             Err(_) => {
+                // The relay keeps the socket open in both directions, so the
+                // stream rarely reaches EOF; whatever arrived is enough for
+                // the callers, which only need the response body.
+                if response.starts_with(b"HTTP/1.") {
+                    break;
+                }
                 return Err(BackendError::Upstream(
                     "Chromium DevTools endpoint did not answer".to_owned(),
                 ));
@@ -194,6 +211,24 @@ pub(super) async fn http_get(
         }
     }
     Ok(String::from_utf8_lossy(&response).into_owned())
+}
+
+/// Length of the complete HTTP response once its head carries a
+/// `Content-Length`: headers (through the blank line) plus the body. `None`
+/// until the head is complete or when the response is not length-framed.
+fn expected_response_len(response: &[u8]) -> Option<usize> {
+    let head_end = response
+        .windows(4)
+        .position(|window| window == b"\r\n\r\n")?;
+    let head = String::from_utf8_lossy(&response[..head_end]);
+    let length = head.lines().find_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        name.trim()
+            .eq_ignore_ascii_case("content-length")
+            .then(|| value.trim().parse::<usize>().ok())
+            .flatten()
+    })?;
+    Some(head_end + 4 + length)
 }
 
 async fn read_port(sandbox: &Sandbox, cancel: &CancellationToken) -> Result<u16, BackendError> {
@@ -283,5 +318,29 @@ mod tests {
         assert!(BROWSER_DIR.starts_with("/var/tmp/"));
         assert!(PROFILE_DIR.starts_with("/var/tmp/"));
         assert!(PORT_FILE.starts_with("/var/tmp/"));
+    }
+
+    #[test]
+    fn port_file_sits_inside_the_user_data_dir_chromium_writes_it_to() {
+        assert!(
+            PORT_FILE.starts_with(&format!("{PROFILE_DIR}/")),
+            "Chromium writes DevToolsActivePort into --user-data-dir: {PORT_FILE}"
+        );
+        assert!(PORT_FILE.ends_with("/DevToolsActivePort"));
+    }
+
+    #[test]
+    fn http_response_length_comes_from_content_length() {
+        let head = b"HTTP/1.1 200 OK\r\nContent-Length: 7\r\n\r\n{\"a\":1}";
+        assert_eq!(expected_response_len(head), Some(head.len()));
+        // Head not complete yet, or no Content-Length: keep reading until EOF.
+        assert_eq!(
+            expected_response_len(b"HTTP/1.1 200 OK\r\nContent-Len"),
+            None
+        );
+        assert_eq!(expected_response_len(b"HTTP/1.1 200 OK\r\n\r\nbody"), None);
+        // Case-insensitive header name and surrounding whitespace.
+        let spaced = b"HTTP/1.1 200 OK\r\ncontent-length:  3 \r\n\r\nabc";
+        assert_eq!(expected_response_len(spaced), Some(spaced.len()));
     }
 }
