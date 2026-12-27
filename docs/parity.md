@@ -100,6 +100,8 @@ command cannot land without an entry here.
 | `list skill repositories` | ListSkillRepositories |
 | `install skill repository` | InstallSkillRepository |
 | `rebuild sandboxes` | RebuildSandboxImage |
+| `list sandbox containers` | ListSandboxContainers |
+| `stop sandbox containers` | StopSandboxContainers |
 | `resolve forge` | ResolveForge |
 | `list AI models` | ListAiModels |
 | `test AI` | TestAi |

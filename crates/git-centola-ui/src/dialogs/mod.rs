@@ -161,6 +161,10 @@ pub enum DialogAction {
     RebuildSandboxImage {
         clean: bool,
     },
+    ListSandboxContainers,
+    StopSandboxContainers {
+        remove: bool,
+    },
     LoadAiModels {
         provider_id: Option<String>,
     },
@@ -730,6 +734,12 @@ impl Dialogs {
             } else if *command == git_centola_types::CommandKind::RebuildSandboxImage {
                 self.settings.fail_sandbox_rebuild(error.message.clone());
                 self.sandbox_rebuild.fail(error.message.clone());
+            } else if matches!(
+                *command,
+                git_centola_types::CommandKind::ListSandboxContainers
+                    | git_centola_types::CommandKind::StopSandboxContainers
+            ) {
+                self.settings.fail_sandbox_containers(error.message.clone());
             }
             return;
         }
@@ -784,6 +794,13 @@ impl Dialogs {
             R::SandboxImageRebuilt { image } => {
                 self.settings.set_sandbox_rebuilt(image.clone());
                 self.sandbox_rebuild.finish(image.clone());
+            }
+            R::SandboxContainers { containers } => {
+                self.settings.set_sandbox_containers(containers.clone());
+            }
+            R::SandboxContainersStopped { stopped, removed } => {
+                self.settings
+                    .set_sandbox_containers_stopped(stopped.clone(), removed.clone());
             }
             R::AiModels { models } => self.settings.set_models(models.clone()),
             R::AiTested { reply } => self.settings.set_status(reply.clone()),

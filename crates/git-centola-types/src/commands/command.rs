@@ -392,6 +392,11 @@ pub enum Command {
         #[serde(default)]
         clean: bool,
     },
+    ListSandboxContainers,
+    StopSandboxContainers {
+        #[serde(default)]
+        remove: bool,
+    },
     ResolveForge {
         repo: RepoId,
     },
@@ -819,6 +824,8 @@ impl Command {
             Self::ListSkillRepositories => CommandKind::ListSkillRepositories,
             Self::InstallSkillRepository { .. } => CommandKind::InstallSkillRepository,
             Self::RebuildSandboxImage { .. } => CommandKind::RebuildSandboxImage,
+            Self::ListSandboxContainers => CommandKind::ListSandboxContainers,
+            Self::StopSandboxContainers { .. } => CommandKind::StopSandboxContainers,
             Self::ResolveForge { .. } => CommandKind::ResolveForge,
             Self::ListAiModels { .. } => CommandKind::ListAiModels,
             Self::TestAi { .. } => CommandKind::TestAi,

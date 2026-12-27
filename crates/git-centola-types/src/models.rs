@@ -266,6 +266,14 @@ pub struct WorktreeInfo {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SandboxContainerInfo {
+    pub name: String,
+    pub running: bool,
+    pub in_use: bool,
+    pub persistent: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ActivityEntry {
     pub id: u64,
     pub command: String,

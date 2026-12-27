@@ -100,7 +100,10 @@ Centola uses XDG-style paths on every platform.
   default image includes the Auditor's static scanners. The image is built on
   first use and reused across runs and restarts; use Rebuild sandboxes in
   Settings → Sandbox to refresh it (reusing cached layers) or Clean rebuild to
-  bypass the cache; the rebuild's progress and build output appear in a dialog
+  bypass the cache. Settings → Sandbox also lists Centola sandbox containers
+  and can stop or remove inactive ones (including orphans left by a crash);
+  running orphans are stopped at startup and shutdown. The rebuild's progress
+  and build output appear in a dialog
   with a log. Function plugins can be enabled in Settings → Plugins; the
   Firecrawl plugin adds host-side web search, scrape, and extract tools to all
   three agents, requires container network access, and can expose sensitive

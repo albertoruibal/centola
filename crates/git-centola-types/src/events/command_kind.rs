@@ -90,6 +90,8 @@ impl CommandKind {
             Self::InstallSkillRepository => ResultKind::SkillRepositoryInstalled,
             Self::UpdateSettings => ResultKind::SettingsUpdated,
             Self::RebuildSandboxImage => ResultKind::SandboxImageRebuilt,
+            Self::ListSandboxContainers => ResultKind::SandboxContainers,
+            Self::StopSandboxContainers => ResultKind::SandboxContainersStopped,
             Self::ResolveForge => ResultKind::ForgeResolved,
             Self::ListAiModels => ResultKind::AiModels,
             Self::TestAi => ResultKind::AiTested,

@@ -362,6 +362,8 @@ fn sample_commands() -> Vec<Command> {
             repo: "anthropics/skills".to_owned(),
         },
         Command::RebuildSandboxImage { clean: false },
+        Command::ListSandboxContainers,
+        Command::StopSandboxContainers { remove: false },
         Command::ResolveForge { repo: RepoId(1) },
         Command::ListAiModels { provider_id: None },
         Command::TestAi {
@@ -805,6 +807,8 @@ fn expected_result_kind(command: &Command) -> ResultKind {
         Command::ListSkillRepositories => ResultKind::SkillRepositories,
         Command::InstallSkillRepository { .. } => ResultKind::SkillRepositoryInstalled,
         Command::RebuildSandboxImage { .. } => ResultKind::SandboxImageRebuilt,
+        Command::ListSandboxContainers => ResultKind::SandboxContainers,
+        Command::StopSandboxContainers { .. } => ResultKind::SandboxContainersStopped,
         Command::ResolveForge { .. } => ResultKind::ForgeResolved,
         Command::ListAiModels { .. } => ResultKind::AiModels,
         Command::TestAi { .. } => ResultKind::AiTested,

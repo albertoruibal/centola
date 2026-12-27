@@ -92,6 +92,8 @@ pub enum CommandKind {
     ListSkillRepositories,
     InstallSkillRepository,
     RebuildSandboxImage,
+    ListSandboxContainers,
+    StopSandboxContainers,
     ResolveForge,
     ListAiModels,
     TestAi,
@@ -252,6 +254,8 @@ impl CommandKind {
         Self::ListSkillRepositories,
         Self::InstallSkillRepository,
         Self::RebuildSandboxImage,
+        Self::ListSandboxContainers,
+        Self::StopSandboxContainers,
         Self::ResolveForge,
         Self::ListAiModels,
         Self::TestAi,
@@ -412,6 +416,8 @@ impl CommandKind {
             Self::InstallSkillRepository => "install skill repository",
             Self::UpdateSettings => "update settings",
             Self::RebuildSandboxImage => "rebuild sandboxes",
+            Self::ListSandboxContainers => "list sandbox containers",
+            Self::StopSandboxContainers => "stop sandbox containers",
             Self::ResolveForge => "resolve forge",
             Self::ListAiModels => "list AI models",
             Self::TestAi => "test AI",
@@ -547,6 +553,8 @@ impl CommandKind {
                 | Self::InstallSkillRepository
                 | Self::UpdateSettings
                 | Self::RebuildSandboxImage
+                | Self::ListSandboxContainers
+                | Self::StopSandboxContainers
                 | Self::SaveSession
                 | Self::DeleteSession
                 | Self::CheckoutReviewBranch

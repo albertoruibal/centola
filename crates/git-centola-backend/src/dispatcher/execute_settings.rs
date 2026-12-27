@@ -171,6 +171,21 @@ impl Backend {
                 let image = outcome?;
                 Ok(CommandResult::SandboxImageRebuilt { image })
             }
+            Command::ListSandboxContainers => {
+                let runtime =
+                    crate::agent::sandbox::resolve_runtime(self.settings.sandbox_backend).await;
+                let containers = crate::agent::sandbox::list_sandbox_containers(runtime).await?;
+                Ok(CommandResult::SandboxContainers { containers })
+            }
+            Command::StopSandboxContainers { remove } => {
+                let runtime =
+                    crate::agent::sandbox::resolve_runtime(self.settings.sandbox_backend).await;
+                let outcome = crate::agent::sandbox::stop_sandbox_containers(runtime, remove).await;
+                Ok(CommandResult::SandboxContainersStopped {
+                    stopped: outcome.stopped,
+                    removed: outcome.removed,
+                })
+            }
             Command::ResolveForge { repo } => {
                 let info = self.registry.get(repo)?.clone();
                 let origin = repo::origin_url(&info.path, cancel).await?;

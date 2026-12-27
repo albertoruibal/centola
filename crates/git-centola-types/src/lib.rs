@@ -28,8 +28,8 @@ pub use models::{
     ActivityEntry, ActivitySnapshot, BlameLine, ChangedFile, Commit, CommitDetails, ConflictEntry,
     ConflictResolution, ConflictSides, FileContents, FileNodeInfo, GitError, OperationKind,
     RebaseAction, RebasePlan, RebasePlanItem, RebaseTodoItem, RefInfo, RefKind, RemoteInfo,
-    RemoteStatus, RepoId, RepoInfo, RepoStatus, ResetMode, StashEntry, StatusEntry, StatusFile,
-    SubmoduleInfo, SubmoduleState, WorktreeInfo,
+    RemoteStatus, RepoId, RepoInfo, RepoStatus, ResetMode, SandboxContainerInfo, StashEntry,
+    StatusEntry, StatusFile, SubmoduleInfo, SubmoduleState, WorktreeInfo,
 };
 pub use sessions::{SessionKind, SessionState, SessionSummary, StoredSession};
 pub use settings::{

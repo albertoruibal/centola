@@ -975,6 +975,15 @@ impl AgentManager {
         ids.len()
     }
 
+    /// Stop every live agent run without forgetting its session.
+    pub fn shutdown(&self) {
+        let handles: Vec<Arc<AgentHandle>> =
+            self.handles.lock_or_recover().values().cloned().collect();
+        for handle in handles {
+            handle.cancel();
+        }
+    }
+
     pub fn repo_of(&self, id: &str) -> Option<PathBuf> {
         self.handle(id).map(|handle| handle.repo.clone())
     }

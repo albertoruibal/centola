@@ -331,6 +331,43 @@ fn sandbox_rebuild_status_clears_the_pending_flag() {
 }
 
 #[test]
+fn sandbox_container_status_tracks_listing_and_cleanup() {
+    let mut dialog = SettingsDialog::default();
+    dialog.list_sandbox_containers();
+    assert!(dialog.loading_sandbox_containers);
+    dialog.set_sandbox_containers(vec![SandboxContainerInfo {
+        name: "centola-sandbox-a".to_owned(),
+        running: true,
+        in_use: false,
+        persistent: false,
+    }]);
+    assert!(!dialog.loading_sandbox_containers);
+    assert!(dialog.status.contains("1 sandbox container(s), 1 running"));
+
+    dialog.set_sandbox_containers_stopping(false);
+    assert_eq!(dialog.stopping_sandbox_containers, Some(false));
+    dialog.set_sandbox_containers_stopped(vec!["centola-sandbox-a".to_owned()], Vec::new());
+    assert!(dialog.stopping_sandbox_containers.is_none());
+    assert!(dialog.status.contains("stopped 1"));
+    assert!(!dialog.sandbox_containers[0].running);
+
+    dialog.list_sandbox_containers();
+    dialog.set_sandbox_containers(vec![SandboxContainerInfo {
+        name: "centola-sandbox-b".to_owned(),
+        running: false,
+        in_use: false,
+        persistent: true,
+    }]);
+    dialog.set_sandbox_containers_stopping(true);
+    dialog.set_sandbox_containers_stopped(Vec::new(), vec!["centola-sandbox-b".to_owned()]);
+    assert!(dialog.status.contains("removed 1"));
+    assert!(dialog.sandbox_containers.is_empty());
+
+    dialog.fail_sandbox_containers("runtime unavailable".to_owned());
+    assert!(dialog.status.contains("runtime unavailable"));
+}
+
+#[test]
 fn suggestion_setting_round_trips_through_the_patch() {
     let mut dialog = SettingsDialog::default();
     dialog.loaded = true;

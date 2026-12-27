@@ -57,6 +57,7 @@ async fn run_cli() -> Result<(), Box<dyn Error>> {
     let invocation = parse_invocation(&action, &mut args)?;
     let mut backend = Backend::new(AppPaths::discover()?)?;
     let cancel = CancellationToken::new();
+    backend.sweep_orphaned_sandboxes().await;
     let result = run(&mut backend, invocation, &cancel).await?;
     let line = serde_json::to_string_pretty(&result)?;
     let mut stdout = std::io::stdout().lock();

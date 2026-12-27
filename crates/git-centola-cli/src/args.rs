@@ -141,6 +141,10 @@ pub(super) enum Action {
     TestAi {
         provider_id: Option<String>,
     },
+    ListSandboxContainers,
+    StopSandboxContainers {
+        remove: bool,
+    },
     ListSessions,
     ReadSession {
         id: String,
@@ -230,6 +234,20 @@ pub(super) fn parse_invocation(
             path: None,
             action: Action::TestAi {
                 provider_id: args.next(),
+            },
+        });
+    }
+    if action == "list-sandbox-containers" {
+        return Ok(Invocation {
+            path: None,
+            action: Action::ListSandboxContainers,
+        });
+    }
+    if action == "stop-sandbox-containers" {
+        return Ok(Invocation {
+            path: None,
+            action: Action::StopSandboxContainers {
+                remove: args.any(|arg| arg == "--remove" || arg == "-r"),
             },
         });
     }

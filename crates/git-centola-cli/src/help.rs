@@ -51,6 +51,8 @@ pub(super) fn print_help() {
            update-settings <json-patch>\n\
            ai-models [provider-id]\n\
            test-ai [provider-id]\n\
+           list-sandbox-containers\n\
+           stop-sandbox-containers [--remove]\n\
            sessions <path>\n\
            session <id>\n\
            save-session <path> <json-session>\n\

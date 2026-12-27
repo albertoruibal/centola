@@ -284,6 +284,13 @@ pub enum CommandResult {
     SandboxImageRebuilt {
         image: String,
     },
+    SandboxContainers {
+        containers: Vec<crate::models::SandboxContainerInfo>,
+    },
+    SandboxContainersStopped {
+        stopped: Vec<String>,
+        removed: Vec<String>,
+    },
     ForgeResolved {
         forge: crate::settings::ForgeInfo,
     },
@@ -560,6 +567,8 @@ impl CommandResult {
             Self::SkillRepositories { .. } => ResultKind::SkillRepositories,
             Self::SkillRepositoryInstalled { .. } => ResultKind::SkillRepositoryInstalled,
             Self::SandboxImageRebuilt { .. } => ResultKind::SandboxImageRebuilt,
+            Self::SandboxContainers { .. } => ResultKind::SandboxContainers,
+            Self::SandboxContainersStopped { .. } => ResultKind::SandboxContainersStopped,
             Self::ForgeResolved { .. } => ResultKind::ForgeResolved,
             Self::AiModels { .. } => ResultKind::AiModels,
             Self::AiTested { .. } => ResultKind::AiTested,

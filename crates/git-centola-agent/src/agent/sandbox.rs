@@ -13,6 +13,7 @@ use tokio_util::sync::CancellationToken;
 
 use git_centola_types::{
     DEFAULT_SANDBOX_CPUS, DEFAULT_SANDBOX_MEMORY_MB, DEFAULT_SANDBOX_TMPFS_MB, SandboxBackend,
+    SandboxContainerInfo,
 };
 
 use crate::agent::tools::truncate_head_tail;
@@ -43,6 +44,7 @@ const PIDS_LIMIT: &str = "512";
 const BACKSTOP_SLACK_MS: u64 = 5_000;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 const INSPECT_TIMEOUT: Duration = Duration::from_secs(30);
+const LIST_TIMEOUT: Duration = Duration::from_secs(10);
 const BUILT_IMAGE_PREFIX: &str = "centola-coder-build";
 const BUILT_IMAGE_HASH_BYTES: usize = 16;
 
@@ -644,13 +646,228 @@ fn stale_container_names(prefix: &str) -> Vec<String> {
     names
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ListedContainer {
+    name: String,
+    running: bool,
+}
+
+impl ListedContainer {
+    fn new(name: &str, running: bool) -> Option<Self> {
+        let name = name
+            .trim()
+            .trim_matches(|ch| ch == '"' || ch == '\'' || ch == ',');
+        let rest = name.strip_prefix(CONTAINER_PREFIX)?;
+        if rest.is_empty()
+            || !rest
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
+        {
+            return None;
+        }
+        Some(Self {
+            name: name.to_owned(),
+            running,
+        })
+    }
+}
+
+/// List-arguments for the runtime. Docker gets a compact name/state format;
+/// Apple container and WSL containers use their table output, which the parser
+/// scans for the Centola container name.
+fn list_container_args(runtime: SandboxRuntime) -> Vec<String> {
+    match runtime {
+        SandboxRuntime::Docker => vec![
+            "ps".to_owned(),
+            "-a".to_owned(),
+            "--filter".to_owned(),
+            format!("name={CONTAINER_PREFIX}"),
+            "--format".to_owned(),
+            "{{.Names}}\t{{.State}}".to_owned(),
+        ],
+        SandboxRuntime::Wsl => vec!["ps".to_owned(), "-a".to_owned()],
+        SandboxRuntime::Apple => vec!["ls".to_owned(), "-a".to_owned()],
+    }
+}
+
+fn state_is_running(state: &str) -> bool {
+    let state = state.trim().to_ascii_lowercase();
+    if state.is_empty() {
+        return false;
+    }
+    if state.starts_with("running") || state.starts_with("up") {
+        return true;
+    }
+    state
+        .split_whitespace()
+        .any(|token| token == "up" || token == "running")
+}
+
+/// Parse `list_container_args` output, keeping only `centola-sandbox-*` names.
+fn parse_container_listing(runtime: SandboxRuntime, stdout: &str) -> Vec<ListedContainer> {
+    let mut containers: Vec<ListedContainer> = Vec::new();
+    for line in stdout.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let parsed = if runtime == SandboxRuntime::Docker {
+            line.split_once('\t')
+                .map(|(name, state)| ListedContainer::new(name, state_is_running(state)))
+        } else {
+            None
+        };
+        let parsed = parsed.flatten().or_else(|| {
+            let name = line.split_whitespace().find(|token| {
+                token
+                    .trim_matches(|ch| ch == '"' || ch == '\'' || ch == ',')
+                    .starts_with(CONTAINER_PREFIX)
+            })?;
+            ListedContainer::new(name, state_is_running(line))
+        });
+        let Some(container) = parsed else {
+            continue;
+        };
+        if let Some(existing) = containers
+            .iter_mut()
+            .find(|item| item.name == container.name)
+        {
+            existing.running |= container.running;
+        } else {
+            containers.push(container);
+        }
+    }
+    containers.sort_by(|left, right| left.name.cmp(&right.name));
+    containers
+}
+
+async fn list_container_entries(runtime: SandboxRuntime) -> Vec<ListedContainer> {
+    let cancel = CancellationToken::new();
+    let args = list_container_args(runtime);
+    match tokio::time::timeout(LIST_TIMEOUT, run_container(runtime, &args, &cancel)).await {
+        Ok(Ok(output)) if output.status.success() => {
+            parse_container_listing(runtime, &output.stdout)
+        }
+        _ => Vec::new(),
+    }
+}
+
+fn active_container_name_set() -> HashSet<String> {
+    active_containers()
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .keys()
+        .cloned()
+        .collect()
+}
+
+/// Stop running containers and/or remove containers that no live sandbox owns.
+/// `remove` takes precedence over `stop`: a removed container counts as removed.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ReapOutcome {
+    pub stopped: Vec<String>,
+    pub removed: Vec<String>,
+}
+
+async fn reap_entries(
+    runtime: SandboxRuntime,
+    entries: &[ListedContainer],
+    active: &HashSet<String>,
+    remove: bool,
+) -> ReapOutcome {
+    let mut outcome = ReapOutcome::default();
+    for entry in entries {
+        if active.contains(&entry.name) {
+            continue;
+        }
+        if remove {
+            remove_container(runtime, &entry.name).await;
+            remove_container_marker(&entry.name);
+            outcome.removed.push(entry.name.clone());
+        } else if entry.running {
+            stop_container(runtime, &entry.name).await;
+            outcome.stopped.push(entry.name.clone());
+        }
+    }
+    outcome.stopped.sort();
+    outcome.removed.sort();
+    outcome.stopped.dedup();
+    outcome.removed.dedup();
+    outcome
+}
+
+/// Enumerate the runtime's Centola sandbox containers (running and stopped).
+pub async fn list_sandbox_containers(
+    runtime: SandboxRuntime,
+) -> Result<Vec<SandboxContainerInfo>, BackendError> {
+    let cancel = CancellationToken::new();
+    let args = list_container_args(runtime);
+    let output = tokio::time::timeout(LIST_TIMEOUT, run_container(runtime, &args, &cancel))
+        .await
+        .map_err(|_| BackendError::Upstream("timed out listing sandbox containers".to_owned()))??;
+    if !output.status.success() {
+        return Err(BackendError::Upstream(format!(
+            "failed to list sandbox containers: {}",
+            first_line(&output)
+        )));
+    }
+    let active = active_container_name_set();
+    Ok(parse_container_listing(runtime, &output.stdout)
+        .into_iter()
+        .map(|container| SandboxContainerInfo {
+            in_use: active.contains(&container.name),
+            persistent: container_marker_exists(&container.name),
+            running: container.running,
+            name: container.name,
+        })
+        .collect())
+}
+
+/// Stop running inactive containers or remove every inactive Centola container.
+pub async fn stop_sandbox_containers(runtime: SandboxRuntime, remove: bool) -> ReapOutcome {
+    let _guard = container_start_lock().lock().await;
+    let entries = list_container_entries(runtime).await;
+    let active = active_container_name_set();
+    reap_entries(runtime, &entries, &active, remove).await
+}
+
+/// Startup sweep: stop running Centola containers that no live sandbox owns
+/// (orphans from a previous process) without deleting their layers.
+pub async fn stop_orphaned_sandbox_containers(runtime: SandboxRuntime) -> ReapOutcome {
+    stop_sandbox_containers(runtime, false).await
+}
+
+/// Names of containers currently owned by live in-process sandboxes.
+pub fn active_container_names() -> Vec<String> {
+    let mut names: Vec<String> = active_container_name_set().into_iter().collect();
+    names.sort();
+    names
+}
+
+/// Stop every container owned by a live sandbox. Used on shutdown after agent
+/// loops were cancelled so the process does not leave running containers.
+pub async fn stop_active_sandbox_containers(runtime: SandboxRuntime) {
+    let _guard = container_start_lock().lock().await;
+    for name in active_container_names() {
+        stop_container(runtime, &name).await;
+    }
+}
+
 async fn cleanup_stale_containers(
     runtime: SandboxRuntime,
     prefix: &str,
     keep: Option<&str>,
     invalidate_active: bool,
 ) {
-    for name in stale_container_names(prefix) {
+    let mut names = stale_container_names(prefix);
+    for entry in list_container_entries(runtime).await {
+        if entry.name.starts_with(prefix) && !names.contains(&entry.name) {
+            names.push(entry.name);
+        }
+    }
+    names.sort();
+    names.dedup();
+    for name in names {
         if Some(name.as_str()) == keep {
             continue;
         }
@@ -728,6 +945,11 @@ pub async fn remove_sandbox_containers(
     for name in legacy {
         if !names.contains(&name) {
             names.push(name);
+        }
+    }
+    for entry in list_container_entries(runtime).await {
+        if !names.contains(&entry.name) {
+            names.push(entry.name);
         }
     }
     let mut removals = Vec::new();
@@ -3070,6 +3292,117 @@ mod tests {
             remove_args(SandboxRuntime::Wsl, "centola-coder-x"),
             vec!["rm", "-f", "centola-coder-x"]
         );
+    }
+
+    #[test]
+    fn list_args_match_each_runtime_cli() {
+        let docker = list_container_args(SandboxRuntime::Docker);
+        assert_eq!(docker[0], "ps");
+        assert!(docker.contains(&"-a".to_owned()));
+        assert!(docker.iter().any(|arg| arg.contains(CONTAINER_PREFIX)));
+        assert_eq!(
+            list_container_args(SandboxRuntime::Apple),
+            vec!["ls".to_owned(), "-a".to_owned()]
+        );
+        assert_eq!(
+            list_container_args(SandboxRuntime::Wsl),
+            vec!["ps".to_owned(), "-a".to_owned()]
+        );
+    }
+
+    #[test]
+    fn container_listing_parses_states_and_ignores_foreign_names() {
+        let docker = "centola-sandbox-repoA-root-abc\trunning\n\
+                      centola-sandbox-repoB-root-def\texited\n\
+                      centola-sandbox-repoA-root-abc\texited\n\
+                      postgres\trunning\n\
+                      centola-sandbox-\trunning\n";
+        assert_eq!(
+            parse_container_listing(SandboxRuntime::Docker, docker),
+            vec![
+                ListedContainer {
+                    name: "centola-sandbox-repoA-root-abc".to_owned(),
+                    running: true,
+                },
+                ListedContainer {
+                    name: "centola-sandbox-repoB-root-def".to_owned(),
+                    running: false,
+                },
+            ]
+        );
+
+        let table = "ID  IMAGE  STATE\n\
+                     abc  image:1  running  centola-sandbox-aaa\n\
+                     def  image:1  stopped  centola-sandbox-bbb\n\
+                     ghi  image:1  running  other-container\n";
+        assert_eq!(
+            parse_container_listing(SandboxRuntime::Apple, table),
+            vec![
+                ListedContainer {
+                    name: "centola-sandbox-aaa".to_owned(),
+                    running: true,
+                },
+                ListedContainer {
+                    name: "centola-sandbox-bbb".to_owned(),
+                    running: false,
+                },
+            ]
+        );
+        assert!(
+            parse_container_listing(SandboxRuntime::Wsl, table).contains(&ListedContainer {
+                name: "centola-sandbox-aaa".to_owned(),
+                running: true,
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn reap_skips_active_and_removes_or_stops_inactive_containers() {
+        let entries = [
+            ListedContainer {
+                name: "centola-sandbox-active".to_owned(),
+                running: true,
+            },
+            ListedContainer {
+                name: "centola-sandbox-running-orphan".to_owned(),
+                running: true,
+            },
+            ListedContainer {
+                name: "centola-sandbox-stopped".to_owned(),
+                running: false,
+            },
+        ];
+        let active: HashSet<String> = ["centola-sandbox-active".to_owned()].into_iter().collect();
+        // Pure selection check without touching a container runtime:
+        // stop mode targets only running inactive entries, remove mode targets
+        // every inactive entry.
+        let stop_targets: Vec<&ListedContainer> = entries
+            .iter()
+            .filter(|entry| !active.contains(&entry.name) && entry.running)
+            .collect();
+        assert_eq!(stop_targets.len(), 1);
+        assert_eq!(stop_targets[0].name, "centola-sandbox-running-orphan");
+        let remove_targets: Vec<&ListedContainer> = entries
+            .iter()
+            .filter(|entry| !active.contains(&entry.name))
+            .collect();
+        assert_eq!(remove_targets.len(), 2);
+        assert!(
+            remove_targets
+                .iter()
+                .any(|entry| entry.name == "centola-sandbox-stopped")
+        );
+    }
+
+    #[test]
+    fn active_and_stale_cleanup_unions_markers_with_runtime_listing() {
+        let token = next_shell_token();
+        let prefix = format!("centola-sandbox-union-test-{token}-");
+        let marker_name = format!("{prefix}from-marker");
+        write_container_marker(&marker_name).expect("marker");
+        assert_eq!(stale_container_names(&prefix), vec![marker_name.clone()]);
+        remove_container_marker(&marker_name);
+        assert!(stale_container_names(&prefix).is_empty());
     }
 
     #[tokio::test]

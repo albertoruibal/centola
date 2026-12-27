@@ -86,6 +86,23 @@ impl Backend {
         })
     }
 
+    /// Startup sweep: stop running Centola sandbox containers with no live
+    /// owner in this process (orphans from a previous process or crash).
+    pub async fn sweep_orphaned_sandboxes(&self) -> crate::agent::sandbox::ReapOutcome {
+        let runtime = crate::agent::sandbox::resolve_runtime(self.settings.sandbox_backend).await;
+        crate::agent::sandbox::stop_orphaned_sandbox_containers(runtime).await
+    }
+
+    /// Cancel every background agent loop and stop the sandbox containers they
+    /// own, so process exit cannot leave containers running.
+    pub(crate) async fn shutdown_jobs(&mut self) {
+        self.reviews.shutdown();
+        self.audits.shutdown();
+        self.agents.shutdown();
+        let runtime = crate::agent::sandbox::resolve_runtime(self.settings.sandbox_backend).await;
+        crate::agent::sandbox::stop_active_sandbox_containers(runtime).await;
+    }
+
     pub fn paths(&self) -> &AppPaths {
         &self.paths
     }
@@ -225,6 +242,8 @@ impl Backend {
             | Command::GetSettings
             | Command::ListAiModels { .. }
             | Command::RebuildSandboxImage { .. }
+            | Command::ListSandboxContainers
+            | Command::StopSandboxContainers { .. }
             | Command::ListSessions { .. }
             | Command::ReadSession { .. }
             | Command::ResolveForge { .. }
@@ -302,8 +321,7 @@ impl Backend {
                 "cancel is handled by the dispatcher".to_owned(),
             )),
             Command::Shutdown => {
-                self.reviews.shutdown();
-                self.audits.shutdown();
+                self.shutdown_jobs().await;
                 Ok(CommandResult::Shutdown)
             }
             _ => Err(BackendError::InvalidInput(
@@ -470,6 +488,7 @@ pub async fn run_dispatcher(
             break;
         }
     }
+    backend.shutdown_jobs().await;
 }
 
 struct CatchUnwind<F>(Pin<Box<F>>);

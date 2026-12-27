@@ -25,6 +25,8 @@ pub(super) async fn run(
             Action::UpdateSettings { patch } => Command::UpdateSettings { patch },
             Action::ListAiModels { provider_id } => Command::ListAiModels { provider_id },
             Action::TestAi { provider_id } => Command::TestAi { provider_id },
+            Action::ListSandboxContainers => Command::ListSandboxContainers,
+            Action::StopSandboxContainers { remove } => Command::StopSandboxContainers { remove },
             Action::ReadSession { id } => Command::ReadSession { repo: None, id },
             Action::DeleteSession { id } => Command::DeleteSession { repo: None, id },
             _ => {
@@ -45,6 +47,8 @@ pub(super) async fn run(
     let repo = repo.clone();
 
     let command = match invocation.action {
+        Action::ListSandboxContainers => Command::ListSandboxContainers,
+        Action::StopSandboxContainers { remove } => Command::StopSandboxContainers { remove },
         Action::Open => return Ok(opened),
         Action::Status => Command::Status { repo: repo.id },
         Action::Log { limit } => Command::Log {

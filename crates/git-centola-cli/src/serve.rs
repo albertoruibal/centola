@@ -4,6 +4,7 @@ pub(super) const MAX_PROTOCOL_LINE: usize = 10 * 1024 * 1024;
 
 pub(super) async fn serve() -> Result<(), Box<dyn Error>> {
     let backend = Backend::new(AppPaths::discover()?)?;
+    backend.sweep_orphaned_sandboxes().await;
     let cancel = CancellationToken::new();
     let (commands, command_rx) = mpsc::channel(64);
     let (event_tx, mut event_rx) = mpsc::channel(128);

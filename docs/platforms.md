@@ -41,10 +41,13 @@ runs without any `commit` step. Per-repository compiler output also lives in
 `CARGO_TARGET_DIR` artifacts survive worktree discard; Clean rebuild removes
 these build caches too. The default Containerfile includes
 `build-essential` for linking. The container is created on first use and reused
-across runs and restarts; Rebuild sandboxes in Settings → Sandbox refreshes the
-image and resets the containers, reusing cached layers where possible, while
-Clean rebuild bypasses the build cache. Progress and build output appear in a
-dialog. The sandbox runtime is selected automatically unless pinned in
+across runs and restarts. Stale config-hash containers are removed when a
+repository starts a new configuration, and Settings → Sandbox can list, stop,
+or remove inactive Centola containers (including orphans left by a crash).
+Running orphaned containers are also stopped at backend startup and on
+shutdown. Rebuild sandboxes refreshes the image and resets the containers,
+reusing cached layers where possible, while Clean rebuild bypasses the build
+cache. Progress and build output appear in a dialog. The sandbox runtime is selected automatically unless pinned in
 Settings → Sandbox:
 
 - **Docker** on Linux, macOS, and Windows when a working daemon is available.

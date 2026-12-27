@@ -7477,6 +7477,33 @@ fn rebuild_sandbox_action_opens_the_progress_dialog_and_sends_the_command() {
 }
 
 #[test]
+fn sandbox_container_actions_send_list_and_stop_commands() {
+    let (mut app, mut commands) = app_with_workspace(Workspace::default());
+    app.handle_dialog_actions(
+        &egui::Context::default(),
+        vec![
+            DialogAction::ListSandboxContainers,
+            DialogAction::StopSandboxContainers { remove: false },
+            DialogAction::StopSandboxContainers { remove: true },
+        ],
+    );
+
+    let mut sent = Vec::new();
+    while let Ok(envelope) = commands.try_recv() {
+        sent.push(envelope.command);
+    }
+    assert!(matches!(sent[0], Command::ListSandboxContainers));
+    assert!(matches!(
+        sent[1],
+        Command::StopSandboxContainers { remove: false }
+    ));
+    assert!(matches!(
+        sent[2],
+        Command::StopSandboxContainers { remove: true }
+    ));
+}
+
+#[test]
 fn startup_restores_open_coder_sessions_even_with_a_stale_closed_marker() {
     let mut workspace = Workspace::default();
     let repo = repo("/tmp/repo", 7);

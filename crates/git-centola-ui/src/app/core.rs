@@ -46,6 +46,7 @@ impl CentolaApp {
         });
         let cancel = CancellationToken::new();
         let runtime = Runtime::new()?;
+        runtime.block_on(backend.sweep_orphaned_sandboxes());
         runtime.spawn(run_dispatcher(
             backend,
             command_rx,
