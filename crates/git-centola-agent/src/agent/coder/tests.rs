@@ -1189,6 +1189,56 @@ async fn merge_on_finish_merges_a_prose_finish_reply() {
 }
 
 #[tokio::test]
+async fn bare_merge_command_rebases_and_merges_without_a_prompt() {
+    let responses = vec![
+        tool_response(vec![(
+            "write_file",
+            json!({ "path": "auto.txt", "content": "auto\n" }),
+        )]),
+        finish_response("done"),
+    ];
+    let (fixture, task) = setup(
+        responses,
+        "add auto.txt",
+        AgentTaskMode::Build,
+        AgentLimits::default(),
+    )
+    .await;
+    let state = wait_done(task).await;
+    assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
+
+    let manager = AgentManager::new(fixture._sessions.path().to_path_buf());
+    manager.restore().expect("restore");
+    let provider = StoredProvider {
+        base_url: "http://127.0.0.1:9/v1".to_owned(),
+        model: "test".to_owned(),
+        ..StoredProvider::default()
+    };
+    let job = manager
+        .send_prompt(
+            "job",
+            "/merge".to_owned(),
+            Vec::new(),
+            None,
+            None,
+            provider,
+            String::new(),
+            FunctionPlugins::default(),
+        )
+        .await
+        .expect("bare merge command");
+    assert!(job.merged, "bare /merge must merge the finished worktree");
+    assert!(
+        fixture._repo.path().join("auto.txt").is_file(),
+        "bare /merge must fast-forward the host checkout"
+    );
+    assert!(
+        !fixture.workspace.root.exists(),
+        "merged scratch worktree must be removed"
+    );
+}
+
+#[tokio::test]
 async fn follow_up_after_rebase_and_merge_recreates_the_worktree_and_merges_again() {
     let responses = vec![
         tool_response(vec![(

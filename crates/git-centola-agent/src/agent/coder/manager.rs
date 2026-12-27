@@ -387,6 +387,25 @@ impl AgentManager {
             handle.set_merge_on_finish(enabled);
         }
         if prompt.is_empty() && images.is_empty() {
+            // A bare `/merge` on a finished or paused run rebases and merges
+            // its worktree right away instead of waiting for another prompt.
+            let ready = !handle.workspace().is_live()
+                && !handle.status().merged
+                && match &handle.status().state {
+                    AgentJobState::Done { commits } => !commits.is_empty(),
+                    AgentJobState::Paused { .. } => true,
+                    _ => false,
+                };
+            if merge_on_finish == Some(true) && ready {
+                let cancel = CancellationToken::new();
+                return match self
+                    .rebase_and_merge(id, provider, api_key, plugins, &cancel)
+                    .await?
+                {
+                    RebaseMergeStart::Merged => Ok(handle.status()),
+                    RebaseMergeStart::FixingConflicts(job) => Ok(*job),
+                };
+            }
             return Ok(handle.status());
         }
         let state = handle.status().state;

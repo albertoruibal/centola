@@ -1046,9 +1046,25 @@ impl CoderState {
         );
         let (mode, raw_prompt, bare) = parse_sticky_prompt(&self.follow_up_text, job.mode);
         let (prompt, merge_command) = git_centola_types::strip_merge_command(&raw_prompt);
+        // A bare `/merge` (no prompt or images) rebases and merges a finished
+        // or paused worktree instead of waiting for more work.
+        let merge_only = prompt.is_empty()
+            && merge_command
+            && !job.live
+            && !job.main_worktree
+            && !job.merged
+            && self.follow_up_images.is_empty()
+            && match &job.state {
+                AgentJobState::Done { commits } => !commits.is_empty(),
+                AgentJobState::Paused { .. } => true,
+                _ => false,
+            };
         Self::show_edit_attachment_shelf(ui, &mut self.follow_up_images, "follow-up-images");
-        let can_submit =
-            !self.starting && (!prompt.is_empty() || bare || !self.follow_up_images.is_empty());
+        let can_submit = !self.starting
+            && (!prompt.is_empty()
+                || bare
+                || merge_only
+                || !self.follow_up_images.is_empty());
         let response = ui.add(
             egui::TextEdit::multiline(&mut self.follow_up_text)
                 .id_salt(("coding-agent-follow-up", job.id.as_str()))
@@ -1093,6 +1109,8 @@ impl CoderState {
                 bare && !live && mode != job.mode && bare_command_starts_implementation(&job, mode);
             let label = if live {
                 "Queue prompt"
+            } else if merge_only {
+                "Rebase & merge"
             } else if bare {
                 if mode == job.mode {
                     "Mode unchanged"

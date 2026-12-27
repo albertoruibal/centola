@@ -864,6 +864,43 @@ fn coder_follow_up_merge_on_finish_is_toggled_in_the_composer() {
 }
 
 #[test]
+fn coder_bare_merge_command_rebases_and_merges() {
+    let mut state = CoderState::default();
+    state.jobs = vec![agent_job(
+        "agent-bare-merge",
+        AgentJobState::Done {
+            commits: vec!["abc".to_owned()],
+        },
+    )];
+    state.selected = Some("agent-bare-merge".to_owned());
+    state.follow_up_text = "/merge".to_owned();
+
+    let mut harness = Harness::builder().allow_missing_glyphs().build_ui_state(
+        |ui, (state, actions): &mut (CoderState, Vec<CoderAction>)| {
+            actions.extend(state.show_follow_up_composer(ui, true, None));
+        },
+        (state, Vec::new()),
+    );
+    harness.run();
+    assert!(harness.query_by_label("Mode: build").is_some());
+    harness.get_by_label("Rebase & merge").click();
+    harness.run_steps(2);
+    assert!(harness.state().1.iter().any(|action| matches!(
+        action,
+        CoderAction::SendPrompt {
+            job_id,
+            text,
+            merge_on_finish,
+            ..
+        }
+        if job_id == "agent-bare-merge"
+            && text.is_empty()
+            && *merge_on_finish == Some(true)
+    )));
+    assert!(harness.state().0.follow_up_text.is_empty());
+}
+
+#[test]
 fn coder_follow_up_hides_merge_in_main_worktree() {
     let mut job = agent_job(
         "agent-main",
