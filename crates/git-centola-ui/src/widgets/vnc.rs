@@ -5,6 +5,7 @@
 //! client update a local framebuffer; the UI uploads the framebuffer to an
 //! egui texture and forwards mouse and keyboard input back to the VNC server.
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
@@ -53,9 +54,27 @@ pub struct VncViewer {
     last_pointer: Option<(u16, u16, u8)>,
     /// Buttons currently held, as the RFB button mask.
     buttons: u8,
+    /// Keys held down on the server keyed by egui key, so the matching
+    /// release is sent even if modifiers change, and losing focus does not
+    /// leave keys stuck.
+    keys_down: HashMap<Key, u32>,
+    /// Modifier keys currently held on the server.
+    modifiers: HeldModifiers,
     focused: bool,
     status: Option<String>,
 }
+
+/// The modifier keys forwarded as key down/up events to the VNC server.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct HeldModifiers {
+    shift: bool,
+    ctrl: bool,
+    alt: bool,
+}
+
+const KEY_SHIFT: u32 = 0xffe1;
+const KEY_CONTROL: u32 = 0xffe3;
+const KEY_ALT: u32 = 0xffe9;
 
 impl std::fmt::Debug for VncViewer {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -79,6 +98,8 @@ impl VncViewer {
             texture_size: [0, 0],
             last_pointer: None,
             buttons: 0,
+            keys_down: HashMap::new(),
+            modifiers: HeldModifiers::default(),
             focused: false,
             status: None,
         }
@@ -125,6 +146,8 @@ impl VncViewer {
 
     /// Stop the connection thread and drop the texture.
     pub fn disconnect(&mut self) {
+        // Let the server know the user is no longer holding anything.
+        self.release_all();
         if let Some(tx) = self.commands.take() {
             let _ = tx.send(VncCommand::Close);
         }
@@ -132,7 +155,7 @@ impl VncViewer {
         self.texture = None;
         self.texture_size = [0, 0];
         self.last_pointer = None;
-        self.buttons = 0;
+        self.focused = false;
     }
 
     /// Reconnect from scratch when the user asks to retry.
@@ -170,14 +193,24 @@ impl VncViewer {
             } else if let Some(texture) = &self.texture {
                 let size = texture.resolution_vec2();
                 ui.weak(format!(
-                    "{}×{}  (click to capture keyboard)",
-                    size.x as usize, size.y as usize
+                    "{}×{}  ({})",
+                    size.x as usize,
+                    size.y as usize,
+                    if self.focused {
+                        "keyboard captured"
+                    } else {
+                        "click to capture keyboard"
+                    }
                 ));
             }
         });
         ui.add_space(4.0);
 
-        let Some(texture) = &self.texture else {
+        let Some((texture_id, native)) = self
+            .texture
+            .as_ref()
+            .map(|texture| (texture.id(), texture.resolution_vec2()))
+        else {
             if self.commands.is_some() {
                 ui.weak("Waiting for the VNC desktop…");
                 ui.ctx().request_repaint_after(Duration::from_millis(100));
@@ -189,40 +222,51 @@ impl VncViewer {
 
         // Fit the framebuffer into the available space while keeping its
         // aspect ratio; the scale is used to map pointer positions back.
-        let native = texture.resolution_vec2();
         let display = fit_rect(ui.available_size(), native);
         let (rect, response) = ui.allocate_exact_size(display, Sense::click_and_drag());
         ui.painter().image(
-            texture.id(),
+            texture_id,
             rect,
             Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
             Color32::WHITE,
         );
         if response.clicked() || response.drag_started() {
             response.request_focus();
-            self.focused = true;
         }
-        if !self.focused {
-            ui.ctx().request_repaint_after(Duration::from_millis(100));
-        } else {
+        if response.has_focus() {
             ui.ctx().request_repaint();
+        } else {
+            ui.ctx().request_repaint_after(Duration::from_millis(100));
         }
 
+        // Map a UI position onto the framebuffer, clamping to its edges so a
+        // drag that leaves the viewer still reaches the border.
         let to_frame = |pos: Pos2, rect: Rect| -> Option<(u16, u16)> {
-            if !rect.contains(pos) {
+            if native.x < 1.0 || native.y < 1.0 {
                 return None;
             }
             let x = ((pos.x - rect.left()) / rect.width().max(1.0) * native.x)
                 .floor()
-                .clamp(0.0, (native.x - 1.0).max(0.0)) as u16;
+                .clamp(0.0, native.x - 1.0) as u16;
             let y = ((pos.y - rect.top()) / rect.height().max(1.0) * native.y)
                 .floor()
-                .clamp(0.0, (native.y - 1.0).max(0.0)) as u16;
+                .clamp(0.0, native.y - 1.0) as u16;
             Some((x, y))
         };
 
-        // Pointer motion.
-        if let Some(pos) = ui.ctx().pointer_interact_pos()
+        // The pointer position over the viewer. egui only reports an "interact"
+        // position where a button is held, so hovering uses `hover_pos`.
+        let hover_pos = response
+            .hovered()
+            .then(|| ui.input(|input| input.pointer.hover_pos()))
+            .flatten();
+        let pointer_pos = response.interact_pointer_pos().or(hover_pos);
+        let over = pointer_pos.filter(|pos| rect.contains(*pos));
+
+        // Pointer motion: send while hovering the viewer, and keep sending
+        // clamped positions while a button is held so drags reach the border.
+        let dragging = if self.buttons != 0 { pointer_pos } else { None };
+        if let Some(pos) = over.or(dragging)
             && let Some((x, y)) = to_frame(pos, rect)
         {
             let next = (x, y, self.buttons);
@@ -237,20 +281,19 @@ impl VncViewer {
             (PointerButton::Middle, 2),
             (PointerButton::Secondary, 4),
         ] {
-            if response.dragged_by(button) {
-                self.buttons |= mask;
-            }
             if ui.input(|input| input.pointer.button_pressed(button))
-                && let Some(pos) = ui.ctx().pointer_interact_pos()
+                && let Some(pos) = over
                 && let Some((x, y)) = to_frame(pos, rect)
             {
                 self.buttons |= mask;
                 self.last_pointer = Some((x, y, self.buttons));
                 self.send(X11Event::PointerEvent((x, y, self.buttons).into()));
             }
-            if ui.input(|input| input.pointer.button_released(button))
-                && let Some((x, y, _)) = self.last_pointer
-            {
+            if ui.input(|input| input.pointer.button_released(button)) && self.buttons & mask != 0 {
+                let (x, y) = pointer_pos
+                    .and_then(|pos| to_frame(pos, rect))
+                    .or_else(|| self.last_pointer.map(|(x, y, _)| (x, y)))
+                    .unwrap_or((0, 0));
                 self.buttons &= !mask;
                 self.last_pointer = Some((x, y, self.buttons));
                 self.send(X11Event::PointerEvent((x, y, self.buttons).into()));
@@ -258,42 +301,82 @@ impl VncViewer {
         }
         let scroll = ui.input(|input| input.smooth_scroll_delta.y);
         if scroll.abs() > 0.0
-            && let Some(pos) = ui.ctx().pointer_interact_pos()
+            && let Some(pos) = over
             && let Some((x, y)) = to_frame(pos, rect)
         {
+            // Keep the wheel for the remote desktop instead of scrolling the
+            // panel holding the viewer.
+            ui.ctx()
+                .input_mut(|input| input.smooth_scroll_delta = Vec2::ZERO);
             let mask = if scroll > 0.0 { 8 } else { 16 };
             self.send(X11Event::PointerEvent((x, y, self.buttons | mask).into()));
             self.send(X11Event::PointerEvent((x, y, self.buttons).into()));
+            self.last_pointer = Some((x, y, self.buttons));
         }
 
-        // Keyboard events while focused, consumed so egui shortcuts do not fire.
-        if self.focused {
+        // Keyboard events while the viewer has focus, consumed so egui
+        // shortcuts do not fire and the remote desktop keeps them.
+        let focused = response.has_focus();
+        if self.focused && !focused {
+            // Losing focus must not leave keys or buttons stuck on the server.
+            self.release_all();
+        }
+        self.focused = focused;
+        if focused {
+            // Keep Tab and the arrow keys for the remote desktop instead of
+            // moving egui focus.
+            ui.memory_mut(|memory| {
+                memory.set_focus_lock_filter(
+                    response.id,
+                    egui::EventFilter {
+                        tab: true,
+                        horizontal_arrows: true,
+                        vertical_arrows: true,
+                        escape: true,
+                    },
+                );
+            });
+            // Forward modifier changes first so a shortcut such as Ctrl+C
+            // sends the modifier down before the key.
+            let modifiers = ui.input(|input| input.modifiers);
+            self.update_modifiers(&modifiers);
+            // Release keys whose up event went to another widget.
+            self.sync_held_keys(ui);
             let events: Vec<Event> = ui.input_mut(|input| {
-                input
-                    .events
-                    .iter()
-                    .filter(|event| {
-                        matches!(event, Event::Key { .. } | Event::Text(_) | Event::Paste(_))
-                    })
-                    .cloned()
-                    .collect()
+                let mut events = Vec::new();
+                input.events.retain(|event| {
+                    let consumed = matches!(
+                        event,
+                        Event::Key { .. }
+                            | Event::Text(_)
+                            | Event::Paste(_)
+                            | Event::Copy
+                            | Event::Cut
+                    );
+                    if consumed {
+                        events.push(event.clone());
+                    }
+                    !consumed
+                });
+                events
             });
             for event in events {
                 self.handle_key(&event);
-                ui.input_mut(|input| {
-                    input.events.retain(|candidate| candidate != &event);
-                });
             }
         }
     }
 
-    fn handle_key(&self, event: &Event) {
+    fn handle_key(&mut self, event: &Event) {
         match event {
             Event::Text(text) => {
+                // Alt+key is a shortcut on Linux, not text; the key event
+                // carries it. Non-ASCII text (macOS Option combos) is kept.
+                if self.modifiers.alt && !self.modifiers.ctrl && text.is_ascii() {
+                    return;
+                }
                 for ch in text.chars() {
                     if let Some(code) = keysym_for_char(ch) {
-                        self.send(X11Event::KeyEvent((code, true).into()));
-                        self.send(X11Event::KeyEvent((code, false).into()));
+                        self.tap_key(code);
                     }
                 }
             }
@@ -301,18 +384,126 @@ impl VncViewer {
                 self.send(X11Event::CopyText(
                     text.chars().filter(|ch| (*ch as u32) < 256).collect(),
                 ));
+                // egui turns the paste shortcut into `Event::Paste` instead of a
+                // key event, so send the Ctrl+V (or Cmd+V) the remote app expects.
+                self.tap_shortcut('v' as u32);
             }
+            Event::Copy => self.tap_shortcut('c' as u32),
+            Event::Cut => self.tap_shortcut('x' as u32),
             Event::Key {
                 key,
                 pressed,
                 modifiers,
                 ..
             } => {
-                if let Some(code) = keysym_for_key(*key, modifiers) {
-                    self.send(X11Event::KeyEvent((code, *pressed).into()));
-                }
-            }
+                // With a command modifier the remote app interprets the key
+                // with the modifiers we already forwarded, so use the unshifted
+                // symbol (Ctrl+Shift+Z sends 'z' with Ctrl and Shift held).
+                let command = modifiers.ctrl || modifiers.alt || modifiers.command;
+                let alt_gr = modifiers.ctrl && modifiers.alt;
+                let symbol_modifiers = if command {
+                    egui::Modifiers::NONE
+                } else {
+                    *modifiers
+                };
+                // Printable keys arrive as `Event::Text`; only forward them as
+                // key down/up when a command modifier makes them a shortcut.
+                let Some(code) = keysym_for_key(*key, &symbol_modifiers) else {
+                    return;
+                };
+                if *pressed {
+                    if is_text_key(*key, modifiers.shift) && (!command || alt_gr) {
+                        return;
+                    }
+                    // Repeated presses while a key is held arrive as more press
+                    // events; forward them so the remote app auto-repeats.
+                    self.keys_down.insert(*key, code);
+                    self.send(X11Event::KeyEvent((code, true).into()));
+                } else if let Some(code) = self.keys_down.remove(key) {
+                    self.send(X11Event::KeyEvent((code, false).into()));
+                }            }
             _ => {}
+        }
+    }
+
+    /// Release keys whose physical key is no longer held. A release can be
+    /// missed when the viewer was not focused or not on screen for the event.
+    fn sync_held_keys(&mut self, ui: &egui::Ui) {
+        let released: Vec<(Key, u32)> = self
+            .keys_down
+            .iter()
+            .filter(|(key, _)| !ui.input(|input| input.key_down(**key)))
+            .map(|(key, code)| (*key, *code))
+            .collect();
+        for (key, code) in released {
+            self.keys_down.remove(&key);
+            self.send(X11Event::KeyEvent((code, false).into()));
+        }
+    }
+
+    /// Send a complete key press and release for a character.
+    fn tap_key(&mut self, code: u32) {
+        self.send(X11Event::KeyEvent((code, true).into()));
+        self.send(X11Event::KeyEvent((code, false).into()));
+    }
+
+    /// Send a shortcut with the control modifier, pressing it only when it is
+    /// not already held on the server.
+    fn tap_shortcut(&mut self, code: u32) {
+        if self.modifiers.ctrl {
+            self.tap_key(code);
+        } else {
+            self.send(X11Event::KeyEvent((KEY_CONTROL, true).into()));
+            self.tap_key(code);
+            self.send(X11Event::KeyEvent((KEY_CONTROL, false).into()));
+        }
+    }
+
+    /// Forward modifier key presses and releases so shortcuts reach the server.
+    /// The sandbox desktop is Linux, so the command key (Cmd on macOS) is sent
+    /// as control.
+    fn update_modifiers(&mut self, modifiers: &egui::Modifiers) {
+        // Some window systems report AltGr as Ctrl+Alt; it types a character
+        // rather than a shortcut, so it must not stay held for the text keysym.
+        let alt_gr = modifiers.ctrl && modifiers.alt;
+        let next = HeldModifiers {
+            shift: modifiers.shift,
+            ctrl: (modifiers.ctrl || modifiers.command || modifiers.mac_cmd) && !alt_gr,
+            alt: modifiers.alt && !alt_gr,
+        };
+        let current = std::mem::replace(&mut self.modifiers, next);
+        for (was, is, code) in [
+            (current.shift, next.shift, KEY_SHIFT),
+            (current.ctrl, next.ctrl, KEY_CONTROL),
+            (current.alt, next.alt, KEY_ALT),
+        ] {
+            if was != is {
+                self.send(X11Event::KeyEvent((code, is).into()));
+            }
+        }
+    }
+
+    /// Release every key, modifier and button still held on the server.
+    fn release_all(&mut self) {
+        let keys: Vec<u32> = self.keys_down.drain().map(|(_, code)| code).collect();
+        for code in keys {
+            self.send(X11Event::KeyEvent((code, false).into()));
+        }
+        let held = std::mem::take(&mut self.modifiers);
+        for (is_held, code) in [
+            (held.shift, KEY_SHIFT),
+            (held.ctrl, KEY_CONTROL),
+            (held.alt, KEY_ALT),
+        ] {
+            if is_held {
+                self.send(X11Event::KeyEvent((code, false).into()));
+            }
+        }
+        if self.buttons != 0 {
+            let (x, y) = self.last_pointer.map(|(x, y, _)| (x, y)).unwrap_or((0, 0));
+            self.buttons = 0;
+            self.last_pointer = Some((x, y, 0));
+            self.send(X11Event::PointerEvent((x, y, 0).into()));
         }
     }
 
@@ -337,8 +528,13 @@ impl VncViewer {
             }
         };
         match update {
-            Some(Ok((width, height, pixels))) => self.upload(ui, width, height, &pixels),
+            Some(Ok((width, height, pixels))) => {
+                self.status = None;
+                self.upload(ui, width, height, &pixels);
+            }
             Some(Err(error)) => {
+                self.release_all();
+                self.focused = false;
                 self.status = Some(error);
                 self.commands = None;
             }
@@ -522,10 +718,38 @@ fn copy_rect(shared: &mut Shared, dst: VncRect, src: VncRect) {
     frame.dirty = true;
 }
 
-/// RFB keysyms for the printable ASCII range.
+/// RFB keysyms for printable characters: ASCII and Latin-1 map to the same
+/// code point, and anything above uses the X11 Unicode keysym range.
 fn keysym_for_char(ch: char) -> Option<u32> {
     let code = ch as u32;
-    (0x20..0x7f).contains(&code).then_some(code)
+    if (0x20..0x7f).contains(&code) || (0xa0..=0xff).contains(&code) {
+        Some(code)
+    } else if code >= 0x100 {
+        Some(0x0100_0000 | code)
+    } else {
+        None
+    }
+}
+
+/// Whether `Event::Text` carries this key's character, so key down/up events
+/// are only needed for shortcuts and non-printing keys.
+fn is_text_key(key: Key, shift: bool) -> bool {
+    matches!(
+        key,
+        Key::Space
+            | Key::Minus
+            | Key::Plus
+            | Key::Equals
+            | Key::Comma
+            | Key::Period
+            | Key::Slash
+            | Key::Semicolon
+            | Key::Quote
+            | Key::OpenBracket
+            | Key::CloseBracket
+            | Key::Backslash
+            | Key::Backtick
+    ) || printable_key(key, shift).is_some()
 }
 
 fn keysym_for_key(key: Key, modifiers: &egui::Modifiers) -> Option<u32> {
@@ -795,7 +1019,191 @@ mod tests {
         assert_eq!(keysym_for_key(Key::A, &shift), Some('A' as u32));
         assert_eq!(keysym_for_key(Key::Minus, &shift), Some('_' as u32));
         assert_eq!(keysym_for_char('!'), Some('!' as u32));
+    }
+
+    #[test]
+    fn latin1_and_unicode_chars_map_to_x11_keysyms() {
+        assert_eq!(keysym_for_char('é'), Some(0xe9));
+        assert_eq!(keysym_for_char('€'), Some(0x0100_20ac));
         assert_eq!(keysym_for_char('\u{80}'), None);
+        assert_eq!(keysym_for_char('\u{9f}'), None);
+    }
+
+    #[test]
+    fn printable_keys_are_left_to_text_events() {
+        assert!(is_text_key(Key::A, false));
+        assert!(is_text_key(Key::Num1, true));
+        assert!(is_text_key(Key::Space, false));
+        assert!(is_text_key(Key::Minus, false));
+        assert!(!is_text_key(Key::Enter, false));
+        assert!(!is_text_key(Key::ArrowLeft, false));
+        assert!(!is_text_key(Key::Tab, false));
+    }
+
+    /// A simplified view of the events the viewer sends to the VNC thread.
+    #[derive(Debug, PartialEq)]
+    enum Sent {
+        Key(u32, bool),
+        Pointer(u16, u16, u8),
+        Text(String),
+    }
+
+    fn channel_viewer() -> (VncViewer, mpsc::UnboundedReceiver<VncCommand>) {
+        let mut viewer = VncViewer::new("127.0.0.1", 5900);
+        let (tx, rx) = mpsc::unbounded_channel();
+        viewer.commands = Some(tx);
+        (viewer, rx)
+    }
+
+    fn sent(rx: &mut mpsc::UnboundedReceiver<VncCommand>) -> Vec<Sent> {
+        let mut out = Vec::new();
+        while let Ok(command) = rx.try_recv() {
+            if let VncCommand::Input(event) = command {
+                match event {
+                    X11Event::KeyEvent(key) => out.push(Sent::Key(key.keycode, key.down)),
+                    X11Event::PointerEvent(mouse) => out.push(Sent::Pointer(
+                        mouse.position_x,
+                        mouse.position_y,
+                        mouse.bottons,
+                    )),
+                    X11Event::CopyText(text) => out.push(Sent::Text(text)),
+                    _ => {}
+                }
+            }
+        }
+        out
+    }
+
+    fn key_event(key: Key, pressed: bool, modifiers: egui::Modifiers) -> Event {
+        Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed,
+            repeat: false,
+            modifiers,
+        }
+    }
+
+    #[test]
+    fn text_is_sent_as_key_press_and_release() {
+        let (mut viewer, mut rx) = channel_viewer();
+        viewer.handle_key(&Event::Text("a!".to_owned()));
+        assert_eq!(
+            sent(&mut rx),
+            vec![
+                Sent::Key('a' as u32, true),
+                Sent::Key('a' as u32, false),
+                Sent::Key('!' as u32, true),
+                Sent::Key('!' as u32, false),
+            ]
+        );
+    }
+
+    #[test]
+    fn printable_keys_without_a_command_modifier_are_not_duplicated() {
+        let (mut viewer, mut rx) = channel_viewer();
+        viewer.handle_key(&key_event(Key::A, true, egui::Modifiers::NONE));
+        viewer.handle_key(&key_event(Key::A, false, egui::Modifiers::NONE));
+        assert!(sent(&mut rx).is_empty());
+    }
+
+    #[test]
+    fn shortcuts_send_key_down_and_release_the_pressed_keysym() {
+        let (mut viewer, mut rx) = channel_viewer();
+        viewer.update_modifiers(&egui::Modifiers::CTRL);
+        assert_eq!(sent(&mut rx), vec![Sent::Key(KEY_CONTROL, true)]);
+
+        viewer.handle_key(&key_event(Key::C, true, egui::Modifiers::CTRL));
+        assert_eq!(sent(&mut rx), vec![Sent::Key('c' as u32, true)]);
+        // The release arrives with Ctrl already up: the stored keysym is used.
+        viewer.handle_key(&key_event(Key::C, false, egui::Modifiers::NONE));
+        assert_eq!(sent(&mut rx), vec![Sent::Key('c' as u32, false)]);
+
+        viewer.update_modifiers(&egui::Modifiers::NONE);
+        assert_eq!(sent(&mut rx), vec![Sent::Key(KEY_CONTROL, false)]);
+    }
+
+    #[test]
+    fn ctrl_shift_shortcuts_send_the_unshifted_symbol() {
+        let (mut viewer, mut rx) = channel_viewer();
+        let modifiers = egui::Modifiers::CTRL.plus(egui::Modifiers::SHIFT);
+        viewer.update_modifiers(&modifiers);
+        let _ = sent(&mut rx);
+        viewer.handle_key(&key_event(Key::Z, true, modifiers));
+        // Ctrl+Shift+Z reaches the server as the 'z' keysym with Shift held,
+        // not as the 'Z' keysym.
+        assert_eq!(sent(&mut rx), vec![Sent::Key('z' as u32, true)]);
+    }
+
+    #[test]
+    fn paste_sends_the_clipboard_and_ctrl_v() {
+        let (mut viewer, mut rx) = channel_viewer();
+        viewer.update_modifiers(&egui::Modifiers::CTRL);
+        let _ = sent(&mut rx);
+        viewer.handle_key(&Event::Paste("hi".to_owned()));
+        assert_eq!(
+            sent(&mut rx),
+            vec![
+                Sent::Text("hi".to_owned()),
+                Sent::Key('v' as u32, true),
+                Sent::Key('v' as u32, false),
+            ]
+        );
+    }
+
+    #[test]
+    fn paste_presses_ctrl_when_it_is_not_already_held() {
+        let (mut viewer, mut rx) = channel_viewer();
+        viewer.handle_key(&Event::Paste("hi".to_owned()));
+        assert_eq!(
+            sent(&mut rx),
+            vec![
+                Sent::Text("hi".to_owned()),
+                Sent::Key(KEY_CONTROL, true),
+                Sent::Key('v' as u32, true),
+                Sent::Key('v' as u32, false),
+                Sent::Key(KEY_CONTROL, false),
+            ]
+        );
+    }
+
+    #[test]
+    fn modifiers_are_forwarded_and_alt_gr_is_not_held() {
+        let (mut viewer, mut rx) = channel_viewer();
+        // The command key on macOS becomes control for the Linux desktop.
+        viewer.update_modifiers(&egui::Modifiers::MAC_CMD);
+        assert_eq!(sent(&mut rx), vec![Sent::Key(KEY_CONTROL, true)]);
+        viewer.update_modifiers(&egui::Modifiers::NONE);
+        assert_eq!(sent(&mut rx), vec![Sent::Key(KEY_CONTROL, false)]);
+        // AltGr is reported as Ctrl+Alt but types a character; the text event
+        // carries it, so no modifier may stay held.
+        viewer.update_modifiers(&egui::Modifiers::CTRL.plus(egui::Modifiers::ALT));
+        assert!(sent(&mut rx).is_empty());
+        viewer.update_modifiers(&egui::Modifiers::NONE);
+        assert!(sent(&mut rx).is_empty());
+    }
+
+    #[test]
+    fn losing_focus_releases_held_keys_modifiers_and_buttons() {
+        let (mut viewer, mut rx) = channel_viewer();
+        viewer.update_modifiers(&egui::Modifiers::SHIFT);
+        viewer.handle_key(&key_event(Key::ArrowLeft, true, egui::Modifiers::SHIFT));
+        viewer.buttons = 1;
+        viewer.last_pointer = Some((10, 20, 1));
+        let _ = sent(&mut rx);
+
+        viewer.release_all();
+        assert_eq!(
+            sent(&mut rx),
+            vec![
+                Sent::Key(0xff51, false),
+                Sent::Key(KEY_SHIFT, false),
+                Sent::Pointer(10, 20, 0),
+            ]
+        );
+        assert!(viewer.keys_down.is_empty());
+        assert_eq!(viewer.modifiers, HeldModifiers::default());
+        assert_eq!(viewer.buttons, 0);
     }
 
     #[test]
