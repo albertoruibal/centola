@@ -717,7 +717,7 @@ impl CoderState {
         let enter_pressed = response.has_focus() && plain_enter_pressed(ui);
         let can_submit = !self.starting && (!task.is_empty() || bare);
         ui.horizontal(|ui| {
-            let repo_caption = ui.label("Repo:");
+            let repo_caption = super::controls::show_composer_caption(ui, "Repo:");
             egui::ComboBox::from_id_salt("coding-agent-repo")
                 .selected_text(repo_label(*repo, repos))
                 .show_ui(ui, |ui| {
@@ -729,17 +729,18 @@ impl CoderState {
                 .labelled_by(repo_caption.id);
             show_mode_indicator(ui, mode);
             if !self.main_worktree {
-                ui.add(egui::Checkbox::new(
+                super::controls::composer_checkbox(
+                    ui,
                     &mut self.merge_on_finish,
                     "Merge on finish",
-                ));
+                );
             }
-            let main = ui
-                .add(egui::Checkbox::new(
-                    &mut self.main_worktree,
-                    "Run in main worktree (git write access)",
-                ))
-                .on_hover_text(
+            let main = super::controls::composer_checkbox(
+                ui,
+                &mut self.main_worktree,
+                "Run in main worktree (git write access)",
+            )
+            .on_hover_text(
                     "Work directly in the repository's checkout with writable git. Edits and commits affect your current branch.",
                 );
             if main.changed() && self.main_worktree {
@@ -855,28 +856,19 @@ impl CoderState {
         let mut merge_toggle = job.merge_on_finish;
         ui.horizontal(|ui| {
             if let Some(repo) = repo {
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(format!("Repo: {repo}"))
-                            .font(super::controls::conversation_label_font())
-                            .color(ui.visuals().weak_text_color()),
-                    )
-                    .truncate(),
-                );
+                super::controls::show_composer_caption(ui, &format!("Repo: {repo}"));
             }
             show_mode_indicator(ui, mode);
             if job.main_worktree {
-                super::controls::show_caption(ui, "Main worktree");
-            } else if !job.live {
-                if ui
-                    .add(egui::Checkbox::new(&mut merge_toggle, "Merge on finish"))
+                super::controls::show_composer_caption(ui, "Main worktree");
+            } else if !job.live
+                && super::controls::composer_checkbox(ui, &mut merge_toggle, "Merge on finish")
                     .changed()
-                {
-                    actions.push(CoderAction::SetMergeOnFinish {
-                        job_id: job.id.clone(),
-                        enabled: merge_toggle,
-                    });
-                }
+            {
+                actions.push(CoderAction::SetMergeOnFinish {
+                    job_id: job.id.clone(),
+                    enabled: merge_toggle,
+                });
             }
             let starts_implementation =
                 bare && !live && mode != job.mode && bare_command_starts_implementation(&job, mode);
@@ -1351,15 +1343,12 @@ fn parse_sticky_prompt(text: &str, sticky: AgentTaskMode) -> (AgentTaskMode, Str
     (mode, prompt, bare)
 }
 
-/// Small caption under the composer showing the mode the next prompt uses.
+/// Small caption under the composer showing the mode the next prompt uses. It
+/// shares the composer caption layout, so it lines up with the checkbox labels.
 fn show_mode_indicator(ui: &mut egui::Ui, mode: AgentTaskMode) {
-    ui.add(
-        egui::Label::new(
-            egui::RichText::new(format!("Mode: {}", mode.label().to_ascii_lowercase()))
-                .font(super::controls::conversation_label_font())
-                .color(ui.visuals().weak_text_color()),
-        )
-        .truncate(),
+    super::controls::show_composer_caption(
+        ui,
+        &format!("Mode: {}", mode.label().to_ascii_lowercase()),
     )
     .on_hover_text(format!(
         "{} mode. It stays active until you switch with /plan, /ask, or /build.",

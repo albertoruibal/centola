@@ -101,6 +101,36 @@ pub(super) fn conversation_label_font() -> egui::FontId {
     crate::theme::conversation_label_font()
 }
 
+/// Muted caption on the composer's option row. It uses the compact caption
+/// font, the same one [`composer_checkbox`] labels with, so the whole row
+/// renders at one size and the row's vertical centering puts every label on a
+/// shared baseline.
+pub(super) fn show_composer_caption(ui: &mut egui::Ui, text: &str) -> egui::Response {
+    ui.add(
+        egui::Label::new(
+            egui::RichText::new(text)
+                .font(conversation_label_font())
+                .color(ui.visuals().weak_text_color()),
+        )
+        .truncate(),
+    )
+}
+
+/// Checkbox on the composer's option row. Its label uses the compact caption
+/// font instead of the enlarged conversation body style it would otherwise
+/// inherit, so it matches the repo and mode captions beside it in size and
+/// baseline.
+pub(super) fn composer_checkbox(
+    ui: &mut egui::Ui,
+    checked: &mut bool,
+    label: &str,
+) -> egui::Response {
+    ui.add(egui::Checkbox::new(
+        checked,
+        egui::RichText::new(label).font(conversation_label_font()),
+    ))
+}
+
 /// Muted, small caption used to label a section of the conversation.
 pub(super) fn show_caption(ui: &mut egui::Ui, text: &str) {
     ui.add(

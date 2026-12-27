@@ -726,6 +726,10 @@ fn coder_draft_main_worktree_hides_merge_on_finish() {
         .get_by_role(egui::accesskit::Role::MultilineTextInput)
         .rect();
     let mode = harness.get_by_label("Mode: build").rect();
+    let repo = harness.get_by_label("Repo:").rect();
+    let main_worktree = harness
+        .get_by_label("Run in main worktree (git write access)")
+        .rect();
     assert!(
         merge.top() >= text.bottom(),
         "options belong under the text box"
@@ -734,6 +738,19 @@ fn coder_draft_main_worktree_hides_merge_on_finish() {
         merge.top() < mode.bottom() && merge.bottom() > mode.top(),
         "Merge on finish should share the mode line: merge={merge:?} mode={mode:?}"
     );
+    // Repo, mode and both checkboxes share one font, so equal font metrics and
+    // a shared row axis put their labels on the same baseline.
+    for (name, rect) in [
+        ("Mode", mode),
+        ("Repo", repo),
+        ("Run in main worktree", main_worktree),
+    ] {
+        let delta = (rect.center().y - merge.center().y).abs();
+        assert!(
+            delta <= 0.5,
+            "{name} label is off the Merge on finish baseline by {delta}: {rect:?} vs {merge:?}"
+        );
+    }
 
     harness.state_mut().0.task = "build it".to_owned();
     harness.run_steps(2);
@@ -778,6 +795,11 @@ fn coder_follow_up_merge_on_finish_is_toggled_in_the_composer() {
     assert!(
         merge.top() < mode.bottom() && merge.bottom() > mode.top(),
         "Merge on finish should share the mode line: merge={merge:?} mode={mode:?}"
+    );
+    let delta = (mode.center().y - merge.center().y).abs();
+    assert!(
+        delta <= 0.5,
+        "Mode label is off the Merge on finish baseline by {delta}: mode={mode:?} merge={merge:?}"
     );
     harness.get_by_label("Merge on finish").click();
     harness.run_steps(2);
