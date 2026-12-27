@@ -1802,6 +1802,25 @@ fn title_bar_agent_actions_manage_sessions() {
 }
 
 #[test]
+fn new_coder_session_defaults_to_the_active_coder_tab_repository() {
+    let mut workspace = Workspace::default();
+    workspace.open_repo(repo("/tmp/one", 1));
+    workspace.open_repo(repo("/tmp/two", 2));
+    let (mut app, _commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/one", 1));
+    app.page = AppPage::Coder;
+    app.coder.add_session(AgentSession::new_coder(RepoId(1)));
+    app.coder.add_session(AgentSession::new_coder(RepoId(2)));
+    app.coder.set_active_index(1);
+
+    assert!(app.new_sidebar_agent_session(AgentWindowKind::Coder));
+
+    let created = app.coder.sessions.last().expect("new coder session");
+    assert_eq!(created.repo, RepoId(2));
+    assert_eq!(created.repo_path, PathBuf::from("/tmp/two"));
+}
+
+#[test]
 fn title_bar_plus_button_is_title_bar_sized() {
     use egui_kittest::{Harness, kittest::Queryable};
 

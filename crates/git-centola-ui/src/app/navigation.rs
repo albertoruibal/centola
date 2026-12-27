@@ -222,7 +222,14 @@ impl CentolaApp {
     }
 
     pub(in crate::app) fn new_sidebar_agent_session(&mut self, kind: AgentWindowKind) -> bool {
-        let Some(repo) = self.sidebar_agent_repo(kind) else {
+        // A new coder session defaults to the repository of the coder tab that
+        // is currently active, if the coder window has any tab open.
+        let session_repo = if kind == AgentWindowKind::Coder {
+            self.active_coder_session_repo()
+        } else {
+            None
+        };
+        let Some(repo) = session_repo.or_else(|| self.sidebar_agent_repo(kind)) else {
             match kind {
                 AgentWindowKind::Coder => self.coder.notice.set_error("Open a repository first."),
                 AgentWindowKind::Reviewer => {
@@ -236,7 +243,12 @@ impl CentolaApp {
         };
         match kind {
             AgentWindowKind::Coder => {
-                self.coder.add_coder_session(repo, None);
+                let key = self.coder.add_coder_session(repo, None);
+                if let Some(index) = self.coder.index_of_key(key)
+                    && let Some(path) = self.repo_path_for(repo)
+                {
+                    self.coder.sessions[index].repo_path = path;
+                }
                 self.coder.request_prompt_focus();
                 true
             }
@@ -297,6 +309,14 @@ impl CentolaApp {
                     .saved_repo
                     .or_else(|| window.open_repos.first().map(|repo| repo.id))
             })
+    }
+
+    /// The repository of the coder session tab currently shown, if any.
+    fn active_coder_session_repo(&self) -> Option<RepoId> {
+        self.coder
+            .active
+            .and_then(|index| self.coder.sessions.get(index))
+            .map(|session| session.repo)
     }
 }
 
