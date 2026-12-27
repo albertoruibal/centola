@@ -248,6 +248,37 @@ fn switching_back_restores_the_tabs_history() {
     assert!(app.state.history_exhausted);
 }
 
+#[test]
+fn switching_repos_clears_the_commit_dialog_message() {
+    let mut workspace = Workspace::default();
+    let one = repo("/tmp/one", 1);
+    let two = repo("/tmp/two", 2);
+    workspace.open_repo(one.clone());
+    workspace.open_repo(two);
+    workspace.set_active(0);
+    let (mut app, _commands) = app_with_workspace(workspace);
+    app.state.repo = Some(one);
+    app.state.status = Some(pending_status());
+
+    app.open_commit();
+    app.dialogs.commit.message = "message for the first repo".to_owned();
+
+    app.activate_tab(1);
+    app.state.status = Some(pending_status());
+    app.open_commit();
+    assert!(
+        app.dialogs.commit.message.is_empty(),
+        "the previous repository's message leaked into the new one: {:?}",
+        app.dialogs.commit.message
+    );
+
+    app.dialogs.commit.message = "message for the second repo".to_owned();
+    app.activate_tab(0);
+    app.state.status = Some(pending_status());
+    app.open_commit();
+    assert!(app.dialogs.commit.message.is_empty());
+}
+
 fn pending_status() -> git_centola_types::RepoStatus {
     git_centola_types::RepoStatus {
         clean: false,
@@ -5898,17 +5929,20 @@ fn opening_a_worktree_file_from_the_commit_dialog_navigates_to_the_editor() {
     workspace.set_active(0);
     let (mut app, mut commands) = app_with_workspace(workspace);
     app.state.repo = Some(repo("/tmp/repo", 7));
-    app.dialogs.commit.open(vec![git_centola_types::StatusFile {
-        path: "src/main.rs".to_owned(),
-        old_path: None,
-        status: git_centola_types::StatusEntry {
-            index: ' ',
-            worktree: 'M',
-        },
-        additions: 0,
-        deletions: 0,
-        binary: false,
-    }]);
+    app.dialogs.commit.open(
+        None,
+        vec![git_centola_types::StatusFile {
+            path: "src/main.rs".to_owned(),
+            old_path: None,
+            status: git_centola_types::StatusEntry {
+                index: ' ',
+                worktree: 'M',
+            },
+            additions: 0,
+            deletions: 0,
+            binary: false,
+        }],
+    );
 
     app.handle_dialog_actions(
         &egui::Context::default(),

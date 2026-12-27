@@ -3,17 +3,20 @@ use super::*;
 #[test]
 fn commit_dialog_stays_the_same_size_across_frames() {
     let mut dialog = CommitDialog::default();
-    dialog.open(vec![StatusFile {
-        path: "src/main.rs".to_owned(),
-        old_path: None,
-        status: StatusEntry {
-            index: ' ',
-            worktree: 'M',
-        },
-        additions: 0,
-        deletions: 0,
-        binary: false,
-    }]);
+    dialog.open(
+        None,
+        vec![StatusFile {
+            path: "src/main.rs".to_owned(),
+            old_path: None,
+            status: StatusEntry {
+                index: ' ',
+                worktree: 'M',
+            },
+            additions: 0,
+            deletions: 0,
+            binary: false,
+        }],
+    );
     dialog.load_diff(
         "src/main.rs".to_owned(),
         "diff --git a/src/main.rs b/src/main.rs\n--- a/src/main.rs\n+++ b/src/main.rs\n@@ -1 +1 @@\n-old\n+new\n"
@@ -47,17 +50,20 @@ fn commit_dialog_stays_the_same_size_across_frames() {
 #[test]
 fn commit_dialog_hides_generate_with_ai_when_disabled() {
     let mut dialog = CommitDialog::default();
-    dialog.open(vec![StatusFile {
-        path: "src/main.rs".to_owned(),
-        old_path: None,
-        status: StatusEntry {
-            index: ' ',
-            worktree: 'M',
-        },
-        additions: 0,
-        deletions: 0,
-        binary: false,
-    }]);
+    dialog.open(
+        None,
+        vec![StatusFile {
+            path: "src/main.rs".to_owned(),
+            old_path: None,
+            status: StatusEntry {
+                index: ' ',
+                worktree: 'M',
+            },
+            additions: 0,
+            deletions: 0,
+            binary: false,
+        }],
+    );
     let mut harness = Harness::builder()
         .with_size([1000.0, 800.0])
         .allow_missing_glyphs()
@@ -76,17 +82,20 @@ fn commit_dialog_hides_generate_with_ai_when_disabled() {
 #[test]
 fn commit_dialog_generate_button_aligns_to_right_edge() {
     let mut dialog = CommitDialog::default();
-    dialog.open(vec![StatusFile {
-        path: "src/main.rs".to_owned(),
-        old_path: None,
-        status: StatusEntry {
-            index: ' ',
-            worktree: 'M',
-        },
-        additions: 0,
-        deletions: 0,
-        binary: false,
-    }]);
+    dialog.open(
+        None,
+        vec![StatusFile {
+            path: "src/main.rs".to_owned(),
+            old_path: None,
+            status: StatusEntry {
+                index: ' ',
+                worktree: 'M',
+            },
+            additions: 0,
+            deletions: 0,
+            binary: false,
+        }],
+    );
     let mut harness = Harness::builder()
         .with_size([1000.0, 800.0])
         .allow_missing_glyphs()
@@ -118,17 +127,20 @@ fn commit_dialog_generate_button_aligns_to_right_edge() {
 #[test]
 fn commit_dialog_ellipsizes_long_paths_on_the_left() {
     let mut dialog = CommitDialog::default();
-    dialog.open(vec![StatusFile {
-        path: "src/a/very/long/nested/directory/structure/main.rs".to_owned(),
-        old_path: None,
-        status: StatusEntry {
-            index: ' ',
-            worktree: 'M',
-        },
-        additions: 0,
-        deletions: 0,
-        binary: false,
-    }]);
+    dialog.open(
+        None,
+        vec![StatusFile {
+            path: "src/a/very/long/nested/directory/structure/main.rs".to_owned(),
+            old_path: None,
+            status: StatusEntry {
+                index: ' ',
+                worktree: 'M',
+            },
+            additions: 0,
+            deletions: 0,
+            binary: false,
+        }],
+    );
     let mut harness = Harness::builder()
         .with_size([900.0, 600.0])
         .allow_missing_glyphs()
@@ -156,17 +168,20 @@ fn commit_dialog_ellipsizes_long_paths_on_the_left() {
 #[test]
 fn commit_dialog_can_be_resized_and_moved() {
     let mut dialog = CommitDialog::default();
-    dialog.open(vec![StatusFile {
-        path: "src/main.rs".to_owned(),
-        old_path: None,
-        status: StatusEntry {
-            index: ' ',
-            worktree: 'M',
-        },
-        additions: 0,
-        deletions: 0,
-        binary: false,
-    }]);
+    dialog.open(
+        None,
+        vec![StatusFile {
+            path: "src/main.rs".to_owned(),
+            old_path: None,
+            status: StatusEntry {
+                index: ' ',
+                worktree: 'M',
+            },
+            additions: 0,
+            deletions: 0,
+            binary: false,
+        }],
+    );
     dialog.load_diff(
         "src/main.rs".to_owned(),
         "diff --git a/src/main.rs b/src/main.rs\n--- a/src/main.rs\n+++ b/src/main.rs\n@@ -1 +1 @@\n-old\n+new\n"
@@ -227,30 +242,33 @@ fn commit_dialog_can_be_resized_and_moved() {
 #[test]
 fn commit_dialog_revert_selected_emits_revert_action() {
     let mut dialog = CommitDialog::default();
-    dialog.open(vec![
-        StatusFile {
-            path: "src/a.rs".to_owned(),
-            old_path: None,
-            status: StatusEntry {
-                index: ' ',
-                worktree: 'M',
+    dialog.open(
+        None,
+        vec![
+            StatusFile {
+                path: "src/a.rs".to_owned(),
+                old_path: None,
+                status: StatusEntry {
+                    index: ' ',
+                    worktree: 'M',
+                },
+                additions: 0,
+                deletions: 0,
+                binary: false,
             },
-            additions: 0,
-            deletions: 0,
-            binary: false,
-        },
-        StatusFile {
-            path: "src/b.rs".to_owned(),
-            old_path: None,
-            status: StatusEntry {
-                index: 'M',
-                worktree: ' ',
+            StatusFile {
+                path: "src/b.rs".to_owned(),
+                old_path: None,
+                status: StatusEntry {
+                    index: 'M',
+                    worktree: ' ',
+                },
+                additions: 0,
+                deletions: 0,
+                binary: false,
             },
-            additions: 0,
-            deletions: 0,
-            binary: false,
-        },
-    ]);
+        ],
+    );
     dialog.selected = vec![false, true];
     let mut harness = Harness::builder()
         .with_size([1000.0, 800.0])
@@ -295,17 +313,20 @@ fn commit_dialog_revert_selected_emits_revert_action() {
 #[test]
 fn commit_dialog_file_context_menu_opens_the_file_in_the_editor() {
     let mut dialog = CommitDialog::default();
-    dialog.open(vec![StatusFile {
-        path: "src/a.rs".to_owned(),
-        old_path: None,
-        status: StatusEntry {
-            index: ' ',
-            worktree: 'M',
-        },
-        additions: 0,
-        deletions: 0,
-        binary: false,
-    }]);
+    dialog.open(
+        None,
+        vec![StatusFile {
+            path: "src/a.rs".to_owned(),
+            old_path: None,
+            status: StatusEntry {
+                index: ' ',
+                worktree: 'M',
+            },
+            additions: 0,
+            deletions: 0,
+            binary: false,
+        }],
+    );
     let mut harness = Harness::builder()
         .with_size([1000.0, 800.0])
         .allow_missing_glyphs()
@@ -339,17 +360,20 @@ fn commit_dialog_file_context_menu_opens_the_file_in_the_editor() {
 #[test]
 fn commit_dialog_file_context_menu_reverts_the_file() {
     let mut dialog = CommitDialog::default();
-    dialog.open(vec![StatusFile {
-        path: "src/new.rs".to_owned(),
-        old_path: Some("src/old.rs".to_owned()),
-        status: StatusEntry {
-            index: 'R',
-            worktree: ' ',
-        },
-        additions: 0,
-        deletions: 0,
-        binary: false,
-    }]);
+    dialog.open(
+        None,
+        vec![StatusFile {
+            path: "src/new.rs".to_owned(),
+            old_path: Some("src/old.rs".to_owned()),
+            status: StatusEntry {
+                index: 'R',
+                worktree: ' ',
+            },
+            additions: 0,
+            deletions: 0,
+            binary: false,
+        }],
+    );
     let mut harness = Harness::builder()
         .with_size([1000.0, 800.0])
         .allow_missing_glyphs()
@@ -381,17 +405,20 @@ fn commit_dialog_file_context_menu_reverts_the_file() {
 #[test]
 fn commit_dialog_file_context_menu_adds_the_file_to_gitignore() {
     let mut dialog = CommitDialog::default();
-    dialog.open(vec![StatusFile {
-        path: "src/new.rs".to_owned(),
-        old_path: Some("src/old.rs".to_owned()),
-        status: StatusEntry {
-            index: 'R',
-            worktree: ' ',
-        },
-        additions: 0,
-        deletions: 0,
-        binary: false,
-    }]);
+    dialog.open(
+        None,
+        vec![StatusFile {
+            path: "src/new.rs".to_owned(),
+            old_path: Some("src/old.rs".to_owned()),
+            status: StatusEntry {
+                index: 'R',
+                worktree: ' ',
+            },
+            additions: 0,
+            deletions: 0,
+            binary: false,
+        }],
+    );
     let mut harness = Harness::builder()
         .with_size([1000.0, 800.0])
         .allow_missing_glyphs()

@@ -175,7 +175,7 @@ fn settings_status_sits_at_the_bottom_left_of_the_buttons() {
 #[test]
 fn commit_status_sits_at_the_bottom_left_of_the_buttons() {
     let mut dialog = CommitDialog::default();
-    dialog.open(Vec::new());
+    dialog.open(None, Vec::new());
     dialog.message = "message".to_owned();
     dialog.status = "Generating…".to_owned();
     let mut harness = Harness::builder()

@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
 use eframe::egui;
-use git_centola_types::{StatusEntry, StatusFile};
+use git_centola_types::{RepoId, StatusEntry, StatusFile};
 
 use super::{DialogAction, DialogMaximize, header_in_rect};
 use crate::theme;
@@ -17,6 +17,9 @@ const MIN_SIZE: egui::Vec2 = egui::vec2(680.0, 420.0);
 pub struct CommitDialog {
     pub open: bool,
     pub message: String,
+    /// Repository the current draft belongs to, so a message typed for one
+    /// repository never leaks into another one's commit dialog.
+    repo: Option<RepoId>,
     pub files: Vec<StatusFile>,
     pub selected: Vec<bool>,
     pub diffs: HashMap<String, String>,
@@ -31,7 +34,11 @@ pub struct CommitDialog {
 }
 
 impl CommitDialog {
-    pub fn open(&mut self, files: Vec<StatusFile>) {
+    pub fn open(&mut self, repo: Option<RepoId>, files: Vec<StatusFile>) {
+        if self.repo != repo {
+            self.message.clear();
+        }
+        self.repo = repo;
         self.open = true;
         self.files = files;
         self.selected = vec![true; self.files.len()];
@@ -469,7 +476,7 @@ mod tests {
     #[test]
     fn generate_uses_only_selected_files() {
         let mut dialog = CommitDialog::default();
-        dialog.open(vec![file("a.rs"), file("b.rs")]);
+        dialog.open(Some(RepoId(1)), vec![file("a.rs"), file("b.rs")]);
         dialog.selected = vec![true, false];
         match dialog.generate() {
             Some(DialogAction::GenerateCommitMessage { paths }) => {
@@ -482,7 +489,7 @@ mod tests {
     #[test]
     fn generate_requires_at_least_one_file() {
         let mut dialog = CommitDialog::default();
-        dialog.open(vec![file("a.rs")]);
+        dialog.open(Some(RepoId(1)), vec![file("a.rs")]);
         dialog.selected = vec![false];
         assert!(dialog.generate().is_none());
         assert_eq!(dialog.status, "Select at least one file");
@@ -491,7 +498,7 @@ mod tests {
     #[test]
     fn select_all_sets_every_row() {
         let mut dialog = CommitDialog::default();
-        dialog.open(vec![file("a"), file("b")]);
+        dialog.open(Some(RepoId(1)), vec![file("a"), file("b")]);
         dialog.selected.fill(false);
         dialog.selected.fill(true);
         assert!(dialog.selected.iter().all(|selected| *selected));
@@ -502,7 +509,7 @@ mod tests {
         let mut dialog = CommitDialog::default();
         let mut renamed = file("new.rs");
         renamed.old_path = Some("old.rs".to_owned());
-        dialog.open(vec![file("a.rs"), renamed]);
+        dialog.open(Some(RepoId(1)), vec![file("a.rs"), renamed]);
         dialog.selected = vec![false, true];
         assert_eq!(
             dialog.revert_paths(),
@@ -515,7 +522,7 @@ mod tests {
     #[test]
     fn sync_files_preserves_selection_and_drops_stale_diffs() {
         let mut dialog = CommitDialog::default();
-        dialog.open(vec![file("a.rs"), file("b.rs")]);
+        dialog.open(Some(RepoId(1)), vec![file("a.rs"), file("b.rs")]);
         dialog.selected = vec![true, false];
         dialog.selected_file = 1;
         dialog.load_diff("a.rs".to_owned(), "patch".to_owned());
@@ -531,9 +538,22 @@ mod tests {
     }
 
     #[test]
+    fn opening_for_another_repo_discards_the_previous_message() {
+        let mut dialog = CommitDialog::default();
+        dialog.open(Some(RepoId(1)), vec![file("a.rs")]);
+        dialog.message = "message for one".to_owned();
+
+        dialog.open(Some(RepoId(1)), vec![file("a.rs")]);
+        assert_eq!(dialog.message, "message for one");
+
+        dialog.open(Some(RepoId(2)), vec![file("b.rs")]);
+        assert!(dialog.message.is_empty());
+    }
+
+    #[test]
     fn load_diff_keeps_patch_for_open_dialog() {
         let mut dialog = CommitDialog::default();
-        dialog.open(vec![file("a.rs")]);
+        dialog.open(Some(RepoId(1)), vec![file("a.rs")]);
         dialog.load_diff("a.rs".to_owned(), "diff --git a/a.rs b/a.rs".to_owned());
         assert_eq!(
             dialog.diffs.get("a.rs").map(String::as_str),

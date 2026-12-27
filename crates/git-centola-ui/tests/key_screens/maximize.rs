@@ -68,17 +68,20 @@ fn regression_diff_dialog_maximizes_and_restores_on_title_bar_double_click() {
 #[test]
 fn regression_commit_dialog_maximizes_on_title_bar_double_click() {
     let mut dialog = CommitDialog::default();
-    dialog.open(vec![StatusFile {
-        path: "src/main.rs".to_owned(),
-        old_path: None,
-        status: StatusEntry {
-            index: ' ',
-            worktree: 'M',
-        },
-        additions: 0,
-        deletions: 0,
-        binary: false,
-    }]);
+    dialog.open(
+        None,
+        vec![StatusFile {
+            path: "src/main.rs".to_owned(),
+            old_path: None,
+            status: StatusEntry {
+                index: ' ',
+                worktree: 'M',
+            },
+            additions: 0,
+            deletions: 0,
+            binary: false,
+        }],
+    );
     let mut harness = Harness::builder()
         .with_size([1000.0, 800.0])
         .allow_missing_glyphs()

@@ -8,7 +8,7 @@ impl CentolaApp {
             .as_ref()
             .map(|status| status.files.clone())
             .unwrap_or_default();
-        self.dialogs.commit.open(files.clone());
+        self.dialogs.commit.open(self.repo_id(), files.clone());
         if let Some(repo) = self.repo_id() {
             for file in files {
                 self.send(Command::WorktreeDiff {
