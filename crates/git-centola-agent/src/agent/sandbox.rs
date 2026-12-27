@@ -32,7 +32,7 @@ const VNC_PORT_FILE_PREFIX: &str = "vnc-";
 const X11_START_SCRIPT: &str = r#"export DISPLAY=:99
 if command -v Xvfb >/dev/null 2>&1; then
   if [ ! -f /tmp/.centola-xvfb.pid ] || ! kill -0 "$(cat /tmp/.centola-xvfb.pid)" 2>/dev/null; then
-    nohup Xvfb :99 -screen 0 1280x800x24 -ac -nolisten tcp >/tmp/centola-xvfb.log 2>&1 &
+    nohup Xvfb :99 -screen 0 1920x1080x24 -ac -nolisten tcp >/tmp/centola-xvfb.log 2>&1 &
     echo $! > /tmp/.centola-xvfb.pid
     i=0
     while [ ! -S /tmp/.X11-unix/X99 ] && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
@@ -3398,7 +3398,7 @@ mod tests {
     #[test]
     fn x11_start_script_starts_display_window_manager_and_optional_vnc() {
         assert!(X11_START_SCRIPT.contains("export DISPLAY=:99"));
-        assert!(X11_START_SCRIPT.contains("nohup Xvfb :99"));
+        assert!(X11_START_SCRIPT.contains("nohup Xvfb :99 -screen 0 1920x1080x24"));
         assert!(X11_START_SCRIPT.contains("nohup openbox"));
         assert!(X11_START_SCRIPT.contains("CENTOLA_VNC"));
         assert!(X11_START_SCRIPT.contains("nohup x11vnc -display :99"));
