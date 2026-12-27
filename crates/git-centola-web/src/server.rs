@@ -274,12 +274,6 @@ fn command_result_response(result: CommandResult) -> Response {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct OpenRepoRequest {
-    path: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
 struct StartSessionRequest {
     task: String,
     #[serde(default)]
@@ -380,21 +374,6 @@ async fn api_route(state: &ServerState, request: &Request) -> Result<Response, W
         ["repos"] if method == "GET" => Ok(command_result_response(
             state.bridge.execute(Command::ListRepos).await?,
         )),
-        ["repos", "open"] if method == "POST" => {
-            let body: OpenRepoRequest = json_body(request)?;
-            let path = body.path.trim();
-            if path.is_empty() {
-                return Err(WebError::InvalidInput(
-                    "repository path is required".to_owned(),
-                ));
-            }
-            Ok(command_result_response(
-                state
-                    .bridge
-                    .execute(Command::OpenRepo { path: path.into() })
-                    .await?,
-            ))
-        }
         ["repos", repo, "coder", "sessions"] => {
             let repo = repo_id(repo)?;
             match method {

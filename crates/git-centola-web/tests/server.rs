@@ -76,14 +76,6 @@ async fn fake_bridge() -> (CommandBridge, tokio::task::JoinHandle<()>) {
                         name: "repo".to_owned(),
                     }],
                 },
-                Command::OpenRepo { path } => CommandResult::RepoOpened {
-                    repo: RepoInfo {
-                        id: RepoId(2),
-                        git_dir: path.join(".git"),
-                        path,
-                        name: "opened".to_owned(),
-                    },
-                },
                 Command::ListAgentSessions { .. } => CommandResult::AgentSessions {
                     sessions: vec![sample_job("agent-1")],
                 },
@@ -211,6 +203,8 @@ async fn authentication_and_host_checks_protect_the_api() {
     .await;
     assert_eq!(status, 400);
 
+    // The web interface must not open repositories; they are opened in the
+    // desktop app. An invalid Origin is still rejected before routing.
     let (status, _, _) = raw_request(
         addr,
         "POST",
@@ -225,7 +219,7 @@ async fn authentication_and_host_checks_protect_the_api() {
     .await;
     assert_eq!(status, 403);
 
-    let (status, _, body) = raw_request(
+    let (status, _, _) = raw_request(
         addr,
         "POST",
         "/api/repos/open",
@@ -237,8 +231,7 @@ async fn authentication_and_host_checks_protect_the_api() {
         Some(r#"{"path":"/repo"}"#),
     )
     .await;
-    assert_eq!(status, 200);
-    assert!(body.contains("repo_opened"));
+    assert_eq!(status, 404);
 }
 
 #[tokio::test]
@@ -363,10 +356,50 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     assert_eq!(status, 200);
     assert!(headers.contains("text/javascript"));
     assert!(body.contains("/api/state"));
+    // Chat features: markdown rendering, inline tool calls, active-session dots.
+    assert!(body.contains("renderMarkdown"));
+    assert!(body.contains("renderToolCalls"));
+    assert!(body.contains("session-dot"));
+    assert!(body.contains("\"turn \" + role + (userTurn ? \" right\" : \"\")"));
 
     let (status, _, body) = raw_request(addr, "GET", "/styles.css", &host, &[], None).await;
     assert_eq!(status, 200);
     assert!(body.contains("--bg"));
+    // Mobile-first: the narrow layout is the default and the sidebar grid is a
+    // min-width media query.
+    assert!(body.contains("@media (min-width: 820px)"));
+    assert!(body.contains(".turn.right"));
+
+    let (status, _, body) =
+        raw_request(addr, "GET", "/", &host, &[("Authorization", "x")], None).await;
+    // Unauthenticated index still renders the login page, not the app shell.
+    assert_eq!(status, 401);
+    assert!(!body.contains("open-repo-form"));
+
+    let (status, _, body) =
+        raw_request(addr, "GET", &format!("/?token={_token}"), &host, &[], None).await;
+    assert_eq!(status, 200);
+    // The composer controls sit under the text input, and repositories cannot be
+    // opened from the web interface.
+    assert!(body.contains("composer-options"));
+    assert!(!body.contains("open-repo-form"));
+    assert!(body.contains("session-active-dot"));
+    let task_index = body.find("id=\"task-input\"").expect("task input");
+    let mode_index = body.find("id=\"mode-select\"").expect("mode select");
+    assert!(
+        mode_index > task_index,
+        "mode select must follow the text input"
+    );
+    let follow_up = body
+        .find("id=\"follow-up-input\"")
+        .expect("follow-up input");
+    let session_mode = body
+        .find("id=\"session-mode\"")
+        .expect("session mode select");
+    assert!(
+        session_mode > follow_up,
+        "session mode select must follow the follow-up input"
+    );
 
     server.shutdown();
     tokio::time::sleep(Duration::from_millis(50)).await;

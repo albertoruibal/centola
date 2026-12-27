@@ -13,6 +13,7 @@
     lastSessionsJson: "",
     lastJobJson: "",
     lastTurnsJson: "",
+    lastTraceJson: "",
     busy: false,
     pollTicks: 0,
   };
@@ -58,13 +59,21 @@
     node.className = "status-pill" + (kind ? " " + kind : "");
   }
 
+  const STATE_ALIASES = {
+    awaiting_input: "awaitingInput",
+    awaitinginput: "awaitingInput",
+    error: "failed",
+  };
+
   function parseState(value) {
     if (typeof value === "string") {
-      return { kind: value, label: stateLabel(value) };
+      const kind = STATE_ALIASES[value] || value;
+      return { kind, label: stateLabel(kind), body: {} };
     }
     if (value && typeof value === "object") {
-      const key = Object.keys(value)[0] || "unknown";
-      const body = value[key] || {};
+      const raw = Object.keys(value)[0] || "unknown";
+      const key = STATE_ALIASES[raw] || raw;
+      const body = value[raw] || {};
       return { kind: key, label: stateLabel(key), body };
     }
     return { kind: "unknown", label: "Unknown", body: {} };
@@ -80,6 +89,11 @@
       case "failed": return "Failed";
       default: return kind || "Unknown";
     }
+  }
+
+  /* Active sessions are the ones the agent is still working on. */
+  function isActiveState(kind) {
+    return kind === "running" || kind === "awaitingInput";
   }
 
   function renderRepos() {
@@ -135,6 +149,7 @@
     state.turns = [];
     state.lastJobJson = "";
     state.lastTurnsJson = "";
+    state.lastTraceJson = "";
     state.lastSessionsJson = "";
     showWelcome();
     if (repoId !== null) {
@@ -207,9 +222,16 @@
       const info = parseState(job.state);
       const button = el("button", "session-item" + (job.id === state.selectedJobId ? " active" : ""));
       button.type = "button";
-      const name = el("span", "session-name", job.title || job.id);
+      const nameRow = el("span", "session-name-row");
+      if (isActiveState(info.kind)) {
+        const dot = el("span", "session-dot");
+        dot.title = "Active session";
+        dot.setAttribute("aria-label", `${job.title || job.id} is active`);
+        nameRow.appendChild(dot);
+      }
+      nameRow.appendChild(el("span", "session-name", job.title || job.id));
       const sub = el("span", "session-sub", `${info.label} · ${job.mode} · ${job.promptCount || 0} prompt(s)`);
-      button.append(name, sub);
+      button.append(nameRow, sub);
       button.addEventListener("click", () => selectJob(job.id));
       list.appendChild(button);
     }
@@ -220,11 +242,12 @@
     $("welcome-panel").classList.remove("hidden");
     $("session-panel").classList.add("hidden");
     $("new-session-panel").classList.add("hidden");
+    $("session-active-dot").classList.add("hidden");
   }
 
   function showNewSession() {
     if (state.repoId === null) {
-      $("repo-error").textContent = "Open or select a repository first.";
+      $("repo-error").textContent = "Open a repository in the Centola desktop app first.";
       return;
     }
     $("welcome-panel").classList.add("hidden");
@@ -240,6 +263,7 @@
     state.turns = [];
     state.lastJobJson = "";
     state.lastTurnsJson = "";
+    state.lastTraceJson = "";
     renderSessions();
     $("welcome-panel").classList.add("hidden");
     $("new-session-panel").classList.add("hidden");
@@ -255,16 +279,21 @@
     try {
       const data = await api(`/api/repos/${repoId}/coder/sessions/${encodeURIComponent(jobId)}`);
       if (state.selectedJobId !== jobId) return;
-      const job = data.job;
+      const job = data.job || data;
       const jobJson = JSON.stringify(job);
       if (jobJson !== state.lastJobJson) {
         state.lastJobJson = jobJson;
         state.job = job;
         renderJob(job);
       }
+      const traceJson = JSON.stringify(job.trace || []);
+      const traceChanged = traceJson !== state.lastTraceJson;
+      if (traceChanged) state.lastTraceJson = traceJson;
       const needHistory = forceHistory || state.turns.length === 0 || (job.historyCount || 0) !== state.turns.length;
       if (needHistory) {
         await loadHistory(jobId, repoId);
+      } else if (traceChanged) {
+        renderTranscript();
       }
       setStatus("Connected", "ok");
     } catch (error) {
@@ -283,15 +312,18 @@
       if (serialized !== state.lastTurnsJson) {
         state.lastTurnsJson = serialized;
         state.turns = turns;
-        renderTranscript();
       }
+      renderTranscript();
     } catch (error) {
       $("session-error").textContent = error.message;
     }
   }
 
   function renderJob(job) {
+    job = job.job || job;
     const info = parseState(job.state);
+    const active = isActiveState(info.kind);
+    $("session-active-dot").classList.toggle("hidden", !active);
     $("session-title").textContent = job.title || job.id;
     const parts = [info.label, job.mode, `${job.promptCount || 0} prompt(s)`];
     if (job.commits && job.commits.length) parts.push(`${job.commits.length} commit(s)`);
@@ -301,6 +333,7 @@
     $("session-meta").textContent = parts.join(" · ");
     $("session-mode").value = job.mode || "build";
     $("session-merge-on-finish").checked = Boolean(job.mergeOnFinish);
+    $("session-merge-on-finish").disabled = Boolean(job.mainWorktree);
 
     const actions = $("session-actions");
     actions.replaceChildren();
@@ -400,19 +433,463 @@
     panel.appendChild(list);
   }
 
+  /* ---------- Markdown rendering (mirrors the desktop markdown widget) ---------- */
+
+  function appendInline(parent, text) {
+    let index = 0;
+    let buffer = "";
+    const flush = () => {
+      if (buffer) {
+        parent.appendChild(document.createTextNode(buffer));
+        buffer = "";
+      }
+    };
+    const findClose = (delimiter, from) => {
+      let cursor = text.indexOf(delimiter, from);
+      while (cursor !== -1) {
+        if (cursor > from) return cursor;
+        cursor = text.indexOf(delimiter, cursor + delimiter.length);
+      }
+      return -1;
+    };
+    while (index < text.length) {
+      const ch = text[index];
+      if (ch === "`") {
+        const end = findClose("`", index + 1);
+        if (end !== -1) {
+          flush();
+          parent.appendChild(el("code", "md-code", text.slice(index + 1, end)));
+          index = end + 1;
+          continue;
+        }
+      }
+      if (ch === "*" && text[index + 1] === "*") {
+        const end = findClose("**", index + 2);
+        if (end !== -1) {
+          flush();
+          const strong = el("strong");
+          appendInline(strong, text.slice(index + 2, end));
+          parent.appendChild(strong);
+          index = end + 2;
+          continue;
+        }
+      }
+      if (ch === "~" && text[index + 1] === "~") {
+        const end = findClose("~~", index + 2);
+        if (end !== -1) {
+          flush();
+          const del = el("del");
+          appendInline(del, text.slice(index + 2, end));
+          parent.appendChild(del);
+          index = end + 2;
+          continue;
+        }
+      }
+      if (ch === "[" || (ch === "!" && text[index + 1] === "[")) {
+        const start = ch === "!" ? index + 1 : index;
+        const close = text.indexOf("](", start + 1);
+        if (close > start) {
+          const end = text.indexOf(")", close + 2);
+          const label = text.slice(start + 1, close);
+          const href = end > close ? text.slice(close + 2, end).trim() : "";
+          if (end > close && label && /^https?:\/\//i.test(href)) {
+            flush();
+            const link = el("a", "md-link", label);
+            link.href = href;
+            link.target = "_blank";
+            link.rel = "noopener noreferrer";
+            parent.appendChild(link);
+            index = end + 1;
+            continue;
+          }
+        }
+      }
+      if (ch === "*" && text[index + 1] !== "*" && text[index + 1] !== " ") {
+        let end = text.indexOf("*", index + 1);
+        while (end !== -1 && (text[end - 1] === " " || text[end + 1] === "*")) {
+          end = text.indexOf("*", end + 1);
+        }
+        if (end > index + 1) {
+          flush();
+          const em = el("em");
+          appendInline(em, text.slice(index + 1, end));
+          parent.appendChild(em);
+          index = end + 1;
+          continue;
+        }
+      }
+      if (ch === "_" && !/[A-Za-z0-9]/.test(text[index - 1] || "")) {
+        let end = text.indexOf("_", index + 1);
+        while (end !== -1 && /[A-Za-z0-9]/.test(text[end - 1] || "")) {
+          end = text.indexOf("_", end + 1);
+        }
+        if (end > index + 1 && !/[A-Za-z0-9]/.test(text[end + 1] || "")) {
+          flush();
+          const em = el("em");
+          appendInline(em, text.slice(index + 1, end));
+          parent.appendChild(em);
+          index = end + 1;
+          continue;
+        }
+      }
+      buffer += ch;
+      index += 1;
+    }
+    flush();
+  }
+
+  function fenceStart(line) {
+    const trimmed = line.trimStart();
+    const ch = trimmed[0];
+    if (ch !== "`" && ch !== "~") return null;
+    let count = 0;
+    while (count < trimmed.length && trimmed[count] === ch) count += 1;
+    if (count < 3) return null;
+    return { char: ch, len: count, tag: trimmed.slice(count).trim() };
+  }
+
+  function isFenceEnd(line, fence) {
+    const trimmed = line.trim();
+    return trimmed.length >= fence.len && Array.from(trimmed).every((ch) => ch === fence.char);
+  }
+
+  function headingMatch(line) {
+    const trimmed = line.trimStart();
+    let level = 0;
+    while (level < trimmed.length && trimmed[level] === "#") level += 1;
+    if (level < 1 || level > 6) return null;
+    const rest = trimmed.slice(level);
+    if (rest && !/\s/.test(rest[0])) return null;
+    return { level, text: rest.trim() };
+  }
+
+  function isHorizontalRule(line) {
+    const compact = line.replace(/\s+/g, "");
+    if (compact.length < 3) return false;
+    const first = compact[0];
+    if (!"-*_".includes(first)) return false;
+    for (const ch of compact) if (ch !== first) return false;
+    return true;
+  }
+
+  function splitTableRow(line) {
+    let trimmed = line.trim();
+    if (trimmed.startsWith("|")) trimmed = trimmed.slice(1);
+    if (trimmed.endsWith("|") && !trimmed.endsWith("\\|")) trimmed = trimmed.slice(0, -1);
+    const cells = [];
+    let current = "";
+    for (let i = 0; i < trimmed.length; i += 1) {
+      const ch = trimmed[i];
+      if (ch === "\\" && trimmed[i + 1] === "|") {
+        current += "|";
+        i += 1;
+      } else if (ch === "|") {
+        cells.push(current.trim());
+        current = "";
+      } else {
+        current += ch;
+      }
+    }
+    cells.push(current.trim());
+    return cells;
+  }
+
+  function tableStart(lines, index) {
+    const headerLine = lines[index];
+    if (!headerLine || !headerLine.includes("|") || isBlockStart(headerLine)) return null;
+    const delimiter = lines[index + 1];
+    if (!delimiter || !delimiter.includes("|")) return null;
+    const cells = splitTableRow(delimiter);
+    if (!cells.length) return null;
+    for (const cell of cells) {
+      const dashes = cell.replace(/^:+/, "").replace(/:+$/, "");
+      if (!dashes || !Array.from(dashes).every((ch) => ch === "-")) return null;
+    }
+    const header = splitTableRow(headerLine);
+    if (!header.length || header.length !== cells.length) return null;
+    const rows = [];
+    let next = index + 2;
+    while (next < lines.length) {
+      const line = lines[next];
+      if (!line.trim() || !line.includes("|") || isBlockStart(line)) break;
+      const row = splitTableRow(line);
+      while (row.length < header.length) row.push("");
+      rows.push(row.slice(0, header.length));
+      next += 1;
+    }
+    return { header, rows, widths: cells.length, next };
+  }
+
+  function listItem(line) {
+    const trimmed = line.trimStart();
+    const indent = line.length - trimmed.length;
+    const depth = Math.min(4, Math.floor(indent / 2));
+    for (const marker of ["- ", "* ", "+ "]) {
+      if (trimmed.startsWith(marker)) {
+        return { depth, marker: "•", text: trimmed.slice(marker.length).trim() };
+      }
+    }
+    const digits = (trimmed.match(/^\d+/) || [""])[0].length;
+    if (digits > 0) {
+      const sep = trimmed[digits];
+      if (sep === "." || sep === ")") {
+        if (trimmed[digits + 1] === " ") {
+          return {
+            depth,
+            marker: trimmed.slice(0, digits + 1),
+            text: trimmed.slice(digits + 2).trim(),
+          };
+        }
+      }
+    }
+    return null;
+  }
+
+  function isBlockStart(line) {
+    return Boolean(
+      fenceStart(line) ||
+      headingMatch(line) ||
+      line.trimStart().startsWith(">") ||
+      listItem(line) ||
+      isHorizontalRule(line)
+    );
+  }
+
+  function renderMarkdown(container, text) {
+    if (!String(text || "").trim()) return;
+    const root = el("div", "markdown");
+    const lines = String(text || "").split("\n");
+    let index = 0;
+    let wroteBlock = false;
+    const gap = () => {
+      if (wroteBlock) root.appendChild(el("div", "md-gap"));
+    };
+    while (index < lines.length) {
+      if (!lines[index].trim()) {
+        index += 1;
+        continue;
+      }
+      const fence = fenceStart(lines[index]);
+      if (fence) {
+        gap();
+        index += 1;
+        const start = index;
+        while (index < lines.length && !isFenceEnd(lines[index], fence)) index += 1;
+        const code = lines.slice(start, index).join("\n");
+        if (index < lines.length) index += 1;
+        const pre = el("pre", "md-pre");
+        const codeNode = el("code", fence.tag ? "language-" + fence.tag.split(/\s+/)[0] : null, code);
+        pre.appendChild(codeNode);
+        root.appendChild(pre);
+        wroteBlock = true;
+        continue;
+      }
+      const heading = headingMatch(lines[index]);
+      if (heading) {
+        gap();
+        const node = el("h" + heading.level, "md-heading");
+        appendInline(node, heading.text);
+        root.appendChild(node);
+        index += 1;
+        wroteBlock = true;
+        continue;
+      }
+      if (isHorizontalRule(lines[index])) {
+        gap();
+        root.appendChild(el("hr", "md-hr"));
+        index += 1;
+        wroteBlock = true;
+        continue;
+      }
+      const table = tableStart(lines, index);
+      if (table) {
+        gap();
+        const wrap = el("div", "md-table-wrap");
+        const tableNode = el("table", "md-table");
+        const thead = el("thead");
+        const headRow = el("tr");
+        for (const cell of table.header) {
+          const th = el("th");
+          appendInline(th, cell);
+          headRow.appendChild(th);
+        }
+        thead.appendChild(headRow);
+        tableNode.appendChild(thead);
+        const tbody = el("tbody");
+        for (const row of table.rows) {
+          const tr = el("tr");
+          for (const cell of row) {
+            const td = el("td");
+            appendInline(td, cell);
+            tr.appendChild(td);
+          }
+          tbody.appendChild(tr);
+        }
+        tableNode.appendChild(tbody);
+        wrap.appendChild(tableNode);
+        root.appendChild(wrap);
+        index = table.next;
+        wroteBlock = true;
+        continue;
+      }
+      if (lines[index].trimStart().startsWith(">")) {
+        gap();
+        const quoted = [];
+        while (index < lines.length) {
+          const trimmed = lines[index].trimStart();
+          if (!trimmed.startsWith(">")) break;
+          const rest = trimmed.slice(1);
+          quoted.push(rest.startsWith(" ") ? rest.slice(1) : rest);
+          index += 1;
+        }
+        const quote = el("blockquote", "md-quote plain-block");
+        appendInline(quote, quoted.join("\n"));
+        root.appendChild(quote);
+        wroteBlock = true;
+        continue;
+      }
+      if (listItem(lines[index])) {
+        gap();
+        const list = el("div", "md-list");
+        while (index < lines.length) {
+          const item = listItem(lines[index]);
+          if (!item) break;
+          const row = el("div", "md-list-item" + (item.depth ? " md-depth-" + item.depth : ""));
+          row.appendChild(el("span", "md-marker", item.marker));
+          const body = el("span", "md-list-text");
+          appendInline(body, item.text);
+          row.appendChild(body);
+          list.appendChild(row);
+          index += 1;
+        }
+        root.appendChild(list);
+        wroteBlock = true;
+        continue;
+      }
+      gap();
+      const start = index;
+      index += 1;
+      while (
+        index < lines.length &&
+        lines[index].trim() &&
+        !fenceStart(lines[index]) &&
+        !headingMatch(lines[index]) &&
+        !isHorizontalRule(lines[index]) &&
+        !lines[index].trimStart().startsWith(">") &&
+        !listItem(lines[index]) &&
+        !tableStart(lines, index)
+      ) {
+        index += 1;
+      }
+      const paragraph = lines.slice(start, index).map((line) => line.trim()).join("\n");
+      const p = el("p", "md-paragraph");
+      appendInline(p, paragraph);
+      root.appendChild(p);
+      wroteBlock = true;
+    }
+    container.appendChild(root);
+  }
+
+  /* ---------- Tool calls ---------- */
+
+  const PREFERRED_ARGUMENTS = {
+    read_file: ["path"],
+    write_file: ["path"],
+    edit_file: ["path"],
+    list_files: ["pattern", "ref"],
+    search_code: ["pattern", "glob", "ref"],
+    git_log: ["path", "ref"],
+    show_commit: ["sha"],
+    bash: ["command", "cmd"],
+    scratch_commit: ["message"],
+    todo_write: ["items"],
+    firecrawl_search: ["query"],
+    firecrawl_scrape: ["url"],
+    firecrawl_extract: ["url", "urls", "prompt"],
+    browser_run: ["url"],
+    add_comment: ["filePath", "body"],
+    finish: ["summary"],
+    finish_batch: ["summary"],
+  };
+
+  function argumentText(value) {
+    if (value === null || value === undefined) return null;
+    let text;
+    if (typeof value === "string") text = value;
+    else text = JSON.stringify(value);
+    text = String(text).split(/\s+/).filter(Boolean).join(" ");
+    return text || null;
+  }
+
+  function traceArgumentValue(tool, args) {
+    if (!args || typeof args !== "object" || Array.isArray(args)) return argumentText(args);
+    const preferred = PREFERRED_ARGUMENTS[tool] || [];
+    for (const key of preferred) {
+      if (Object.prototype.hasOwnProperty.call(args, key)) {
+        const text = argumentText(args[key]);
+        if (text) return text;
+      }
+    }
+    if (preferred.length === 0 && (tool === "finish" || tool === "finish_batch")) return null;
+    for (const key of Object.keys(args)) {
+      const text = argumentText(args[key]);
+      if (text) return text;
+    }
+    return null;
+  }
+
+  function renderToolCalls(traces) {
+    if (!traces.length) return null;
+    const details = el("details", "tool-calls");
+    details.open = true;
+    details.appendChild(el("summary", null, "Tool calls"));
+    const list = el("div", "tool-call-list");
+    for (const trace of traces) {
+      const row = el("div", "tool-call");
+      row.appendChild(el("span", "tool-name", trace.tool || "tool"));
+      const arg = traceArgumentValue(trace.tool || "", trace.args);
+      if (arg) row.appendChild(el("span", "tool-arg", arg));
+      list.appendChild(row);
+    }
+    details.appendChild(list);
+    return details;
+  }
+
   function renderTranscript() {
     const container = $("transcript");
     container.replaceChildren();
-    if (!state.turns.length) {
+    const turns = state.turns || [];
+    const trace = (state.job && state.job.trace) || [];
+    if (!turns.length && !trace.length) {
       container.appendChild(el("p", "muted", "No messages yet."));
       return;
     }
-    for (const turn of state.turns) {
+    let traceIndex = 0;
+    const showToolCalls = (slice) => {
+      const node = renderToolCalls(slice);
+      if (node) container.appendChild(node);
+    };
+    for (let i = 0; i < turns.length; i += 1) {
+      const turn = turns[i];
       const role = turn.role || "assistant";
-      const card = el("article", "turn " + role);
-      const label = role === "user" ? "You" : role === "answer" ? "You answered" : role === "question" ? "Agent question" : "Agent";
+      const userTurn = role === "user" || role === "answer";
+      const before = traceIndex;
+      while (traceIndex < trace.length && trace[traceIndex].step < turn.step) traceIndex += 1;
+      if (traceIndex > before) showToolCalls(trace.slice(before, traceIndex));
+
+      const card = el("article", "turn " + role + (userTurn ? " right" : ""));
+      const label = role === "user" ? "You"
+        : role === "answer" ? "You answered"
+        : role === "question" ? "Agent question"
+        : "Agent";
       card.appendChild(el("div", "role", label));
-      card.appendChild(el("div", "text", turn.text || ""));
+      if (userTurn) {
+        if (turn.text) card.appendChild(el("div", "text plain", turn.text));
+      } else {
+        const body = el("div", "text markdown-host");
+        renderMarkdown(body, turn.text || "");
+        card.appendChild(body);
+      }
       if (turn.images && turn.images.length) {
         const attachments = el("div", "attachments");
         for (const image of turn.images) {
@@ -424,7 +901,15 @@
         card.appendChild(attachments);
       }
       container.appendChild(card);
+
+      const nextStep = i + 1 < turns.length ? turns[i + 1].step : undefined;
+      if (nextStep !== turn.step) {
+        const after = traceIndex;
+        while (traceIndex < trace.length && trace[traceIndex].step <= turn.step) traceIndex += 1;
+        if (traceIndex > after) showToolCalls(trace.slice(after, traceIndex));
+      }
     }
+    if (traceIndex < trace.length) showToolCalls(trace.slice(traceIndex));
     container.scrollTop = container.scrollHeight;
   }
 
@@ -587,23 +1072,6 @@
     }
   }
 
-  async function openRepo(event) {
-    event.preventDefault();
-    const path = $("repo-path").value.trim();
-    if (!path) return;
-    $("repo-error").textContent = "";
-    try {
-      const data = await api("/api/repos/open", { method: "POST", body: { path } });
-      $("repo-path").value = "";
-      state.repos = data.repo ? [data.repo, ...state.repos.filter((repo) => repo.id !== data.repo.id)] : state.repos;
-      state.repoId = data.repo ? data.repo.id : state.repoId;
-      renderRepos();
-      await loadSessions();
-    } catch (error) {
-      $("repo-error").textContent = error.message;
-    }
-  }
-
   async function tick() {
     if (state.busy) return;
     state.busy = true;
@@ -624,7 +1092,6 @@
     const value = event.target.value;
     setSelectedRepo(value ? Number(value) : null);
   });
-  $("open-repo-form").addEventListener("submit", openRepo);
   $("new-session").addEventListener("click", showNewSession);
   $("cancel-new-session").addEventListener("click", () => {
     $("new-session-panel").classList.add("hidden");
