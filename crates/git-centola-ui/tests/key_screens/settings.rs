@@ -307,6 +307,12 @@ fn settings_plugins_tab_exposes_skills_and_firecrawl_from_one_place() {
     );
     assert!(harness.query_by_label("Enable browser tool").is_some());
 
+    // Only part of the Plugins tab fits in the dialog body, so scroll the
+    // Firecrawl toggle into view before clicking it.
+    harness
+        .get_by_label("Enable Firecrawl LLM functions")
+        .scroll_to_me();
+    harness.run();
     harness
         .get_by_label("Enable Firecrawl LLM functions")
         .click();

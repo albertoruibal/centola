@@ -16,9 +16,9 @@ impl SettingsDialog {
         ui.add_space(10.0);
         self.show_ask_user_plugin(ui);
         ui.add_space(10.0);
-        self.show_firecrawl_plugin(ui);
-        ui.add_space(10.0);
         self.show_browser_plugin(ui);
+        ui.add_space(10.0);
+        self.show_firecrawl_plugin(ui);
     }
 
     fn show_firecrawl_plugin(&mut self, ui: &mut egui::Ui) {

@@ -797,6 +797,12 @@ fn plugins_tab_firecrawl_save_preserves_blank_key() {
             (dialog, Vec::new()),
         );
     harness.run();
+    // Only part of the Plugins tab fits in the dialog body, so scroll the
+    // control into view before clicking it.
+    harness
+        .get_by_label("Enable Firecrawl LLM functions")
+        .scroll_to_me();
+    harness.run();
     harness
         .get_by_label("Enable Firecrawl LLM functions")
         .click();
@@ -885,7 +891,7 @@ fn plugins_tab_shows_a_separate_block_per_plugin() {
     dialog.loaded = true;
     dialog.tab = Some(SettingsTab::Plugins);
     let mut harness = Harness::builder()
-        .with_size([1000.0, 1400.0])
+        .with_size([1000.0, 900.0])
         .allow_missing_glyphs()
         .with_accessibility_check(false)
         .build_ui_state(
@@ -932,7 +938,7 @@ fn plugins_tab_places_skills_above_firecrawl() {
     dialog.loaded = true;
     dialog.tab = Some(SettingsTab::Plugins);
     let mut harness = Harness::builder()
-        .with_size([1000.0, 1400.0])
+        .with_size([1000.0, 900.0])
         .allow_missing_glyphs()
         .with_accessibility_check(false)
         .build_ui_state(
@@ -947,8 +953,8 @@ fn plugins_tab_places_skills_above_firecrawl() {
     let ask_user_top = harness.get_by_label("Ask the user").rect().top();
     let browser_top = harness.get_by_label("Browser").rect().top();
     assert!(
-        skills_top < ask_user_top && ask_user_top < firecrawl_top && firecrawl_top < browser_top,
-        "expected Skills above Ask the user above Firecrawl above Browser, got {skills_top} / \
-         {ask_user_top} / {firecrawl_top} / {browser_top}"
+        skills_top < ask_user_top && ask_user_top < browser_top && browser_top < firecrawl_top,
+        "expected Skills above Ask the user above Browser above Firecrawl, got {skills_top} / \
+         {ask_user_top} / {browser_top} / {firecrawl_top}"
     );
 }
