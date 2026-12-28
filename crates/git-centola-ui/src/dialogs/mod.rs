@@ -132,6 +132,8 @@ pub enum DialogAction {
     UpdateSettings {
         patch: Box<SettingsPatch>,
     },
+    /// Generate a fresh coder web access token and save it.
+    RegenerateWebToken,
     OpenSkillEditor {
         id: Option<String>,
     },

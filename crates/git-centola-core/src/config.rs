@@ -114,6 +114,12 @@ fn apply_agent_patch(target: &mut AgentSettings, patch: git_centola_types::Agent
     {
         target.web_port = web_port;
     }
+    if let Some(web_token) = patch.web_token {
+        let token = web_token.trim();
+        if !token.is_empty() {
+            target.web_token = token.to_owned();
+        }
+    }
     if let Some(worktree_root) = patch.worktree_root {
         target.worktree_root = worktree_root;
     }
@@ -708,9 +714,9 @@ impl Settings {
             review,
             audit,
             commit: self.commit.clone(),
-            agent: self.agent.clone(),
-            reviewer: self.reviewer.clone(),
-            auditor: self.auditor.clone(),
+            agent: self.agent.public(),
+            reviewer: self.reviewer.public(),
+            auditor: self.auditor.public(),
             gitlab: PublicGitLab {
                 base_url: self.gitlab.base_url.clone(),
                 has_token: !self.gitlab.token.is_empty() || gitlab_token.is_some(),
@@ -1021,12 +1027,15 @@ mod tests {
         assert!(!settings.agent.web_enabled);
         assert_eq!(settings.agent.web_bind_ip.to_string(), "127.0.0.1");
         assert_eq!(settings.agent.web_port, 7070);
+        assert!(settings.agent.web_token.is_empty());
+        assert!(!settings.public().agent.has_web_token);
 
         settings.apply_patch(SettingsPatch {
             agent: Some(git_centola_types::AgentSettingsPatch {
                 web_enabled: Some(true),
                 web_bind_ip: Some("192.168.1.5".parse().expect("ip")),
                 web_port: Some(9090),
+                web_token: Some("  manual-token  ".to_owned()),
                 ..Default::default()
             }),
             ..SettingsPatch::default()
@@ -1034,27 +1043,48 @@ mod tests {
         assert!(settings.agent.web_enabled);
         assert_eq!(settings.agent.web_bind_ip.to_string(), "192.168.1.5");
         assert_eq!(settings.agent.web_port, 9090);
+        assert_eq!(settings.agent.web_token, "manual-token");
         assert!(settings.public().agent.web_enabled);
         assert_eq!(settings.public().agent.web_port, 9090);
+        assert!(settings.public().agent.has_web_token);
+        let serialized = serde_json::to_string(&settings.public()).expect("serialize");
+        assert!(!serialized.contains("manual-token"), "{serialized}");
 
-        // Port 0 is not a selectable listening port and leaves the stored port
-        // untouched; the reviewer and auditor settings are unaffected.
+        // Blank tokens leave the saved token untouched, and port 0 is not a
+        // selectable listening port; the reviewer and auditor settings are
+        // unaffected.
         settings.apply_patch(SettingsPatch {
             agent: Some(git_centola_types::AgentSettingsPatch {
                 web_port: Some(0),
+                web_token: Some("   ".to_owned()),
                 ..Default::default()
             }),
             ..SettingsPatch::default()
         });
         assert_eq!(settings.agent.web_port, 9090);
+        assert_eq!(settings.agent.web_token, "manual-token");
         assert!(!settings.reviewer.web_enabled);
         assert!(!settings.auditor.web_enabled);
 
         settings.save_to(&path).expect("save");
-        let loaded = Settings::load_from(&path).expect("load");
+        let mut loaded = Settings::load_from(&path).expect("load");
         assert!(loaded.agent.web_enabled);
         assert_eq!(loaded.agent.web_bind_ip.to_string(), "192.168.1.5");
         assert_eq!(loaded.agent.web_port, 9090);
+        assert_eq!(loaded.agent.web_token, "manual-token");
+
+        // Regenerating replaces the stored token and it survives another load.
+        loaded.apply_patch(SettingsPatch {
+            agent: Some(git_centola_types::AgentSettingsPatch {
+                web_token: Some("regenerated-token".to_owned()),
+                ..Default::default()
+            }),
+            ..SettingsPatch::default()
+        });
+        assert_eq!(loaded.agent.web_token, "regenerated-token");
+        loaded.save_to(&path).expect("save");
+        let reloaded = Settings::load_from(&path).expect("reload");
+        assert_eq!(reloaded.agent.web_token, "regenerated-token");
     }
 
     #[test]

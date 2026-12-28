@@ -166,7 +166,8 @@ impl CentolaApp {
             open_session_holds,
             web: web::WebInterface::new(web_bridge, web_notice_raw_tx, web_notice_rx),
         };
-        let agent_settings = settings.agent.clone();
+        app.web.set_token(settings.agent.web_token.clone());
+        let agent_settings = settings.agent.public();
         app.configure_web_interface(&agent_settings);
 
         if let Some(path) = host::initial_repository() {

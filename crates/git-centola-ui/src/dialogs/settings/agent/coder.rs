@@ -61,8 +61,9 @@ impl SettingsDialog {
         hint(
             ui,
             "Off by default. Serves a browser interface for coder sessions on the selected \
-             address and port while Centola is running. A per-run access token is required; \
-             binding outside loopback exposes the interface to your network.",
+             address and port while Centola is running. An access token is required and is \
+             kept between restarts; binding outside loopback exposes the interface to your \
+             network.",
         );
         if self.coder_web_enabled {
             field_row(ui, "Bind IP", |ui| {
@@ -98,6 +99,28 @@ impl SettingsDialog {
                 "TCP port for the browser interface. Use a free port above 1024 unless Centola \
                  runs with elevated privileges.",
             );
+            field_row(ui, "Access token", |ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.coder_web_token)
+                        .password(true)
+                        .hint_text("Leave blank to keep the saved token")
+                        .desired_width(FIELD_WIDTH),
+                );
+            });
+            ui.weak(if self.coder_web_has_token {
+                "An access token is saved and kept between restarts. Leave the field blank to keep \
+                 it."
+            } else {
+                "No access token saved yet. Enter one and save, or regenerate it."
+            });
+            ui.horizontal(|ui| {
+                if ui.button("Regenerate token").clicked() {
+                    actions.push(DialogAction::RegenerateWebToken);
+                }
+            });
+            if !self.coder_web_token_status.is_empty() {
+                hint(ui, &self.coder_web_token_status);
+            }
             if !self.coder_web_runtime_status.is_empty() {
                 ui.add_space(4.0);
                 hint(ui, &self.coder_web_runtime_status);

@@ -44,11 +44,20 @@ pub struct WebServer {
 }
 
 impl WebServer {
+    /// Start the web interface with the given access token. The token comes
+    /// from the persisted settings so it stays the same across restarts.
     pub async fn start(
         config: WebBindConfig,
+        token: String,
         bridge: CommandBridge,
         notices: Option<UnboundedSender<WebNotice>>,
     ) -> Result<Self, WebError> {
+        let token = token.trim().to_owned();
+        if token.is_empty() {
+            return Err(WebError::InvalidInput(
+                "an access token is required for the coder web interface".to_owned(),
+            ));
+        }
         let listener = TcpListener::bind(config.socket_addr())
             .await
             .map_err(|error| {
@@ -64,7 +73,6 @@ impl WebServer {
             bind_ip: config.bind_ip,
             port: local_addr.port(),
         };
-        let token = generate_token()?;
         let url = config.url_with_token(&token);
         let state = Arc::new(ServerState {
             config,
@@ -126,6 +134,16 @@ impl WebServer {
             join.abort();
         }
     }
+
+    /// Stop the listener and wait for its task to end so the port is released
+    /// before a restart binds it again.
+    pub async fn wait_shutdown(&mut self) {
+        self.cancel.cancel();
+        if let Some(join) = self.join.take() {
+            join.abort();
+            let _ = join.await;
+        }
+    }
 }
 
 impl Drop for WebServer {
@@ -134,7 +152,8 @@ impl Drop for WebServer {
     }
 }
 
-fn generate_token() -> Result<String, WebError> {
+/// Generate a fresh random access token for the coder web interface.
+pub fn generate_token() -> Result<String, WebError> {
     let mut bytes = [0u8; 32];
     getrandom::getrandom(&mut bytes)
         .map_err(|error| WebError::Io(format!("cannot generate an access token: {error}")))?;
@@ -650,6 +669,15 @@ mod tests {
         assert!(token_matches("abc", "abc"));
         assert!(!token_matches("abc", "abd"));
         assert!(!token_matches("ab", "abc"));
+    }
+
+    #[test]
+    fn generated_tokens_are_hex_and_random() {
+        let first = generate_token().expect("token");
+        let second = generate_token().expect("token");
+        assert_eq!(first.len(), 64);
+        assert!(first.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_ne!(first, second);
     }
 
     #[test]

@@ -124,6 +124,10 @@ Centola uses XDG-style paths on every platform.
   require an API key.
 
 Secrets are never echoed or logged; settings only expose `hasKey` / `hasToken`.
+The coder web interface access token is also stored in `config.json` and kept
+between restarts; Settings → AI coder lets you set a new token manually or
+regenerate it, and Centola asks for one when the interface is enabled without
+a token.
 
 Exclude globs (Settings → General, one glob per line, matched against
 repo-relative paths, defaulting to `**/dist/**`, `**/node_modules/**`,

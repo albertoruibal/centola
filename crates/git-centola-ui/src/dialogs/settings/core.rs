@@ -70,6 +70,9 @@ impl SettingsDialog {
         self.coder_web_enabled = settings.agent.web_enabled;
         self.coder_web_bind_ip = settings.agent.web_bind_ip.to_string();
         self.coder_web_port = settings.agent.web_port;
+        self.coder_web_has_token = settings.agent.has_web_token;
+        self.coder_web_token.clear();
+        self.coder_web_token_status.clear();
         let audit: AuditRule = settings.audit;
         self.auditor_instructions = audit.instructions;
         self.auditor_severity = audit.severity_threshold;
@@ -247,6 +250,7 @@ impl SettingsDialog {
                 web_enabled: None,
                 web_bind_ip: None,
                 web_port: None,
+                web_token: None,
                 worktree_root: None,
             }),
             audit: Some(AuditRulePatch {
@@ -269,6 +273,8 @@ impl SettingsDialog {
                 web_enabled: Some(self.coder_web_enabled),
                 web_bind_ip: self.coder_web_bind_ip.trim().parse::<IpAddr>().ok(),
                 web_port: (self.coder_web_port != 0).then_some(self.coder_web_port),
+                web_token: (!self.coder_web_token.trim().is_empty())
+                    .then(|| self.coder_web_token.trim().to_owned()),
                 worktree_root: None,
             }),
             auditor: Some(AgentSettingsPatch {
@@ -280,6 +286,7 @@ impl SettingsDialog {
                 web_enabled: None,
                 web_bind_ip: None,
                 web_port: None,
+                web_token: None,
                 worktree_root: None,
             }),
             gitlab: Some(GitLabPatch {

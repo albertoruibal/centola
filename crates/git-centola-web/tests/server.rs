@@ -141,11 +141,13 @@ async fn start_server() -> (
 ) {
     let (bridge, _responder) = fake_bridge().await;
     let (notices_tx, notices_rx) = mpsc::unbounded_channel();
+    let token = git_centola_web::generate_token().expect("token");
     let server = WebServer::start(
         WebBindConfig {
             bind_ip: IpAddr::V4(Ipv4Addr::LOCALHOST),
             port: 0,
         },
+        token,
         bridge,
         Some(notices_tx),
     )
@@ -157,6 +159,66 @@ async fn start_server() -> (
 }
 
 #[tokio::test]
+async fn server_requires_a_non_empty_access_token() {
+    let (bridge, _responder) = fake_bridge().await;
+    let error = WebServer::start(
+        WebBindConfig {
+            bind_ip: IpAddr::V4(Ipv4Addr::LOCALHOST),
+            port: 0,
+        },
+        "   ".to_owned(),
+        bridge,
+        None,
+    )
+    .await
+    .err()
+    .expect("empty token is rejected");
+    assert!(error.to_string().contains("access token"), "{error}");
+}
+
+#[tokio::test]
+async fn a_persisted_token_is_kept_across_restarts() {
+    let (bridge, _responder) = fake_bridge().await;
+    let stored = "persisted-token".to_owned();
+    let config = WebBindConfig {
+        bind_ip: IpAddr::V4(Ipv4Addr::LOCALHOST),
+        port: 0,
+    };
+    let first = WebServer::start(config, stored.clone(), bridge.clone(), None)
+        .await
+        .expect("first server starts");
+    assert_eq!(first.token(), stored);
+    assert!(first.url().ends_with("?token=persisted-token"));
+    // A graceful restart on the same address keeps the stored token.
+    let config = WebBindConfig {
+        bind_ip: first.config().bind_ip,
+        port: first.config().port,
+    };
+    let mut first = first;
+    first.shutdown();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+
+    // A restart reuses the stored token instead of generating a new one.
+    let (bridge, _responder) = fake_bridge().await;
+    let second = WebServer::start(config, stored.clone(), bridge, None)
+        .await
+        .expect("second server starts");
+    assert_eq!(second.token(), stored);
+    let port = second.local_addr().port();
+    let host = format!("127.0.0.1:{port}");
+    let (status, _, _) = raw_request(
+        second.local_addr(),
+        "GET",
+        "/api/repos",
+        &host,
+        &[("Authorization", &format!("Bearer {stored}"))],
+        None,
+    )
+    .await;
+    assert_eq!(status, 200);
+}
+
+#[tokio::test]
 async fn authentication_and_host_checks_protect_the_api() {
     let (_server, addr, token, _notices) = start_server().await;
     let port = addr.port();
@@ -165,6 +227,7 @@ async fn authentication_and_host_checks_protect_the_api() {
     let (status, _, body) = raw_request(addr, "GET", "/", &host, &[], None).await;
     assert_eq!(status, 401);
     assert!(body.contains("Centola Coder"));
+    assert!(!body.contains("changes when Centola restarts"));
 
     let (status, headers, body) =
         raw_request(addr, "GET", &format!("/?token={token}"), &host, &[], None).await;

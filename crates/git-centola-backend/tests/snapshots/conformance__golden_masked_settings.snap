@@ -84,6 +84,7 @@ expression: settings
       "web_enabled": false,
       "web_bind_ip": "127.0.0.1",
       "web_port": 7070,
+      "has_web_token": false,
       "worktree_root": null
     },
     "reviewer": {
@@ -95,6 +96,7 @@ expression: settings
       "web_enabled": false,
       "web_bind_ip": "127.0.0.1",
       "web_port": 7070,
+      "has_web_token": false,
       "worktree_root": null
     },
     "auditor": {
@@ -106,6 +108,7 @@ expression: settings
       "web_enabled": false,
       "web_bind_ip": "127.0.0.1",
       "web_port": 7070,
+      "has_web_token": false,
       "worktree_root": null
     },
     "gitlab": {

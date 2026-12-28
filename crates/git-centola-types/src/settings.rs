@@ -246,7 +246,7 @@ pub const DEFAULT_CONTEXT_BUDGET_PERCENT: u32 = 50;
 /// instruction files are included in the coder system prompt.
 pub const DEFAULT_INCLUDE_INSTRUCTIONS: bool = true;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AgentSettings {
     pub exec_timeout_ms: u64,
@@ -267,6 +267,9 @@ pub struct AgentSettings {
     pub web_bind_ip: IpAddr,
     /// Port the coder web interface listens on.
     pub web_port: u16,
+    /// Access token required by the coder web interface. Empty means no token
+    /// has been set yet; it is kept across restarts.
+    pub web_token: String,
     /// Parent directory for scratch worktrees; `None` =
     /// `$XDG_STATE_HOME/centola/worktrees` (default
     /// `~/.local/state/centola/worktrees`).
@@ -284,14 +287,69 @@ impl Default for AgentSettings {
             web_enabled: false,
             web_bind_ip: IpAddr::V4(Ipv4Addr::LOCALHOST),
             web_port: 7070,
+            web_token: String::new(),
             worktree_root: None,
         }
     }
 }
 
-/// The agent settings contain no secrets, so the public view is the settings
-/// themselves.
-pub type PublicAgentSettings = AgentSettings;
+impl std::fmt::Debug for AgentSettings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AgentSettings")
+            .field("exec_timeout_ms", &self.exec_timeout_ms)
+            .field("question_timeout_ms", &self.question_timeout_ms)
+            .field("context_budget_percent", &self.context_budget_percent)
+            .field("include_instructions", &self.include_instructions)
+            .field("vnc_enabled", &self.vnc_enabled)
+            .field("web_enabled", &self.web_enabled)
+            .field("web_bind_ip", &self.web_bind_ip)
+            .field("web_port", &self.web_port)
+            .field("web_token", &"<redacted>")
+            .field("worktree_root", &self.worktree_root)
+            .finish()
+    }
+}
+
+impl AgentSettings {
+    /// The settings as exposed to the UI, with the web token masked.
+    pub fn public(&self) -> PublicAgentSettings {
+        PublicAgentSettings {
+            exec_timeout_ms: self.exec_timeout_ms,
+            question_timeout_ms: self.question_timeout_ms,
+            context_budget_percent: self.context_budget_percent,
+            include_instructions: self.include_instructions,
+            vnc_enabled: self.vnc_enabled,
+            web_enabled: self.web_enabled,
+            web_bind_ip: self.web_bind_ip,
+            web_port: self.web_port,
+            has_web_token: !self.web_token.trim().is_empty(),
+            worktree_root: self.worktree_root.clone(),
+        }
+    }
+}
+
+/// The agent settings with the coder web access token masked.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PublicAgentSettings {
+    pub exec_timeout_ms: u64,
+    pub question_timeout_ms: u64,
+    pub context_budget_percent: u32,
+    pub include_instructions: bool,
+    pub vnc_enabled: bool,
+    pub web_enabled: bool,
+    pub web_bind_ip: IpAddr,
+    pub web_port: u16,
+    /// Whether an access token is saved for the coder web interface.
+    pub has_web_token: bool,
+    pub worktree_root: Option<PathBuf>,
+}
+
+impl Default for PublicAgentSettings {
+    fn default() -> Self {
+        AgentSettings::default().public()
+    }
+}
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -312,6 +370,8 @@ pub struct AgentSettingsPatch {
     pub web_bind_ip: Option<IpAddr>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub web_port: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub web_token: Option<String>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -991,6 +1051,8 @@ mod tests {
         assert!(!settings.web_enabled, "the web interface is opt-in");
         assert_eq!(settings.web_bind_ip.to_string(), "127.0.0.1");
         assert_eq!(settings.web_port, 7070);
+        assert!(settings.web_token.is_empty());
+        assert!(!settings.public().has_web_token);
         let patch = AgentSettingsPatch {
             web_enabled: Some(true),
             web_bind_ip: Some("0.0.0.0".parse().expect("ip")),
@@ -1006,6 +1068,26 @@ mod tests {
         assert_eq!(decoded.web_enabled, Some(true));
         assert_eq!(decoded.web_bind_ip, Some("0.0.0.0".parse().expect("ip")));
         assert_eq!(decoded.web_port, Some(8080));
+        assert_eq!(decoded.web_token, None);
+
+        let with_token = AgentSettingsPatch {
+            web_token: Some("secret-token".to_owned()),
+            ..AgentSettingsPatch::default()
+        };
+        let encoded = serde_json::to_string(&with_token).expect("serialize");
+        assert_eq!(encoded, r#"{"web_token":"secret-token"}"#);
+        let decoded: AgentSettingsPatch = serde_json::from_str(&encoded).expect("deserialize");
+        assert_eq!(decoded.web_token.as_deref(), Some("secret-token"));
+
+        let saved = AgentSettings {
+            web_token: "secret-token".to_owned(),
+            ..AgentSettings::default()
+        };
+        let public = saved.public();
+        assert!(public.has_web_token);
+        let serialized = serde_json::to_string(&public).expect("serialize");
+        assert!(!serialized.contains("secret-token"), "{serialized}");
+        assert!(!format!("{saved:?}").contains("secret-token"));
     }
 
     #[test]

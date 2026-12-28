@@ -158,6 +158,26 @@ fn coder_web_setting_loads_validates_renders_and_patches() {
     assert_eq!(agent.web_enabled, Some(true));
     assert_eq!(agent.web_bind_ip, Some("0.0.0.0".parse().expect("ip")));
     assert_eq!(agent.web_port, Some(9090));
+    assert_eq!(agent.web_token, None, "a blank field keeps the saved token");
+    assert!(!dialog.coder_web_has_token);
+
+    dialog.coder_web_token = "  manual-token  ".to_owned();
+    let agent = dialog.patch().agent.clone().expect("agent patch");
+    assert_eq!(agent.web_token.as_deref(), Some("manual-token"));
+    dialog.coder_web_token.clear();
+
+    settings.agent.web_token = "stored-token".to_owned();
+    dialog.load(settings.public());
+    assert!(dialog.coder_web_has_token);
+    assert!(dialog.coder_web_token.is_empty());
+    assert_eq!(
+        dialog
+            .patch()
+            .agent
+            .as_ref()
+            .and_then(|agent| agent.web_token.clone()),
+        None
+    );
     assert!(
         dialog
             .patch()
@@ -194,6 +214,8 @@ fn coder_web_setting_loads_validates_renders_and_patches() {
     assert!(harness.query_by_label("Enable web interface").is_some());
     assert!(harness.query_by_label("Bind IP").is_some());
     assert!(harness.query_by_label("Port").is_some());
+    assert!(harness.query_by_label("Access token").is_some());
+    assert!(harness.query_by_label("Regenerate token").is_some());
     harness.get_by_label("Enable web interface").click();
     harness.run();
     assert!(!harness.state().0.coder_web_enabled);
@@ -206,6 +228,37 @@ fn coder_web_setting_loads_validates_renders_and_patches() {
             .as_ref()
             .and_then(|agent| agent.web_enabled),
         Some(false)
+    );
+}
+
+#[test]
+fn regenerate_token_button_asks_the_app_for_a_new_token() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let mut dialog = SettingsDialog::default();
+    dialog.loaded = true;
+    dialog.coder_web_enabled = true;
+    dialog.coder_web_bind_ip = "127.0.0.1".to_owned();
+    let mut harness = Harness::builder()
+        .with_size([700.0, 600.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (SettingsDialog, Vec<DialogAction>)| {
+                state.0.show_coder(ui, &mut state.1);
+            },
+            (dialog, Vec::new()),
+        );
+    harness.run();
+    harness.get_by_label("Regenerate token").click();
+    harness.run();
+    assert!(
+        harness
+            .state()
+            .1
+            .iter()
+            .any(|action| matches!(action, DialogAction::RegenerateWebToken)),
+        "regenerating asks the app for a fresh token"
     );
 }
 

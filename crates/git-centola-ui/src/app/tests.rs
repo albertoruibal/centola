@@ -8516,13 +8516,28 @@ fn web_interface_lifecycle_follows_coder_settings() {
     let (notice_tx, notice_rx) = mpsc::unbounded_channel();
     app.web = web::WebInterface::new(bridge, notice_tx, notice_rx);
 
-    let mut settings = git_centola_types::AgentSettings {
+    let mut settings = git_centola_types::PublicAgentSettings {
         web_enabled: true,
         web_bind_ip: "127.0.0.1".parse().expect("ip"),
         web_port: 0,
         ..Default::default()
     };
 
+    // Enabling the web interface without a token asks for one instead of
+    // starting with a fresh token.
+    app.configure_web_interface(&settings);
+    assert!(app.dialogs.prompt.open, "the token prompt opens");
+    assert!(
+        app.dialogs
+            .settings
+            .coder_web_runtime_status
+            .contains("token"),
+        "{}",
+        app.dialogs.settings.coder_web_runtime_status
+    );
+    assert!(app.dialogs.settings.coder_web_url.is_empty());
+
+    app.web.set_token("manual-token");
     app.configure_web_interface(&settings);
     assert!(
         app.dialogs
@@ -8534,8 +8549,10 @@ fn web_interface_lifecycle_follows_coder_settings() {
     );
     let url = app.dialogs.settings.coder_web_url.clone();
     assert!(url.starts_with("http://127.0.0.1:"), "{url}");
-    assert!(url.contains("?token="), "{url}");
+    assert!(url.contains("?token=manual-token"), "{url}");
+    assert!(app.dialogs.settings.coder_web_has_token);
 
+    // The same settings keep the running server and its token.
     let port = url
         .trim_start_matches("http://127.0.0.1:")
         .split('?')
@@ -8545,6 +8562,46 @@ fn web_interface_lifecycle_follows_coder_settings() {
     settings.web_port = port;
     app.configure_web_interface(&settings);
     assert_eq!(app.dialogs.settings.coder_web_url, url);
+
+    // Regenerating the token restarts the server with the new token.
+    app.regenerate_web_token();
+    let regenerated = app.dialogs.settings.coder_web_url.clone();
+    assert_ne!(regenerated, url);
+    assert!(regenerated.contains("?token="), "{regenerated}");
+    assert!(!regenerated.contains("token=manual-token"), "{regenerated}");
+    let mut commands = _commands;
+    let mut saved_token: Option<String> = None;
+    while let Ok(envelope) = commands.try_recv() {
+        if let Command::UpdateSettings { patch } = envelope.command
+            && let Some(token) = patch
+                .agent
+                .as_ref()
+                .and_then(|agent| agent.web_token.clone())
+        {
+            saved_token = Some(token);
+        }
+    }
+    let saved_token = saved_token.expect("the generated token is saved in the settings");
+    assert!(
+        regenerated.contains(&format!("token={saved_token}")),
+        "{regenerated}"
+    );
+
+    // A token typed into the prompt is saved and starts the server.
+    settings.web_enabled = false;
+    app.configure_web_interface(&settings);
+    assert!(app.dialogs.settings.coder_web_url.is_empty());
+    settings.web_enabled = true;
+    app.web.set_token("");
+    app.configure_web_interface(&settings);
+    assert!(app.dialogs.prompt.open);
+    app.save_web_token("typed-token".to_owned());
+    assert!(
+        app.dialogs
+            .settings
+            .coder_web_url
+            .contains("token=typed-token")
+    );
 
     settings.web_enabled = false;
     app.configure_web_interface(&settings);

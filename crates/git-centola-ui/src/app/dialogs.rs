@@ -361,8 +361,16 @@ impl CentolaApp {
                     if let Some(layout) = patch.ui.as_ref().and_then(|ui| ui.diff_view) {
                         self.apply_diff_view(ctx, layout);
                     }
+                    if let Some(token) = patch
+                        .agent
+                        .as_ref()
+                        .and_then(|agent| agent.web_token.clone())
+                    {
+                        self.web.set_token(token);
+                    }
                     self.send(Command::UpdateSettings { patch });
                 }
+                DialogAction::RegenerateWebToken => self.regenerate_web_token(),
                 DialogAction::RebuildSandboxImage { clean } => {
                     self.dialogs.sandbox_rebuild.start(clean);
                     self.send(Command::RebuildSandboxImage { clean });
@@ -647,6 +655,10 @@ impl CentolaApp {
                     }
                 }
                 DialogAction::Prompt { intent, value } => {
+                    if let PromptIntent::WebToken = intent {
+                        self.save_web_token(value);
+                        continue;
+                    }
                     let Some(repo) = repo else {
                         continue;
                     };
@@ -724,6 +736,7 @@ impl CentolaApp {
                                 Some(PendingTarget::ExplorerMutation { worktree, parent }),
                             );
                         }
+                        PromptIntent::WebToken => {}
                     }
                 }
                 DialogAction::SetTheme(theme) => {

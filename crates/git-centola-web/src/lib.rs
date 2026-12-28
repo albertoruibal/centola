@@ -13,4 +13,4 @@ mod server;
 
 pub use bridge::{CommandBridge, WEB_REQUEST_ID_BASE, WebError, WebNotice, is_web_request_id};
 pub use config::WebBindConfig;
-pub use server::WebServer;
+pub use server::{WebServer, generate_token};
