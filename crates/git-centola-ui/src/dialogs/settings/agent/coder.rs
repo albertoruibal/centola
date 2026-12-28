@@ -89,19 +89,27 @@ impl SettingsDialog {
                 hint(ui, &self.coder_web_runtime_status);
             }
             if !self.coder_web_url.is_empty() {
-                ui.horizontal_wrapped(|ui| {
-                    ui.add(
-                        egui::Label::new(egui::RichText::new(self.coder_web_url.clone()).small())
-                            .selectable(true),
-                    );
-                    if ui.button("Copy URL").clicked() {
-                        ui.ctx().copy_text(self.coder_web_url.clone());
-                    }
-                    let url = self.coder_web_url.clone();
-                    if ui.button("Open").clicked() {
-                        actions.push(DialogAction::OpenUrl(url));
-                    }
-                });
+                egui::Sides::new().shrink_left().truncate().show(
+                    ui,
+                    |ui| {
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(self.coder_web_url.clone()).small(),
+                            )
+                            .selectable(true)
+                            .truncate(),
+                        );
+                    },
+                    |ui| {
+                        let url = self.coder_web_url.clone();
+                        if ui.button("Open").clicked() {
+                            actions.push(DialogAction::OpenUrl(url));
+                        }
+                        if ui.button("Copy URL").clicked() {
+                            ui.ctx().copy_text(self.coder_web_url.clone());
+                        }
+                    },
+                );
             }
         }
     }

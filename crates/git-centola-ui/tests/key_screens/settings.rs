@@ -249,6 +249,48 @@ fn settings_fields_stay_clear_of_the_scrollbar() {
 }
 
 #[test]
+fn coder_web_url_buttons_align_to_the_right() {
+    let mut dialog = SettingsDialog::default();
+    dialog.start(Theme::Dark);
+    dialog.loaded = true;
+    dialog.coder_web_enabled = true;
+    dialog.coder_web_bind_ip = "127.0.0.1".to_owned();
+    dialog.coder_web_url = "http://127.0.0.1:9090?token=abc".to_owned();
+    dialog.coder_web_runtime_status = "Web interface is running".to_owned();
+    dialog.tab = Some(git_centola_ui::dialogs::settings::SettingsTab::Coder);
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 900.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, dialog: &mut SettingsDialog| {
+                dialog.show(ui.ctx());
+            },
+            dialog,
+        );
+    harness.run();
+
+    let open = harness.get_by_label("Open").rect();
+    let copy = harness.get_by_label("Copy URL").rect();
+    let bind_ip = harness
+        .query_all_by_role(egui::accesskit::Role::TextInput)
+        .map(|node| node.rect())
+        .fold(None::<egui::Rect>, |best, rect| match best {
+            Some(best) if best.top() <= rect.top() => Some(best),
+            _ => Some(rect),
+        })
+        .expect("bind IP field");
+    assert!(
+        (open.right() - bind_ip.right()).abs() <= 12.0,
+        "Open button is not right-aligned with the fields: open={open:?} bind_ip={bind_ip:?}"
+    );
+    assert!(
+        copy.right() < open.left(),
+        "Copy URL should sit left of Open: copy={copy:?} open={open:?}"
+    );
+}
+
+#[test]
 fn settings_page_renders_inline_and_close_leaves_the_page() {
     let mut dialog = SettingsDialog::default();
     dialog.start(Theme::Dark);
