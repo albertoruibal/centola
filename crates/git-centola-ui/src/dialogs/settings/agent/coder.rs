@@ -114,9 +114,11 @@ impl SettingsDialog {
                 "No access token saved yet. Enter one and save, or regenerate it."
             });
             ui.horizontal(|ui| {
-                if ui.button("Regenerate token").clicked() {
-                    actions.push(DialogAction::RegenerateWebToken);
-                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button("Regenerate token").clicked() {
+                        actions.push(DialogAction::RegenerateWebToken);
+                    }
+                });
             });
             if !self.coder_web_token_status.is_empty() {
                 hint(ui, &self.coder_web_token_status);

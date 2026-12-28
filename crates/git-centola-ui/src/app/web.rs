@@ -6,8 +6,6 @@ pub(super) struct WebInterfaceStatus {
     pub running: bool,
     pub url: String,
     pub error: Option<String>,
-    /// The web interface is enabled but there is no access token yet.
-    pub token_prompted: bool,
 }
 
 #[derive(Default)]
@@ -59,21 +57,14 @@ impl CentolaApp {
         settings: &git_centola_types::PublicAgentSettings,
     ) {
         self.web.settings = settings.clone();
-        let token = self.web.token.trim().to_owned();
-        if settings.web_enabled && token.is_empty() {
-            self.stop_web_server();
-            self.web.status = WebInterfaceStatus {
-                token_prompted: true,
-                ..WebInterfaceStatus::default()
-            };
-            self.prompt_web_token();
-            self.sync_web_status_to_dialog();
-            return;
-        }
         let desired = settings.web_enabled.then_some(WebBindConfig {
             bind_ip: settings.web_bind_ip,
             port: settings.web_port,
         });
+        if desired.is_some() && self.web.token.is_empty() {
+            self.generate_web_token();
+        }
+        let token = self.web.token.clone();
         let running = self
             .web
             .server
@@ -89,6 +80,15 @@ impl CentolaApp {
             self.sync_web_status_to_dialog();
             return;
         };
+        if token.is_empty() {
+            self.web.status = WebInterfaceStatus {
+                running: false,
+                url: String::new(),
+                error: Some("no access token could be generated".to_owned()),
+            };
+            self.sync_web_status_to_dialog();
+            return;
+        }
         let Some(bridge) = self.web.bridge.clone() else {
             self.web.status.error = Some("the web interface bridge is not initialized".to_owned());
             self.sync_web_status_to_dialog();
@@ -110,7 +110,6 @@ impl CentolaApp {
                     running: true,
                     url: server.url().to_owned(),
                     error: None,
-                    token_prompted: false,
                 };
                 self.web.server = Some(server);
             }
@@ -119,7 +118,6 @@ impl CentolaApp {
                     running: false,
                     url: String::new(),
                     error: Some(error.to_string()),
-                    token_prompted: false,
                 };
             }
         }
@@ -139,18 +137,29 @@ impl CentolaApp {
         }
     }
 
-    /// Ask for the coder web access token when the web interface is enabled
-    /// but no token has been saved yet.
-    pub(in crate::app) fn prompt_web_token(&mut self) {
-        if self.dialogs.prompt.open {
-            return;
+    /// Generate a fresh coder web access token and save it. The web interface
+    /// never asks for a token in a dialog: enabling it without a saved token
+    /// generates one, and the user can replace it in Settings or regenerate it.
+    fn generate_web_token(&mut self) {
+        match generate_token() {
+            Ok(token) => {
+                self.web.set_token(token.clone());
+                self.dialogs.settings.coder_web_token_status = "Access token generated.".to_owned();
+                self.send(Command::UpdateSettings {
+                    patch: Box::new(SettingsPatch {
+                        agent: Some(git_centola_types::AgentSettingsPatch {
+                            web_token: Some(token),
+                            ..git_centola_types::AgentSettingsPatch::default()
+                        }),
+                        ..SettingsPatch::default()
+                    }),
+                });
+            }
+            Err(error) => {
+                self.dialogs.settings.coder_web_token_status =
+                    format!("Could not generate a token: {error}");
+            }
         }
-        self.dialogs.prompt.start(
-            "Coder web access token",
-            "Enter the access token for the coder web interface.",
-            String::new(),
-            PromptIntent::WebToken,
-        );
     }
 
     /// Save a manually entered or generated coder web access token, persist it
@@ -164,7 +173,6 @@ impl CentolaApp {
         self.dialogs.settings.coder_web_has_token = true;
         self.dialogs.settings.coder_web_token.clear();
         self.dialogs.settings.coder_web_token_status = "Access token saved.".to_owned();
-        self.web.status.token_prompted = false;
         let mut settings = self.web.settings.clone();
         settings.has_web_token = true;
         self.configure_web_interface(&settings);
@@ -184,9 +192,8 @@ impl CentolaApp {
         match generate_token() {
             Ok(token) => self.save_web_token(token),
             Err(error) => {
-                let message = format!("Could not generate a token: {error}");
-                self.dialogs.settings.coder_web_token_status = message.clone();
-                self.dialogs.prompt.status = message;
+                self.dialogs.settings.coder_web_token_status =
+                    format!("Could not generate a token: {error}");
             }
         }
     }
@@ -200,8 +207,6 @@ impl CentolaApp {
             )
         } else if let Some(error) = &status.error {
             format!("Web interface failed to start: {error}")
-        } else if status.token_prompted {
-            "Web interface is waiting for an access token.".to_owned()
         } else {
             "Web interface is off.".to_owned()
         };

@@ -291,6 +291,42 @@ fn coder_web_url_buttons_align_to_the_right() {
 }
 
 #[test]
+fn regenerate_token_button_aligns_to_the_right() {
+    let mut dialog = SettingsDialog::default();
+    dialog.start(Theme::Dark);
+    dialog.loaded = true;
+    dialog.coder_web_enabled = true;
+    dialog.coder_web_bind_ip = "127.0.0.1".to_owned();
+    dialog.tab = Some(git_centola_ui::dialogs::settings::SettingsTab::Coder);
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 900.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, dialog: &mut SettingsDialog| {
+                dialog.show(ui.ctx());
+            },
+            dialog,
+        );
+    harness.run();
+
+    let regenerate = harness.get_by_label("Regenerate token").rect();
+    let token_field = harness
+        .query_all_by_role(egui::accesskit::Role::TextInput)
+        .map(|node| node.rect())
+        .fold(None::<egui::Rect>, |best, rect| match best {
+            Some(best) if best.top() <= rect.top() => Some(best),
+            _ => Some(rect),
+        })
+        .expect("access token field");
+    assert!(
+        (regenerate.right() - token_field.right()).abs() <= 12.0,
+        "Regenerate token is not right-aligned with the fields: \
+         regenerate={regenerate:?} token_field={token_field:?}"
+    );
+}
+
+#[test]
 fn settings_page_renders_inline_and_close_leaves_the_page() {
     let mut dialog = SettingsDialog::default();
     dialog.start(Theme::Dark);

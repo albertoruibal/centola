@@ -8523,19 +8523,43 @@ fn web_interface_lifecycle_follows_coder_settings() {
         ..Default::default()
     };
 
-    // Enabling the web interface without a token asks for one instead of
-    // starting with a fresh token.
+    // Enabling the web interface without a token generates and saves one
+    // instead of opening a prompt.
     app.configure_web_interface(&settings);
-    assert!(app.dialogs.prompt.open, "the token prompt opens");
+    assert!(
+        !app.dialogs.prompt.open,
+        "no popup asks for the token: {:?}",
+        app.dialogs.prompt.title
+    );
     assert!(
         app.dialogs
             .settings
             .coder_web_runtime_status
-            .contains("token"),
+            .contains("running"),
         "{}",
         app.dialogs.settings.coder_web_runtime_status
     );
-    assert!(app.dialogs.settings.coder_web_url.is_empty());
+    let generated_url = app.dialogs.settings.coder_web_url.clone();
+    assert!(generated_url.starts_with("http://127.0.0.1:"), "{generated_url}");
+    assert!(generated_url.contains("?token="), "{generated_url}");
+    assert!(app.dialogs.settings.coder_web_has_token);
+    let mut generated_token: Option<String> = None;
+    let mut commands = _commands;
+    while let Ok(envelope) = commands.try_recv() {
+        if let Command::UpdateSettings { patch } = envelope.command
+            && let Some(token) = patch
+                .agent
+                .as_ref()
+                .and_then(|agent| agent.web_token.clone())
+        {
+            generated_token = Some(token);
+        }
+    }
+    let generated_token = generated_token.expect("the generated token is saved in the settings");
+    assert!(
+        generated_url.contains(&format!("token={generated_token}")),
+        "{generated_url}"
+    );
 
     app.web.set_token("manual-token");
     app.configure_web_interface(&settings);
@@ -8549,7 +8573,7 @@ fn web_interface_lifecycle_follows_coder_settings() {
     );
     let url = app.dialogs.settings.coder_web_url.clone();
     assert!(url.starts_with("http://127.0.0.1:"), "{url}");
-    assert!(url.contains("?token=manual-token"), "{url}");
+    assert!(url.contains("token=manual-token"), "{url}");
     assert!(app.dialogs.settings.coder_web_has_token);
 
     // The same settings keep the running server and its token.
@@ -8569,7 +8593,6 @@ fn web_interface_lifecycle_follows_coder_settings() {
     assert_ne!(regenerated, url);
     assert!(regenerated.contains("?token="), "{regenerated}");
     assert!(!regenerated.contains("token=manual-token"), "{regenerated}");
-    let mut commands = _commands;
     let mut saved_token: Option<String> = None;
     while let Ok(envelope) = commands.try_recv() {
         if let Command::UpdateSettings { patch } = envelope.command
@@ -8587,15 +8610,16 @@ fn web_interface_lifecycle_follows_coder_settings() {
         "{regenerated}"
     );
 
-    // A token typed into the prompt is saved and starts the server.
+    // A token saved explicitly is used and starts the server.
     settings.web_enabled = false;
     app.configure_web_interface(&settings);
     assert!(app.dialogs.settings.coder_web_url.is_empty());
     settings.web_enabled = true;
     app.web.set_token("");
     app.configure_web_interface(&settings);
-    assert!(app.dialogs.prompt.open);
+    assert!(!app.dialogs.prompt.open, "no popup asks for the token");
     app.save_web_token("typed-token".to_owned());
+    assert!(!app.dialogs.prompt.open, "no popup asks for the token");
     assert!(
         app.dialogs
             .settings

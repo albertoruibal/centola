@@ -655,10 +655,6 @@ impl CentolaApp {
                     }
                 }
                 DialogAction::Prompt { intent, value } => {
-                    if let PromptIntent::WebToken = intent {
-                        self.save_web_token(value);
-                        continue;
-                    }
                     let Some(repo) = repo else {
                         continue;
                     };
@@ -736,7 +732,6 @@ impl CentolaApp {
                                 Some(PendingTarget::ExplorerMutation { worktree, parent }),
                             );
                         }
-                        PromptIntent::WebToken => {}
                     }
                 }
                 DialogAction::SetTheme(theme) => {

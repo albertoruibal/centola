@@ -31,8 +31,6 @@ pub enum PromptIntent {
         worktree: PathBuf,
         path: String,
     },
-    /// Set or replace the coder web interface access token.
-    WebToken,
 }
 
 #[derive(Debug, Default)]

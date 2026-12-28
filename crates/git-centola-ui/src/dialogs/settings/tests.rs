@@ -239,8 +239,9 @@ fn regenerate_token_button_asks_the_app_for_a_new_token() {
     dialog.loaded = true;
     dialog.coder_web_enabled = true;
     dialog.coder_web_bind_ip = "127.0.0.1".to_owned();
+    dialog.tab = Some(SettingsTab::Coder);
     let mut harness = Harness::builder()
-        .with_size([700.0, 600.0])
+        .with_size([1000.0, 900.0])
         .allow_missing_glyphs()
         .with_accessibility_check(false)
         .build_ui_state(
