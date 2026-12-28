@@ -358,6 +358,15 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     assert!(body.contains("/api/state"));
     // Chat features: markdown rendering, inline tool calls, active-session dots.
     assert!(body.contains("renderMarkdown"));
+    // The web session has no plain "Merge" action; merging goes through
+    // "Rebase & merge" and the merge-on-finish toggle.
+    assert!(!body.contains("add(\"Merge\""));
+    // Composer slash commands mirror the desktop sticky mode commands.
+    assert!(body.contains("parsePromptCommands"));
+    assert!(body.contains("/plan"));
+    assert!(body.contains("/ask"));
+    assert!(body.contains("/build"));
+    assert!(body.contains("MERGE_COMMAND"));
     assert!(body.contains("renderToolCalls"));
     assert!(body.contains("session-dot"));
     assert!(body.contains("\"turn \" + role + (userTurn ? \" right\" : \"\")"));
@@ -400,6 +409,32 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     assert!(body.contains("composer-options"));
     assert!(!body.contains("open-repo-form"));
     assert!(body.contains("session-active-dot"));
+    // The follow-up file picker and Send live in the composer-options row with
+    // the mode select, so they share one line on wide screens.
+    let options_index = body.find("composer-options").expect("composer options");
+    let file_index = body
+        .find("id=\"follow-up-images\"")
+        .expect("follow-up file input");
+    assert!(
+        file_index > options_index,
+        "file picker must follow the options row"
+    );
+    let send_index = body[file_index..]
+        .find("Send")
+        .map(|offset| file_index + offset)
+        .expect("send button");
+    let form_end = body[file_index..]
+        .find("</form>")
+        .map(|offset| file_index + offset)
+        .expect("follow-up form end");
+    assert!(
+        send_index < form_end,
+        "Send must follow the file picker in the same row"
+    );
+    // Each composer explains the mode slash commands.
+    assert!(body.matches("/plan").count() >= 3);
+    assert!(body.contains("/ask"));
+    assert!(body.contains("/build"));
     let task_index = body.find("id=\"task-input\"").expect("task input");
     let mode_index = body.find("id=\"mode-select\"").expect("mode select");
     assert!(

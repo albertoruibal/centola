@@ -471,7 +471,9 @@ async fn api_session_action(
         },
         ("prompt", "POST") => {
             let body: PromptRequest = json_body(request)?;
-            if body.prompt.trim().is_empty() {
+            // A bare `/merge` prompt is allowed: the desktop app merges a
+            // finished or paused worktree when it sees one.
+            if body.prompt.trim().is_empty() && body.merge_on_finish != Some(true) {
                 return Err(WebError::InvalidInput("prompt is required".to_owned()));
             }
             Command::SendAgentPrompt {

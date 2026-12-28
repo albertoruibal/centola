@@ -96,6 +96,50 @@
     return kind === "running" || kind === "awaitingInput";
   }
 
+  /* Mode slash commands offered by the composer hint, mirroring
+     AgentTaskMode::parse_command in the desktop app. */
+  const MODE_COMMANDS = [
+    { mode: "plan", command: "/plan" },
+    { mode: "ask", command: "/ask" },
+    { mode: "build", command: "/build" },
+  ];
+  const MERGE_COMMAND = "/merge";
+
+  /* Parse a leading `/plan`, `/ask`, or `/build` (only when followed by
+     whitespace or the end of the text) and strip standalone `/merge` tokens
+     anywhere in the prompt. Returns the remaining prompt plus the requested
+     mode and merge-on-finish flag. */
+  function parsePromptCommands(text) {
+    let prompt = text.trim();
+    let mode = null;
+    for (let i = 0; i < MODE_COMMANDS.length; i += 1) {
+      const { mode: candidate, command } = MODE_COMMANDS[i];
+      if (!prompt.startsWith(command)) continue;
+      const rest = prompt.slice(command.length);
+      if (rest === "" || /^\s/.test(rest)) {
+        mode = candidate;
+        prompt = rest.trimStart();
+        break;
+      }
+    }
+    const lines = prompt.split("\n").map((line) => {
+      const tokens = line.split(/\s+/).filter((token) => token.length > 0);
+      const kept = tokens.filter((token) => token !== MERGE_COMMAND);
+      return { line, kept, found: kept.length !== tokens.length };
+    });
+    let mergeOnFinish = false;
+    if (lines.some((entry) => entry.found)) {
+      mergeOnFinish = true;
+      prompt = lines
+        .map((entry) => (entry.kept.length === 0 ? "" : entry.kept.join(" ")))
+        .join("\n")
+        .trim();
+    } else {
+      prompt = prompt.trim();
+    }
+    return { prompt, mode, mergeOnFinish };
+  }
+
   function renderRepos() {
     const select = $("repo-select");
     const previous = state.repoId !== null ? String(state.repoId) : "";
@@ -356,7 +400,6 @@
       add("Cancel", () => postAction("cancel"));
     }
     if ((kind === "done" || kind === "cancelled" || kind === "paused") && !job.live) {
-      add("Merge", () => postAction("merge"));
       add("Rebase & merge", () => postAction("rebase-and-merge"));
       add("Rebase worktree", () => postAction("rebase-worktree"));
     }
@@ -934,6 +977,21 @@
     event.preventDefault();
     if (state.repoId === null) return;
     const task = $("task-input").value.trim();
+    // A leading `/plan`, `/ask`, or `/build` command switches the session mode
+    // and is stripped from the task; `/merge` anywhere turns on "Merge on
+    // finish". A bare command without images only switches the composer mode.
+    const parsed = parsePromptCommands(task);
+    if (
+      parsed.mode &&
+      parsed.prompt === "" &&
+      !parsed.mergeOnFinish &&
+      $("task-images").files.length === 0 &&
+      task !== ""
+    ) {
+      $("mode-select").value = parsed.mode;
+      $("task-input").value = "";
+      return;
+    }
     if (!task) return;
     const errorNode = $("new-session-error");
     errorNode.textContent = "";
@@ -946,13 +1004,13 @@
         model = JSON.parse($("model-select").value);
       }
       const body = {
-        task,
-        mode: $("mode-select").value,
+        task: parsed.prompt,
+        mode: parsed.mode || $("mode-select").value,
         baseRef: $("base-ref-input").value.trim() || null,
         providerId: model ? model.providerId : null,
         model: model ? model.modelId : null,
         images,
-        mergeOnFinish: $("merge-on-finish").checked,
+        mergeOnFinish: parsed.mergeOnFinish || $("merge-on-finish").checked,
         mainWorktree: $("main-worktree").checked,
       };
       const data = await api(`/api/repos/${state.repoId}/coder/sessions`, { method: "POST", body });
@@ -1020,12 +1078,44 @@
     if (submit) submit.disabled = true;
     try {
       const images = await readImages($("follow-up-images"));
+      const parsed = parsePromptCommands(prompt);
+      const bareModeCommand = parsed.mode && parsed.prompt === "" && !parsed.mergeOnFinish && images.length === 0;
+      if (bareModeCommand) {
+        // Every bare mode command switches the session mode without sending a
+        // prompt, except `/build` after a finished Plan run which also asks the
+        // agent to implement the plan.
+        const job = state.job || {};
+        const planFinished = parsed.mode === "build" && job.mode === "plan" && parseState(job.state).kind === "done";
+        if (!planFinished) {
+          const data = await api(`/api/repos/${repoId}/coder/sessions/${encodeURIComponent(jobId)}/mode`, {
+            method: "PATCH",
+            body: { mode: parsed.mode },
+          });
+          input.value = "";
+          if (data.job) {
+            state.job = data.job;
+            state.lastJobJson = JSON.stringify(data.job);
+            renderJob(data.job);
+          }
+          return;
+        }
+        parsed.prompt = "Implement the plan above.";
+      }
+      const body = { prompt: parsed.prompt, images };
+      if (parsed.mode) body.mode = parsed.mode;
+      if (parsed.mergeOnFinish) body.mergeOnFinish = true;
       await api(`/api/repos/${repoId}/coder/sessions/${encodeURIComponent(jobId)}/prompt`, {
         method: "POST",
-        body: { prompt, images },
+        body,
       });
       input.value = "";
       $("follow-up-images").value = "";
+      if (parsed.mode) {
+        // Reflect a `/plan`, `/ask`, or `/build` switch immediately; the poll
+        // would otherwise briefly show the old mode.
+        $("session-mode").value = parsed.mode;
+        state.job = state.job ? { ...state.job, mode: parsed.mode } : state.job;
+      }
       await refreshJob(true);
     } catch (error) {
       $("session-error").textContent = error.message;

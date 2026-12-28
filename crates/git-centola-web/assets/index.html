@@ -45,7 +45,7 @@
         </div>
         <form id="new-session-form" class="composer">
           <label for="task-input" class="sr-only">Task</label>
-          <textarea id="task-input" rows="4" placeholder="Describe the task (fix a bug, add a feature, write tests…)" required></textarea>
+          <textarea id="task-input" rows="4" placeholder="Describe the task (fix a bug, add a feature, write tests…). Start with /plan, /ask, or /build to switch modes." required></textarea>
           <div class="composer-options">
             <label class="field" for="mode-select">
               <span class="field-label">Mode</span>
@@ -57,6 +57,7 @@
             </label>
             <label class="checkbox-row"><input id="merge-on-finish" type="checkbox"> Merge on finish</label>
           </div>
+          <p class="composer-hint muted">Mode slash commands: <code>/plan</code> investigate and write a plan without editing files (read-only) · <code>/ask</code> answer a question about the project (read-only) · <code>/build</code> make changes in the worktree (default). A command on its own switches the mode; add a prompt after it to switch and send in one step. <code>/merge</code> anywhere in a prompt turns on Merge on finish.</p>
           <div class="form-grid">
             <div class="form-row">
               <label for="model-select">Model</label>
@@ -96,7 +97,7 @@
         </div>
         <form id="follow-up-form" class="composer">
           <label for="follow-up-input" class="sr-only">Follow-up prompt</label>
-          <textarea id="follow-up-input" rows="3" placeholder="Send a follow-up prompt…"></textarea>
+          <textarea id="follow-up-input" rows="3" placeholder="Send a follow-up prompt… Start with /plan, /ask, or /build to switch modes."></textarea>
           <div class="composer-options">
             <label class="field" for="session-mode">
               <span class="field-label">Mode</span>
@@ -107,11 +108,10 @@
               </select>
             </label>
             <label class="checkbox-row"><input id="session-merge-on-finish" type="checkbox"> Merge on finish</label>
-          </div>
-          <div class="composer-row">
             <input id="follow-up-images" type="file" accept="image/png,image/jpeg" multiple>
             <button type="submit">Send</button>
           </div>
+          <p class="composer-hint muted">Mode slash commands: <code>/plan</code> investigate and write a plan without editing files (read-only) · <code>/ask</code> answer a question about the project (read-only) · <code>/build</code> make changes in the worktree (default). A command on its own switches the mode; add a prompt after it to switch and send in one step. <code>/merge</code> anywhere in a prompt turns on Merge on finish.</p>
         </form>
       </section>
 
