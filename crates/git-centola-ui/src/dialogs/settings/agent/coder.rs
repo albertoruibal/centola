@@ -31,6 +31,20 @@ impl SettingsDialog {
              Higher values keep more history but risk estimation drift.",
         );
         ui.add_space(10.0);
+        toggle_row_plain(
+            ui,
+            "Include repository instruction files",
+            &mut self.coder_include_instructions,
+        );
+        hint(
+            ui,
+            "On by default. Includes the instruction files at the worktree root in the coder \
+             system prompt: AGENTS.md, CLAUDE.md (and CLAUDE.local.md), GEMINI.md, CODEX.md, \
+             COPILOT.md, .cursorrules, .clinerules, .windsurfrules, plus \
+             .github/copilot-instructions.md and .gitlab/copilot-instructions.md when present. \
+             Large files are truncated to keep the prompt within budget.",
+        );
+        ui.add_space(10.0);
         toggle_row_plain(ui, "Enable VNC viewer tab", &mut self.coder_vnc_enabled);
         hint(
             ui,

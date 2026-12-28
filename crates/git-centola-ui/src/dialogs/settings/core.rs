@@ -65,6 +65,7 @@ impl SettingsDialog {
         self.max_diff_chars = commit.max_diff_chars;
         self.coder_question_timeout_ms = settings.agent.question_timeout_ms;
         self.coder_context_budget_percent = settings.agent.context_budget_percent;
+        self.coder_include_instructions = settings.agent.include_instructions;
         self.coder_vnc_enabled = settings.agent.vnc_enabled;
         self.coder_web_enabled = settings.agent.web_enabled;
         self.coder_web_bind_ip = settings.agent.web_bind_ip.to_string();
@@ -241,6 +242,7 @@ impl SettingsDialog {
                 exec_timeout_ms: None,
                 question_timeout_ms: None,
                 context_budget_percent: None,
+                include_instructions: None,
                 vnc_enabled: None,
                 web_enabled: None,
                 web_bind_ip: None,
@@ -262,6 +264,7 @@ impl SettingsDialog {
                 exec_timeout_ms: None,
                 question_timeout_ms: Some(self.coder_question_timeout_ms),
                 context_budget_percent: Some(self.coder_context_budget_percent.clamp(1, 100)),
+                include_instructions: Some(self.coder_include_instructions),
                 vnc_enabled: Some(self.coder_vnc_enabled),
                 web_enabled: Some(self.coder_web_enabled),
                 web_bind_ip: self.coder_web_bind_ip.trim().parse::<IpAddr>().ok(),
@@ -272,6 +275,7 @@ impl SettingsDialog {
                 exec_timeout_ms: None,
                 question_timeout_ms: None,
                 context_budget_percent: None,
+                include_instructions: None,
                 vnc_enabled: None,
                 web_enabled: None,
                 web_bind_ip: None,

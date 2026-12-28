@@ -1,6 +1,67 @@
 use super::*;
 
 #[test]
+fn coder_instruction_file_setting_loads_renders_and_patches() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    let settings = git_centola_backend::Settings::default();
+    assert!(settings.agent.include_instructions);
+    let mut dialog = SettingsDialog::default();
+    dialog.start(Theme::Dark);
+    dialog.load(settings.public());
+    assert!(dialog.coder_include_instructions);
+    let agent = dialog.patch().agent.clone().expect("agent patch");
+    assert_eq!(agent.include_instructions, Some(true));
+    assert!(
+        dialog
+            .patch()
+            .reviewer
+            .as_ref()
+            .is_some_and(|agent| agent.include_instructions.is_none())
+    );
+    assert!(
+        dialog
+            .patch()
+            .auditor
+            .as_ref()
+            .is_some_and(|agent| agent.include_instructions.is_none())
+    );
+
+    dialog.tab = Some(SettingsTab::Coder);
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 900.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (SettingsDialog, Vec<DialogAction>)| {
+                state.1.extend(state.0.show(ui.ctx()));
+            },
+            (dialog, Vec::new()),
+        );
+    harness.run();
+    assert!(
+        harness
+            .query_by_label("Include repository instruction files")
+            .is_some()
+    );
+    harness
+        .get_by_label("Include repository instruction files")
+        .click();
+    harness.run();
+    assert!(!harness.state().0.coder_include_instructions);
+    assert_eq!(
+        harness
+            .state()
+            .0
+            .patch()
+            .agent
+            .as_ref()
+            .and_then(|agent| agent.include_instructions),
+        Some(false)
+    );
+}
+
+#[test]
 fn coder_context_budget_percent_is_part_of_the_coder_patch() {
     let mut dialog = SettingsDialog::default();
     dialog.loaded = true;

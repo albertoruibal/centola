@@ -361,6 +361,7 @@ async fn setup_with_plugins(
         test_command: test_command.map(str::to_owned),
         question_timeout_ms: 0,
         context_budget_percent: 50,
+        include_instructions: true,
         provider_id: None,
         model: None,
         merge_on_finish: false,
@@ -467,6 +468,7 @@ async fn fixture_with(
         test_command: None,
         question_timeout_ms: 0,
         context_budget_percent: 50,
+        include_instructions: true,
         provider_id: None,
         model: None,
         merge_on_finish: false,
@@ -530,6 +532,104 @@ async fn wait_done(task: tokio::task::JoinHandle<AgentJobState>) -> AgentJobStat
         .await
         .expect("agent job timed out")
         .expect("agent task panicked")
+}
+
+#[tokio::test]
+async fn repository_instruction_files_are_included_in_the_system_prompt() {
+    let (base_url, requests) = recording_server(vec![finish_response("done")]).await;
+    let provider = StoredProvider {
+        base_url,
+        model: "test".to_owned(),
+        context_window: 65_536,
+        max_tokens: 1024,
+        tool_result_chars: 4096,
+        ..StoredProvider::default()
+    };
+    let (_fixture, task) = fixture_with(
+        provider,
+        "do the task",
+        AgentTaskMode::Build,
+        Vec::new(),
+        |workspace| {
+            fs::write(
+                workspace.root.join("AGENTS.md"),
+                "follow the agents rules\n",
+            )
+            .expect("AGENTS.md");
+            fs::write(
+                workspace.root.join("CLAUDE.md"),
+                "follow the claude rules\n",
+            )
+            .expect("CLAUDE.md");
+        },
+    )
+    .await;
+    let state = wait_done(task).await;
+    assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
+
+    let requests = requests.lock().unwrap();
+    let raw = requests.first().expect("request");
+    let body = raw
+        .split_once("\r\n\r\n")
+        .map_or(raw.as_str(), |(_, body)| body);
+    let body: Value = serde_json::from_str(body).expect("request json");
+    let system = body["messages"]
+        .as_array()
+        .expect("messages")
+        .iter()
+        .find(|message| message["role"] == "system")
+        .expect("system message");
+    let content = system["content"].as_str().expect("system content");
+    assert!(content.contains("--- AGENTS.md ---"), "{content}");
+    assert!(content.contains("follow the agents rules"), "{content}");
+    assert!(content.contains("--- CLAUDE.md ---"), "{content}");
+    assert!(content.contains("follow the claude rules"), "{content}");
+}
+
+#[test]
+fn repository_instructions_respect_the_setting() {
+    let root = tempfile::tempdir().expect("root");
+    fs::write(root.path().join("AGENTS.md"), "rules\n").expect("AGENTS.md");
+    let workspace = AgentWorkspace::live(root.path(), "HEAD", "job");
+    let config = AgentRunConfig {
+        job_id: "job".to_owned(),
+        repo: root.path().to_path_buf(),
+        base_ref: "HEAD".to_owned(),
+        base_ref_spec: None,
+        mode: AgentTaskMode::Build,
+        task: "task".to_owned(),
+        images: Vec::new(),
+        worktree_root: None,
+        dockerfile: String::new(),
+        network_allowed: false,
+        use_docker: false,
+        live: true,
+        main_worktree: false,
+        conflict_fix: false,
+        runtime: SandboxRuntime::Docker,
+        memory_mb: 4096,
+        cpus: 2,
+        tmpfs_mb: 512,
+        gpu: false,
+        vnc_enabled: false,
+        display: git_centola_types::DEFAULT_SANDBOX_DISPLAY.to_owned(),
+        exec_timeout_ms: 5_000,
+        tool_result_chars: 4096,
+        test_command: None,
+        question_timeout_ms: 0,
+        context_budget_percent: 50,
+        include_instructions: true,
+        provider_id: None,
+        model: None,
+        merge_on_finish: false,
+        limits: AgentLimits::default(),
+    };
+    let enabled = repository_instructions(&config, &workspace).expect("instructions");
+    assert!(enabled.contains("--- AGENTS.md ---"), "{enabled}");
+    assert!(enabled.contains("rules"), "{enabled}");
+    let mut disabled = config;
+    disabled.include_instructions = false;
+    assert!(repository_instructions(&disabled, &workspace).is_none());
 }
 
 #[tokio::test]
@@ -1413,6 +1513,7 @@ async fn setup_then(
         test_command: None,
         question_timeout_ms: 0,
         context_budget_percent: 50,
+        include_instructions: true,
         provider_id: None,
         model: None,
         merge_on_finish: false,
@@ -2604,6 +2705,7 @@ async fn live_agent_smoke() {
             test_command: Some("cargo test".to_owned()),
             question_timeout_ms: 600_000,
             context_budget_percent: 50,
+            include_instructions: true,
             provider_id: None,
             model: None,
             merge_on_finish: false,
@@ -2781,6 +2883,7 @@ async fn retries_after_context_overflow_with_the_reported_context() {
         test_command: None,
         question_timeout_ms: 0,
         context_budget_percent: 50,
+        include_instructions: true,
         provider_id: None,
         model: None,
         merge_on_finish: false,
@@ -2866,6 +2969,7 @@ fn system_prompt_mentions_ask_user_only_when_the_plugin_is_enabled() {
         test_command: None,
         question_timeout_ms: 0,
         context_budget_percent: 50,
+        include_instructions: true,
         provider_id: None,
         model: None,
         merge_on_finish: false,
@@ -2917,6 +3021,7 @@ fn main_worktree_prompt_and_tools_advertise_writable_git() {
         test_command: None,
         question_timeout_ms: 0,
         context_budget_percent: 50,
+        include_instructions: true,
         provider_id: None,
         model: None,
         merge_on_finish: false,
@@ -3237,6 +3342,7 @@ fn build_prompt_encourages_batching_edits_and_avoiding_debug_probes() {
         test_command: None,
         question_timeout_ms: 0,
         context_budget_percent: 50,
+        include_instructions: true,
         provider_id: None,
         model: None,
         merge_on_finish: false,
@@ -3980,6 +4086,7 @@ async fn a_live_session_resolves_every_conflicted_file_and_continues_the_cherry_
         test_command: None,
         question_timeout_ms: 0,
         context_budget_percent: 50,
+        include_instructions: true,
         provider_id: None,
         model: None,
         merge_on_finish: false,
@@ -4120,6 +4227,7 @@ async fn a_main_worktree_session_writes_in_the_checkout_without_scratch_commit()
         test_command: None,
         question_timeout_ms: 0,
         context_budget_percent: 50,
+        include_instructions: true,
         provider_id: None,
         model: None,
         merge_on_finish: true,

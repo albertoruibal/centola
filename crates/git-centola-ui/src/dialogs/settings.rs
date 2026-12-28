@@ -53,6 +53,7 @@ pub struct SettingsDialog {
     pub max_diff_chars: u32,
     pub coder_question_timeout_ms: u64,
     pub coder_context_budget_percent: u32,
+    pub coder_include_instructions: bool,
     pub coder_vnc_enabled: bool,
     pub coder_web_enabled: bool,
     pub coder_web_bind_ip: String,

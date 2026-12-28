@@ -2,17 +2,45 @@ use super::*;
 use crate::agent::plugins::FunctionPlugins;
 use crate::agent::tools::ToolCatalogue;
 
-pub(super) fn fresh_messages(
+pub(super) fn fresh_messages_with(
     config: &AgentRunConfig,
     plugins: &FunctionPlugins,
+    instructions: Option<String>,
 ) -> Vec<ChatMessage> {
     vec![
-        ChatMessage::system(system_prompt(config, plugins)),
+        ChatMessage::system(system_prompt_with_instructions(
+            config,
+            plugins,
+            instructions.as_deref(),
+        )),
         ChatMessage::user(config.task.clone()).with_images(super::chat_images(&config.images)),
     ]
 }
 
+/// Collect the repository instruction files for the run's worktree when the
+/// setting is enabled. Live sessions read the repository checkout; scratch
+/// sessions read their worktree.
+pub(super) fn repository_instructions(
+    config: &AgentRunConfig,
+    workspace: &AgentWorkspace,
+) -> Option<String> {
+    if !config.include_instructions || !workspace.root.is_dir() {
+        return None;
+    }
+    let files = instructions::collect_instruction_files(&workspace.root);
+    instructions::instruction_prompt_block(&files)
+}
+
+#[cfg(test)]
 pub(super) fn system_prompt(config: &AgentRunConfig, plugins: &FunctionPlugins) -> String {
+    system_prompt_with_instructions(config, plugins, None)
+}
+
+pub(super) fn system_prompt_with_instructions(
+    config: &AgentRunConfig,
+    plugins: &FunctionPlugins,
+    instructions: Option<&str>,
+) -> String {
     let mode = match config.mode {
         AgentTaskMode::Plan => {
             "Plan mode: inspect only and produce an implementation plan with affected files/symbols, approach, risks, and checks. No edits, builds, tests, installs, or fetches; heavy bash is refused; no background commands or log polling; finish does not commit."
@@ -86,11 +114,14 @@ pub(super) fn system_prompt(config: &AgentRunConfig, plugins: &FunctionPlugins) 
     } else {
         "git is read-only (use scratch_commit, not git commit)"
     };
+    let instructions = instructions
+        .map(|block| format!("\n\n{block}"))
+        .unwrap_or_default();
     format!(
         "Centola coding agent. {location} \
          Workflow: inspect with read_file/search_code/list_files (batch independent calls); use bash for builds, tests, and git, not file reading; edit with edit_file/write_file, never bash or python; edit once you understand the code and batch all edits before verifying; avoid re-reading the same files; run only the narrowest relevant test while iterating and run full suites, clippy, or fmt at most once at the end; do not add temporary debug prints or probe code—reason from the existing assertion output; make a substantive fix rather than rerunning the same test; remove temp files and finish. \
          Commands start at the repo root; /tmp is scratch; {git_access}; network is off unless enabled; do not install unless asked. \
-         {mode} {test}{asking}{closing}"
+         {mode} {test}{asking}{closing}{instructions}"
     )
 }
 

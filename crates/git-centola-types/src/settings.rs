@@ -242,6 +242,10 @@ impl SandboxBackend {
 /// Default maximum share of the model context window the coder may fill.
 pub const DEFAULT_CONTEXT_BUDGET_PERCENT: u32 = 50;
 
+/// Default for [`AgentSettings::include_instructions`]: repository
+/// instruction files are included in the coder system prompt.
+pub const DEFAULT_INCLUDE_INSTRUCTIONS: bool = true;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AgentSettings {
@@ -249,6 +253,10 @@ pub struct AgentSettings {
     pub question_timeout_ms: u64,
     /// Maximum share of the model context window the coder may fill, 1–100.
     pub context_budget_percent: u32,
+    /// Include repository instruction files (AGENTS.md, CLAUDE.md, GEMINI.md,
+    /// .cursorrules, and similar) from the worktree root in the coder system
+    /// prompt. Enabled by default.
+    pub include_instructions: bool,
     /// Show the VNC viewer tab on coder sessions and publish each sandbox's
     /// VNC server on a unique loopback port.
     pub vnc_enabled: bool,
@@ -271,6 +279,7 @@ impl Default for AgentSettings {
             exec_timeout_ms: DEFAULT_EXEC_TIMEOUT_MS,
             question_timeout_ms: 0,
             context_budget_percent: DEFAULT_CONTEXT_BUDGET_PERCENT,
+            include_instructions: DEFAULT_INCLUDE_INSTRUCTIONS,
             vnc_enabled: false,
             web_enabled: false,
             web_bind_ip: IpAddr::V4(Ipv4Addr::LOCALHOST),
@@ -293,6 +302,8 @@ pub struct AgentSettingsPatch {
     pub question_timeout_ms: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub context_budget_percent: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub include_instructions: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub vnc_enabled: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -937,6 +948,27 @@ mod tests {
         assert_eq!(encoded, r#"{"sandbox_display":"2560x1440"}"#);
         let decoded: SettingsPatch = serde_json::from_str(&encoded).expect("deserialize");
         assert_eq!(decoded.sandbox_display.as_deref(), Some("2560x1440"));
+    }
+
+    #[test]
+    fn instruction_setting_defaults_to_enabled_and_round_trips_through_the_agent_patch() {
+        let settings = AgentSettings::default();
+        assert!(
+            settings.include_instructions,
+            "repository instruction files are included by default"
+        );
+        assert!(
+            DEFAULT_INCLUDE_INSTRUCTIONS,
+            "the include-instructions default constant is true"
+        );
+        let patch = AgentSettingsPatch {
+            include_instructions: Some(false),
+            ..AgentSettingsPatch::default()
+        };
+        let encoded = serde_json::to_string(&patch).expect("serialize");
+        assert_eq!(encoded, r#"{"include_instructions":false}"#);
+        let decoded: AgentSettingsPatch = serde_json::from_str(&encoded).expect("deserialize");
+        assert_eq!(decoded.include_instructions, Some(false));
     }
 
     #[test]

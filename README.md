@@ -88,7 +88,10 @@ Centola uses XDG-style paths on every platform.
 - UI layout: `$XDG_STATE_HOME/centola/ui-state.json`.
 - Agent sandbox (coder, reviewer, and auditor bash): all agents share one
   Containerfile, runtime, network setting, shell timeout, GPU sharing, and worktree root under Settings → Sandbox. Settings → AI coder also has an
-  opt-in "Enable VNC viewer tab" switch. When it is on, every coder sandbox
+  opt-in "Enable VNC viewer tab" switch and an on-by-default "Include
+  repository instruction files" switch that adds `AGENTS.md`, `CLAUDE.md`,
+  `GEMINI.md`, `.cursorrules`, and similar files from the worktree root to the
+  coder system prompt. When the VNC switch is on, every coder sandbox
   starts an x11vnc server on port 5900 and publishes it on a
   unique `127.0.0.1` port; each coder session gets a VNC tab that connects to
   that port with a built-in Rust VNC client (`vnc-rs`) and forwards mouse and

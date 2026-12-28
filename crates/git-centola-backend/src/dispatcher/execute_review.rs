@@ -336,6 +336,7 @@ impl Backend {
                     test_command,
                     question_timeout_ms: self.settings.agent.question_timeout_ms,
                     context_budget_percent: self.settings.agent.context_budget_percent,
+                    include_instructions: self.settings.agent.include_instructions,
                     provider_id: Some(provider.id.clone()),
                     model: (!provider.model.trim().is_empty()).then(|| provider.model.clone()),
                     // A live session has no scratch branch to rebase or merge.

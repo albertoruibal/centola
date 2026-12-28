@@ -97,6 +97,9 @@ fn apply_agent_patch(target: &mut AgentSettings, patch: git_centola_types::Agent
     if let Some(context_budget_percent) = patch.context_budget_percent {
         target.context_budget_percent = context_budget_percent.clamp(1, 100);
     }
+    if let Some(include_instructions) = patch.include_instructions {
+        target.include_instructions = include_instructions;
+    }
     if let Some(vnc_enabled) = patch.vnc_enabled {
         target.vnc_enabled = vnc_enabled;
     }
@@ -986,6 +989,28 @@ mod tests {
             ..SettingsPatch::default()
         });
         assert_eq!(settings.agent.context_budget_percent, 100);
+    }
+
+    #[test]
+    fn patch_persists_the_coder_instruction_file_setting() {
+        let mut settings = Settings::default();
+        assert!(
+            settings.agent.include_instructions,
+            "repository instruction files are included by default"
+        );
+        assert!(settings.public().agent.include_instructions);
+
+        settings.apply_patch(SettingsPatch {
+            agent: Some(git_centola_types::AgentSettingsPatch {
+                include_instructions: Some(false),
+                ..Default::default()
+            }),
+            ..SettingsPatch::default()
+        });
+        assert!(!settings.agent.include_instructions);
+        assert!(!settings.public().agent.include_instructions);
+        assert!(settings.reviewer.include_instructions);
+        assert!(settings.auditor.include_instructions);
     }
 
     #[test]

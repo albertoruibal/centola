@@ -128,6 +128,10 @@ fn default_context_budget_percent() -> u32 {
     DEFAULT_CONTEXT_BUDGET_PERCENT
 }
 
+fn default_include_instructions() -> bool {
+    git_centola_types::DEFAULT_INCLUDE_INSTRUCTIONS
+}
+
 /// Everything frozen at job start (settings changes mid-run must not mutate an
 /// in-flight run).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -186,6 +190,11 @@ pub struct AgentRunConfig {
     pub question_timeout_ms: u64,
     #[serde(default = "default_context_budget_percent")]
     pub context_budget_percent: u32,
+    /// Include repository instruction files (AGENTS.md, CLAUDE.md, GEMINI.md,
+    /// .cursorrules, and similar) from the worktree root in the coder system
+    /// prompt. Enabled by default.
+    #[serde(default = "default_include_instructions")]
+    pub include_instructions: bool,
     pub provider_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
@@ -262,6 +271,7 @@ pub(super) fn chat_images(images: &[AgentImage]) -> Vec<ChatImage> {
 
 mod checkpoint;
 mod handle;
+mod instructions;
 mod loop_helpers;
 mod manager;
 mod merge;

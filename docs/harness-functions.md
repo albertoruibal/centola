@@ -216,6 +216,21 @@ The composer shows the selected repository (`Repo: <name>`) and the session's cu
 (`agent/coder/loop_helpers.rs`), plus any enabled plugin function such as
 `ask_user`.
 
+### Repository instruction files
+
+When `agent.include_instructions` is enabled (the default), the coder reads the
+repository's instruction files from the worktree root and appends them to its
+system prompt on every request (and again after a mid-run mode switch), so the
+model follows the repository's own conventions. The recognised names are
+`AGENTS.md`, `CLAUDE.md`, `CLAUDE.local.md`, `GEMINI.md`, `CODEX.md`,
+`COPILOT.md`, `.cursorrules`, `.clinerules`, `.windsurfrules`, and
+`.github/copilot-instructions.md` / `.gitlab/copilot-instructions.md`
+(`agent/coder/instructions.rs`). Missing, empty, directory, and symlinked
+entries are skipped; each file is capped at 16,000 characters and the whole
+block at 32,000 characters. The switch lives in Settings → AI coder
+("Include repository instruction files") and can be turned off to keep
+instruction files out of the prompt. Only the coder includes these files.
+
 ### Coder-only tools
 
 The coder composes its catalogue from `common_tool_definitions()` plus:

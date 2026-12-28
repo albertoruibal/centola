@@ -162,14 +162,15 @@ pub(super) async fn run_agent_loop(
 ) -> AgentJobState {
     let limits = config.limits.clone();
     let mut current = ModeContext::new(config.mode, &limits, plugins, config.main_worktree);
+    let instructions = repository_instructions(config, workspace);
     let mut messages = checkpoint
         .as_ref()
         .map(|checkpoint| checkpoint.messages.clone())
-        .unwrap_or_else(|| fresh_messages(config, plugins));
+        .unwrap_or_else(|| fresh_messages_with(config, plugins, instructions.clone()));
     if let Some(system) = messages.first_mut()
         && system.role == "system"
     {
-        system.content = system_prompt(config, plugins);
+        system.content = system_prompt_with_instructions(config, plugins, instructions.as_deref());
     }
     let mut step = checkpoint.as_ref().map_or(0, |checkpoint| checkpoint.step);
     let mut llm_ms = checkpoint
@@ -315,7 +316,8 @@ pub(super) async fn run_agent_loop(
             if let Some(system) = messages.first_mut()
                 && system.role == "system"
             {
-                system.content = system_prompt(config, plugins);
+                system.content =
+                    system_prompt_with_instructions(config, plugins, instructions.as_deref());
             }
             context_budget = coder_prompt_budget(
                 provider,
