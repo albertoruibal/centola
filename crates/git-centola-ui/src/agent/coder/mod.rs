@@ -239,6 +239,17 @@ impl CoderState {
         self.starting || self.running_job_id().is_some()
     }
 
+    /// Whether the session must keep polling for `job`: a live run, a pause in
+    /// flight, or a rebase/merge loop that is still resolving conflicts after a
+    /// turn reported a terminal state.
+    pub fn job_is_live(&self, job: &AgentJob) -> bool {
+        matches!(
+            job.state,
+            AgentJobState::Running | AgentJobState::AwaitingInput { .. }
+        ) || self.is_pausing(&job.id)
+            || job.merge_in_progress
+    }
+
     /// The id of the first live job, for pause-on-close handling.
     pub fn running_job_id(&self) -> Option<&str> {
         self.jobs
@@ -359,10 +370,7 @@ impl CoderState {
             actions.push(CoderAction::LoadHistory(job.id.clone()));
         }
 
-        let live = matches!(
-            job.state,
-            AgentJobState::Running | AgentJobState::AwaitingInput { .. }
-        ) || self.is_pausing(&job.id);
+        let live = self.job_is_live(&job);
         if self.poll.due(ui, live) {
             actions.push(CoderAction::Poll(job.id.clone()));
         }
@@ -1991,6 +1999,28 @@ mod tests {
         assert!(state.apply_result(&CommandResult::AgentStatus { job: merged }));
         assert!(!state.history_loading);
         assert_eq!(state.pending_history_job, None);
+    }
+
+    #[test]
+    fn merge_in_progress_keeps_polling_a_finished_job() {
+        let mut job = job(
+            "agent-1",
+            "Fix the flaky test",
+            AgentJobState::Done { commits: vec![] },
+        );
+        let state = CoderState {
+            selected: Some("agent-1".to_owned()),
+            jobs: vec![job.clone()],
+            ..CoderState::default()
+        };
+        assert!(!state.job_is_live(&job), "a finished job is idle");
+        // The merge loop keeps working after the turn reported Done; the UI must
+        // keep polling so it observes the conflict-fix turn or the merge result.
+        job.merge_in_progress = true;
+        assert!(state.job_is_live(&job));
+        job.merge_in_progress = false;
+        job.merged = true;
+        assert!(!state.job_is_live(&job));
     }
 
     #[test]

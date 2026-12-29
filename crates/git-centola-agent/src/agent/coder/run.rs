@@ -1079,6 +1079,7 @@ pub(super) async fn run_agent_loop(
                 && (handle.merge_in_progress()
                     || (handle.merge_on_finish() && !state_commits(&state).is_empty()));
             if !should_merge {
+                handle.set_state(state.clone());
                 return state;
             }
             let was_in_progress = handle.merge_in_progress();

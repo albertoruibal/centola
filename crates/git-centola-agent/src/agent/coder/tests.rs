@@ -1252,6 +1252,15 @@ async fn merge_on_finish_merges_the_result_without_a_manual_action() {
         sessions::read(fixture._sessions.path(), "job").is_some(),
         "merged saved session must be kept"
     );
+    let job = fixture.handle.status();
+    assert!(
+        job.merged,
+        "the finished job must report its result as merged"
+    );
+    assert!(
+        !job.merge_in_progress,
+        "merge on finish must clear the merge flag once merged"
+    );
 }
 
 #[tokio::test]

@@ -392,9 +392,10 @@ pub(super) async fn finish_state(
     if !diff.is_empty() {
         handle.set_artifact(&diff);
     }
-    let state = AgentJobState::Done { commits };
-    handle.set_state(state.clone());
-    state
+    // The caller publishes the state: a run that still has to rebase and merge
+    // keeps reporting `Running` until the merge resolves, so polling clients
+    // never observe a terminal `Done` with `merged == false` in between.
+    AgentJobState::Done { commits }
 }
 
 /// Terminal state for an operation interrupted by the stop controls. A pause
