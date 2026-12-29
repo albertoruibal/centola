@@ -168,8 +168,9 @@ impl Default for AskUserSettings {
     }
 }
 
-/// The `browser` plugin drives a headless-or-X11 Chromium inside the session's
-/// sandbox container. Off by default: the image must include Chromium.
+/// The `browser` plugin drives a headless Chromium (headed on X11 only when
+/// the VNC viewer is enabled) inside the session's sandbox container. Off by
+/// default: the image must include Chromium.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct BrowserSettings {

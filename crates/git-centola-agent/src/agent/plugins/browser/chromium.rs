@@ -20,14 +20,22 @@ pub(super) const LOG_FILE: &str = "/var/tmp/centola-browser/chromium.log";
 const PROBE_TIMEOUT_MS: u64 = 15_000;
 const LAUNCH_TIMEOUT_MS: u64 = 30_000;
 
+/// Chromium is headed only when the VNC viewer is enabled for the sandbox and
+/// its X11 display is live. Without VNC the coder cannot see the sandbox
+/// display, so the browser runs headless instead of opening an unseen window.
+fn use_headed(vnc_enabled: bool, display_live: bool) -> bool {
+    vnc_enabled && display_live
+}
+
 /// Build the detached shell command that launches Chromium in the sandbox.
-/// Headed on `DISPLAY` when the sandbox has an X11 display, otherwise headless.
+/// Headed when `headed` is true (VNC enabled and a live X11 display),
+/// otherwise headless.
 ///
 /// A headed Chromium asks the window manager (openbox) to maximize its window
 /// with `--start-maximized` so it fills the Xvfb screen. Headless Chromium has
 /// no window manager, so it gets an explicit `--window-size` instead.
-pub(super) fn launch_command(has_display: bool) -> String {
-    let mode = if has_display {
+pub(super) fn launch_command(headed: bool) -> String {
+    let mode = if headed {
         "nohup setsid chromium --start-maximized"
     } else {
         "nohup setsid chromium --headless=new --window-size=1280,800"
@@ -61,13 +69,14 @@ pub(super) async fn ensure(
     }
     // A Chromium killed with an earlier container can leave stale profile
     // locks; start from a clean profile each launch.
-    let has_display = has_display(sandbox, cancel).await?;
+    let display_live = has_display(sandbox, cancel).await?;
+    let headed = use_headed(sandbox.vnc_port.is_some(), display_live);
     let prepare = format!(
         "pkill -f 'user-data-dir={PROFILE_DIR}' >/dev/null 2>&1; \
          rm -rf {PROFILE_DIR} && mkdir -p {BROWSER_DIR}"
     );
     let _ = run_shell(sandbox, &prepare, PROBE_TIMEOUT_MS, cancel).await?;
-    let launch = launch_command(has_display);
+    let launch = launch_command(headed);
     run_shell(sandbox, &launch, LAUNCH_TIMEOUT_MS, cancel).await?;
     let wait = remaining.min(Duration::from_millis(LAUNCH_TIMEOUT_MS));
     poll_port(sandbox, Instant::now() + wait, cancel).await
@@ -319,6 +328,14 @@ mod tests {
             "{headless}"
         );
         assert!(!headless.contains("--start-maximized"), "{headless}");
+    }
+
+    #[test]
+    fn vnc_is_required_for_a_headed_browser() {
+        assert!(use_headed(true, true));
+        assert!(!use_headed(false, true));
+        assert!(!use_headed(true, false));
+        assert!(!use_headed(false, false));
     }
 
     /// A headed window has to fill the whole Xvfb screen: asking the window

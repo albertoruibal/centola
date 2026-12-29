@@ -79,15 +79,16 @@ which launches Chromium inside the session's sandbox container (the default
 Containerfile carries a commented Chromium install), drives it over the DevTools
 protocol through a `docker exec -i` byte relay (Docker only), and returns
 console/page errors, failed requests, the final URL, a DOM snapshot, and an
-optional screenshot on the host. Chromium runs on the sandbox X11 display when
-`DISPLAY` is set (the default Containerfile's X11 + light window manager block,
-commented out, installs `xvfb`, `openbox`, `x11vnc`, and `ENV DISPLAY=:99`; the
-Xvfb screen resolution defaults to 1920x1080 and can be changed in Settings →
-Sandbox → "X11 display resolution") and opens its window maximized to the full display
-and falls back to headless rendering otherwise; it starts on
-the first `browser_run` and stops with the container. Plugin credentials are
-resolved from current settings at start/resume time and are never written to
-session or checkpoint files.
+optional screenshot on the host. Chromium runs headless unless the VNC viewer
+is enabled for the sandbox; with VNC enabled it runs on the sandbox X11 display
+when a live display exists (the default Containerfile's X11 + light window
+manager block, commented out, installs `xvfb`, `openbox`, `x11vnc`, and `ENV
+DISPLAY=:99`; the Xvfb screen resolution defaults to 1920x1080 and can be
+changed in Settings → Sandbox → "X11 display resolution") and opens its window
+maximized to the full display, falling back to headless rendering otherwise; it
+starts on the first `browser_run` and stops with the container. Plugin
+credentials are resolved from current settings at start/resume time and are
+never written to session or checkpoint files.
 
 ## Host behavior
 

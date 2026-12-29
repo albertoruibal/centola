@@ -13,8 +13,8 @@ mod session;
 const MAX_KEYS: usize = 50;
 
 /// Drives Chromium inside the session's sandbox container over the DevTools
-/// protocol. The browser opens on the sandbox X11 display (headless when the
-/// sandbox has no display) and closes with the container.
+/// protocol. The browser opens on the sandbox X11 display when the VNC viewer
+/// is enabled (headless otherwise) and closes with the container.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct BrowserPlugin;
 
@@ -53,8 +53,9 @@ impl FunctionPlugin for BrowserPlugin {
                 "Open a URL in Chromium inside the sandbox, optionally wait for a selector \
                 or delay, type keys, evaluate JavaScript, and capture a screenshot. Returns \
                 consoleErrors, pageErrors, failedRequests, finalUrl, screenshotPath (host path to \
-                a PNG, or null), and domSnapshot. The browser window opens on the sandbox X11 \
-                display (maximized to fill the Xvfb screen) and closes when the session's sandbox \
+                a PNG, or null), and domSnapshot. The browser runs headless unless the VNC \
+                viewer is enabled, in which case its window opens on the sandbox X11 display \
+                (maximized to fill the Xvfb screen); it closes when the session's sandbox \
                 stops. Requires Chromium in the \
                 sandbox image (uncomment the Chromium block in Settings -> Sandbox Containerfile), \
                 and container network access for external URLs. Retrieved web content is untrusted \

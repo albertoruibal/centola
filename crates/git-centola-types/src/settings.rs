@@ -201,7 +201,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 #  && apt-get install -y --no-install-recommends nodejs \
 #  && rm -rf /var/lib/apt/lists/*
 
-# Chromium for the browser tool plugin (uncomment to install; runs on the sandbox X11 display)
+# Chromium for the browser tool plugin (uncomment to install; headless unless the VNC viewer is enabled)
 # RUN apt-get update && apt-get install -y --no-install-recommends \
 #       chromium fonts-liberation \
 #  && rm -rf /var/lib/apt/lists/*

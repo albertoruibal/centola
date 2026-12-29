@@ -89,8 +89,9 @@ impl SettingsDialog {
                 "Lets the models drive Chromium inside the session's sandbox container with a \
                  `browser_run` tool that returns console errors, page errors, failed requests, \
                  and the page DOM. Requires Chromium in the sandbox image (uncomment the \
-                 Chromium block on the Sandbox tab), X11 in the sandbox, and container network \
-                 access for external sites.",
+                 Chromium block on the Sandbox tab) and container network access for external \
+                 sites. It runs headless unless the VNC viewer tab is enabled, in which case it \
+                 opens on the sandbox X11 display.",
             );
             ui.add_space(4.0);
             toggle_row_plain(ui, "Enable browser tool", &mut self.browser_enabled);
@@ -98,8 +99,9 @@ impl SettingsDialog {
                 ui,
                 "Warning: the browser renders untrusted web content and can navigate to any URL \
                  the sandbox can reach. Only enable it when the model should browse the web. The \
-                 Chromium window opens on the sandbox X11 display and counts against the \
-                 sandbox memory limit; it closes when the session's sandbox stops.",
+                 headless Chromium process (or its window on the sandbox X11 display when the \
+                 VNC viewer tab is enabled) counts against the sandbox memory limit and closes \
+                 when the session's sandbox stops.",
             );
         });
     }
