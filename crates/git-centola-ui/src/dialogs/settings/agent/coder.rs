@@ -61,7 +61,10 @@ impl SettingsDialog {
         hint(
             ui,
             "Off by default. Serves a browser interface for coder sessions on the selected \
-             address and port while Centola is running. An access token is required and is \
+             address and port while Centola is running. It uses HTTPS with a self-signed \
+             certificate generated on first use and kept in the Centola config directory, so \
+             browsers show a certificate warning until it is trusted. Hosts may use localhost, \
+             the machine hostname, or a local IP address. An access token is required and is \
              kept between restarts; binding outside loopback exposes the interface to your \
              network.",
         );

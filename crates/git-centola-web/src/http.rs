@@ -1,8 +1,7 @@
 use std::collections::HashMap;
 use std::io;
 
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpStream;
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 const MAX_HEADER_BYTES: usize = 32 * 1024;
 const MAX_BODY_BYTES: usize = 32 * 1024 * 1024;
@@ -137,7 +136,10 @@ fn find_header_end(bytes: &[u8]) -> Option<usize> {
     bytes.windows(4).position(|window| window == b"\r\n\r\n")
 }
 
-pub(crate) async fn read_request(stream: &mut TcpStream) -> Result<Option<Request>, HttpError> {
+pub(crate) async fn read_request<S>(stream: &mut S) -> Result<Option<Request>, HttpError>
+where
+    S: AsyncRead + Unpin,
+{
     let mut buffer = Vec::new();
     let mut chunk = [0u8; 4096];
     let header_end = loop {
@@ -241,7 +243,10 @@ fn status_text(status: u16) -> &'static str {
     }
 }
 
-pub(crate) async fn write_response(stream: &mut TcpStream, response: Response) -> io::Result<()> {
+pub(crate) async fn write_response<S>(stream: &mut S, response: Response) -> io::Result<()>
+where
+    S: AsyncWrite + Unpin,
+{
     let mut head = format!(
         "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'\r\n",
         response.status,

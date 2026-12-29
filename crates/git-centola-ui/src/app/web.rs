@@ -27,6 +27,8 @@ pub(super) struct WebInterface {
         (PathBuf, String),
         git_centola_backend::agent::sandbox::OpenSessionHold,
     >,
+    /// Directory holding the self-signed TLS certificate and key.
+    cert_dir: PathBuf,
 }
 
 impl WebInterface {
@@ -44,6 +46,7 @@ impl WebInterface {
         bridge: CommandBridge,
         notices_tx: mpsc::UnboundedSender<WebNotice>,
         notices_rx: mpsc::UnboundedReceiver<WebNotice>,
+        cert_dir: PathBuf,
     ) -> Self {
         WebInterface {
             bridge: Some(bridge),
@@ -54,6 +57,7 @@ impl WebInterface {
             notices_tx: Some(notices_tx),
             notices_rx: Some(notices_rx),
             web_tab_holds: std::collections::HashMap::new(),
+            cert_dir,
         }
     }
 }
@@ -111,6 +115,7 @@ impl CentolaApp {
             token,
             bridge,
             self.web.notices_tx.clone(),
+            &self.web.cert_dir,
         )) {
             Ok(server) => {
                 self.web.status = WebInterfaceStatus {

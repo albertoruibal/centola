@@ -31,7 +31,7 @@ read-only security Auditor in the Centola Auditor window.
 | `git-centola-ai` | AI providers, completions, model discovery, and commit messages |
 | `git-centola-agent` | Coder, reviewer, and auditor loops, tools, sandbox, skills, and sessions |
 | `git-centola-backend` | Command dispatcher, events, repository registry, and watching |
-| `git-centola-web` | Isolated HTTP server, auth, and embedded browser UI for the Coder |
+| `git-centola-web` | Isolated HTTPS server, auth, and embedded browser UI for the Coder |
 | `git-centola-ui` | `eframe`/`egui` desktop app, dialogs, diff, graph, terminal |
 | `git-centola-cli` | Headless `centola-cli` command surface and NDJSON server for automation |
 | `git-centola` (root) | Desktop binary (`centola`) |
@@ -134,7 +134,14 @@ Secrets are never echoed or logged; settings only expose `hasKey` / `hasToken`.
 The coder web interface access token is also stored in `config.json` and kept
 between restarts; Settings → AI coder lets you set a new token manually or
 regenerate it, and Centola generates one when the interface is enabled without
-a token.
+a token. The web interface listens over HTTPS with a self-signed local CA and
+leaf certificate generated on first use and stored under
+`~/.config/centola/web-tls`, so the certificate stays the same across restarts;
+browsers show a certificate warning until that local CA is trusted. The
+certificate names `localhost`, the machine hostname (and its `.local` form),
+loopback addresses, and the configured bind IP, and the Host header check
+accepts those same names — so `https://<hostname>:<port>` works as well as
+`https://127.0.0.1:<port>`.
 
 Exclude globs (Settings → General, one glob per line, matched against
 repo-relative paths, defaulting to `**/dist/**`, `**/node_modules/**`,

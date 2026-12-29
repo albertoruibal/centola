@@ -1,4 +1,6 @@
 use std::net::{IpAddr, Ipv4Addr};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use git_centola_core::Settings;
@@ -6,9 +8,50 @@ use git_centola_types::{
     ActivitySnapshot, AgentJob, AgentTurn, Command, CommandResult, Event, RepoId, RepoInfo,
 };
 use git_centola_web::{CommandBridge, WebBindConfig, WebNotice, WebServer};
+use rustls::pki_types::ServerName;
+use rustls::{ClientConfig, RootCertStore};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
+use tokio_rustls::TlsConnector;
+
+/// One shared certificate directory for every test server, like the desktop app
+/// keeps a single identity across restarts.
+fn cert_dir() -> &'static Path {
+    static DIR: OnceLock<PathBuf> = OnceLock::new();
+    DIR.get_or_init(|| {
+        let dir = std::env::temp_dir().join(format!("centola-web-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("cert dir");
+        dir
+    })
+}
+
+fn connector() -> TlsConnector {
+    static CONNECTOR: OnceLock<TlsConnector> = OnceLock::new();
+    CONNECTOR
+        .get_or_init(|| {
+            let mut roots = RootCertStore::empty();
+            let ca = std::fs::read(cert_dir().join("web-ca.der")).expect("CA certificate");
+            roots
+                .add(rustls::pki_types::CertificateDer::from(ca))
+                .expect("trust the generated CA");
+            let config = ClientConfig::builder()
+                .with_root_certificates(roots)
+                .with_no_client_auth();
+            TlsConnector::from(Arc::new(config))
+        })
+        .clone()
+}
+
+async fn tls_stream(addr: std::net::SocketAddr) -> tokio_rustls::client::TlsStream<TcpStream> {
+    let stream = TcpStream::connect(addr).await.expect("connect");
+    let name = ServerName::try_from("localhost").expect("server name");
+    connector()
+        .connect(name, stream)
+        .await
+        .expect("TLS handshake")
+}
 
 async fn raw_request(
     addr: std::net::SocketAddr,
@@ -18,7 +61,7 @@ async fn raw_request(
     extra_headers: &[(&str, &str)],
     body: Option<&str>,
 ) -> (u16, String, String) {
-    let mut stream = TcpStream::connect(addr).await.expect("connect");
+    let mut stream = tls_stream(addr).await;
     let body = body.unwrap_or("");
     let mut request =
         format!("{method} {target} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n");
@@ -33,7 +76,16 @@ async fn raw_request(
     request.push_str(body);
     stream.write_all(request.as_bytes()).await.expect("write");
     let mut response = Vec::new();
-    stream.read_to_end(&mut response).await.expect("read");
+    // The server closes the TLS session without a close_notify, so read until
+    // the response ends instead of requiring a clean TLS EOF.
+    loop {
+        let mut chunk = [0u8; 4096];
+        match stream.read(&mut chunk).await {
+            Ok(0) => break,
+            Ok(read) => response.extend_from_slice(&chunk[..read]),
+            Err(_) => break,
+        }
+    }
     let text = String::from_utf8_lossy(&response).into_owned();
     let (head, body) = text.split_once("\r\n\r\n").unwrap_or((&text, ""));
     let status = head
@@ -43,6 +95,18 @@ async fn raw_request(
         .and_then(|code| code.parse::<u16>().ok())
         .unwrap_or(0);
     (status, head.to_owned(), body.to_owned())
+}
+
+/// Attempt an HTTP/1.1 plaintext request, bypassing TLS.
+async fn plain_http_request(addr: std::net::SocketAddr) -> String {
+    let mut stream = TcpStream::connect(addr).await.expect("connect");
+    stream
+        .write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
+        .await
+        .expect("write");
+    let mut response = Vec::new();
+    let _ = stream.read_to_end(&mut response).await;
+    String::from_utf8_lossy(&response).into_owned()
 }
 
 fn sample_job(id: &str) -> AgentJob {
@@ -150,6 +214,7 @@ async fn start_server() -> (
         token,
         bridge,
         Some(notices_tx),
+        cert_dir(),
     )
     .await
     .expect("server starts");
@@ -169,6 +234,7 @@ async fn server_requires_a_non_empty_access_token() {
         "   ".to_owned(),
         bridge,
         None,
+        cert_dir(),
     )
     .await
     .err()
@@ -184,10 +250,15 @@ async fn a_persisted_token_is_kept_across_restarts() {
         bind_ip: IpAddr::V4(Ipv4Addr::LOCALHOST),
         port: 0,
     };
-    let first = WebServer::start(config, stored.clone(), bridge.clone(), None)
+    let first = WebServer::start(config, stored.clone(), bridge.clone(), None, cert_dir())
         .await
         .expect("first server starts");
     assert_eq!(first.token(), stored);
+    assert!(
+        first.url().starts_with("https://127.0.0.1:"),
+        "{}",
+        first.url()
+    );
     assert!(first.url().ends_with("?token=persisted-token"));
     // A graceful restart on the same address keeps the stored token.
     let config = WebBindConfig {
@@ -200,7 +271,7 @@ async fn a_persisted_token_is_kept_across_restarts() {
 
     // A restart reuses the stored token instead of generating a new one.
     let (bridge, _responder) = fake_bridge().await;
-    let second = WebServer::start(config, stored.clone(), bridge, None)
+    let second = WebServer::start(config, stored.clone(), bridge, None, cert_dir())
         .await
         .expect("second server starts");
     assert_eq!(second.token(), stored);
@@ -289,7 +360,7 @@ async fn authentication_and_host_checks_protect_the_api() {
         &host,
         &[
             ("Authorization", &format!("Bearer {token}")),
-            ("Origin", &format!("http://{host}")),
+            ("Origin", &format!("https://{host}")),
         ],
         Some(r#"{"path":"/repo"}"#),
     )
@@ -602,4 +673,51 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     server.shutdown();
     tokio::time::sleep(Duration::from_millis(50)).await;
     assert!(TcpStream::connect(addr).await.is_err());
+}
+
+#[tokio::test]
+async fn https_serves_the_self_signed_certificate_and_rejects_plain_http() {
+    let (_server, addr, token, _notices) = start_server().await;
+    let host = format!("127.0.0.1:{}", addr.port());
+
+    // The certificate is signed by the generated local CA and names the host
+    // the user typed, including the machine hostname.
+    let ca = std::fs::read(cert_dir().join("web-ca.der")).expect("CA certificate");
+    assert!(!ca.is_empty());
+    let (status, headers, body) =
+        raw_request(addr, "GET", &format!("/?token={token}"), &host, &[], None).await;
+    assert_eq!(status, 200, "{body}");
+    assert!(
+        headers
+            .to_ascii_lowercase()
+            .contains("set-cookie: centola_web=")
+            && headers.contains("Secure"),
+        "{headers}"
+    );
+
+    // A hostname from the certificate (for example `mini`) is accepted.
+    let names = std::fs::read_to_string(cert_dir().join("web-names.txt")).expect("names");
+    let hostname = names
+        .lines()
+        .filter_map(|line| line.strip_prefix("dns:"))
+        .find(|name| *name != "localhost");
+    if let Some(hostname) = hostname {
+        let (status, _, _) = raw_request(
+            addr,
+            "GET",
+            "/api/repos",
+            &format!("{hostname}:{}", addr.port()),
+            &[("Authorization", &format!("Bearer {token}"))],
+            None,
+        )
+        .await;
+        assert_eq!(status, 200, "hostname {hostname} must be accepted");
+    }
+
+    // Plain HTTP does not get a response; the listener wants TLS.
+    let plain = plain_http_request(addr).await;
+    assert!(
+        plain.is_empty() || !plain.starts_with("HTTP/1.1 200"),
+        "{plain}"
+    );
 }

@@ -7,9 +7,11 @@ use std::time::{Duration, Instant};
 use git_centola_types::{AgentAnswer, AgentImage, AgentTaskMode, Command, CommandResult, RepoId};
 use serde::Deserialize;
 use serde_json::json;
+use tokio::io::AsyncWriteExt;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::task::JoinHandle;
+use tokio_rustls::TlsAcceptor;
 use tokio_util::sync::CancellationToken;
 
 use crate::assets::{APP_JS, INDEX_HTML, LOGIN_HTML, STYLES_CSS};
@@ -128,6 +130,7 @@ impl WebServer {
         token: String,
         bridge: CommandBridge,
         notices: Option<UnboundedSender<WebNotice>>,
+        cert_dir: &std::path::Path,
     ) -> Result<Self, WebError> {
         let token = token.trim().to_owned();
         if token.is_empty() {
@@ -150,6 +153,9 @@ impl WebServer {
             bind_ip: config.bind_ip,
             port: local_addr.port(),
         };
+        let identity = crate::tls::load_or_generate(cert_dir, config)?;
+        let tls_config = crate::tls::server_config(&identity)?;
+        let acceptor = TlsAcceptor::from(tls_config);
         let url = config.url_with_token(&token);
         let state = Arc::new(ServerState {
             config,
@@ -181,10 +187,11 @@ impl WebServer {
                         Ok((stream, _)) => {
                             let state = Arc::clone(&state);
                             let cancel = task_cancel.clone();
+                            let acceptor = acceptor.clone();
                             tokio::spawn(async move {
                                 let _ = tokio::select! {
                                     _ = cancel.cancelled() => Ok(()),
-                                    result = handle_connection(stream, state) => result,
+                                    result = handle_connection(acceptor, stream, state) => result,
                                 };
                             });
                         }
@@ -251,7 +258,16 @@ pub fn generate_token() -> Result<String, WebError> {
     Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
-async fn handle_connection(mut stream: TcpStream, state: Arc<ServerState>) -> std::io::Result<()> {
+async fn handle_connection(
+    acceptor: TlsAcceptor,
+    stream: TcpStream,
+    state: Arc<ServerState>,
+) -> std::io::Result<()> {
+    let mut stream = match tokio::time::timeout(REQUEST_TIMEOUT, acceptor.accept(stream)).await {
+        Ok(Ok(stream)) => stream,
+        // A plain HTTP request or a failed handshake just closes the connection.
+        Ok(Err(_)) | Err(_) => return Ok(()),
+    };
     let request = match tokio::time::timeout(REQUEST_TIMEOUT, read_request(&mut stream)).await {
         Ok(Ok(Some(request))) => request,
         Ok(Ok(None)) => return Ok(()),
@@ -259,12 +275,14 @@ async fn handle_connection(mut stream: TcpStream, state: Arc<ServerState>) -> st
             let response = Response::error(400, message);
             let _ =
                 tokio::time::timeout(REQUEST_TIMEOUT, write_response(&mut stream, response)).await;
+            let _ = stream.shutdown().await;
             return Ok(());
         }
         Ok(Err(crate::http::HttpError::TooLarge)) => {
             let response = Response::error(413, "request is too large");
             let _ =
                 tokio::time::timeout(REQUEST_TIMEOUT, write_response(&mut stream, response)).await;
+            let _ = stream.shutdown().await;
             return Ok(());
         }
         Ok(Err(crate::http::HttpError::Io(error))) => return Err(error),
@@ -272,11 +290,13 @@ async fn handle_connection(mut stream: TcpStream, state: Arc<ServerState>) -> st
             let response = Response::error(408, "request timed out");
             let _ =
                 tokio::time::timeout(REQUEST_TIMEOUT, write_response(&mut stream, response)).await;
+            let _ = stream.shutdown().await;
             return Ok(());
         }
     };
     let response = route(&state, request).await;
     tokio::time::timeout(REQUEST_TIMEOUT, write_response(&mut stream, response)).await??;
+    let _ = stream.shutdown().await;
     Ok(())
 }
 
@@ -315,7 +335,7 @@ fn index_response(state: &ServerState, request: &Request) -> Response {
 }
 
 fn cookie_value(token: &str) -> String {
-    format!("{COOKIE_NAME}={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=86400")
+    format!("{COOKIE_NAME}={token}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=86400")
 }
 
 async fn api_response(state: &ServerState, request: Request) -> Response {
@@ -739,6 +759,12 @@ fn authority_allowed(value: Option<&str>, config: WebBindConfig) -> bool {
     if host.eq_ignore_ascii_case("localhost") {
         return true;
     }
+    if crate::config::local_host_names()
+        .iter()
+        .any(|name| name.eq_ignore_ascii_case(host))
+    {
+        return true;
+    }
     let Ok(ip) = host.parse::<IpAddr>() else {
         return false;
     };
@@ -755,7 +781,7 @@ fn origin_allowed(value: Option<&str>, config: WebBindConfig) -> bool {
     let Some(value) = value else {
         return true;
     };
-    let Some(rest) = value.trim().strip_prefix("http://") else {
+    let Some(rest) = value.trim().strip_prefix("https://") else {
         return false;
     };
     if rest.contains('/') {
@@ -804,6 +830,13 @@ mod tests {
 
         let wildcard = config(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 7070);
         assert!(authority_allowed(Some("192.168.1.6:7070"), wildcard));
+        assert!(authority_allowed(
+            Some(&format!(
+                "{}:7070",
+                gethostname::gethostname().to_string_lossy()
+            )),
+            wildcard
+        ));
         assert!(!authority_allowed(Some("evil.example:7070"), wildcard));
 
         let v6 = config(IpAddr::V6(Ipv6Addr::LOCALHOST), 7070);
@@ -813,9 +846,9 @@ mod tests {
     #[test]
     fn origin_must_resolve_to_an_allowed_host() {
         let loopback = config(IpAddr::V4(Ipv4Addr::LOCALHOST), 7070);
-        assert!(origin_allowed(Some("http://127.0.0.1:7070"), loopback));
+        assert!(origin_allowed(Some("https://127.0.0.1:7070"), loopback));
         assert!(origin_allowed(None, loopback));
-        assert!(!origin_allowed(Some("https://127.0.0.1:7070"), loopback));
+        assert!(!origin_allowed(Some("http://127.0.0.1:7070"), loopback));
         assert!(!origin_allowed(Some("http://example.com:7070"), loopback));
         assert!(!origin_allowed(Some("null"), loopback));
     }

@@ -8585,7 +8585,8 @@ fn web_interface_lifecycle_follows_coder_settings() {
     let (bridge_tx, _bridge_rx) = mpsc::channel(8);
     let bridge = git_centola_web::CommandBridge::new(bridge_tx);
     let (notice_tx, notice_rx) = mpsc::unbounded_channel();
-    app.web = web::WebInterface::new(bridge, notice_tx, notice_rx);
+    let certs = tempfile::tempdir().expect("cert dir");
+    app.web = web::WebInterface::new(bridge, notice_tx, notice_rx, certs.path().to_path_buf());
 
     let mut settings = git_centola_types::PublicAgentSettings {
         web_enabled: true,
@@ -8612,7 +8613,7 @@ fn web_interface_lifecycle_follows_coder_settings() {
     );
     let generated_url = app.dialogs.settings.coder_web_url.clone();
     assert!(
-        generated_url.starts_with("http://127.0.0.1:"),
+        generated_url.starts_with("https://127.0.0.1:"),
         "{generated_url}"
     );
     assert!(generated_url.contains("?token="), "{generated_url}");
@@ -8646,13 +8647,13 @@ fn web_interface_lifecycle_follows_coder_settings() {
         app.dialogs.settings.coder_web_runtime_status
     );
     let url = app.dialogs.settings.coder_web_url.clone();
-    assert!(url.starts_with("http://127.0.0.1:"), "{url}");
+    assert!(url.starts_with("https://127.0.0.1:"), "{url}");
     assert!(url.contains("token=manual-token"), "{url}");
     assert!(app.dialogs.settings.coder_web_has_token);
 
     // The same settings keep the running server and its token.
     let port = url
-        .trim_start_matches("http://127.0.0.1:")
+        .trim_start_matches("https://127.0.0.1:")
         .split('?')
         .next()
         .and_then(|port| port.parse::<u16>().ok())
@@ -8718,7 +8719,13 @@ fn web_notices_refresh_coder_sessions() {
     let (bridge_tx, _bridge_rx) = mpsc::channel(8);
     let bridge = git_centola_web::CommandBridge::new(bridge_tx);
     let (notice_tx, notice_rx) = mpsc::unbounded_channel();
-    app.web = web::WebInterface::new(bridge, notice_tx.clone(), notice_rx);
+    let certs = tempfile::tempdir().expect("cert dir");
+    app.web = web::WebInterface::new(
+        bridge,
+        notice_tx.clone(),
+        notice_rx,
+        certs.path().to_path_buf(),
+    );
 
     notice_tx
         .send(git_centola_web::WebNotice::CoderSessionsChanged { repo: RepoId(3) })

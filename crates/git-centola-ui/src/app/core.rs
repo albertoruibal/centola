@@ -60,6 +60,7 @@ impl CentolaApp {
         store_layout(&creation_context.egui_ctx, diff_view);
         let diff_viewer = DiffViewer::with_layout(diff_view);
 
+        let web_cert_dir = paths.config_dir().join("web-tls");
         let backend = Backend::new(paths)?;
         let (commands, command_rx) = mpsc::channel(64);
         let (event_tx, event_rx) = mpsc::channel(256);
@@ -167,7 +168,7 @@ impl CentolaApp {
             auditor_restore_active,
             open_session_repos,
             open_session_holds,
-            web: web::WebInterface::new(web_bridge, web_notice_raw_tx, web_notice_rx),
+            web: web::WebInterface::new(web_bridge, web_notice_raw_tx, web_notice_rx, web_cert_dir),
         };
         app.web.set_token(settings.agent.web_token.clone());
         let agent_settings = settings.agent.public();

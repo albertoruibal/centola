@@ -1,4 +1,5 @@
 use std::net::{IpAddr, SocketAddr};
+use std::net::{Ipv4Addr, Ipv6Addr};
 
 /// Address and port the coder web interface listens on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -16,11 +17,11 @@ impl WebBindConfig {
     /// their loopback equivalent; users can substitute a LAN address.
     pub fn base_url(self) -> String {
         let display_ip = match self.bind_ip {
-            IpAddr::V4(ip) if ip.is_unspecified() => IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
-            IpAddr::V6(ip) if ip.is_unspecified() => IpAddr::V6(std::net::Ipv6Addr::LOCALHOST),
+            IpAddr::V4(ip) if ip.is_unspecified() => IpAddr::V4(Ipv4Addr::LOCALHOST),
+            IpAddr::V6(ip) if ip.is_unspecified() => IpAddr::V6(Ipv6Addr::LOCALHOST),
             ip => ip,
         };
-        format!("http://{}:{}", url_host(display_ip), self.port)
+        format!("https://{}:{}", url_host(display_ip), self.port)
     }
 
     pub fn url_with_token(self, token: &str) -> String {
@@ -35,10 +36,41 @@ pub(crate) fn url_host(ip: IpAddr) -> String {
     }
 }
 
+/// Hostnames this machine answers to besides `localhost`: the system hostname
+/// and, for a single-label name, its mDNS form (`<name>.local`). A bare FQDN
+/// also contributes its short form.
+pub(crate) fn local_host_names() -> Vec<String> {
+    let host = gethostname::gethostname()
+        .to_string_lossy()
+        .trim()
+        .trim_end_matches('.')
+        .to_ascii_lowercase();
+    let mut names = Vec::new();
+    if host.is_empty() || host == "localhost" {
+        return names;
+    }
+    names.push(host.clone());
+    match host.split_once('.') {
+        Some((short, _)) if !short.is_empty() => names.push(short.to_owned()),
+        Some(_) => {}
+        None => names.push(format!("{host}.local")),
+    }
+    names
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::net::{Ipv4Addr, Ipv6Addr};
+
+    #[test]
+    fn local_host_names_cover_the_system_hostname() {
+        let host = gethostname::gethostname()
+            .to_string_lossy()
+            .to_ascii_lowercase();
+        if !host.is_empty() && host != "localhost" {
+            assert!(local_host_names().contains(&host), "{host}");
+        }
+    }
 
     #[test]
     fn urls_bracket_ipv6_and_show_wildcard_binds_as_loopback() {
@@ -46,26 +78,26 @@ mod tests {
             bind_ip: IpAddr::V4(Ipv4Addr::LOCALHOST),
             port: 7070,
         };
-        assert_eq!(v4.base_url(), "http://127.0.0.1:7070");
+        assert_eq!(v4.base_url(), "https://127.0.0.1:7070");
 
         let v6 = WebBindConfig {
             bind_ip: IpAddr::V6(Ipv6Addr::LOCALHOST),
             port: 8080,
         };
-        assert_eq!(v6.base_url(), "http://[::1]:8080");
+        assert_eq!(v6.base_url(), "https://[::1]:8080");
 
         let wildcard = WebBindConfig {
             bind_ip: IpAddr::V4(Ipv4Addr::UNSPECIFIED),
             port: 7070,
         };
-        assert_eq!(wildcard.base_url(), "http://127.0.0.1:7070");
+        assert_eq!(wildcard.base_url(), "https://127.0.0.1:7070");
 
         let wildcard6 = WebBindConfig {
             bind_ip: IpAddr::V6(Ipv6Addr::UNSPECIFIED),
             port: 7070,
         };
-        assert_eq!(wildcard6.base_url(), "http://[::1]:7070");
+        assert_eq!(wildcard6.base_url(), "https://[::1]:7070");
 
-        assert_eq!(v4.url_with_token("abc"), "http://127.0.0.1:7070?token=abc");
+        assert_eq!(v4.url_with_token("abc"), "https://127.0.0.1:7070?token=abc");
     }
 }
