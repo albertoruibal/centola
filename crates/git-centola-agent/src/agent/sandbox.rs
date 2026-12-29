@@ -582,6 +582,7 @@ impl GpuSharing {
 }
 
 const GPU_DEVICE_PATHS: &[&str] = &["/dev/dri", "/dev/kfd"];
+#[cfg(unix)]
 const GPU_GROUP_NAMES: &[&str] = &["render", "video", "nvidia"];
 const DOCKER_SOCKET_PATH: &str = "/var/run/docker.sock";
 
@@ -610,27 +611,26 @@ fn host_gpu_devices() -> Vec<String> {
 /// Supplementary groups needed to open the GPU device nodes, plus the
 /// well-known render/video/nvidia groups. The container runs as the host user,
 /// so without these the devices would be readable only when world-accessible.
+#[cfg(unix)]
 fn host_gpu_groups(devices: &[String]) -> Vec<u32> {
     let mut groups: Vec<u32> = Vec::new();
-    #[cfg(unix)]
-    {
-        for name in GPU_GROUP_NAMES {
-            if let Some(gid) = lookup_group_gid(name) {
-                groups.push(gid);
-            }
+    for name in GPU_GROUP_NAMES {
+        if let Some(gid) = lookup_group_gid(name) {
+            groups.push(gid);
         }
-        for device in devices {
-            collect_device_groups(Path::new(device), &mut groups);
-        }
-        groups.retain(|gid| *gid != 0);
-        groups.sort_unstable();
-        groups.dedup();
     }
-    #[cfg(not(unix))]
-    {
-        let _ = devices;
+    for device in devices {
+        collect_device_groups(Path::new(device), &mut groups);
     }
+    groups.retain(|gid| *gid != 0);
+    groups.sort_unstable();
+    groups.dedup();
     groups
+}
+
+#[cfg(not(unix))]
+fn host_gpu_groups(_devices: &[String]) -> Vec<u32> {
+    Vec::new()
 }
 
 #[cfg(unix)]
@@ -1123,8 +1123,16 @@ fn container_repo_protected(container: &str) -> bool {
 }
 
 struct SessionLockEntry {
-    _file: Option<std::fs::File>,
+    file: Option<std::fs::File>,
     count: usize,
+}
+
+impl Drop for SessionLockEntry {
+    fn drop(&mut self) {
+        if let Some(file) = self.file.as_ref() {
+            unlock_session_file(file);
+        }
+    }
 }
 
 fn session_locks() -> &'static Mutex<HashMap<String, SessionLockEntry>> {
@@ -1156,6 +1164,15 @@ impl Drop for SessionLease {
         }
     }
 }
+
+#[cfg(unix)]
+fn unlock_session_file(file: &std::fs::File) {
+    use std::os::unix::io::AsRawFd;
+    let _ = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_UN) };
+}
+
+#[cfg(not(unix))]
+fn unlock_session_file(_file: &std::fs::File) {}
 
 #[cfg(unix)]
 fn try_flock(file: &std::fs::File, exclusive: bool) -> std::io::Result<bool> {
@@ -1264,7 +1281,10 @@ fn session_lock_held(container: &str) -> bool {
         return true;
     }
     match lock_session_file(&path, false, true) {
-        Ok(Some(_)) => false,
+        Ok(Some(file)) => {
+            unlock_session_file(&file);
+            false
+        }
         Ok(None) => true,
         Err(_) => false,
     }
@@ -1281,6 +1301,9 @@ impl Drop for CleanupClaim {
     fn drop(&mut self) {
         // Releasing the exclusive lock is enough: a lingering empty lock file is
         // harmless and removing it could race with a new session opening it.
+        if let Some(file) = self.file.as_ref() {
+            unlock_session_file(file);
+        }
         drop(self.file.take());
     }
 }
@@ -1340,7 +1363,7 @@ fn acquire_session_lock(container: &str) -> Result<SessionLease, BackendError> {
     locks.insert(
         container.to_owned(),
         SessionLockEntry {
-            _file: Some(file),
+            file: Some(file),
             count: 1,
         },
     );
@@ -4413,11 +4436,10 @@ mod tests {
                     .is_none()
             );
             // A second active session (even another process) may share it.
-            assert!(
-                lock_session_file(&session_lock_path(&container), false, false)
-                    .expect("shared probe")
-                    .is_some()
-            );
+            let shared_probe = lock_session_file(&session_lock_path(&container), false, false)
+                .expect("shared probe")
+                .expect("shared probe must succeed");
+            unlock_session_file(&shared_probe);
         }
         drop(lease);
         #[cfg(any(unix, windows))]

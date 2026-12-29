@@ -120,12 +120,22 @@ expression: tree
                                         {
                                           "children": [
                                             {
-                                              "role": "TextRun",
-                                              "value": ""
+                                              "children": [
+                                                {
+                                                  "children": [
+                                                    {
+                                                      "role": "TextRun",
+                                                      "value": ""
+                                                    }
+                                                  ],
+                                                  "role": "MultilineTextInput",
+                                                  "value": ""
+                                                }
+                                              ],
+                                              "role": "GenericContainer"
                                             }
                                           ],
-                                          "role": "MultilineTextInput",
-                                          "value": ""
+                                          "role": "GenericContainer"
                                         },
                                         {
                                           "children": [

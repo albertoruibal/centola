@@ -128,12 +128,17 @@ expression: tree
                                 {
                                   "children": [
                                     {
-                                      "role": "TextRun",
+                                      "children": [
+                                        {
+                                          "role": "TextRun",
+                                          "value": "+added line"
+                                        }
+                                      ],
+                                      "role": "Label",
                                       "value": "+added line"
                                     }
                                   ],
-                                  "role": "Label",
-                                  "value": "+added line"
+                                  "role": "GenericContainer"
                                 }
                               ],
                               "role": "GenericContainer"

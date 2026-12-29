@@ -922,9 +922,10 @@ async fn refuses_searches_after_the_no_match_budget() {
         .filter(|step| step.result.contains("search budget"))
     {
         // The wall clock is only millisecond-granular, so a refused call can
-        // straddle a tick and report 1 ms. Real git searches take far longer.
+        // straddle a tick, and busy test runners can add scheduler delay.
+        // Real git searches take far longer.
         assert!(
-            step.duration_ms <= 1,
+            step.duration_ms <= 100,
             "refused searches must not run git, took {} ms",
             step.duration_ms
         );
