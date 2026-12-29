@@ -2450,6 +2450,78 @@ fn sidebar_toggle_collapses_and_expands_the_navigation() {
 }
 
 #[test]
+fn sidebar_nav_glyphs_are_large_enough_to_read() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    fn collect_points(shape: &egui::Shape, out: &mut Vec<egui::Pos2>) {
+        match shape {
+            egui::Shape::Vec(shapes) => {
+                for shape in shapes {
+                    collect_points(shape, out);
+                }
+            }
+            egui::Shape::Path(path) => out.extend(path.points.iter().copied()),
+            egui::Shape::LineSegment { points, .. } => out.extend(points.iter().copied()),
+            _ => {}
+        }
+    }
+
+    let (app, _commands) = app_with_workspace(Workspace::default());
+    let mut harness = Harness::builder()
+        .with_size([SIDEBAR_WIDTH + 16.0, 640.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, app: &mut CentolaApp| {
+                let margin = app.sidebar_margin();
+                egui::Frame::new()
+                    .inner_margin(margin)
+                    .show(ui, |ui| app.sidebar(ui));
+            },
+            app,
+        );
+    harness.run();
+
+    let row = harness.get_by_label("Editor").rect();
+    let mut points = Vec::new();
+    for clipped in &harness.output().shapes {
+        let is_stroke = matches!(
+            clipped.shape,
+            egui::Shape::Path(_) | egui::Shape::LineSegment { .. }
+        );
+        if is_stroke {
+            let mut shape_points = Vec::new();
+            collect_points(&clipped.shape, &mut shape_points);
+            if shape_points.iter().all(|point| row.contains(*point)) && !shape_points.is_empty() {
+                points.extend(shape_points);
+            }
+        }
+    }
+    let (min, max) = points.iter().fold(
+        (
+            egui::pos2(f32::MAX, f32::MAX),
+            egui::pos2(f32::MIN, f32::MIN),
+        ),
+        |(min, max), point| (min.min(*point), max.max(*point)),
+    );
+    let glyph_height = max.y - min.y;
+    let glyph_width = max.x - min.x;
+    assert!(
+        glyph_height >= 13.0 && glyph_width >= 13.0,
+        "the sidebar glyph should be large enough to read, got {glyph_width}x{glyph_height}"
+    );
+    assert!(
+        glyph_height <= NAV_ROW_HEIGHT,
+        "the sidebar glyph should stay inside its row, got {glyph_height}"
+    );
+    assert!(
+        min.x >= row.left() + 2.0 && max.x <= row.left() + NAV_TEXT_OFFSET,
+        "the sidebar glyph should sit left of its label: {min:?}..{max:?} vs {:?}",
+        row.left()
+    );
+}
+
+#[test]
 fn sidebar_icons_stay_in_place_when_collapsed() {
     use egui_kittest::{Harness, kittest::Queryable};
 

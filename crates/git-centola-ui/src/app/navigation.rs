@@ -23,10 +23,23 @@ pub(super) const SIDEBAR_PADDING: i8 = 4;
 pub(super) const SIDEBAR_COLLAPSED_PADDING: i8 = 4;
 pub(super) const SIDEBAR_BORDER_WIDTH: f32 = 1.0;
 pub(super) const NAV_ROW_HEIGHT: f32 = 34.0;
+/// Glyph box for the sidebar navigation icons. The icon painters draw inside
+/// roughly half of their box, so this is sized to give the visible mark the
+/// same weight as the 13pt label beside it.
+pub(super) const NAV_ICON_SIZE: f32 = 26.0;
+/// Box for the painted agent logos, whose art fills the box edge to edge, so
+/// they stay smaller than the glyph box to match them visually.
+const NAV_LOGO_SIZE: f32 = 20.0;
+/// Horizontal centre of a navigation icon, measured from the row's left edge.
+pub(super) const NAV_ICON_OFFSET: f32 = 19.0;
+/// Left edge of the navigation label, clear of the larger icon box.
+pub(super) const NAV_TEXT_OFFSET: f32 = 40.0;
 const NAV_PROGRESS_DOT_RADIUS: f32 = 3.0;
 /// Horizontal distance from the row's right edge to the expanded progress dot.
 const NAV_PROGRESS_DOT_INSET: f32 = 12.0;
 const SIDEBAR_TOGGLE_HEIGHT: f32 = 30.0;
+/// The collapse/expand chevron, scaled with the navigation icons.
+pub(super) const SIDEBAR_TOGGLE_ICON_SIZE: f32 = 20.0;
 const SIDEBAR_FOOTER_RESERVE: f32 = 212.0;
 
 #[derive(Clone, Copy)]
@@ -393,10 +406,12 @@ fn sidebar_toggle(ui: &mut egui::Ui, palette: &theme::Palette, collapsed: bool) 
     let icon_x = if collapsed {
         rect.center().x
     } else {
-        rect.left() + 17.0
+        rect.left() + NAV_ICON_OFFSET
     };
-    let icon_rect =
-        egui::Rect::from_center_size(egui::pos2(icon_x, rect.center().y), egui::vec2(11.0, 11.0));
+    let icon_rect = egui::Rect::from_center_size(
+        egui::pos2(icon_x, rect.center().y),
+        egui::vec2(SIDEBAR_TOGGLE_ICON_SIZE, SIDEBAR_TOGGLE_ICON_SIZE),
+    );
     let icon = if collapsed {
         Icon::ChevronRight
     } else {
@@ -443,11 +458,14 @@ fn nav_item(
     } else {
         palette.text_muted
     };
-    let icon_size = 18.0;
     let icon_x = if collapsed {
         rect.center().x
     } else {
-        rect.left() + 17.5
+        rect.left() + NAV_ICON_OFFSET
+    };
+    let icon_size = match icon {
+        NavIcon::Glyph(_) => NAV_ICON_SIZE,
+        NavIcon::Paint(_) => NAV_LOGO_SIZE,
     };
     let icon_rect = egui::Rect::from_center_size(
         egui::pos2(icon_x, rect.center().y),
@@ -477,7 +495,7 @@ fn nav_item(
         }
     }
     if !collapsed {
-        let text_left = rect.left() + 38.0;
+        let text_left = rect.left() + NAV_TEXT_OFFSET;
         let galley = egui::WidgetText::from(
             egui::RichText::new(label)
                 .font(egui::FontId::new(
