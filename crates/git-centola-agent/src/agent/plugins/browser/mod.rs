@@ -13,7 +13,8 @@ mod session;
 const MAX_KEYS: usize = 50;
 
 /// Drives Chromium inside the session's sandbox container over the DevTools
-/// protocol. The browser opens on the sandbox X11 display when the VNC viewer
+/// protocol. The sandbox container starts its own X11/VNC; the harness only
+/// starts Chromium, which opens on the sandbox X11 display when the VNC viewer
 /// is enabled (headless otherwise) and closes with the container.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct BrowserPlugin;

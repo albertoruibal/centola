@@ -924,13 +924,6 @@ impl CoderState {
                 .response
                 .labelled_by(repo_caption.id);
             show_mode_indicator(ui, mode);
-            if !self.main_worktree {
-                super::controls::composer_checkbox(
-                    ui,
-                    &mut self.merge_on_finish,
-                    "Merge on finish",
-                );
-            }
             let main = super::controls::composer_checkbox(
                 ui,
                 &mut self.main_worktree,
@@ -943,6 +936,13 @@ impl CoderState {
                 self.merge_on_finish = false;
             }
             let main_worktree = self.main_worktree;
+            if !main_worktree {
+                super::controls::composer_checkbox(
+                    ui,
+                    &mut self.merge_on_finish,
+                    "Merge on finish",
+                );
+            }
             let merge_on_finish = !main_worktree && (self.merge_on_finish || merge_command);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let start_clicked = if bare {
@@ -1061,10 +1061,7 @@ impl CoderState {
             };
         Self::show_edit_attachment_shelf(ui, &mut self.follow_up_images, "follow-up-images");
         let can_submit = !self.starting
-            && (!prompt.is_empty()
-                || bare
-                || merge_only
-                || !self.follow_up_images.is_empty());
+            && (!prompt.is_empty() || bare || merge_only || !self.follow_up_images.is_empty());
         let response = ui.add(
             egui::TextEdit::multiline(&mut self.follow_up_text)
                 .id_salt(("coding-agent-follow-up", job.id.as_str()))

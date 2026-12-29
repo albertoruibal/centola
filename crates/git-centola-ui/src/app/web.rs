@@ -1,5 +1,6 @@
 use super::*;
 use git_centola_web::{CommandBridge, WebBindConfig, WebNotice, WebServer, generate_token};
+use std::path::Path;
 
 #[derive(Debug, Default)]
 pub(super) struct WebInterfaceStatus {
@@ -21,6 +22,11 @@ pub(super) struct WebInterface {
     token: String,
     notices_tx: Option<mpsc::UnboundedSender<WebNotice>>,
     notices_rx: Option<mpsc::UnboundedReceiver<WebNotice>>,
+    /// Cross-process sandbox holds for coder sessions open in browser tabs.
+    web_tab_holds: std::collections::HashMap<
+        (PathBuf, String),
+        git_centola_backend::agent::sandbox::OpenSessionHold,
+    >,
 }
 
 impl WebInterface {
@@ -47,6 +53,7 @@ impl WebInterface {
             token: String::new(),
             notices_tx: Some(notices_tx),
             notices_rx: Some(notices_rx),
+            web_tab_holds: std::collections::HashMap::new(),
         }
     }
 }
@@ -221,6 +228,7 @@ impl CentolaApp {
 
     pub(in crate::app) fn drain_web_notices(&mut self) {
         let mut repos = Vec::new();
+        let mut tab_changes = Vec::new();
         if let Some(receiver) = self.web.notices_rx.as_mut() {
             while let Ok(notice) = receiver.try_recv() {
                 match notice {
@@ -229,7 +237,15 @@ impl CentolaApp {
                             repos.push(repo);
                         }
                     }
+                    WebNotice::CoderSessionTab { repo, job_id, open } => {
+                        tab_changes.push((repo, job_id, open));
+                    }
                 }
+            }
+        }
+        for (repo, job_id, open) in tab_changes {
+            if let Some(path) = self.repo_path_for(repo) {
+                self.set_web_session_tab(&path, &job_id, open);
             }
         }
         for repo in repos {
@@ -237,6 +253,24 @@ impl CentolaApp {
                 Command::ListAgentSessions { repo },
                 Some(PendingTarget::CoderJobList { repo }),
             );
+        }
+    }
+
+    /// Acquire or release the sandbox hold for a coder session open in the
+    /// browser interface. Releasing the last hold triggers inactive cleanup.
+    pub(in crate::app) fn set_web_session_tab(
+        &mut self,
+        repo_path: &Path,
+        job_id: &str,
+        open: bool,
+    ) {
+        let key = (repo_path.to_path_buf(), job_id.to_owned());
+        if open {
+            self.web.web_tab_holds.entry(key).or_insert_with(|| {
+                git_centola_backend::agent::sandbox::hold_open_session_tab(repo_path, job_id)
+            });
+        } else if self.web.web_tab_holds.remove(&key).is_some() {
+            self.send(Command::StopSandboxContainers { remove: false });
         }
     }
 }

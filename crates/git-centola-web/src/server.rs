@@ -1,6 +1,8 @@
+use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
-use std::time::Duration;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use git_centola_types::{AgentAnswer, AgentImage, AgentTaskMode, Command, CommandResult, RepoId};
 use serde::Deserialize;
@@ -17,12 +19,87 @@ use crate::http::{Request, Response, read_request, write_response};
 
 const COOKIE_NAME: &str = "centola_web";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+/// A browser tab must heartbeat its open coder sessions at least this often.
+const WEB_TAB_TTL: Duration = Duration::from_secs(45);
+const WEB_TAB_SWEEP: Duration = Duration::from_secs(15);
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct WebSessionTab {
+    repo: RepoId,
+    job_id: String,
+}
 
 struct ServerState {
     config: WebBindConfig,
     token: String,
     bridge: CommandBridge,
     notices: Option<UnboundedSender<WebNotice>>,
+    /// Open coder sessions in browser tabs, with the last heartbeat.
+    tabs: Mutex<HashMap<WebSessionTab, Instant>>,
+}
+
+impl ServerState {
+    fn notify_tab(&self, repo: RepoId, job_id: &str, open: bool) {
+        if let Some(notices) = &self.notices {
+            let _ = notices.send(WebNotice::CoderSessionTab {
+                repo,
+                job_id: job_id.to_owned(),
+                open,
+            });
+        }
+    }
+
+    fn mark_tab(&self, repo: RepoId, job_id: &str, open: bool) {
+        let key = WebSessionTab {
+            repo,
+            job_id: job_id.to_owned(),
+        };
+        let mut tabs = self.tabs.lock().unwrap_or_else(|error| error.into_inner());
+        if open {
+            let already = tabs.insert(key, Instant::now()).is_some();
+            if !already {
+                drop(tabs);
+                self.notify_tab(repo, job_id, true);
+            }
+        } else {
+            let removed = tabs.remove(&key).is_some();
+            drop(tabs);
+            if removed {
+                self.notify_tab(repo, job_id, false);
+            }
+        }
+    }
+
+    fn touch_tab(&self, repo: RepoId, job_id: &str) {
+        let key = WebSessionTab {
+            repo,
+            job_id: job_id.to_owned(),
+        };
+        let mut tabs = self.tabs.lock().unwrap_or_else(|error| error.into_inner());
+        let opened = !tabs.contains_key(&key);
+        tabs.insert(key, Instant::now());
+        drop(tabs);
+        if opened {
+            self.notify_tab(repo, job_id, true);
+        }
+    }
+
+    fn expire_tabs(&self) -> Vec<(RepoId, String)> {
+        let mut tabs = self.tabs.lock().unwrap_or_else(|error| error.into_inner());
+        let now = Instant::now();
+        let expired: Vec<WebSessionTab> = tabs
+            .iter()
+            .filter(|(_, seen)| now.duration_since(**seen) > WEB_TAB_TTL)
+            .map(|(key, _)| key.clone())
+            .collect();
+        for key in &expired {
+            tabs.remove(key);
+        }
+        expired
+            .into_iter()
+            .map(|key| (key.repo, key.job_id))
+            .collect()
+    }
 }
 
 impl ServerState {
@@ -79,9 +156,23 @@ impl WebServer {
             token: token.clone(),
             bridge,
             notices,
+            tabs: Mutex::new(HashMap::new()),
         });
         let cancel = CancellationToken::new();
         let task_cancel = cancel.clone();
+        let sweep_state = Arc::clone(&state);
+        let sweep_cancel = cancel.clone();
+        tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    _ = sweep_cancel.cancelled() => break,
+                    () = tokio::time::sleep(WEB_TAB_SWEEP) => {}
+                }
+                for (repo, job_id) in sweep_state.expire_tabs() {
+                    sweep_state.notify_tab(repo, &job_id, false);
+                }
+            }
+        });
         let join = tokio::spawn(async move {
             loop {
                 tokio::select! {
@@ -342,6 +433,15 @@ struct MergeOnFinishRequest {
     merge_on_finish: bool,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TabRequest {
+    #[serde(default)]
+    open: Option<bool>,
+    #[serde(default)]
+    heartbeat: bool,
+}
+
 fn non_empty(value: Option<String>) -> Option<String> {
     value.and_then(|value| {
         let trimmed = value.trim();
@@ -488,6 +588,15 @@ async fn api_session_action(
             repo,
             job_id: job_id.to_owned(),
         },
+        ("tab", "POST") => {
+            let body: TabRequest = json_body(request)?;
+            if body.heartbeat {
+                state.touch_tab(repo, job_id);
+            } else {
+                state.mark_tab(repo, job_id, body.open.unwrap_or(true));
+            }
+            return Ok(Response::json(200, &json!({ "ok": true })));
+        }
         ("prompt", "POST") => {
             let body: PromptRequest = json_body(request)?;
             // A bare `/merge` prompt is allowed: the desktop app merges a

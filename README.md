@@ -89,22 +89,27 @@ Centola uses XDG-style paths on every platform.
 - Scratch worktrees: `$XDG_STATE_HOME/centola/worktrees/` (default `~/.local/state/...`).
 - UI layout: `$XDG_STATE_HOME/centola/ui-state.json`.
 - Agent sandbox (coder, reviewer, and auditor bash): all agents share one
-  Containerfile, runtime, network setting, shell timeout, GPU sharing, and worktree root under Settings → Sandbox. Settings → AI coder also has an
-  opt-in "Enable VNC viewer tab" switch and an on-by-default "Include
-  repository instruction files" switch that adds `AGENTS.md`, `CLAUDE.md`,
-  `GEMINI.md`, `.cursorrules`, and similar files from the worktree root to the
-  coder system prompt. When the VNC switch is on, every coder sandbox
-  starts an x11vnc server on port 5900 and publishes it on a
-  unique `127.0.0.1` port; each coder session gets a VNC tab that connects to
+  Containerfile, runtime, network setting, shell timeout, GPU sharing, and worktree root under Settings → Sandbox. A repository can override the shared
+  Containerfile with `.agents/Dockerfile.agents` at its root; that image is
+  built with the repository root as build context so `COPY` can reference
+  repository files. The effective image is rebuilt with Docker's layer cache
+  before each run, and changes recreate only that session's container.
+  Settings → AI coder also has an opt-in "Enable VNC viewer tab" switch and an
+  on-by-default "Include repository instruction files" switch that adds
+  `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.cursorrules`, and similar files from
+  the worktree root to the coder system prompt. When the VNC switch is on,
+  every coder sandbox starts an x11vnc server on port 5900 and publishes it on
+  a unique `127.0.0.1` port; each coder session gets a VNC tab that connects to
   that port with a built-in Rust VNC client (`vnc-rs`) and forwards mouse and
   keyboard input. Port publishing needs container networking, so enabling the
-  switch also allows network in the coder sandbox. The sandbox always starts
-  Xvfb on `:99` and a light window manager (`openbox`) at startup, so GUI tools
-  have a display (when the image installs them); the display resolution defaults
-  to 1920x1080 and is configurable in Settings → Sandbox ("X11 display
-  resolution"). The image must install
-  `xvfb`, `openbox`, and `x11vnc` — the default Containerfile carries that block
-  commented out, so uncomment it and rebuild sandboxes to enable X11. The
+  switch also allows network in the coder sandbox. The sandbox image itself
+  starts Xvfb on `:99` (1920x1080) and a light window manager (`openbox`) at
+  startup, so GUI tools have a display (when the image installs them); the
+  harness only launches Chromium. The image must install `xvfb`, `openbox`,
+  and `x11vnc` — the default Containerfile carries that block commented out, so
+  uncomment it and rebuild sandboxes to enable X11. Each session has its own
+  sandbox container, kept alive while its tab is open (including coder web
+  tabs). The
   runtime is selected automatically among Docker, Apple container (macOS 26+
   on Apple silicon, after `container system start`), and WSL containers
   (Windows 11 with WSL 2.9.3+); it can be pinned in Settings → Sandbox. Docker

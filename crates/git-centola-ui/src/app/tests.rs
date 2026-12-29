@@ -8539,7 +8539,10 @@ fn web_interface_lifecycle_follows_coder_settings() {
         app.dialogs.settings.coder_web_runtime_status
     );
     let generated_url = app.dialogs.settings.coder_web_url.clone();
-    assert!(generated_url.starts_with("http://127.0.0.1:"), "{generated_url}");
+    assert!(
+        generated_url.starts_with("http://127.0.0.1:"),
+        "{generated_url}"
+    );
     assert!(generated_url.contains("?token="), "{generated_url}");
     assert!(app.dialogs.settings.coder_web_has_token);
     let mut generated_token: Option<String> = None;

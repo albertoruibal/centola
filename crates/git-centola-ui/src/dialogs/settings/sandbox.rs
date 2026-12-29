@@ -167,12 +167,14 @@ impl SettingsDialog {
         });
         hint(
             ui,
-            "Built on first use with an empty build context and reused across runs and restarts. \
-             Rebuild sandboxes after changing the base image or package versions; a normal \
-             rebuild reuses cached layers, while Clean rebuild bypasses the cache. The image \
-             must provide bash, timeout, and git. Each repository gets its own persistent \
-             container whose filesystem changes survive stops and later runs; rebuilding resets \
-             it. The default image includes build-essential and the Auditor's static scanners; \
+            "Built before each agent run with Docker's layer cache (a no-op when unchanged) \
+             and rebuilt on demand here; a normal rebuild refreshes base images and reuses \
+             cached layers, while Clean rebuild bypasses the cache. A repository can override \
+             this Containerfile with .agents/Dockerfile.agents at its root; that image is built \
+             with the repository root as context so COPY can reference repository files. The \
+             image must provide bash, timeout, and git. Each session gets its own persistent \
+             container kept alive while its tab is open; rebuilding resets it. The default \
+             image includes build-essential and the Auditor's static scanners; \
              dependency/CVE databases are not pre-baked, so use a network-enabled run or a \
              custom image. Builds run on the host and need network access for package installs.",
         );

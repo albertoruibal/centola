@@ -742,18 +742,6 @@ fn rendering_sandbox_settings_does_not_clamp_the_shell_timeout() {
         harness.query_by_label("/tmp size (MB)").is_some(),
         "sandbox /tmp size field must be visible"
     );
-    assert_eq!(
-        harness.state().0.sandbox_display,
-        git_centola_types::DEFAULT_SANDBOX_DISPLAY
-    );
-    assert_eq!(
-        harness.state().0.patch().sandbox_display.as_deref(),
-        Some(git_centola_types::DEFAULT_SANDBOX_DISPLAY)
-    );
-    assert!(
-        harness.query_by_label("X11 display resolution").is_some(),
-        "sandbox display resolution field must be visible"
-    );
 }
 
 #[test]
@@ -806,29 +794,6 @@ fn loads_and_patches_the_sandbox_gpu_setting() {
 
     dialog.sandbox_gpu = false;
     assert_eq!(dialog.patch().sandbox_gpu, Some(false));
-}
-
-#[test]
-fn loads_validates_and_patches_the_sandbox_display_setting() {
-    let mut settings = git_centola_backend::Settings::default();
-    settings.sandbox_display = "1280x720".to_owned();
-    let mut dialog = SettingsDialog::default();
-    dialog.load(settings.public());
-    assert_eq!(dialog.sandbox_display, "1280x720");
-    assert_eq!(dialog.patch().sandbox_display.as_deref(), Some("1280x720"));
-    assert!(dialog.sandbox_display_valid());
-
-    dialog.sandbox_display = "not-a-resolution".to_owned();
-    assert!(!dialog.sandbox_display_valid());
-    // Parsing failures fall back to the 1920x1080 default when saved.
-    assert_eq!(
-        dialog.patch().sandbox_display.as_deref(),
-        Some(git_centola_types::DEFAULT_SANDBOX_DISPLAY)
-    );
-
-    dialog.sandbox_display = "2560x1440".to_owned();
-    assert!(dialog.sandbox_display_valid());
-    assert_eq!(dialog.patch().sandbox_display.as_deref(), Some("2560x1440"));
 }
 
 #[test]

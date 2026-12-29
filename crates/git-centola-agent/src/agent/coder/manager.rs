@@ -942,6 +942,12 @@ impl AgentManager {
             ));
         }
         self.handles.lock_or_recover().remove(id);
+        stop_session_containers_for(
+            &handle.sessions_dir,
+            &handle.job_id,
+            handle.config().runtime,
+        )
+        .await;
         let workspace = handle.workspace().clone();
         let result = if workspace.is_live() {
             // The live checkout belongs to the user; only the session goes.
@@ -1231,13 +1237,22 @@ pub(super) async fn start_agent_sandbox(
         cpus: config.cpus,
         tmpfs_mb: config.tmpfs_mb,
         gpu: config.gpu,
-        display: config.display.clone(),
         exec_timeout_ms: config.exec_timeout_ms,
         worktree_root: config.worktree_root.clone(),
         git_write: config.main_worktree,
         vnc_enabled: config.vnc_enabled,
     };
     start_run_sandbox(&config.job_id, &config.repo, workspace, &sandbox).await
+}
+
+/// Force-stop every container for a session that is being discarded/deleted,
+/// releasing any open-tab hold first.
+async fn stop_session_containers_for(
+    _sessions_dir: &Path,
+    job_id: &str,
+    runtime: crate::agent::sandbox::SandboxRuntime,
+) {
+    crate::agent::sandbox::force_stop_session_containers(runtime, job_id).await;
 }
 
 fn spawn_agent(

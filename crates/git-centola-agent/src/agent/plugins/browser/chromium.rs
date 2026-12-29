@@ -21,8 +21,8 @@ const PROBE_TIMEOUT_MS: u64 = 15_000;
 const LAUNCH_TIMEOUT_MS: u64 = 30_000;
 
 /// Chromium is headed only when the VNC viewer is enabled for the sandbox and
-/// its X11 display is live. Without VNC the coder cannot see the sandbox
-/// display, so the browser runs headless instead of opening an unseen window.
+/// its X11 display is live. The sandbox container starts X11/VNC itself; the
+/// harness only probes the display and launches Chromium.
 fn use_headed(vnc_enabled: bool, display_live: bool) -> bool {
     vnc_enabled && display_live
 }
@@ -50,8 +50,8 @@ pub(super) fn launch_command(headed: bool) -> String {
 }
 
 /// Ensure the session sandbox has a live Chromium and return its DevTools
-/// port. Launches Chromium on first use (or after the container restarted) and
-/// reuses a healthy instance afterwards.
+/// port. The sandbox image already started X11 and optional VNC; this only
+/// probes the display and launches Chromium. It reuses a healthy instance.
 pub(super) async fn ensure(
     sandbox: &Sandbox,
     deadline: Instant,

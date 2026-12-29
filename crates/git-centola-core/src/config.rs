@@ -9,11 +9,10 @@ pub use git_centola_types::Theme;
 use git_centola_types::{
     AgentSettings, AuditRule, CommitRule, DEFAULT_DOCKERFILE, DEFAULT_EXEC_TIMEOUT_MS,
     DEFAULT_FIRECRAWL_URL, DEFAULT_SANDBOX_CPUS, DEFAULT_SANDBOX_MEMORY_MB,
-    DEFAULT_SANDBOX_TMPFS_MB, DiffView, ForgePreference, ModelRef, ProviderModel,
-    PublicAiSettings, PublicAskUserSettings, PublicBrowserSettings, PublicFirecrawlSettings,
-    PublicFunctionPlugins, PublicGitHub, PublicGitLab, PublicProvider, PublicSettings,
-    PublicSkill, PublicSkillsSettings, PublicUiSettings, ReviewRule, SandboxBackend,
-    SettingsPatch, SkillsPatch, default_ignore_globs,
+    DEFAULT_SANDBOX_TMPFS_MB, DiffView, ForgePreference, ModelRef, ProviderModel, PublicAiSettings,
+    PublicAskUserSettings, PublicBrowserSettings, PublicFirecrawlSettings, PublicFunctionPlugins,
+    PublicGitHub, PublicGitLab, PublicProvider, PublicSettings, PublicSkill, PublicSkillsSettings,
+    PublicUiSettings, ReviewRule, SandboxBackend, SettingsPatch, SkillsPatch, default_ignore_globs,
 };
 
 use crate::paths::AppPaths;

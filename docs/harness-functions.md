@@ -95,10 +95,12 @@ token, with a 1024-character floor and a 16 KiB ceiling
 
 ### Sandbox
 
-The coder, reviewer, and auditor start or reuse a persistent per-repository
+The coder, reviewer, and auditor start or reuse a persistent per-session
 sandbox container (Docker, Apple container, or WSL container) created from the
-shared image built from the Settings → Sandbox Containerfile, using the shared
-shell timeout. Bash calls reuse one persistent shell process in the container,
+image built from the Settings → Sandbox Containerfile or a repository's
+`.agents/Dockerfile.agents` override, using the shared shell timeout. The
+effective image is rebuilt with Docker's layer cache before each run; a changed
+image recreates that session's container. Bash calls reuse one persistent shell process in the container,
 preserving exported environment state between calls; every command starts in
 the current run's worktree under `/workspaces`, and a timed-out command
 restarts the shell while keeping the container.
@@ -110,10 +112,9 @@ and `/tmp` size limits are configurable from Settings → Sandbox ("Memory limit
 passes host GPU devices through (`/dev/dri`, `/dev/kfd`, and `/dev/nvidia*`) with
 the render, video, and nvidia groups added so the host user can open them;
 the image must include the matching drivers and userspace libraries. Apple
-container has no GPU device passthrough. The Xvfb X11 display resolution is
-configurable from Settings → Sandbox ("X11 display resolution", `WIDTHxHEIGHT`,
-default 1920x1080); it is passed to the container as `CENTOLA_DISPLAY` and
-defaults to 1920x1080, and changing it starts a new container.
+container has no GPU device passthrough. The sandbox image itself starts Xvfb
+on `:99` at a fixed 1920x1080 resolution, openbox, and (when VNC is enabled)
+x11vnc; the harness only launches Chromium inside the sandbox.
 Plan and Ask modes are inspection-only: builds, tests, installs, and dependency
 fetches are refused so planning or answering does not get stuck compiling or polling OOM builds. The repository container is created on first use and stopped—not removed—when
 the sandbox ends, so its writable filesystem layer persists across later runs.

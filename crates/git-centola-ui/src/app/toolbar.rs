@@ -253,12 +253,7 @@ impl CentolaApp {
             "Download skill sets",
             "Install skills from a repository",
         );
-        let reload = skill_action(
-            ui,
-            Icon::Refresh,
-            "Reload",
-            "Reload the installed skills",
-        );
+        let reload = skill_action(ui, Icon::Refresh, "Reload", "Reload the installed skills");
         if new_skill {
             self.open_skill_editor(None);
         }

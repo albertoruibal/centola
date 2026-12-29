@@ -33,7 +33,7 @@ reviewer and auditor require the sandbox to start; the coder may fall back to
 a structured-tools-only run when the auto-selected Docker runtime cannot start.
 The repository's `.git` is mounted read-only in every sandbox except opt-in
 main-worktree and conflict-fix coder sessions, so the agent image must include
-`git`. Each repository gets its own persistent sandbox container
+`git`. Each session gets its own persistent sandbox container
 (named `centola-sandbox-<repo-name>-<hashes>`) derived from the Containerfile;
 stopping leaves the container in place, so its writable filesystem layer keeps
 installed tools and dependency caches across
@@ -84,7 +84,7 @@ is enabled for the sandbox; with VNC enabled it runs on the sandbox X11 display
 when a live display exists (the default Containerfile's X11 + light window
 manager block, commented out, installs `xvfb`, `openbox`, `x11vnc`, and `ENV
 DISPLAY=:99`; the Xvfb screen resolution defaults to 1920x1080 and can be
-changed in Settings → Sandbox → "X11 display resolution") and opens its window
+started by the sandbox image at a fixed 1920x1080 resolution) and opens its window
 maximized to the full display, falling back to headless rendering otherwise; it
 starts on the first `browser_run` and stops with the container. Plugin
 credentials are resolved from current settings at start/resume time and are

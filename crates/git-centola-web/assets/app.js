@@ -8,6 +8,9 @@
     repoId: null,
     sessions: [],
     selectedJobId: null,
+    tabJobId: null,
+    tabRepoId: null,
+    tabHeartbeat: null,
     job: null,
     turns: [],
     lastSessionsJson: "",
@@ -189,6 +192,7 @@
   function setSelectedRepo(repoId) {
     if (state.repoId === repoId) return;
     state.repoId = repoId;
+    closeWebTab();
     state.selectedJobId = null;
     state.job = null;
     state.turns = [];
@@ -246,6 +250,7 @@
         state.sessions = sessions;
         renderSessions();
         if (state.selectedJobId !== null && !sessions.some((job) => job.id === state.selectedJobId)) {
+          closeWebTab();
           state.selectedJobId = null;
           state.job = null;
           state.turns = [];
@@ -303,7 +308,52 @@
     $("task-input").focus();
   }
 
+  function closeWebTab() {
+    if (state.tabJobId === null || state.tabRepoId === null) return;
+    const repoId = state.tabRepoId;
+    const jobId = state.tabJobId;
+    state.tabJobId = null;
+    state.tabRepoId = null;
+    if (state.tabHeartbeat !== null) {
+      clearInterval(state.tabHeartbeat);
+      state.tabHeartbeat = null;
+    }
+    try {
+      fetch(`/api/repos/${repoId}/coder/sessions/${encodeURIComponent(jobId)}/tab`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        keepalive: true,
+        body: JSON.stringify({ open: false }),
+      });
+    } catch (_) { /* ignore */ }
+  }
+
+  function openWebTab(repoId, jobId) {
+    if (repoId === null || jobId === null || jobId === undefined) return;
+    if (state.tabRepoId === repoId && state.tabJobId === jobId) return;
+    closeWebTab();
+    state.tabRepoId = repoId;
+    state.tabJobId = jobId;
+    const report = (body) => {
+      try {
+        fetch(`/api/repos/${repoId}/coder/sessions/${encodeURIComponent(jobId)}/tab`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify(body),
+        });
+      } catch (_) { /* ignore */ }
+    };
+    report({ open: true });
+    state.tabHeartbeat = setInterval(() => {
+      if (state.tabRepoId !== repoId || state.tabJobId !== jobId) return;
+      report({ heartbeat: true });
+    }, 15000);
+  }
+
   async function selectJob(jobId) {
+    const repoId = state.repoId;
     state.selectedJobId = jobId;
     state.job = null;
     state.turns = [];
@@ -316,6 +366,7 @@
     $("new-session-panel").classList.add("hidden");
     $("session-panel").classList.remove("hidden");
     $("session-error").textContent = "";
+    if (repoId !== null) openWebTab(repoId, jobId);
     await refreshJob(true);
   }
 
@@ -1206,4 +1257,7 @@
 
   loadState();
   window.setInterval(tick, 1200);
+  window.addEventListener("pagehide", closeWebTab);
+  window.addEventListener("beforeunload", closeWebTab);
+
 })();

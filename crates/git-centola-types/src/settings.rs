@@ -958,10 +958,7 @@ mod tests {
             settings.include_instructions,
             "repository instruction files are included by default"
         );
-        assert!(
-            DEFAULT_INCLUDE_INSTRUCTIONS,
-            "the include-instructions default constant is true"
-        );
+        const { assert!(DEFAULT_INCLUDE_INSTRUCTIONS) };
         let patch = AgentSettingsPatch {
             include_instructions: Some(false),
             ..AgentSettingsPatch::default()
@@ -1043,10 +1040,9 @@ mod tests {
         for tool in ["xvfb", "x11vnc", "openbox"] {
             assert!(!install_lines.contains(tool), "{tool}: {install_lines}");
         }
-        // Uncommenting it installs Xvfb, a light window manager, and x11vnc,
-        // and exports the display the sandbox starts them on.
+        // Uncommenting it installs Xvfb, a light window manager, and x11vnc;
+        // the sandbox entrypoint exports DISPLAY and starts them.
         assert!(DEFAULT_DOCKERFILE.contains("# X11 display and light window manager"));
-        assert!(DEFAULT_DOCKERFILE.contains("# ENV DISPLAY=:99"));
         assert!(DEFAULT_DOCKERFILE.contains("#       xvfb openbox x11vnc"));
     }
 

@@ -291,7 +291,10 @@ impl CentolaApp {
     }
 
     pub(in crate::app) fn title_tabs(&mut self, ui: &mut egui::Ui, max_width: f32) {
-        if matches!(self.page, AppPage::About | AppPage::Skills | AppPage::Sandboxes) {
+        if matches!(
+            self.page,
+            AppPage::About | AppPage::Skills | AppPage::Sandboxes
+        ) {
             self.title_tab_drag = None;
             return;
         }

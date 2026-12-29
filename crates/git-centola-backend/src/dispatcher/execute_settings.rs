@@ -133,6 +133,21 @@ impl Backend {
                         log_sink.as_ref(),
                     )
                     .await?;
+                    // Each repository with `.agents/Dockerfile.agents` gets its
+                    // own image built with the repository root as context.
+                    for info in self.registry.list() {
+                        if crate::agent::sandbox::repo_dockerfile_path(&info.path).is_file() {
+                            reporter.stage(format!("Building sandbox image for {}…", info.name));
+                            crate::agent::sandbox::ensure_image_for_repo_with_log(
+                                runtime,
+                                &info.path,
+                                &self.settings.dockerfile,
+                                policy,
+                                log_sink.as_ref(),
+                            )
+                            .await?;
+                        }
+                    }
                     let worktree_roots = [
                         self.settings.worktree_root.clone(),
                         self.settings.agent.worktree_root.clone(),

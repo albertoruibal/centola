@@ -24,7 +24,16 @@ pub fn is_web_request_id(id: RequestId) -> bool {
 /// Notifications from browser actions back to the desktop UI.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WebNotice {
-    CoderSessionsChanged { repo: RepoId },
+    CoderSessionsChanged {
+        repo: RepoId,
+    },
+    /// A coder session was opened or closed in a browser tab, so the host can
+    /// hold or release that session's sandbox container.
+    CoderSessionTab {
+        repo: RepoId,
+        job_id: String,
+        open: bool,
+    },
 }
 
 #[derive(Debug, thiserror::Error)]

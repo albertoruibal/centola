@@ -366,6 +366,63 @@ async fn coder_routes_bridge_commands_and_notify_the_desktop_ui() {
     let (status, _, body) = raw_request(
         addr,
         "POST",
+        "/api/repos/1/coder/sessions/agent-1/tab",
+        &host,
+        &headers,
+        Some(r#"{"open":true}"#),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    let notice = tokio::time::timeout(Duration::from_secs(2), notices.recv())
+        .await
+        .expect("tab notice timeout")
+        .expect("tab notice");
+    assert_eq!(
+        notice,
+        WebNotice::CoderSessionTab {
+            repo: RepoId(1),
+            job_id: "agent-1".to_owned(),
+            open: true,
+        }
+    );
+
+    let (status, _, _) = raw_request(
+        addr,
+        "POST",
+        "/api/repos/1/coder/sessions/agent-1/tab",
+        &host,
+        &headers,
+        Some(r#"{"heartbeat":true}"#),
+    )
+    .await;
+    assert_eq!(status, 200);
+
+    let (status, _, _) = raw_request(
+        addr,
+        "POST",
+        "/api/repos/1/coder/sessions/agent-1/tab",
+        &host,
+        &headers,
+        Some(r#"{"open":false}"#),
+    )
+    .await;
+    assert_eq!(status, 200);
+    let notice = tokio::time::timeout(Duration::from_secs(2), notices.recv())
+        .await
+        .expect("close notice timeout")
+        .expect("close notice");
+    assert_eq!(
+        notice,
+        WebNotice::CoderSessionTab {
+            repo: RepoId(1),
+            job_id: "agent-1".to_owned(),
+            open: false,
+        }
+    );
+
+    let (status, _, body) = raw_request(
+        addr,
+        "POST",
         "/api/repos/1/coder/sessions/agent-1/prompt",
         &host,
         &headers,

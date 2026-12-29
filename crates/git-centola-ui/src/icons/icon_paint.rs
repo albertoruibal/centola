@@ -533,10 +533,7 @@ pub fn paint(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
                 ],
                 stroke,
             ));
-            painter.add(Shape::line(
-                vec![left_peak, center, right_peak],
-                stroke,
-            ));
+            painter.add(Shape::line(vec![left_peak, center, right_peak], stroke));
             painter.add(Shape::line(vec![center, pos2(mid_x, bottom)], stroke));
         }
         Icon::ChevronDown => {

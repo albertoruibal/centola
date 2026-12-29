@@ -114,10 +114,7 @@ impl CentolaApp {
                 git_centola_types::CommandResult::SandboxContainers { containers } => {
                     self.sandboxes.set_containers(containers.clone());
                 }
-                git_centola_types::CommandResult::SandboxContainersStopped {
-                    stopped,
-                    removed,
-                } => {
+                git_centola_types::CommandResult::SandboxContainersStopped { stopped, removed } => {
                     self.sandboxes.set_stopped(stopped.clone(), removed.clone());
                 }
                 _ => {}

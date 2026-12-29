@@ -34,24 +34,27 @@ impl CentolaApp {
             .active
             .and_then(|index| editor_restore_state.tabs.get(index).cloned());
         let editor_restore = editor_restore_state.tabs;
-        let mut open_session_repos: Vec<PathBuf> = Vec::new();
+        let mut open_session_repos: Vec<(PathBuf, String)> = Vec::new();
         for entry in coder_restore
             .iter()
             .chain(reviewer_restore.iter())
             .chain(auditor_restore.iter())
             .flatten()
         {
-            if !open_session_repos.contains(&entry.repo_path) {
-                open_session_repos.push(entry.repo_path.clone());
+            let key = (entry.repo_path.clone(), entry.session_id.clone());
+            if !open_session_repos.contains(&key) {
+                open_session_repos.push(key);
             }
         }
         open_session_repos.sort();
-        // Claim the open session repositories before the startup sweep so its
+        // Claim the restored session tabs before the startup sweep so its
         // orphan cleanup never stops a container that a restored session uses.
         let open_session_holds: Vec<git_centola_backend::agent::sandbox::OpenSessionHold> =
             open_session_repos
                 .iter()
-                .map(|path| git_centola_backend::agent::sandbox::hold_open_session_repo(path))
+                .map(|(path, session_id)| {
+                    git_centola_backend::agent::sandbox::hold_open_session_tab(path, session_id)
+                })
                 .collect();
         theme::apply(&creation_context.egui_ctx, settings.ui.theme);
         store_layout(&creation_context.egui_ctx, diff_view);

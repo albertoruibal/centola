@@ -159,10 +159,10 @@ pub struct CentolaApp {
     coder_restore_active: Option<usize>,
     auditor_restore: Vec<Option<PersistedAgentSession>>,
     auditor_restore_active: Option<usize>,
-    /// Repositories with at least one open agent session tab, mirrored into the backend
-    /// so their sandbox containers are never stopped or removed while a tab
-    /// stays open.
-    open_session_repos: Vec<PathBuf>,
+    /// Open agent session tabs keyed by `(repo_path, session_id)`, mirrored
+    /// into cross-process holds so their sandbox containers stay alive while
+    /// the tab is open.
+    open_session_repos: Vec<(PathBuf, String)>,
     /// Cross-process session holds for [`Self::open_session_repos`].
     open_session_holds: Vec<git_centola_backend::agent::sandbox::OpenSessionHold>,
     web: web::WebInterface,

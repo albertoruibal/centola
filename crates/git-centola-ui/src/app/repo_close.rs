@@ -6,8 +6,8 @@ impl CentolaApp {
     /// Repositories with at least one open agent session tab (coder, reviewer,
     /// or auditor). Their sandbox containers must survive cleanup while the tab
     /// stays open, even when no agent run is currently active.
-    pub(in crate::app) fn open_session_repo_paths(&self) -> Vec<PathBuf> {
-        let mut paths: Vec<PathBuf> = Vec::new();
+    pub(in crate::app) fn open_session_tabs(&self) -> Vec<(PathBuf, String)> {
+        let mut tabs: Vec<(PathBuf, String)> = Vec::new();
         for session in self
             .coder
             .sessions
@@ -23,37 +23,64 @@ impl CentolaApp {
             let Some(path) = path else {
                 continue;
             };
-            if !paths.contains(&path) {
-                paths.push(path);
+            let session_id = session
+                .coder
+                .as_ref()
+                .and_then(|coder| coder.jobs.first())
+                .map(|job| job.id.clone())
+                .or_else(|| session.job_id().map(ToOwned::to_owned))
+                .or_else(|| {
+                    session
+                        .auditor
+                        .as_ref()
+                        .and_then(|auditor| auditor.job_id())
+                        .map(ToOwned::to_owned)
+                });
+            let Some(session_id) = session_id else {
+                continue;
+            };
+            let key = (path, session_id);
+            if !tabs.contains(&key) {
+                tabs.push(key);
             }
         }
-        paths.sort();
-        paths
+        tabs.sort();
+        tabs
     }
 
-    /// Mirror the open agent session repositories to the backend so its
-    /// container cleanup never kills a sandbox that has an open session tab.
+    /// Mirror the open agent session tabs to the backend so its container
+    /// cleanup never kills a sandbox that has an open session tab.
     pub(in crate::app) fn sync_open_session_repos(&mut self) {
-        let paths = self.open_session_repo_paths();
-        if paths == self.open_session_repos {
+        let tabs = self.open_session_tabs();
+        if tabs == self.open_session_repos {
             return;
         }
-        // Keep the existing holds where possible so a repository that stays
-        // open never drops its lock, even for a moment.
-        let old_paths = std::mem::take(&mut self.open_session_repos);
+        // Keep the existing holds where possible so a session that stays open
+        // never drops its lock, even for a moment.
+        let old_tabs = std::mem::take(&mut self.open_session_repos);
         let old_holds = std::mem::take(&mut self.open_session_holds);
-        let mut kept: Vec<(PathBuf, git_centola_backend::agent::sandbox::OpenSessionHold)> =
-            old_paths.into_iter().zip(old_holds).collect();
-        for path in paths {
-            if let Some(position) = kept.iter().position(|(known, _)| *known == path) {
+        let mut kept: Vec<(
+            (PathBuf, String),
+            git_centola_backend::agent::sandbox::OpenSessionHold,
+        )> = old_tabs.into_iter().zip(old_holds).collect();
+        for (path, session_id) in tabs {
+            let key = (path.clone(), session_id.clone());
+            if let Some(position) = kept.iter().position(|(known, _)| *known == key) {
                 let (known, hold) = kept.remove(position);
                 self.open_session_repos.push(known);
                 self.open_session_holds.push(hold);
             } else {
-                let hold = git_centola_backend::agent::sandbox::hold_open_session_repo(&path);
-                self.open_session_repos.push(path);
+                let hold =
+                    git_centola_backend::agent::sandbox::hold_open_session_tab(&path, &session_id);
+                self.open_session_repos.push(key);
                 self.open_session_holds.push(hold);
             }
+        }
+        // Dropping the remaining holds may make a container eligible for
+        // cleanup; stop inactive containers so closed tabs do not linger.
+        if !kept.is_empty() {
+            drop(kept);
+            self.send(Command::StopSandboxContainers { remove: false });
         }
     }
 

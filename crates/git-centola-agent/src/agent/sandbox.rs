@@ -216,8 +216,7 @@ pub async fn ensure_image_with_log(
     log: Option<&BuildLogSink>,
 ) -> Result<BuiltImage, BackendError> {
     let tag = format!("{BUILT_IMAGE_PREFIX}:{}", dockerfile_tag(dockerfile));
-    let (tag, rebuilt) =
-        ensure_image_with_tag(runtime, dockerfile, None, tag, policy, log).await?;
+    let (tag, rebuilt) = ensure_image_with_tag(runtime, dockerfile, None, tag, policy, log).await?;
     Ok(BuiltImage { tag, rebuilt })
 }
 
@@ -256,15 +255,8 @@ pub async fn ensure_image_for_repo_with_log(
             repo_key(repo_path),
             dockerfile_tag(&dockerfile)
         );
-        let (tag, rebuilt) = ensure_image_with_tag(
-            runtime,
-            &dockerfile,
-            Some(repo_path),
-            tag,
-            policy,
-            log,
-        )
-        .await?;
+        let (tag, rebuilt) =
+            ensure_image_with_tag(runtime, &dockerfile, Some(repo_path), tag, policy, log).await?;
         return Ok(BuiltImage { tag, rebuilt });
     }
     ensure_image_with_log(runtime, configured_dockerfile, policy, log).await
@@ -395,6 +387,25 @@ async fn image_id(runtime: SandboxRuntime, tag: &str) -> Option<String> {
         .get("Id")
         .and_then(serde_json::Value::as_str)
         .map(str::to_owned)
+}
+
+async fn container_image_id(runtime: SandboxRuntime, container: &str) -> Option<String> {
+    let cancel = CancellationToken::new();
+    let args = vec![
+        "inspect".to_owned(),
+        "--format".to_owned(),
+        "{{.Image}}".to_owned(),
+        container.to_owned(),
+    ];
+    let output = tokio::time::timeout(INSPECT_TIMEOUT, run_container(runtime, &args, &cancel))
+        .await
+        .ok()?
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let id = output.stdout.trim();
+    (!id.is_empty()).then(|| id.to_owned())
 }
 
 fn inspect_args(runtime: SandboxRuntime, tag: &str) -> Vec<String> {
@@ -565,15 +576,12 @@ fn container_repo_from_name(name: &str) -> String {
         return String::new();
     };
     let parts: Vec<&str> = rest.split('-').collect();
-    if parts.len() < 5 {
+    let Some(key_at) = (0..parts.len().saturating_sub(3))
+        .find(|index| is_repo_key_segment(parts[*index]) && is_repo_key_segment(parts[*index + 1]))
+    else {
         return String::new();
-    }
-    let repo_key = parts[parts.len() - 4];
-    let path_hash = parts[parts.len() - 3];
-    if !is_repo_key_segment(repo_key) || !is_repo_key_segment(path_hash) {
-        return String::new();
-    }
-    parts[..parts.len() - 4].join("-")
+    };
+    parts[..key_at].join("-")
 }
 
 fn container_base_prefix(repo_path: &Path, mount_parent: &Path) -> String {
@@ -600,18 +608,45 @@ fn sandbox_container_name(
     )
 }
 
-fn legacy_sandbox_container_name(repo_path: &Path, mount_parent: &Path) -> String {
-    format!(
-        "{CONTAINER_PREFIX}{}-{}",
-        repo_key(repo_path),
-        path_hash(mount_parent)
-    )
+fn container_session_name(run_id: &str) -> String {
+    const MAX: usize = 32;
+    let mut slug = String::new();
+    for ch in run_id.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '_' || ch == '-' {
+            slug.push(ch);
+        } else {
+            slug.push('-');
+        }
+        if slug.len() >= MAX {
+            break;
+        }
+    }
+    let slug = slug.trim_matches('-').to_owned();
+    if slug.is_empty() {
+        "session".to_owned()
+    } else if slug.len() == run_id.len() && slug == run_id {
+        slug
+    } else {
+        let digest = Sha256::digest(run_id.as_bytes());
+        let suffix: String = digest
+            .iter()
+            .take(4)
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        let keep = MAX.saturating_sub(suffix.len() + 1);
+        let prefix: String = slug.chars().take(keep).collect();
+        format!("{prefix}-{suffix}")
+    }
 }
 
-/// Base prefix of the containers named before the repository name was embedded:
-/// `centola-sandbox-<repo-key>-<mount-hash>-<config-hash>`.
-fn previous_container_base_prefix(repo_path: &Path, mount_parent: &Path) -> String {
-    format!("{}-", legacy_sandbox_container_name(repo_path, mount_parent))
+#[cfg(test)]
+fn container_session_from_name(name: &str) -> Option<String> {
+    let rest = name.strip_prefix(CONTAINER_PREFIX)?;
+    let parts: Vec<&str> = rest.split('-').collect();
+    let key_at = (0..parts.len().saturating_sub(3)).find(|index| {
+        is_repo_key_segment(parts[*index]) && is_repo_key_segment(parts[*index + 1])
+    })?;
+    Some(parts[key_at + 2..parts.len() - 1].join("-"))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -752,7 +787,6 @@ fn container_config_fingerprint(
     gpu: bool,
     git_write: bool,
     vnc_enabled: bool,
-    display: &str,
 ) -> Result<String, BackendError> {
     let limits = [
         memory_limit.to_owned(),
@@ -774,7 +808,6 @@ fn container_config_fingerprint(
         git_write.to_string(),
         gpu.to_string(),
         vnc_enabled.to_string(),
-        normalize_sandbox_display(display),
     ];
     let digest = Sha256::digest(parts.join("\n").as_bytes());
     Ok(digest
@@ -841,9 +874,7 @@ fn sandbox_vnc_port(
     reuse_existing: bool,
     published: Option<u16>,
 ) -> Result<u16, BackendError> {
-    if reuse_existing
-        && let Some(port) = published.or_else(|| read_vnc_port_file(container))
-    {
+    if reuse_existing && let Some(port) = published.or_else(|| read_vnc_port_file(container)) {
         reserved_vnc_ports()
             .lock()
             .unwrap_or_else(|error| error.into_inner())
@@ -1105,6 +1136,34 @@ fn session_repo_lock_key(repo: &Path) -> String {
     format!("{SESSION_REPO_LOCK_PREFIX}{}", repo_key(repo))
 }
 
+fn session_tab_lock_key(repo: &Path, session_id: &str) -> String {
+    format!(
+        "centola-session-tab-{}-{}",
+        repo_key(repo),
+        container_session_name(session_id)
+    )
+}
+
+/// Mark one agent session tab as open. Its per-session sandbox container is
+/// never stopped or removed while the hold (in this or another Centola
+/// process) is alive.
+pub fn hold_open_session_tab(repo: &Path, session_id: &str) -> OpenSessionHold {
+    let session = container_session_name(session_id);
+    let mut keys = vec![session_tab_lock_key(repo, session_id)];
+    if let Ok(canonical) = fs::canonicalize(repo) {
+        let key = format!("centola-session-tab-{}-{session}", repo_key(&canonical));
+        if !keys.contains(&key) {
+            keys.push(key);
+        }
+    }
+    for key in &keys {
+        if let Ok(lease) = acquire_session_lock(key) {
+            lease.keep();
+        }
+    }
+    OpenSessionHold { keys }
+}
+
 /// A held repo-key session lock, released when dropped. A container that
 /// belongs to this repository is never stopped or removed while any hold (in
 /// this or another Centola process) is alive.
@@ -1152,18 +1211,33 @@ fn repo_key_protected(repo_key: &str) -> bool {
     session_lock_held(&key)
 }
 
-/// Container names are `centola-sandbox-{repo_name}-{repo_key}-{path_hash}-{config}`
-/// (or the previous `centola-sandbox-{repo_key}-{path_hash}-{config}` and the
-/// legacy `centola-sandbox-{repo_key}-{path_hash}`), so the repository key is
-/// always one of the dash-separated segments after the prefix.
+/// Container names are
+/// `centola-sandbox-{repo_name}-{repo_key}-{path_hash}-{session}-{config}`.
+/// A container is protected when its repository has an open session hold or
+/// when its embedded session id has an open tab hold.
 fn container_repo_protected(container: &str) -> bool {
-    container
+    let repo_protected = container
         .strip_prefix(CONTAINER_PREFIX)
         .is_some_and(|rest| {
             rest.split('-')
                 .filter(|part| is_repo_key_segment(part))
                 .any(repo_key_protected)
-        })
+        });
+    if repo_protected {
+        return true;
+    }
+    let Some(rest) = container.strip_prefix(CONTAINER_PREFIX) else {
+        return false;
+    };
+    let parts: Vec<&str> = rest.split('-').collect();
+    let Some(key_at) = (0..parts.len().saturating_sub(3))
+        .find(|index| is_repo_key_segment(parts[*index]) && is_repo_key_segment(parts[*index + 1]))
+    else {
+        return false;
+    };
+    let repo_key = parts[key_at];
+    let session = parts[key_at + 2..parts.len() - 1].join("-");
+    session_lock_held(&format!("centola-session-tab-{repo_key}-{session}"))
 }
 
 struct SessionLockEntry {
@@ -1223,7 +1297,7 @@ fn try_flock(file: &std::fs::File, exclusive: bool) -> std::io::Result<bool> {
 
 /// Open the container's lock file and take its lock, returning `None` when a
 /// conflicting lock is held. Active sessions take a shared lock (several
-/// processes may share one per-repository container); cleanup probes with an
+/// processes may share one per-session container); cleanup probes with an
 /// exclusive lock, which only succeeds when no session still uses it.
 #[cfg(unix)]
 fn lock_session_file(
@@ -1557,6 +1631,41 @@ async fn stop_container(runtime: SandboxRuntime, container: &str) {
     let _ = run_container(runtime, &stop_args(container), &cancel).await;
 }
 
+/// Force-stop every known container belonging to one session and release any
+/// open-tab hold for it. Used when a session is discarded or deleted so its
+/// sandbox does not linger behind a closed/deleted tab.
+pub async fn force_stop_session_containers(runtime: SandboxRuntime, session_id: &str) {
+    let session = container_session_name(session_id);
+    let entries = list_container_entries(runtime).await;
+    let mut names: Vec<String> = Vec::new();
+    for entry in entries {
+        if let Some(rest) = entry.name.strip_prefix(CONTAINER_PREFIX)
+            && rest.contains(&format!("-{session}-"))
+        {
+            names.push(entry.name.clone());
+        }
+    }
+    let _guard = container_start_lock().lock().await;
+    for name in names {
+        release_session_lock(&name);
+        stop_container(runtime, &name).await;
+        remove_container_marker(&name);
+    }
+    // Drop any tab-lock file keys for this session (matching any repo key).
+    if let Ok(entries) = fs::read_dir(sandbox_state_dir()) {
+        let suffix = format!("-{session}{SESSION_LOCK_SUFFIX}");
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else { continue };
+            if name.starts_with("centola-session-tab-") && name.ends_with(&suffix) {
+                let key = name.trim_end_matches(SESSION_LOCK_SUFFIX).to_owned();
+                release_session_lock(&key);
+                let _ = fs::remove_file(sandbox_state_dir().join(name));
+            }
+        }
+    }
+}
+
 async fn stop_or_remove_released_container(runtime: SandboxRuntime, container: &str) {
     let _guard = container_start_lock().lock().await;
     if container_cleanup_blocked(container) {
@@ -1578,25 +1687,16 @@ fn sandbox_cleanup_targets(
     configured_roots: &[Option<PathBuf>],
 ) -> (Vec<String>, Vec<String>) {
     let mut prefixes = Vec::new();
-    let mut legacy = Vec::new();
     for repo_path in repo_paths {
         for configured_root in configured_roots {
             let mount_parent = repo_worktree_parent(repo_path, configured_root.as_deref());
-            for prefix in [
-                container_base_prefix(repo_path, &mount_parent),
-                previous_container_base_prefix(repo_path, &mount_parent),
-            ] {
-                if !prefixes.contains(&prefix) {
-                    prefixes.push(prefix);
-                }
-            }
-            let legacy_name = legacy_sandbox_container_name(repo_path, &mount_parent);
-            if !legacy.contains(&legacy_name) {
-                legacy.push(legacy_name);
+            let prefix = container_base_prefix(repo_path, &mount_parent);
+            if !prefixes.contains(&prefix) {
+                prefixes.push(prefix);
             }
         }
     }
-    (prefixes, legacy)
+    (prefixes, Vec::new())
 }
 
 pub async fn remove_sandbox_containers(
@@ -1854,10 +1954,10 @@ enum ShellOutcome {
     Backstop,
 }
 
-/// The only place allowed to spawn sandbox containers. A sandbox reuses one
-/// persistent per-repository container (`sleep infinity`) with that repository's
-/// worktree parent mounted at `/workspaces`; bash calls share one long-lived
-/// shell process inside it, starting in the current run's worktree.
+/// The only place allowed to spawn sandbox containers. Each session reuses its
+/// own persistent container (whose image entrypoint keeps it alive) with the
+/// repository's worktree parent mounted at `/workspaces`; bash calls share one
+/// long-lived shell process inside it, starting in the current run's worktree.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct SandboxBuildCache {
     container_dir: String,
@@ -1875,8 +1975,6 @@ pub struct Sandbox {
     pub network_allowed: bool,
     pub git_write: bool,
     pub gpu: bool,
-    /// X11 screen resolution (`WIDTHxHEIGHT`) for the sandbox Xvfb display.
-    pub display: String,
     /// Host loopback port publishing the sandbox's VNC server (port 5900
     /// inside the container), when the VNC viewer is enabled.
     pub vnc_port: Option<u16>,
@@ -1915,9 +2013,68 @@ impl Sandbox {
             false,
             false,
             false,
-            DEFAULT_SANDBOX_DISPLAY,
         )
         .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn start_from_image(
+        runtime: SandboxRuntime,
+        run_id: &str,
+        worktree_root: &Path,
+        git_dir: &Path,
+        image: &str,
+        network_allowed: bool,
+        memory_mb: u64,
+        cpus: u32,
+        tmpfs_mb: u64,
+        gpu: bool,
+        git_write: bool,
+        vnc_enabled: bool,
+    ) -> Result<Self, BackendError> {
+        let mut sandbox = Self::start_with_memory(
+            runtime,
+            run_id,
+            worktree_root,
+            git_dir,
+            image,
+            network_allowed,
+            false,
+            memory_mb,
+            cpus,
+            tmpfs_mb,
+            gpu,
+            git_write,
+            vnc_enabled,
+        )
+        .await?;
+        // Rebuild the image before each run with Docker's cache. When the
+        // image changed, recreate this session container from the fresh image;
+        // otherwise keep its filesystem layer.
+        let running_id = container_image_id(runtime, &sandbox.container).await;
+        let wanted_id = image_id(runtime, image).await;
+        if running_id.is_some() && wanted_id.is_some() && running_id != wanted_id {
+            let container = sandbox.container.clone();
+            sandbox.stop_forced().await;
+            remove_container_marker(&container);
+            sandbox = Self::start_with_memory(
+                runtime,
+                run_id,
+                worktree_root,
+                git_dir,
+                image,
+                network_allowed,
+                true,
+                memory_mb,
+                cpus,
+                tmpfs_mb,
+                gpu,
+                git_write,
+                vnc_enabled,
+            )
+            .await?;
+        }
+        Ok(sandbox)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1935,7 +2092,6 @@ impl Sandbox {
         gpu: bool,
         git_write: bool,
         vnc_enabled: bool,
-        display: &str,
     ) -> Result<Self, BackendError> {
         validate_run_id(run_id)?;
         if image.trim().is_empty() {
@@ -1978,7 +2134,6 @@ impl Sandbox {
         let cpu_limit = cpu_limit_for(cpus);
         let tmpfs_limit = format_tmpfs_limit(runtime, tmpfs_mb);
         let gpu_sharing = GpuSharing::detect(runtime, gpu)?;
-        let display = normalize_sandbox_display(display);
         let config_hash = container_config_fingerprint(
             runtime,
             mount_parent,
@@ -1992,9 +2147,8 @@ impl Sandbox {
             gpu,
             git_write,
             vnc_enabled,
-            &display,
         )?;
-        let container = sandbox_container_name(repo_path, mount_parent, &config_hash);
+        let container = sandbox_container_name(repo_path, mount_parent, run_id, &config_hash);
         let cache_name = format!("{BUILD_CACHE_PREFIX}{}", repo_key(repo_path));
         let host_cache_dir = mount_parent.join(&cache_name);
         fs::create_dir_all(&host_cache_dir)?;
@@ -2015,7 +2169,6 @@ impl Sandbox {
             gpu,
             vnc_port: None,
             gpu_sharing,
-            display,
             memory_limit,
             cpu_limit,
             tmpfs_limit,
@@ -2028,8 +2181,6 @@ impl Sandbox {
             shell: ShellSlot::default(),
         };
         let base_prefix = container_base_prefix(repo_path, mount_parent);
-        let previous_prefix = previous_container_base_prefix(repo_path, mount_parent);
-        let legacy_container = legacy_sandbox_container_name(repo_path, mount_parent);
 
         let _guard = container_start_lock().lock().await;
         let marker_exists = container_marker_exists(&sandbox.container);
@@ -2042,10 +2193,6 @@ impl Sandbox {
         }
         let lease = acquire_session_lock(&sandbox.container)?;
         cleanup_stale_containers(runtime, &base_prefix, Some(&sandbox.container), false).await;
-        cleanup_stale_containers(runtime, &previous_prefix, Some(&sandbox.container), false).await;
-        if !container_cleanup_blocked(&legacy_container) {
-            remove_container(runtime, &legacy_container).await;
-        }
         if reset_container || !marker_exists {
             remove_container(runtime, &sandbox.container).await;
             remove_container_marker(&sandbox.container);
@@ -2118,38 +2265,12 @@ impl Sandbox {
             remove_container_marker(&sandbox.container);
             return Err(error);
         }
-        if sandbox.vnc_port.is_some() {
-            sandbox.start_x11_display(true).await;
-        } else {
-            sandbox.start_x11_display(false).await;
-        }
         // Ownership of the session lock moves to the Sandbox; release_async
         // and release_on_drop release it after the last holder stops/removes
         // the container.
         lease.keep();
         acquire_container(&sandbox.container);
         Ok(sandbox)
-    }
-
-    /// Start Xvfb and a light window manager (openbox, when installed) inside
-    /// the container, plus x11vnc when `vnc` is set, so the sandbox has an X11
-    /// display for GUI tools and the VNC viewer tab can connect to the published
-    /// loopback port. Best-effort: the sandbox works without it, and the viewer
-    /// reports the connection error.
-    async fn start_x11_display(&self, vnc: bool) {
-        let cancel = CancellationToken::new();
-        let args = vec![
-            "exec".to_owned(),
-            "-e".to_owned(),
-            format!("CENTOLA_VNC={}", u8::from(vnc)),
-            "-e".to_owned(),
-            format!("CENTOLA_DISPLAY={}", self.display),
-            self.container.clone(),
-            "bash".to_owned(),
-            "-lc".to_owned(),
-            X11_START_SCRIPT.to_owned(),
-        ];
-        let _ = run_container(self.runtime, &args, &cancel).await;
     }
 
     /// Run one command inside the container through the persistent shell.
@@ -2482,6 +2603,19 @@ impl Sandbox {
         self.release_async().await;
     }
 
+    /// Stop the container immediately even when an open tab still holds it.
+    /// Used when a session is discarded or deleted.
+    pub async fn stop_forced(self) {
+        if self.released.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        self.dead.store(true, Ordering::Relaxed);
+        let _guard = container_start_lock().lock().await;
+        release_container(&self.container);
+        release_session_lock(&self.container);
+        stop_container(self.runtime, &self.container).await;
+    }
+
     async fn release_async(&self) {
         if self.released.swap(true, Ordering::AcqRel) {
             return;
@@ -2554,6 +2688,8 @@ impl Sandbox {
             "GIT_OPTIONAL_LOCKS=0".to_owned(),
             "-e".to_owned(),
             "DISPLAY=:99".to_owned(),
+            "-e".to_owned(),
+            format!("CENTOLA_VNC={}", u8::from(self.vnc_port.is_some())),
         ]);
         if let Some(cache) = &self.build_cache {
             args.extend([
@@ -2622,8 +2758,6 @@ impl Sandbox {
             "--workdir".to_owned(),
             "/workspaces".to_owned(),
             self.image.clone(),
-            "sleep".to_owned(),
-            "infinity".to_owned(),
         ]);
         Ok(args)
     }
@@ -2927,7 +3061,6 @@ mod tests {
             gpu: false,
             vnc_port: None,
             gpu_sharing: GpuSharing::default(),
-            display: DEFAULT_SANDBOX_DISPLAY.to_owned(),
             memory_limit: memory_limit_for(runtime, DEFAULT_SANDBOX_MEMORY_MB),
             cpu_limit: cpu_limit_for(DEFAULT_SANDBOX_CPUS),
             tmpfs_limit: format_tmpfs_limit(runtime, DEFAULT_SANDBOX_TMPFS_MB),
@@ -3500,6 +3633,17 @@ mod tests {
         assert!(!normal.contains(&"--no-cache".to_owned()));
         assert!(!normal.contains(&"--pull".to_owned()));
 
+        let cached = build_args(
+            SandboxRuntime::Docker,
+            "centola-coder-build:abc",
+            dockerfile,
+            context,
+            ImageBuildPolicy::Cached,
+        )
+        .expect("args");
+        assert!(!cached.contains(&"--no-cache".to_owned()));
+        assert!(!cached.contains(&"--pull".to_owned()));
+
         let refresh = build_args(
             SandboxRuntime::Docker,
             "centola-coder-build:abc",
@@ -3555,8 +3699,8 @@ mod tests {
             &[repo.clone(), repo.clone()],
             &[root.clone(), root.clone(), None],
         );
-        assert_eq!(prefixes.len(), 4);
-        assert_eq!(legacy.len(), 2);
+        assert_eq!(prefixes.len(), 2);
+        assert!(legacy.is_empty());
         assert!(
             prefixes
                 .iter()
@@ -3649,12 +3793,28 @@ mod tests {
 
     #[test]
     fn docker_args_export_the_sandbox_display() {
-        let sandbox = sandbox(SandboxRuntime::Docker);
+        let mut sandbox = sandbox(SandboxRuntime::Docker);
         let args = sandbox.run_args(Some((1000, 1000))).expect("args");
         assert!(
             args.windows(2)
                 .any(|pair| pair[0] == "-e" && pair[1] == "DISPLAY=:99"),
             "{args:?}"
+        );
+        assert!(
+            args.windows(2)
+                .any(|pair| pair[0] == "-e" && pair[1] == "CENTOLA_VNC=0"),
+            "{args:?}"
+        );
+        assert!(
+            !args.iter().any(|arg| arg == "sleep"),
+            "the image entrypoint owns container startup: {args:?}"
+        );
+        sandbox.vnc_port = Some(45901);
+        let vnc = sandbox.run_args(Some((1000, 1000))).expect("vnc args");
+        assert!(
+            vnc.windows(2)
+                .any(|pair| pair[0] == "-e" && pair[1] == "CENTOLA_VNC=1"),
+            "{vnc:?}"
         );
     }
 
@@ -3710,25 +3870,55 @@ mod tests {
     }
 
     #[test]
-    fn x11_start_script_starts_display_window_manager_and_optional_vnc() {
-        assert!(X11_START_SCRIPT.contains("export DISPLAY=:99"));
-        assert!(X11_START_SCRIPT.contains("nohup Xvfb :99 -screen 0"));
-        assert!(
-            X11_START_SCRIPT.contains("${CENTOLA_DISPLAY:-1920x1080}x24"),
-            "Xvfb resolution must come from CENTOLA_DISPLAY with a 1920x1080 default"
+    fn repository_dockerfile_override_path_is_under_agents() {
+        let path = repo_dockerfile_path(Path::new("/src/project"));
+        assert_eq!(path, Path::new("/src/project/.agents/Dockerfile.agents"));
+    }
+
+    #[test]
+    fn session_container_names_embed_a_sanitized_session_id() {
+        assert_eq!(container_session_name("agent-1"), "agent-1");
+        assert!(container_session_name("a/b c").starts_with("a-b-c-"));
+        let long = container_session_name(&"x".repeat(80));
+        assert!(long.len() <= 32, "{long}");
+        let first = sandbox_container_name(
+            Path::new("/tmp/repo-a"),
+            Path::new("/tmp/centola-repo-a"),
+            "session-one",
+            "abc123",
         );
-        assert!(X11_START_SCRIPT.contains("nohup openbox"));
-        assert!(X11_START_SCRIPT.contains("CENTOLA_VNC"));
-        assert!(X11_START_SCRIPT.contains("nohup x11vnc -display :99"));
+        let second = sandbox_container_name(
+            Path::new("/tmp/repo-a"),
+            Path::new("/tmp/centola-repo-a"),
+            "session-two",
+            "abc123",
+        );
+        assert_ne!(first, second, "each session needs its own container");
+    }
+
+    #[test]
+    fn sandbox_start_script_starts_display_window_manager_and_optional_vnc() {
+        assert!(SANDBOX_START_SCRIPT.contains("export DISPLAY=${DISPLAY:-:99}"));
+        assert!(
+            SANDBOX_START_SCRIPT.contains("Xvfb :99 -screen 0 1920x1080x24"),
+            "the sandbox start script fixes the Xvfb resolution"
+        );
+        assert!(SANDBOX_START_SCRIPT.contains("nohup openbox"));
+        assert!(SANDBOX_START_SCRIPT.contains("CENTOLA_VNC"));
+        assert!(SANDBOX_START_SCRIPT.contains("nohup x11vnc -display :99"));
+        assert!(SANDBOX_START_SCRIPT.contains("exec sleep infinity"));
+        assert!(SANDBOX_START_SCRIPT.contains("exec \"$@\""));
         // X11 and the window manager start even without VNC, but only when the
         // image actually installed them (the default Containerfile ships them
         // commented out).
-        let vnc_at = X11_START_SCRIPT.find("x11vnc").expect("vnc block");
-        let vnc_guard = X11_START_SCRIPT[..vnc_at].rfind("if [").expect("vnc guard");
-        assert!(X11_START_SCRIPT[vnc_guard..vnc_at].contains("CENTOLA_VNC"));
-        let openbox_at = X11_START_SCRIPT.find("nohup openbox").expect("openbox");
-        assert!(X11_START_SCRIPT[..openbox_at].contains("command -v openbox"));
-        assert!(X11_START_SCRIPT[..openbox_at].contains("command -v Xvfb"));
+        let vnc_at = SANDBOX_START_SCRIPT.find("x11vnc").expect("vnc block");
+        let vnc_guard = SANDBOX_START_SCRIPT[..vnc_at]
+            .rfind("if [")
+            .expect("vnc guard");
+        assert!(SANDBOX_START_SCRIPT[vnc_guard..vnc_at].contains("CENTOLA_VNC"));
+        let openbox_at = SANDBOX_START_SCRIPT.find("nohup openbox").expect("openbox");
+        assert!(SANDBOX_START_SCRIPT[..openbox_at].contains("command -v openbox"));
+        assert!(SANDBOX_START_SCRIPT[..openbox_at].contains("command -v Xvfb"));
     }
 
     #[test]
@@ -3749,46 +3939,10 @@ mod tests {
                 false,
                 false,
                 vnc,
-                DEFAULT_SANDBOX_DISPLAY,
             )
             .expect("fingerprint")
         };
         assert_ne!(fingerprint(false), fingerprint(true));
-    }
-
-    #[test]
-    fn fingerprint_changes_with_display_resolution() {
-        let mount = Path::new("/tmp/centola-repo-a");
-        let git_dir = Path::new("/tmp/repo-a/.git");
-        let fingerprint = |display| {
-            container_config_fingerprint(
-                SandboxRuntime::Docker,
-                mount,
-                git_dir,
-                "image:a",
-                false,
-                None,
-                "4g",
-                "2",
-                "512m",
-                false,
-                false,
-                false,
-                display,
-            )
-            .expect("fingerprint")
-        };
-        assert_ne!(fingerprint("1920x1080"), fingerprint("1280x800"));
-        // Unparsable values normalize to the default, so they reuse its hash.
-        assert_eq!(fingerprint("1920x1080"), fingerprint("not-a-resolution"));
-    }
-
-    #[test]
-    fn x11_start_script_uses_configured_display() {
-        let mut sandbox = sandbox(SandboxRuntime::Docker);
-        sandbox.display = "1280x720".to_owned();
-        assert_eq!(sandbox.display, "1280x720");
-        assert!(X11_START_SCRIPT.contains("CENTOLA_DISPLAY"));
     }
 
     #[test]
@@ -3901,26 +4055,31 @@ mod tests {
         let first = sandbox_container_name(
             Path::new("/tmp/repo-a"),
             Path::new("/tmp/centola-repo-a"),
+            "session-1",
             "abc123",
         );
         let again = sandbox_container_name(
             Path::new("/tmp/repo-a"),
             Path::new("/tmp/centola-repo-a"),
+            "session-1",
             "abc123",
         );
         let other_config = sandbox_container_name(
             Path::new("/tmp/repo-a"),
             Path::new("/tmp/centola-repo-a"),
+            "session-1",
             "def456",
         );
         let other_repo = sandbox_container_name(
             Path::new("/tmp/repo-b"),
             Path::new("/tmp/centola-repo-b"),
+            "session-1",
             "abc123",
         );
         let other_root = sandbox_container_name(
             Path::new("/tmp/repo-a"),
             Path::new("/other/centola-repo-a"),
+            "session-1",
             "abc123",
         );
 
@@ -3938,8 +4097,14 @@ mod tests {
 
     #[test]
     fn container_names_include_the_sanitized_repository_name() {
-        assert_eq!(container_repo_name(Path::new("/src/My Project")), "my-project");
-        assert_eq!(container_repo_name(Path::new("/src/centola.git")), "centola");
+        assert_eq!(
+            container_repo_name(Path::new("/src/My Project")),
+            "my-project"
+        );
+        assert_eq!(
+            container_repo_name(Path::new("/src/centola.git")),
+            "centola"
+        );
         assert_eq!(container_repo_name(Path::new("/src/a/b_c.d")), "b-c-d");
         assert_eq!(container_repo_name(Path::new("/")), "repo");
         let long = container_repo_name(Path::new("/src/abcdefghijklmnopqrstuvwxyz0123456789"));
@@ -3948,6 +4113,7 @@ mod tests {
         let name = sandbox_container_name(
             Path::new("/src/My Project"),
             Path::new("/tmp/centola-repo-a"),
+            "session-1",
             "abc123",
         );
         assert!(name.starts_with("centola-sandbox-my-project-"), "{name}");
@@ -3958,8 +4124,12 @@ mod tests {
         let key = "a".repeat(32);
         let mount_hash = "b".repeat(32);
         let config_hash = "0123456789abcdef";
-        let name = format!("centola-sandbox-my-project-{key}-{mount_hash}-{config_hash}");
+        let name = format!("centola-sandbox-my-project-{key}-{mount_hash}-agent-1-{config_hash}");
         assert_eq!(container_repo_from_name(&name), "my-project");
+        assert_eq!(
+            container_session_from_name(&name).as_deref(),
+            Some("agent-1")
+        );
         let previous = format!("centola-sandbox-{key}-{mount_hash}-{config_hash}");
         assert_eq!(container_repo_from_name(&previous), "");
         let legacy = format!("centola-sandbox-{key}-{mount_hash}");
@@ -3986,7 +4156,6 @@ mod tests {
                 gpu,
                 git_write,
                 false,
-                DEFAULT_SANDBOX_DISPLAY,
             )
             .expect("fingerprint")
         };
@@ -4279,19 +4448,22 @@ mod tests {
         let token = next_shell_token();
         let repo = std::env::temp_dir().join(format!("centola-session-repo-{token}"));
         let mount_parent = std::env::temp_dir().join(format!("centola-session-parent-{token}"));
-        let container = sandbox_container_name(&repo, &mount_parent, "abc123");
+        let container = sandbox_container_name(&repo, &mount_parent, "s1", "abc123");
         assert!(!container_cleanup_blocked(&container));
-        let hold = hold_open_session_repo(&repo);
+        let hold = hold_open_session_tab(&repo, "s1");
         assert!(container_repo_protected(&container));
         assert!(container_cleanup_blocked(&container));
+        // Another session's container stays eligible for cleanup.
+        let other_session = sandbox_container_name(&repo, &mount_parent, "s2", "abc123");
+        assert!(!container_cleanup_blocked(&other_session));
         // A container for a different repository stays eligible for cleanup.
         let other_repo = std::env::temp_dir().join(format!("centola-session-other-{token}"));
-        let other = sandbox_container_name(&other_repo, &mount_parent, "abc123");
+        let other = sandbox_container_name(&other_repo, &mount_parent, "s1", "abc123");
         assert!(!container_cleanup_blocked(&other));
         drop(hold);
         assert!(!container_repo_protected(&container));
         assert!(!container_cleanup_blocked(&container));
-        let _ = fs::remove_file(session_lock_path(&session_repo_lock_key(&repo)));
+        let _ = fs::remove_file(session_lock_path(&session_tab_lock_key(&repo, "s1")));
     }
 
     #[test]

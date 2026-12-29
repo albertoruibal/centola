@@ -1,6 +1,5 @@
 ---
 source: crates/git-centola-ui/tests/key_screens/common.rs
-assertion_line: 25
 expression: tree
 ---
 {
@@ -149,13 +148,13 @@ expression: tree
                                                 {
                                                   "label": "Queue prompt",
                                                   "role": "Button"
+                                                },
+                                                {
+                                                  "label": "Attach image",
+                                                  "role": "Button"
                                                 }
                                               ],
                                               "role": "GenericContainer"
-                                            },
-                                            {
-                                              "label": "Attach image",
-                                              "role": "Button"
                                             }
                                           ],
                                           "role": "GenericContainer"

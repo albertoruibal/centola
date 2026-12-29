@@ -413,11 +413,7 @@ impl SettingsDialog {
         let close = false;
         ui.add_space(8.0);
         crate::dialogs::footer_bar(ui, &status, |ui| {
-            if controls_primary_enabled(
-                ui,
-                self.loaded && self.coder_web_input_valid(),
-                "Save",
-            ) {
+            if controls_primary_enabled(ui, self.loaded && self.coder_web_input_valid(), "Save") {
                 self.status = "Saving…".to_owned();
                 self.saving = true;
                 actions.push(DialogAction::UpdateSettings {
