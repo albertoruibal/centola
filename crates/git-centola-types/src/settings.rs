@@ -126,41 +126,13 @@ impl Default for AuditRule {
 /// manager (for GUI tools, the browser tool plugin, and the VNC viewer tab),
 /// Chromium, and the Rust, Java, and Node toolchains for customizing the
 /// image. Dependency/CVE databases are not baked in; use an explicit
-/// network-enabled run or a custom image with an offline database.
+/// network-enabled run or a custom image with an offline database. A
+/// repository can override this image with `.agents/Dockerfile.agents` at the
+/// repository root.
 pub const DEFAULT_SANDBOX_MEMORY_MB: u64 = 4096;
 pub const DEFAULT_SANDBOX_CPUS: u32 = 2;
 pub const DEFAULT_SANDBOX_TMPFS_MB: u64 = 5120;
 pub const DEFAULT_EXEC_TIMEOUT_MS: u64 = 600_000;
-/// Default X11 display resolution started by Xvfb inside every sandbox
-/// container, as `WIDTHxHEIGHT`.
-pub const DEFAULT_SANDBOX_DISPLAY: &str = "1920x1080";
-
-/// Fallback resolution when a configured display value is unparsable.
-pub const DEFAULT_SANDBOX_DISPLAY_SIZE: (u32, u32) = (1920, 1080);
-
-/// Parse a `WIDTHxHEIGHT` display resolution, e.g. `1920x1080`. Rejects values
-/// that are not two positive integers in a sane range.
-pub fn parse_sandbox_display(value: &str) -> Option<(u32, u32)> {
-    let value = value.trim().to_ascii_lowercase();
-    let (width, height) = value.split_once('x')?;
-    let width = width.trim().parse::<u32>().ok()?;
-    let height = height.trim().parse::<u32>().ok()?;
-    if !(SANDBOX_DISPLAY_RANGE.0..=SANDBOX_DISPLAY_RANGE.1).contains(&width)
-        || !(SANDBOX_DISPLAY_RANGE.0..=SANDBOX_DISPLAY_RANGE.1).contains(&height)
-    {
-        return None;
-    }
-    Some((width, height))
-}
-
-const SANDBOX_DISPLAY_RANGE: (u32, u32) = (320, 16_384);
-
-/// Normalize a display resolution to `WIDTHxHEIGHT`, falling back to the
-/// default when the value cannot be parsed.
-pub fn normalize_sandbox_display(value: &str) -> String {
-    let (width, height) = parse_sandbox_display(value).unwrap_or(DEFAULT_SANDBOX_DISPLAY_SIZE);
-    format!("{width}x{height}")
-}
 
 pub const DEFAULT_DOCKERFILE: &str = r#"FROM debian:stable-slim
 
@@ -169,10 +141,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     procps python3 ripgrep sed \
  && rm -rf /var/lib/apt/lists/*
 
-# X11 display and light window manager (uncomment to install; the sandbox then
-# starts Xvfb on :99 and openbox, and x11vnc on port 5900 for the VNC viewer
-# tab in Settings -> AI coder, published on a unique loopback port on the host)
-# ENV DISPLAY=:99
+# X11 display and light window manager (uncomment to install; the sandbox
+# runtime starts Xvfb on :99, openbox, and x11vnc on port 5900 for the VNC
+# viewer tab in Settings -> AI coder, published on a unique loopback port on
+# the host)
 # RUN apt-get update && apt-get install -y --no-install-recommends \
 #       xvfb openbox x11vnc \
 #  && rm -rf /var/lib/apt/lists/*
@@ -667,7 +639,6 @@ pub struct PublicSettings {
     pub sandbox_memory_mb: u64,
     pub sandbox_cpus: u32,
     pub sandbox_tmpfs_mb: u64,
-    pub sandbox_display: String,
     pub sandbox_gpu: bool,
     pub exec_timeout_ms: u64,
     pub worktree_root: Option<PathBuf>,
@@ -744,8 +715,6 @@ pub struct SettingsPatch {
     pub sandbox_cpus: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sandbox_tmpfs_mb: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub sandbox_display: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sandbox_gpu: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -978,33 +947,8 @@ mod tests {
         assert!(DEFAULT_DOCKERFILE.contains("# Chromium for the browser tool plugin"));
         assert!(DEFAULT_DOCKERFILE.contains("#       chromium fonts-liberation"));
         assert!(DEFAULT_DOCKERFILE.contains("# X11 display and light window manager"));
-        assert!(DEFAULT_DOCKERFILE.contains("# ENV DISPLAY=:99"));
         assert!(DEFAULT_DOCKERFILE.contains("#       xvfb openbox x11vnc"));
         assert_eq!(DEFAULT_SANDBOX_TMPFS_MB, 5120);
-    }
-
-    #[test]
-    fn sandbox_display_parses_normalizes_and_defaults_to_1920x1080() {
-        assert_eq!(DEFAULT_SANDBOX_DISPLAY, "1920x1080");
-        assert_eq!(parse_sandbox_display("1920x1080"), Some((1920, 1080)));
-        assert_eq!(parse_sandbox_display(" 1280X720 "), Some((1280, 720)));
-        assert_eq!(parse_sandbox_display("1280*720"), None);
-        assert_eq!(parse_sandbox_display("1280x"), None);
-        assert_eq!(parse_sandbox_display(""), None);
-        assert_eq!(parse_sandbox_display("0x1080"), None);
-        assert_eq!(parse_sandbox_display("100x100"), None);
-        assert_eq!(parse_sandbox_display("1920x1080x24"), None);
-        assert_eq!(normalize_sandbox_display(" 1280X720 "), "1280x720");
-        assert_eq!(normalize_sandbox_display("bogus"), "1920x1080");
-
-        let patch = SettingsPatch {
-            sandbox_display: Some("2560x1440".to_owned()),
-            ..SettingsPatch::default()
-        };
-        let encoded = serde_json::to_string(&patch).expect("serialize");
-        assert_eq!(encoded, r#"{"sandbox_display":"2560x1440"}"#);
-        let decoded: SettingsPatch = serde_json::from_str(&encoded).expect("deserialize");
-        assert_eq!(decoded.sandbox_display.as_deref(), Some("2560x1440"));
     }
 
     #[test]

@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use git_centola_types::AgentSettings;
 use serde::{Deserialize, Serialize};
 
-use crate::agent::sandbox::{ImageBuildPolicy, Sandbox, SandboxRuntime, ensure_image};
+use crate::agent::sandbox::{ImageBuildPolicy, Sandbox, SandboxRuntime, ensure_image_for_repo};
 use crate::agent::workspace::AgentWorkspace;
 use crate::error::BackendError;
 
@@ -23,9 +23,6 @@ pub struct RunSandboxConfig {
     pub tmpfs_mb: u64,
     #[serde(default)]
     pub gpu: bool,
-    /// X11 screen resolution (`WIDTHxHEIGHT`) for the sandbox display.
-    #[serde(default)]
-    pub display: String,
     pub exec_timeout_ms: u64,
     pub worktree_root: Option<PathBuf>,
     #[serde(default)]
@@ -47,7 +44,6 @@ impl RunSandboxConfig {
         cpus: u32,
         tmpfs_mb: u64,
         gpu: bool,
-        display: &str,
     ) -> Self {
         Self {
             enabled: true,
@@ -58,7 +54,6 @@ impl RunSandboxConfig {
             cpus,
             tmpfs_mb,
             gpu,
-            display: git_centola_types::normalize_sandbox_display(display),
             exec_timeout_ms: settings.exec_timeout_ms,
             worktree_root: settings.worktree_root.clone(),
             git_write: false,
@@ -77,7 +72,6 @@ impl RunSandboxConfig {
             cpus: git_centola_types::DEFAULT_SANDBOX_CPUS,
             tmpfs_mb: git_centola_types::DEFAULT_SANDBOX_TMPFS_MB,
             gpu: false,
-            display: git_centola_types::DEFAULT_SANDBOX_DISPLAY.to_owned(),
             exec_timeout_ms: git_centola_types::DEFAULT_EXEC_TIMEOUT_MS,
             worktree_root: root,
             git_write: false,
@@ -100,28 +94,27 @@ pub(crate) async fn start_run_sandbox(
     if !config.enabled {
         return Ok(None);
     }
-    let image = ensure_image(
+    let image = ensure_image_for_repo(
         config.runtime,
+        repo_path,
         &config.dockerfile,
-        ImageBuildPolicy::IfMissing,
+        ImageBuildPolicy::Cached,
     )
     .await?;
     let git_dir = repo_path.join(".git");
-    Sandbox::start_with_memory(
+    Sandbox::start_from_image(
         config.runtime,
         id,
         &worktree.root,
         &git_dir,
         &image.tag,
         config.network_allowed,
-        image.rebuilt,
         config.memory_mb,
         config.cpus,
         config.tmpfs_mb,
         config.gpu,
         config.git_write,
         config.vnc_enabled,
-        &config.display,
     )
     .await
     .map(Some)

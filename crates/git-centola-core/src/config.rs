@@ -8,12 +8,12 @@ pub use git_centola_types::Theme;
 
 use git_centola_types::{
     AgentSettings, AuditRule, CommitRule, DEFAULT_DOCKERFILE, DEFAULT_EXEC_TIMEOUT_MS,
-    DEFAULT_FIRECRAWL_URL, DEFAULT_SANDBOX_CPUS, DEFAULT_SANDBOX_DISPLAY,
-    DEFAULT_SANDBOX_MEMORY_MB, DEFAULT_SANDBOX_TMPFS_MB, DiffView, ForgePreference, ModelRef,
-    ProviderModel, PublicAiSettings, PublicAskUserSettings, PublicBrowserSettings,
-    PublicFirecrawlSettings, PublicFunctionPlugins, PublicGitHub, PublicGitLab, PublicProvider,
-    PublicSettings, PublicSkill, PublicSkillsSettings, PublicUiSettings, ReviewRule,
-    SandboxBackend, SettingsPatch, SkillsPatch, default_ignore_globs, normalize_sandbox_display,
+    DEFAULT_FIRECRAWL_URL, DEFAULT_SANDBOX_CPUS, DEFAULT_SANDBOX_MEMORY_MB,
+    DEFAULT_SANDBOX_TMPFS_MB, DiffView, ForgePreference, ModelRef, ProviderModel,
+    PublicAiSettings, PublicAskUserSettings, PublicBrowserSettings, PublicFirecrawlSettings,
+    PublicFunctionPlugins, PublicGitHub, PublicGitLab, PublicProvider, PublicSettings,
+    PublicSkill, PublicSkillsSettings, PublicUiSettings, ReviewRule, SandboxBackend,
+    SettingsPatch, SkillsPatch, default_ignore_globs,
 };
 
 use crate::paths::AppPaths;
@@ -28,7 +28,6 @@ pub struct Settings {
     pub sandbox_memory_mb: u64,
     pub sandbox_cpus: u32,
     pub sandbox_tmpfs_mb: u64,
-    pub sandbox_display: String,
     pub sandbox_gpu: bool,
     pub exec_timeout_ms: u64,
     pub worktree_root: Option<PathBuf>,
@@ -57,7 +56,6 @@ impl Default for Settings {
             sandbox_memory_mb: DEFAULT_SANDBOX_MEMORY_MB,
             sandbox_cpus: DEFAULT_SANDBOX_CPUS,
             sandbox_tmpfs_mb: DEFAULT_SANDBOX_TMPFS_MB,
-            sandbox_display: DEFAULT_SANDBOX_DISPLAY.to_owned(),
             sandbox_gpu: false,
             exec_timeout_ms: DEFAULT_EXEC_TIMEOUT_MS,
             worktree_root: None,
@@ -420,9 +418,6 @@ impl Settings {
         if let Some(sandbox_tmpfs_mb) = patch.sandbox_tmpfs_mb {
             self.sandbox_tmpfs_mb = sandbox_tmpfs_mb;
         }
-        if let Some(sandbox_display) = patch.sandbox_display {
-            self.sandbox_display = normalize_sandbox_display(&sandbox_display);
-        }
         if let Some(sandbox_gpu) = patch.sandbox_gpu {
             self.sandbox_gpu = sandbox_gpu;
         }
@@ -663,7 +658,6 @@ impl Settings {
             sandbox_memory_mb: self.sandbox_memory_mb,
             sandbox_cpus: self.sandbox_cpus,
             sandbox_tmpfs_mb: self.sandbox_tmpfs_mb,
-            sandbox_display: self.sandbox_display.clone(),
             sandbox_gpu: self.sandbox_gpu,
             exec_timeout_ms: self.exec_timeout_ms,
             worktree_root: self.worktree_root.clone(),
@@ -1108,7 +1102,6 @@ mod tests {
         assert_eq!(settings.sandbox_memory_mb, DEFAULT_SANDBOX_MEMORY_MB);
         assert_eq!(settings.sandbox_cpus, DEFAULT_SANDBOX_CPUS);
         assert_eq!(settings.sandbox_tmpfs_mb, DEFAULT_SANDBOX_TMPFS_MB);
-        assert_eq!(settings.sandbox_display, DEFAULT_SANDBOX_DISPLAY);
         assert!(!settings.sandbox_gpu);
 
         assert!(settings.dockerfile.contains("shellcheck"));
@@ -1119,7 +1112,6 @@ mod tests {
             sandbox_memory_mb: Some(8192),
             sandbox_cpus: Some(4),
             sandbox_tmpfs_mb: Some(1024),
-            sandbox_display: Some("1280X720".to_owned()),
             sandbox_gpu: Some(true),
             ..SettingsPatch::default()
         });
@@ -1132,7 +1124,6 @@ mod tests {
         assert_eq!(loaded.sandbox_memory_mb, 8192);
         assert_eq!(loaded.sandbox_cpus, 4);
         assert_eq!(loaded.sandbox_tmpfs_mb, 1024);
-        assert_eq!(loaded.sandbox_display, "1280x720");
         assert!(loaded.sandbox_gpu);
     }
 

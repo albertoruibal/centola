@@ -12,8 +12,8 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio_util::sync::CancellationToken;
 
 use git_centola_types::{
-    DEFAULT_SANDBOX_CPUS, DEFAULT_SANDBOX_DISPLAY, DEFAULT_SANDBOX_MEMORY_MB,
-    DEFAULT_SANDBOX_TMPFS_MB, SandboxBackend, SandboxContainerInfo, normalize_sandbox_display,
+    DEFAULT_SANDBOX_CPUS, DEFAULT_SANDBOX_MEMORY_MB, DEFAULT_SANDBOX_TMPFS_MB, SandboxBackend,
+    SandboxContainerInfo,
 };
 
 use crate::agent::tools::truncate_head_tail;
@@ -27,13 +27,16 @@ const CONTAINER_PREFIX: &str = "centola-sandbox-";
 const SANDBOX_VNC_PORT: u16 = 5900;
 const VNC_HOST: &str = "127.0.0.1";
 const VNC_PORT_FILE_PREFIX: &str = "vnc-";
-/// Idempotent X11 + window manager (+ optional VNC) startup executed inside
-/// every sandbox. `CENTOLA_VNC=1` also starts x11vnc for the VNC viewer tab,
-/// and `CENTOLA_DISPLAY` sets the Xvfb screen resolution (`WIDTHxHEIGHT`).
-const X11_START_SCRIPT: &str = r#"export DISPLAY=:99
+/// Idempotent startup entrypoint baked into every sandbox runtime image. It
+/// starts X11 (Xvfb) and a light window manager (openbox) when the image
+/// installs them, optionally starts x11vnc for the VNC viewer tab, and then
+/// runs the container command (default `sleep infinity`). The display
+/// resolution is fixed at 1920x1080.
+const SANDBOX_START_SCRIPT: &str = r#"#!/bin/bash
+export DISPLAY=${DISPLAY:-:99}
 if command -v Xvfb >/dev/null 2>&1; then
   if [ ! -f /tmp/.centola-xvfb.pid ] || ! kill -0 "$(cat /tmp/.centola-xvfb.pid)" 2>/dev/null; then
-    nohup Xvfb :99 -screen 0 ${CENTOLA_DISPLAY:-1920x1080}x24 -ac -nolisten tcp >/tmp/centola-xvfb.log 2>&1 &
+    nohup Xvfb :99 -screen 0 1920x1080x24 -ac -nolisten tcp >/tmp/centola-xvfb.log 2>&1 &
     echo $! > /tmp/.centola-xvfb.pid
     i=0
     while [ ! -S /tmp/.X11-unix/X99 ] && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
@@ -49,8 +52,12 @@ if [ "${CENTOLA_VNC:-0}" = 1 ] && command -v x11vnc >/dev/null 2>&1; then
     echo $! > /tmp/.centola-x11vnc.pid
   fi
 fi
-exit 0
+if [ "$#" -eq 0 ]; then
+  exec sleep infinity
+fi
+exec "$@"
 "#;
+const SANDBOX_START_PATH: &str = "/usr/local/bin/centola-sandbox-start";
 const BUILD_CACHE_PREFIX: &str = ".centola-build-cache-";
 const PIDS_LIMIT: &str = "512";
 const BACKSTOP_SLACK_MS: u64 = 5_000;
@@ -168,12 +175,17 @@ async fn program_succeeds(program: &str, args: &[&str]) -> bool {
 /// Receives each non-empty line emitted by a sandbox image build.
 pub type BuildLogSink = Arc<dyn Fn(&str) + Send + Sync>;
 
-/// How the shared sandbox image should be ensured or rebuilt.
+/// How the sandbox image should be ensured or rebuilt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ImageBuildPolicy {
     /// Reuse an existing image, building only when it is missing.
     IfMissing,
-    /// Always run the build, reusing cached layers where possible.
+    /// Always run the build, reusing cached layers where possible and without
+    /// pulling base images. Used before every agent run so Docker's layer cache
+    /// makes unchanged images cheap while changes take effect immediately.
+    Cached,
+    /// Always run the build, refreshing base images where supported and reusing
+    /// cached layers where possible.
     Refresh,
     /// Always run the build without reusing cached layers.
     Clean,
@@ -204,13 +216,69 @@ pub async fn ensure_image_with_log(
     log: Option<&BuildLogSink>,
 ) -> Result<BuiltImage, BackendError> {
     let tag = format!("{BUILT_IMAGE_PREFIX}:{}", dockerfile_tag(dockerfile));
-    let (tag, rebuilt) = ensure_image_with_tag(runtime, dockerfile, tag, policy, log).await?;
+    let (tag, rebuilt) =
+        ensure_image_with_tag(runtime, dockerfile, None, tag, policy, log).await?;
     Ok(BuiltImage { tag, rebuilt })
+}
+
+/// Ensure a repository's sandbox image exists. A repository can override the
+/// configured Containerfile with `.agents/Dockerfile.agents` at its root; that
+/// Dockerfile is built with the repository root as its build context so `COPY`
+/// can reference repository files. Otherwise the configured Dockerfile is built
+/// with an empty context.
+pub async fn ensure_image_for_repo(
+    runtime: SandboxRuntime,
+    repo_path: &Path,
+    configured_dockerfile: &str,
+    policy: ImageBuildPolicy,
+) -> Result<BuiltImage, BackendError> {
+    ensure_image_for_repo_with_log(runtime, repo_path, configured_dockerfile, policy, None).await
+}
+
+/// Like [`ensure_image_for_repo`], forwarding build output lines to `log`.
+pub async fn ensure_image_for_repo_with_log(
+    runtime: SandboxRuntime,
+    repo_path: &Path,
+    configured_dockerfile: &str,
+    policy: ImageBuildPolicy,
+    log: Option<&BuildLogSink>,
+) -> Result<BuiltImage, BackendError> {
+    let repo_dockerfile = repo_dockerfile_path(repo_path);
+    if repo_dockerfile.is_file() {
+        let dockerfile = fs::read_to_string(&repo_dockerfile).map_err(|error| {
+            BackendError::InvalidInput(format!(
+                "cannot read {}: {error}",
+                repo_dockerfile.display()
+            ))
+        })?;
+        let tag = format!(
+            "{BUILT_IMAGE_PREFIX}:{}-{}",
+            repo_key(repo_path),
+            dockerfile_tag(&dockerfile)
+        );
+        let (tag, rebuilt) = ensure_image_with_tag(
+            runtime,
+            &dockerfile,
+            Some(repo_path),
+            tag,
+            policy,
+            log,
+        )
+        .await?;
+        return Ok(BuiltImage { tag, rebuilt });
+    }
+    ensure_image_with_log(runtime, configured_dockerfile, policy, log).await
+}
+
+/// Optional per-repository Dockerfile override.
+pub fn repo_dockerfile_path(repo_path: &Path) -> PathBuf {
+    repo_path.join(".agents").join("Dockerfile.agents")
 }
 
 async fn ensure_image_with_tag(
     runtime: SandboxRuntime,
     dockerfile: &str,
+    context: Option<&Path>,
     tag: String,
     policy: ImageBuildPolicy,
     log: Option<&BuildLogSink>,
@@ -226,48 +294,56 @@ async fn ensure_image_with_tag(
     let _guard = lock.lock().await;
 
     if policy == ImageBuildPolicy::IfMissing && image_exists(runtime, &tag).await {
-        return Ok((tag, false));
+        return build_runtime_image(runtime, &tag, policy, log).await;
     }
-    build_image(runtime, dockerfile, &tag, policy, log).await?;
-    Ok((tag, true))
+    build_image(runtime, dockerfile, context, &tag, policy, log).await?;
+    build_runtime_image(runtime, &tag, policy, log).await
 }
 
-async fn image_exists(runtime: SandboxRuntime, tag: &str) -> bool {
-    let cancel = CancellationToken::new();
-    let args = inspect_args(runtime, tag);
-    matches!(
-        tokio::time::timeout(INSPECT_TIMEOUT, run_container(runtime, &args, &cancel)).await,
-        Ok(Ok(output)) if output.status.success()
-    )
-}
-
-fn inspect_args(runtime: SandboxRuntime, tag: &str) -> Vec<String> {
-    let args = vec!["image".to_owned(), "inspect".to_owned(), tag.to_owned()];
-    match runtime {
-        SandboxRuntime::Docker | SandboxRuntime::Apple | SandboxRuntime::Wsl => args,
-    }
-}
-
-/// Build the Containerfile into an image tagged by its content hash. The build
-/// uses an empty context, so `COPY`/`ADD` are unavailable.
-async fn build_image(
+/// Wrap a built base image in a tiny derived runtime image whose ENTRYPOINT
+/// starts X11, the window manager, and (when `CENTOLA_VNC=1`) x11vnc from the
+/// image itself before running the container command. The wrapper script and
+/// derived Dockerfile live in a temporary build context, so the layer is tiny
+/// and Docker-cached.
+async fn build_runtime_image(
     runtime: SandboxRuntime,
-    dockerfile: &str,
-    tag: &str,
+    base_tag: &str,
     policy: ImageBuildPolicy,
     log: Option<&BuildLogSink>,
-) -> Result<(), BackendError> {
+) -> Result<(String, bool), BackendError> {
+    let base_id = image_id(runtime, base_tag)
+        .await
+        .unwrap_or_else(|| base_tag.to_owned());
+    let mut hasher = Sha256::new();
+    hasher.update(base_id.as_bytes());
+    hasher.update(SANDBOX_START_SCRIPT.as_bytes());
+    let digest = hasher.finalize();
+    let suffix: String = digest
+        .iter()
+        .take(BUILT_IMAGE_HASH_BYTES)
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let runtime_tag = format!("{BUILT_IMAGE_PREFIX}:runtime-{suffix}");
+    if policy == ImageBuildPolicy::IfMissing && image_exists(runtime, &runtime_tag).await {
+        return Ok((runtime_tag, false));
+    }
     let dir = tempfile::tempdir().map_err(|error| {
         BackendError::InvalidInput(format!(
             "cannot create a Dockerfile build directory: {error}"
         ))
     })?;
     let dockerfile_path = dir.path().join("Dockerfile");
-    let context = dir.path().join("context");
-    std::fs::create_dir(&context)?;
+    let script_path = dir.path().join("centola-sandbox-start");
+    let dockerfile = format!(
+        "FROM {base_tag}\n\
+         COPY centola-sandbox-start {SANDBOX_START_PATH}\n\
+         RUN chmod 0755 {SANDBOX_START_PATH}\n\
+         ENTRYPOINT [\"{SANDBOX_START_PATH}\"]\n\
+         CMD [\"sleep\", \"infinity\"]\n"
+    );
     std::fs::write(&dockerfile_path, dockerfile)?;
-
-    let args = build_args(runtime, tag, &dockerfile_path, &context, policy)?;
+    std::fs::write(&script_path, SANDBOX_START_SCRIPT)?;
+    let args = build_args(runtime, &runtime_tag, &dockerfile_path, dir.path(), policy)?;
     let cancel = CancellationToken::new();
     let output = match log {
         Some(log) => {
@@ -284,7 +360,95 @@ async fn build_image(
     };
     if !output.status.success() {
         return Err(BackendError::Upstream(format!(
-            "failed to build the coder image from the Dockerfile: {}",
+            "failed to build the sandbox runtime image: {}",
+            first_line(&output)
+        )));
+    }
+    Ok((runtime_tag, true))
+}
+
+async fn image_exists(runtime: SandboxRuntime, tag: &str) -> bool {
+    let cancel = CancellationToken::new();
+    let args = inspect_args(runtime, tag);
+    matches!(
+        tokio::time::timeout(INSPECT_TIMEOUT, run_container(runtime, &args, &cancel)).await,
+        Ok(Ok(output)) if output.status.success()
+    )
+}
+
+/// Image ID of `tag`, used to decide whether a live session container was
+/// created from the current image. Returns `None` when the image is absent.
+async fn image_id(runtime: SandboxRuntime, tag: &str) -> Option<String> {
+    let cancel = CancellationToken::new();
+    let args = inspect_args(runtime, tag);
+    let output = tokio::time::timeout(INSPECT_TIMEOUT, run_container(runtime, &args, &cancel))
+        .await
+        .ok()?
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let value: serde_json::Value = serde_json::from_str(&output.stdout).ok()?;
+    let images = value.as_array()?;
+    images
+        .first()?
+        .get("Id")
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned)
+}
+
+fn inspect_args(runtime: SandboxRuntime, tag: &str) -> Vec<String> {
+    let args = vec!["image".to_owned(), "inspect".to_owned(), tag.to_owned()];
+    match runtime {
+        SandboxRuntime::Docker | SandboxRuntime::Apple | SandboxRuntime::Wsl => args,
+    }
+}
+
+/// Build the Containerfile into an image tagged by its content hash. Without a
+/// context the build uses an empty temporary directory, so `COPY`/`ADD` are
+/// unavailable; a repository Dockerfile uses the repository root as context.
+async fn build_image(
+    runtime: SandboxRuntime,
+    dockerfile: &str,
+    context: Option<&Path>,
+    tag: &str,
+    policy: ImageBuildPolicy,
+    log: Option<&BuildLogSink>,
+) -> Result<(), BackendError> {
+    let dir = tempfile::tempdir().map_err(|error| {
+        BackendError::InvalidInput(format!(
+            "cannot create a Dockerfile build directory: {error}"
+        ))
+    })?;
+    let dockerfile_path = dir.path().join("Dockerfile");
+    std::fs::write(&dockerfile_path, dockerfile)?;
+    let empty_context = dir.path().join("context");
+    let context = match context {
+        Some(context) => context,
+        None => {
+            std::fs::create_dir(&empty_context)?;
+            &empty_context
+        }
+    };
+
+    let args = build_args(runtime, tag, &dockerfile_path, context, policy)?;
+    let cancel = CancellationToken::new();
+    let output = match log {
+        Some(log) => {
+            run_program_streaming(
+                &runtime.program(),
+                &args,
+                Path::new("."),
+                &cancel,
+                Arc::clone(log),
+            )
+            .await?
+        }
+        None => run_container(runtime, &args, &cancel).await?,
+    };
+    if !output.status.success() {
+        return Err(BackendError::Upstream(format!(
+            "failed to build the sandbox image from the Dockerfile: {}",
             first_line(&output)
         )));
     }
@@ -394,38 +558,45 @@ fn container_repo_name(repo_path: &Path) -> String {
     }
 }
 
-/// Repository name embedded in a sandbox container name, or an empty string
-/// for the older layouts that only carry hashes:
-/// `centola-sandbox-{repo_name}-{repo_key}-{path_hash}-{config_hash}`.
+/// Repository name embedded in a session sandbox container name:
+/// `centola-sandbox-{repo_name}-{repo_key}-{path_hash}-{session}-{config_hash}`.
 fn container_repo_from_name(name: &str) -> String {
     let Some(rest) = name.strip_prefix(CONTAINER_PREFIX) else {
         return String::new();
     };
     let parts: Vec<&str> = rest.split('-').collect();
-    if parts.len() < 4 {
+    if parts.len() < 5 {
         return String::new();
     }
-    let repo_key = parts[parts.len() - 3];
-    let path_hash = parts[parts.len() - 2];
+    let repo_key = parts[parts.len() - 4];
+    let path_hash = parts[parts.len() - 3];
     if !is_repo_key_segment(repo_key) || !is_repo_key_segment(path_hash) {
         return String::new();
     }
-    parts[..parts.len() - 3].join("-")
+    parts[..parts.len() - 4].join("-")
 }
 
 fn container_base_prefix(repo_path: &Path, mount_parent: &Path) -> String {
     format!(
-        "{CONTAINER_PREFIX}{}-{}-{}-",
+        "{CONTAINER_PREFIX}{}-{}-{}-session-",
         container_repo_name(repo_path),
         repo_key(repo_path),
         path_hash(mount_parent)
     )
 }
 
-fn sandbox_container_name(repo_path: &Path, mount_parent: &Path, config_hash: &str) -> String {
+fn sandbox_container_name(
+    repo_path: &Path,
+    mount_parent: &Path,
+    run_id: &str,
+    config_hash: &str,
+) -> String {
     format!(
-        "{}{config_hash}",
-        container_base_prefix(repo_path, mount_parent)
+        "{CONTAINER_PREFIX}{}-{}-{}-{}-{config_hash}",
+        container_repo_name(repo_path),
+        repo_key(repo_path),
+        path_hash(mount_parent),
+        container_session_name(run_id)
     )
 }
 

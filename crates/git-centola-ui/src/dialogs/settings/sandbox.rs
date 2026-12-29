@@ -93,26 +93,6 @@ impl SettingsDialog {
              downloads that write large temporary files.",
         );
         ui.add_space(10.0);
-        field_row(ui, "X11 display resolution", |ui| {
-            ui.add(
-                egui::TextEdit::singleline(&mut self.sandbox_display)
-                    .hint_text(git_centola_types::DEFAULT_SANDBOX_DISPLAY)
-                    .desired_width(FIELD_WIDTH),
-            );
-        });
-        hint(
-            ui,
-            "Resolution of the Xvfb X11 display started for GUI tools and the VNC viewer tab, as \
-             WIDTHxHEIGHT. The default is 1920x1080. The image must install Xvfb and the window \
-             manager (uncomment the X11 block in the Containerfile).",
-        );
-        if !self.sandbox_display_valid() {
-            ui.colored_label(
-                egui::Color32::from_rgb(220, 120, 40),
-                "Enter a resolution like 1920x1080 (width and height between 320 and 16384).",
-            );
-        }
-        ui.add_space(10.0);
         field_row(ui, "Shell timeout (seconds)", |ui| {
             let mut seconds = timeout_seconds_from_ms(self.exec_timeout_ms);
             if ui
