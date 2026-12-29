@@ -220,6 +220,54 @@ async fn edit_requires_a_unique_match() {
 }
 
 #[tokio::test]
+async fn edit_not_found_reports_closest_current_lines() {
+    let (_repo, _parent, workspace) = fixture().await;
+    let context = AgentToolContext {
+        workspace: &workspace,
+        sandbox: None,
+        plugins: no_plugins(),
+        exec_timeout_ms: 120_000,
+        tool_result_chars: 10_000,
+        mode: None,
+    };
+
+    run(
+        &context,
+        "write_file",
+        json!({ "path": "stale.txt", "content": "fn alpha() {\n    let value = 1;\n}\n" }),
+    )
+    .await
+    .expect("write");
+
+    let outcome = run(
+        &context,
+        "edit_file",
+        json!({
+            "path": "stale.txt",
+            "old_string": "fn alpha() {\n    let value = 2;\n}",
+            "new_string": "fn alpha() {\n    let value = 3;\n}"
+        }),
+    )
+    .await
+    .expect("stale edit");
+    let AgentToolOutcome::Result(text) = outcome else {
+        panic!("expected result, got {outcome:?}");
+    };
+    assert!(text.contains("old_string not found in stale.txt"), "{text}");
+    assert!(text.contains("Closest match starts at line 1"), "{text}");
+    assert!(text.contains("First difference is at line 2"), "{text}");
+    assert!(text.contains("let value = 2;"), "{text}");
+    assert!(text.contains("let value = 1;"), "{text}");
+    assert!(text.contains("read_file"), "{text}");
+    assert_eq!(
+        fs::read_to_string(workspace.root.join("stale.txt")).expect("file"),
+        "fn alpha() {\n    let value = 1;\n}\n"
+    );
+
+    workspace.discard().await.expect("discard");
+}
+
+#[tokio::test]
 async fn edit_can_replace_every_occurrence() {
     let (_repo, _parent, workspace) = fixture().await;
     let context = AgentToolContext {

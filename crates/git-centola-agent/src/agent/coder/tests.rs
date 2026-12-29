@@ -3367,6 +3367,11 @@ fn build_prompt_encourages_batching_edits_and_avoiding_debug_probes() {
     let prompt = system_prompt(&config, &FunctionPlugins::default());
     assert!(prompt.contains("edit_file/write_file"), "{prompt}");
     assert!(
+        prompt.contains("settle the design before editing"),
+        "{prompt}"
+    );
+    assert!(prompt.contains("re-read that exact block"), "{prompt}");
+    assert!(
         prompt.contains("batch all edits before verifying"),
         "{prompt}"
     );

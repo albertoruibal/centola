@@ -77,10 +77,8 @@ pub(super) fn edit_file(
     let (replaced, places) = match apply_edit(&mut updated, old_string, new_string, replace_all) {
         Ok(applied) => applied,
         Err(message) => {
-            if message.starts_with("old_string not found") {
-                return Ok(format!(
-                    "old_string not found in {rel}. Read the file again (exact bytes)."
-                ));
+            if let Some(details) = message.strip_prefix("old_string not found.") {
+                return Ok(format!("old_string not found in {rel}.{details}"));
             }
             return Ok(message);
         }
@@ -103,7 +101,7 @@ fn apply_edit(
     let matches = match_lines(text, old_string);
     let count = matches.len();
     if count == 0 {
-        return Err("old_string not found. Read the file again (exact bytes).".to_owned());
+        return Err(old_string_not_found_message(text, old_string));
     }
     if count > 1 && !replace_all {
         return Err(format!(
@@ -121,6 +119,84 @@ fn apply_edit(
     };
     *text = text.replacen(old_string, new_string, replaced);
     Ok((replaced, places))
+}
+
+fn old_string_not_found_message(text: &str, old_string: &str) -> String {
+    let mut message =
+        "old_string not found. Read the exact current lines with read_file before editing; \
+do not reuse snippets from memory, git show, or sed output."
+            .to_owned();
+    if let Some(details) = mismatch_details(text, old_string) {
+        message.push('\n');
+        message.push_str(&details);
+    }
+    message
+}
+
+/// Point at the first line where `old_string` diverges from the closest
+/// matching block in the current file, so the model can fix the snippet instead
+/// of retrying another stale edit from memory.
+fn mismatch_details(text: &str, old_string: &str) -> Option<String> {
+    let needle_lines: Vec<&str> = old_string.lines().collect();
+    let first_nonempty = needle_lines
+        .iter()
+        .position(|line| !line.trim().is_empty())?;
+    let text_lines: Vec<&str> = text.lines().collect();
+    let mut anchors: Vec<usize> = std::iter::once(first_nonempty).collect();
+    let mut remaining: Vec<usize> = (0..needle_lines.len())
+        .filter(|index| *index != first_nonempty && !needle_lines[*index].trim().is_empty())
+        .collect();
+    remaining.sort_by_key(|index| std::cmp::Reverse(needle_lines[*index].len()));
+    anchors.extend(remaining);
+
+    for anchor_index in anchors {
+        let anchor = needle_lines[anchor_index];
+        let Some(anchor_line) = text_lines
+            .iter()
+            .position(|line| *line == anchor)
+            .or_else(|| {
+                let trimmed = anchor.trim();
+                text_lines.iter().position(|line| line.trim() == trimmed)
+            })
+        else {
+            continue;
+        };
+        let Some(start) = anchor_line.checked_sub(anchor_index) else {
+            continue;
+        };
+        let mut first_difference = None;
+        for (offset, expected) in needle_lines.iter().enumerate() {
+            let actual = text_lines.get(start + offset).copied();
+            if actual != Some(*expected) {
+                first_difference = Some((start + offset, *expected, actual));
+                break;
+            }
+        }
+        if let Some((line_index, expected, actual)) = first_difference {
+            let actual_preview = actual.map_or_else(
+                || "<end of file>".to_owned(),
+                |line| format!("{}: {}", line_index + 1, preview_line(line)),
+            );
+            return Some(format!(
+                "Closest match starts at line {}. First difference is at line {}:\n  old_string: {}\n  file:       {}",
+                start + 1,
+                line_index + 1,
+                preview_line(expected),
+                actual_preview
+            ));
+        }
+    }
+    None
+}
+
+fn preview_line(line: &str) -> String {
+    const MAX_CHARS: usize = 160;
+    if line.chars().count() <= MAX_CHARS {
+        return line.to_owned();
+    }
+    let mut preview: String = line.chars().take(MAX_CHARS).collect();
+    preview.push('…');
+    preview
 }
 
 fn match_lines(text: &str, needle: &str) -> Vec<usize> {

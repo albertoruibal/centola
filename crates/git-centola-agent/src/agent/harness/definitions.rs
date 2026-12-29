@@ -86,7 +86,7 @@ pub fn common_tool_definitions() -> Vec<ToolDefinition> {
         ),
         tool(
             "edit_file",
-            "Replace exact text in a worktree file. Pass old_string/new_string for one edit, or edits (1-50 replacements applied atomically) for multiple edits. old_string must match once unless replace_all is true.",
+            "Replace exact text in a worktree file. Pass old_string/new_string for one edit, or edits (1-50 replacements applied atomically) for multiple edits. Copy old_string from the current file; keep it short and unique, and it must match once unless replace_all is true. After a failed edit, re-read the exact current block instead of retrying from memory or git history.",
             json!({
                 "type": "object",
                 "properties": {
