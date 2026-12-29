@@ -632,7 +632,7 @@ impl CoderState {
         if !job.todos.is_empty() {
             ui.add_space(2.0);
             ui.separator();
-            super::controls::show_caption(ui, "Todo");
+            super::controls::show_caption(ui, "TO-DO");
             super::controls::show_compact_rows(ui, |ui| {
                 for todo in &job.todos {
                     let mark = match todo.status {

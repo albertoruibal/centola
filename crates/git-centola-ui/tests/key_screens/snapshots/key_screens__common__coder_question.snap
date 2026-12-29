@@ -199,11 +199,11 @@ expression: tree
                                           "children": [
                                             {
                                               "role": "TextRun",
-                                              "value": "Todo"
+                                              "value": "TO-DO"
                                             }
                                           ],
                                           "role": "Label",
-                                          "value": "Todo"
+                                          "value": "TO-DO"
                                         },
                                         {
                                           "children": [

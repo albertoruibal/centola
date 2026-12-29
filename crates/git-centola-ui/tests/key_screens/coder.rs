@@ -248,7 +248,7 @@ fn coder_question_card_and_todo_are_interactive() {
     harness.run();
     snapshot_tree(&harness, "coder_question");
     assert!(harness.query_by_label("which option?").is_some());
-    assert!(harness.query_by_label("Todo").is_some());
+    assert!(harness.query_by_label("TO-DO").is_some());
     harness.get_by_label("fast").click();
     harness.run();
     let actions = &harness.state().1;

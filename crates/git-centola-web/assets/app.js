@@ -14,6 +14,7 @@
     lastJobJson: "",
     lastTurnsJson: "",
     lastTraceJson: "",
+    lastTodosJson: "",
     busy: false,
     pollTicks: 0,
   };
@@ -194,6 +195,7 @@
     state.lastJobJson = "";
     state.lastTurnsJson = "";
     state.lastTraceJson = "";
+    state.lastTodosJson = "";
     state.lastSessionsJson = "";
     showWelcome();
     if (repoId !== null) {
@@ -308,6 +310,7 @@
     state.lastJobJson = "";
     state.lastTurnsJson = "";
     state.lastTraceJson = "";
+    state.lastTodosJson = "";
     renderSessions();
     $("welcome-panel").classList.add("hidden");
     $("new-session-panel").classList.add("hidden");
@@ -461,13 +464,18 @@
 
   function renderTodos(todos) {
     const panel = $("todos");
+    const serialized = JSON.stringify(todos);
+    // Polling re-renders the job on every message update; leave the list alone
+    // unless its items actually changed so it does not blink.
+    if (serialized === state.lastTodosJson) return;
+    state.lastTodosJson = serialized;
     panel.replaceChildren();
     if (!todos.length) {
       panel.classList.add("hidden");
       return;
     }
     panel.classList.remove("hidden");
-    panel.appendChild(el("strong", null, "Todo"));
+    panel.appendChild(el("strong", null, "TO-DO"));
     const list = el("ul");
     const marks = { pending: "○", in_progress: "◐", done: "✓" };
     for (const todo of todos) {

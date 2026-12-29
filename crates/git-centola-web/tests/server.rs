@@ -431,6 +431,11 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     assert!(body.contains("/build"));
     assert!(body.contains("MERGE_COMMAND"));
     assert!(body.contains("renderToolCalls"));
+    // The todo list is titled "TO-DO" and is only rebuilt when it changes,
+    // so polling message updates does not make it blink.
+    assert!(body.contains("\"TO-DO\""));
+    assert!(!body.contains("el(\"strong\", null, \"Todo\")"));
+    assert!(body.contains("lastTodosJson"));
     assert!(body.contains("session-dot"));
     assert!(body.contains("\"turn \" + role + (userTurn ? \" right\" : \"\")"));
 
