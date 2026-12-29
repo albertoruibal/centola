@@ -511,57 +511,22 @@ fn container_session_name(repo: &Path, run_id: &str) -> String {
     short_hash(&input)
 }
 
-/// Repository name embedded in a container name. Current names
-/// (`centola-sandbox-{repo_name}-{session_hash}`) carry it directly; older
-/// layouts embedded `{repo_name}-{repo_key}-{mount_hash}-{session}-{config}`
-/// and the oldest `{repo_key}-{mount_hash}`, which are still parsed here so
-/// the Sandboxes table keeps showing their repository name.
+/// Repository name embedded in a container name
+/// (`centola-sandbox-{repo_name}-{session_hash}`), or an empty string when the
+/// name does not follow that layout.
 fn container_repo_from_name(name: &str) -> String {
-    let Some(rest) = name.strip_prefix(CONTAINER_PREFIX) else {
-        return String::new();
-    };
-    let parts: Vec<&str> = rest.split('-').collect();
-    if let Some(key_at) = (0..parts.len().saturating_sub(3))
-        .find(|index| is_repo_key_segment(parts[*index]) && is_repo_key_segment(parts[*index + 1]))
-    {
-        return parts[..key_at].join("-");
-    }
-    if parts.len() >= 2
-        && is_repo_key_segment(parts[parts.len() - 1])
-        && parts[..parts.len() - 1]
-            .iter()
-            .any(|part| !is_repo_key_segment(part))
-    {
-        return parts[..parts.len() - 1].join("-");
-    }
-    String::new()
+    container_parts(name).map_or_else(String::new, |(repo, _)| repo)
 }
 
-/// Repository segment and embedded session segment of a container name across
-/// the current and older naming layouts.
+/// Repository name and embedded session hash of a container name
+/// (`centola-sandbox-{repo_name}-{session_hash}`).
 fn container_parts(container: &str) -> Option<(String, String)> {
     let rest = container.strip_prefix(CONTAINER_PREFIX)?;
-    let parts: Vec<&str> = rest.split('-').collect();
-    if let Some(key_at) = (0..parts.len().saturating_sub(3))
-        .find(|index| is_repo_key_segment(parts[*index]) && is_repo_key_segment(parts[*index + 1]))
-    {
-        return Some((
-            parts[..key_at].join("-"),
-            parts[key_at + 2..parts.len() - 1].join("-"),
-        ));
+    let (repo, session) = rest.rsplit_once('-')?;
+    if repo.is_empty() || !is_short_hash_segment(session) {
+        return None;
     }
-    if parts.len() >= 2
-        && is_repo_key_segment(parts[parts.len() - 1])
-        && parts[..parts.len() - 1]
-            .iter()
-            .any(|part| !is_repo_key_segment(part))
-    {
-        return Some((
-            parts[..parts.len() - 1].join("-"),
-            parts[parts.len() - 1].to_owned(),
-        ));
-    }
-    None
+    Some((repo.to_owned(), session.to_owned()))
 }
 
 fn container_name_has_session(name: &str, session: &str) -> bool {
@@ -971,7 +936,6 @@ fn stale_container_names(prefix: &str) -> Vec<String> {
         .flatten()
         .filter_map(|entry| entry.file_name().into_string().ok())
         .filter(|name| !name.starts_with(VNC_PORT_FILE_PREFIX))
-        .filter(|name| !name.starts_with(SESSION_REPO_LOCK_PREFIX))
         .filter(|name| !name.ends_with(SESSION_LOCK_SUFFIX))
         .filter(|name| name.starts_with(prefix))
         .collect();
@@ -1100,12 +1064,6 @@ fn session_lock_path(container: &str) -> PathBuf {
     sandbox_state_dir().join(format!("{container}{SESSION_LOCK_SUFFIX}"))
 }
 
-const SESSION_REPO_LOCK_PREFIX: &str = "centola-session-";
-
-fn session_repo_lock_key(repo: &Path) -> String {
-    format!("{SESSION_REPO_LOCK_PREFIX}{}", repo_key(repo))
-}
-
 fn session_tab_lock_key(repo: &Path, session_id: &str) -> String {
     format!(
         "centola-session-tab-{}",
@@ -1151,52 +1109,13 @@ impl Drop for OpenSessionHold {
     }
 }
 
-/// Mark a repository as having an open agent session tab. The shared
-/// cross-process lock keeps another Centola process (CLI or server) from
-/// reaping its containers, and the container stop path keeps the sandbox
-/// running when the last run releases it. Both the given path and its
-/// canonical form are claimed, so a container named from either spelling is
-/// protected.
-pub fn hold_open_session_repo(repo: &Path) -> OpenSessionHold {
-    let mut keys = vec![session_repo_lock_key(repo)];
-    if let Ok(canonical) = fs::canonicalize(repo) {
-        let key = session_repo_lock_key(&canonical);
-        if !keys.contains(&key) {
-            keys.push(key);
-        }
-    }
-    for key in &keys {
-        if let Ok(lease) = acquire_session_lock(key) {
-            lease.keep();
-        }
-    }
-    OpenSessionHold { keys }
-}
-
-fn is_repo_key_segment(part: &str) -> bool {
+fn is_short_hash_segment(part: &str) -> bool {
     part.len() == NAME_HASH_LEN && part.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
-fn repo_key_protected(repo_key: &str) -> bool {
-    let key = format!("{SESSION_REPO_LOCK_PREFIX}{repo_key}");
-    session_lock_held(&key)
-}
-
-/// Container names are
-/// `centola-sandbox-{repo_name}-{repo_key}-{session_hash}`. A container is
-/// protected when its repository has an open session hold or when its embedded
-/// session segment has an open tab hold.
+/// Container names are `centola-sandbox-{repo_name}-{session_hash}`. A
+/// container is protected when its embedded session hash has an open tab hold.
 fn container_repo_protected(container: &str) -> bool {
-    let repo_protected = container
-        .strip_prefix(CONTAINER_PREFIX)
-        .is_some_and(|rest| {
-            rest.split('-')
-                .filter(|part| is_repo_key_segment(part))
-                .any(repo_key_protected)
-        });
-    if repo_protected {
-        return true;
-    }
     let Some((_, session)) = container_parts(container) else {
         return false;
     };
@@ -1613,7 +1532,7 @@ async fn stop_or_remove_released_container(runtime: SandboxRuntime, container: &
 fn sandbox_cleanup_targets(
     repo_paths: &[PathBuf],
     configured_roots: &[Option<PathBuf>],
-) -> (Vec<String>, Vec<String>) {
+) -> Vec<String> {
     let mut prefixes = Vec::new();
     for repo_path in repo_paths {
         for _configured_root in configured_roots {
@@ -1623,7 +1542,7 @@ fn sandbox_cleanup_targets(
             }
         }
     }
-    (prefixes, Vec::new())
+    prefixes
 }
 
 pub async fn remove_sandbox_containers(
@@ -1632,18 +1551,13 @@ pub async fn remove_sandbox_containers(
     configured_roots: &[Option<PathBuf>],
 ) {
     let _guard = container_start_lock().lock().await;
-    let (prefixes, legacy) = sandbox_cleanup_targets(repo_paths, configured_roots);
+    let prefixes = sandbox_cleanup_targets(repo_paths, configured_roots);
     let mut names = Vec::new();
     for prefix in &prefixes {
         for name in stale_container_names(prefix) {
             if !names.contains(&name) {
                 names.push(name);
             }
-        }
-    }
-    for name in legacy {
-        if !names.contains(&name) {
-            names.push(name);
         }
     }
     for entry in list_container_entries(runtime).await {
@@ -3643,12 +3557,11 @@ mod tests {
     fn cleanup_targets_are_deduplicated() {
         let repo = PathBuf::from("/tmp/repo-a");
         let root = Some(PathBuf::from("/tmp/root"));
-        let (prefixes, legacy) = sandbox_cleanup_targets(
+        let prefixes = sandbox_cleanup_targets(
             &[repo.clone(), repo.clone()],
             &[root.clone(), root.clone(), None],
         );
         assert_eq!(prefixes.len(), 1, "cleanup is scoped by repository only");
-        assert!(legacy.is_empty());
         assert!(
             prefixes
                 .iter()
@@ -4054,29 +3967,15 @@ mod tests {
 
     #[test]
     fn container_names_expose_the_embedded_repository_name() {
-        let key = "a".repeat(NAME_HASH_LEN);
-        let mount_hash = "b".repeat(NAME_HASH_LEN);
-        let config_hash = "01234567";
-        // Previous layout still parses for the Sandboxes table and old holds.
-        let name = format!("centola-sandbox-my-project-{key}-{mount_hash}-agent-1-{config_hash}");
+        let name = sandbox_container_name(Path::new("/src/my-project"), "agent-1");
         assert_eq!(container_repo_from_name(&name), "my-project");
         assert_eq!(
-            container_session_from_name(&name).as_deref(),
-            Some("agent-1")
-        );
-        let current = sandbox_container_name(Path::new("/src/my-project"), "agent-1");
-        assert_eq!(container_repo_from_name(&current), "my-project");
-        assert_eq!(
-            container_session_from_name(&current),
+            container_session_from_name(&name),
             Some(container_session_name(
                 Path::new("/src/my-project"),
                 "agent-1"
             ))
         );
-        let previous = format!("centola-sandbox-{key}-{mount_hash}-{config_hash}");
-        assert_eq!(container_repo_from_name(&previous), "");
-        let legacy = format!("centola-sandbox-{key}-{mount_hash}");
-        assert_eq!(container_repo_from_name(&legacy), "");
         assert_eq!(container_repo_from_name("centola-sandbox-a"), "");
         assert_eq!(container_repo_from_name("other-container"), "");
     }
