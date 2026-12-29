@@ -373,6 +373,8 @@ fn review_log_shows_context_ratio_column_per_prompt() {
         tokens: Some(12_345),
         window: 128_000,
         estimated: false,
+        input_tokens: Some(1_235_000),
+        output_tokens: Some(60_600),
     });
     job.trace.push(ReviewTraceStep {
         batch_index: 1,
@@ -389,6 +391,12 @@ fn review_log_shows_context_ratio_column_per_prompt() {
         harness.query_all_by_label("12.3k/128k").count(),
         1,
         "the prompt row should show context and tool rows should stay blank"
+    );
+    assert!(
+        harness
+            .query_by_label_contains("input 0.012M · output 0.000M")
+            .is_some(),
+        "the model log subtitle should show total input and output in millions"
     );
 }
 
@@ -434,6 +442,8 @@ fn review_log_marks_estimated_context_ratio() {
         tokens: Some(12_345),
         window: 128_000,
         estimated: true,
+        input_tokens: None,
+        output_tokens: None,
     });
     let harness = review_log_harness_for_job(job);
     assert!(

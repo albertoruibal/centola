@@ -339,6 +339,29 @@ pub(crate) fn context_ratio(tokens: u32, window: u32, estimated: bool) -> String
     )
 }
 
+/// Format a token count as millions with three decimals (e.g. `1.235M`).
+pub(crate) fn format_token_millions(tokens: u64) -> String {
+    format!("{:.3}M", tokens as f64 / 1_000_000.0)
+}
+
+/// Append the run's total input and output tokens to an agent status line.
+pub(super) fn append_token_totals(
+    status: &mut String,
+    usage: Option<&git_centola_types::ContextUsage>,
+) {
+    let Some(usage) = usage else {
+        return;
+    };
+    if let Some(input) = usage.input_tokens {
+        status.push_str(" · input ");
+        status.push_str(&format_token_millions(input));
+    }
+    if let Some(output) = usage.output_tokens {
+        status.push_str(" · output ");
+        status.push_str(&format_token_millions(output));
+    }
+}
+
 /// Append the compact "current/total context" meter to a model-log status.
 pub(super) fn append_context_usage(
     status: &mut String,
@@ -553,8 +576,37 @@ mod tests {
             tokens: Some(12_345),
             window: 128_000,
             estimated: true,
+            input_tokens: None,
+            output_tokens: None,
         };
         append_context_usage(&mut status, Some(&usage));
         assert_eq!(status, "Agent Running · ~12.3k/128k");
+    }
+
+    #[test]
+    fn appends_token_totals_in_millions_before_context() {
+        let mut status = "Agent Running · 2 prompts".to_owned();
+        let usage = git_centola_types::ContextUsage {
+            tokens: Some(12_345),
+            window: 128_000,
+            estimated: false,
+            input_tokens: Some(1_235_000),
+            output_tokens: Some(60_600),
+        };
+        append_token_totals(&mut status, Some(&usage));
+        append_context_usage(&mut status, Some(&usage));
+        assert_eq!(
+            status,
+            "Agent Running · 2 prompts · input 1.235M · output 0.061M · 12.3k/128k"
+        );
+    }
+
+    #[test]
+    fn formats_token_totals_as_millions_with_three_decimals() {
+        assert_eq!(format_token_millions(0), "0.000M");
+        assert_eq!(format_token_millions(999), "0.001M");
+        assert_eq!(format_token_millions(500_000), "0.500M");
+        assert_eq!(format_token_millions(1_234_567), "1.235M");
+        assert_eq!(format_token_millions(12_000_000), "12.000M");
     }
 }

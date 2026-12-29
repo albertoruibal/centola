@@ -186,6 +186,7 @@ impl AuditorState {
     pub(super) fn model_log_status(&self) -> Option<String> {
         let job = self.job.as_ref()?;
         let mut status = format!("Audit {:?} · {} prompts", job.state, job.prompts.len());
+        super::controls::append_token_totals(&mut status, job.context_usage.as_ref());
         super::controls::append_context_usage(&mut status, job.context_usage.as_ref());
         Some(status)
     }

@@ -162,6 +162,8 @@ fn status_button_opens_the_model_log() {
         tokens: Some(12_345),
         window: 128_000,
         estimated: false,
+        input_tokens: None,
+        output_tokens: None,
     });
     window.add_session(AgentSession::with_job(RepoId(1), changes(), job));
     let mut harness = Harness::builder()
@@ -445,6 +447,8 @@ fn auditor_status_button_opens_the_model_log_from_the_header() {
         tokens: Some(2_500),
         window: 8_192,
         estimated: false,
+        input_tokens: None,
+        output_tokens: None,
     });
     window.add_auditor_session(RepoId(1), Some(job));
 
@@ -499,6 +503,8 @@ fn agent_status_appears_in_the_header() {
         tokens: Some(12_345),
         window: 128_000,
         estimated: true,
+        input_tokens: Some(1_235_000),
+        output_tokens: Some(60_600),
     });
     window.add_coder_session(RepoId(1), Some(job));
     let mut harness = Harness::builder()
@@ -520,9 +526,11 @@ fn agent_status_appears_in_the_header() {
     let status = harness.get_by_label_contains("Agent Running · 2 prompts · 1m05s");
     assert!(
         harness
-            .query_by_label_contains("Agent Running · 2 prompts · 1m05s · ~12.3k/128k")
+            .query_by_label_contains(
+                "Agent Running · 2 prompts · 1m05s · input 1.235M · output 0.061M · ~12.3k/128k",
+            )
             .is_some(),
-        "agent status should include estimated current/total context"
+        "agent status should include total tokens and estimated current/total context"
     );
     let status_rect = status.rect();
     let content = harness.ctx.content_rect();

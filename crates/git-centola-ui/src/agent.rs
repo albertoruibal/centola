@@ -103,7 +103,7 @@ pub use reviewer::{
 };
 
 pub(crate) use agent_window::{TABLE_SPACING, format_duration_ms};
-pub(crate) use controls::context_ratio;
+pub(crate) use controls::{context_ratio, format_token_millions};
 pub(crate) use reviewer::{
     comment_file, format_clock, format_timestamp, show_comments, show_panel_tabs,
 };

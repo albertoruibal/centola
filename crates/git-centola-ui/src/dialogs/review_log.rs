@@ -325,11 +325,13 @@ fn log_subtitle(job: Option<&ReviewJob>) -> String {
                     )
                 });
         let mut subtitle = format!(
-            "{} prompts · {} tool calls · batch {} / {} · input {input_tokens} tok · output {output_tokens} tok",
+            "{} prompts · {} tool calls · batch {} / {} · input {} · output {}",
             job.prompts.len(),
             job.trace.len(),
             job.batch_index.max(1),
-            job.batch_total.max(1)
+            job.batch_total.max(1),
+            crate::agent::format_token_millions(input_tokens),
+            crate::agent::format_token_millions(output_tokens)
         );
         if let Some(rate) = tokens_per_second(output_tokens, job.llm_duration_ms) {
             subtitle.push_str(&format!(" · {rate:.1} tok/s"));
@@ -1186,6 +1188,8 @@ mod tests {
             tokens: Some(12_345),
             window: 128_000,
             estimated: false,
+            input_tokens: None,
+            output_tokens: None,
         };
         let agent = AgentJob {
             id: "agent-1".to_owned(),
@@ -1218,6 +1222,8 @@ mod tests {
             tokens: Some(2_500),
             window: 8_192,
             estimated: false,
+            input_tokens: None,
+            output_tokens: None,
         });
         let mut dialog = ReviewLogDialog::default();
         dialog.start_coder_for_repo(RepoId(1), &agent, Vec::new());
@@ -1253,6 +1259,8 @@ mod tests {
             tokens: Some(2_500),
             window: 8_192,
             estimated: false,
+            input_tokens: None,
+            output_tokens: None,
         });
         dialog.sync_audit_job(&updated_audit);
         assert_eq!(
