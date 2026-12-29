@@ -34,7 +34,7 @@ a structured-tools-only run when the auto-selected Docker runtime cannot start.
 The repository's `.git` is mounted read-only in every sandbox except opt-in
 main-worktree and conflict-fix coder sessions, so the agent image must include
 `git`. Each session gets its own persistent sandbox container
-(named `centola-sandbox-<repo-name>-<hashes>`) derived from the Containerfile;
+(named `centola-sandbox-<repo-name>-<short-hashes>`) derived from the Containerfile;
 stopping leaves the container in place, so its writable filesystem layer keeps
 installed tools and dependency caches across
 runs without any `commit` step. Per-repository compiler output also lives in

@@ -17,7 +17,10 @@ use git_centola_types::{
 };
 
 use crate::agent::tools::truncate_head_tail;
-use crate::agent::workspace::{path_arg, repo_key, repo_worktree_parent, validate_run_id};
+use crate::agent::workspace::{
+    NAME_HASH_BYTES, NAME_HASH_LEN, path_arg, repo_key, repo_worktree_parent, short_hash,
+    validate_run_id,
+};
 use crate::error::BackendError;
 use crate::exec::{GitOutput, run_program, run_program_streaming};
 
@@ -526,15 +529,9 @@ fn repo_path_from_git_dir(git_dir: &Path) -> &Path {
 }
 
 fn path_hash(path: &Path) -> String {
-    let digest = Sha256::digest(path.as_os_str().as_encoded_bytes());
-    digest
-        .iter()
-        .take(BUILT_IMAGE_HASH_BYTES)
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    short_hash(path.as_os_str().as_encoded_bytes())
 }
 
-const CONTAINER_CONFIG_HASH_BYTES: usize = 8;
 const CONTAINER_REPO_NAME_MAX_CHARS: usize = 24;
 
 /// Human-readable repository name embedded in container names: the repository
@@ -609,34 +606,7 @@ fn sandbox_container_name(
 }
 
 fn container_session_name(run_id: &str) -> String {
-    const MAX: usize = 32;
-    let mut slug = String::new();
-    for ch in run_id.chars() {
-        if ch.is_ascii_alphanumeric() || ch == '_' || ch == '-' {
-            slug.push(ch);
-        } else {
-            slug.push('-');
-        }
-        if slug.len() >= MAX {
-            break;
-        }
-    }
-    let slug = slug.trim_matches('-').to_owned();
-    if slug.is_empty() {
-        "session".to_owned()
-    } else if slug.len() == run_id.len() && slug == run_id {
-        slug
-    } else {
-        let digest = Sha256::digest(run_id.as_bytes());
-        let suffix: String = digest
-            .iter()
-            .take(4)
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
-        let keep = MAX.saturating_sub(suffix.len() + 1);
-        let prefix: String = slug.chars().take(keep).collect();
-        format!("{prefix}-{suffix}")
-    }
+    short_hash(run_id.as_bytes())
 }
 
 #[cfg(test)]
@@ -812,7 +782,7 @@ fn container_config_fingerprint(
     let digest = Sha256::digest(parts.join("\n").as_bytes());
     Ok(digest
         .iter()
-        .take(CONTAINER_CONFIG_HASH_BYTES)
+        .take(NAME_HASH_BYTES)
         .map(|byte| format!("{byte:02x}"))
         .collect())
 }
@@ -1203,7 +1173,7 @@ pub fn hold_open_session_repo(repo: &Path) -> OpenSessionHold {
 }
 
 fn is_repo_key_segment(part: &str) -> bool {
-    part.len() == 32 && part.bytes().all(|byte| byte.is_ascii_hexdigit())
+    part.len() == NAME_HASH_LEN && part.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 fn repo_key_protected(repo_key: &str) -> bool {
@@ -3876,11 +3846,12 @@ mod tests {
     }
 
     #[test]
-    fn session_container_names_embed_a_sanitized_session_id() {
-        assert_eq!(container_session_name("agent-1"), "agent-1");
-        assert!(container_session_name("a/b c").starts_with("a-b-c-"));
+    fn session_container_names_embed_a_short_hash() {
+        assert_eq!(container_session_name("agent-1"), short_hash(b"agent-1"));
+        assert_eq!(container_session_name("a/b c"), short_hash(b"a/b c"));
+        assert_eq!(container_session_name("agent-1").len(), NAME_HASH_LEN);
         let long = container_session_name(&"x".repeat(80));
-        assert!(long.len() <= 32, "{long}");
+        assert_eq!(long.len(), NAME_HASH_LEN, "{long}");
         let first = sandbox_container_name(
             Path::new("/tmp/repo-a"),
             Path::new("/tmp/centola-repo-a"),
@@ -4121,9 +4092,9 @@ mod tests {
 
     #[test]
     fn container_names_expose_the_embedded_repository_name() {
-        let key = "a".repeat(32);
-        let mount_hash = "b".repeat(32);
-        let config_hash = "0123456789abcdef";
+        let key = "a".repeat(NAME_HASH_LEN);
+        let mount_hash = "b".repeat(NAME_HASH_LEN);
+        let config_hash = "01234567";
         let name = format!("centola-sandbox-my-project-{key}-{mount_hash}-agent-1-{config_hash}");
         assert_eq!(container_repo_from_name(&name), "my-project");
         assert_eq!(

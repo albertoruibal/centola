@@ -26,9 +26,9 @@ unless the Coder opts in to the main worktree (`agent/workspace.rs:140`):
 
 | Harness | Branch | Worktree directory | Base |
 | --- | --- | --- | --- |
-| Reviewer | `centola/review-<session-id>` | `<worktree root>/centola-repo-<repo-key>/centola-review-<session-id>` | Reviewed head commit |
-| Coder | `centola/coder-<run-id>` | `<worktree root>/centola-repo-<repo-key>/centola-coder-<run-id>` | Selected base ref |
-| Auditor | `centola/audit-<run-id>` | `<worktree root>/centola-repo-<repo-key>/centola-audit-<run-id>` | Audit revision or diff head |
+| Reviewer | `centola/review-<short-hash>` | `<worktree root>/centola-repo-<short-repo-key>/centola-review-<short-hash>` | Reviewed head commit |
+| Coder | `centola/coder-<short-hash>` | `<worktree root>/centola-repo-<short-repo-key>/centola-coder-<short-hash>` | Selected base ref |
+| Auditor | `centola/audit-<short-hash>` | `<worktree root>/centola-repo-<short-repo-key>/centola-audit-<short-hash>` | Audit revision or diff head |
 
 The worktree root comes from the shared `worktree_root` sandbox setting
 (default: `$XDG_STATE_HOME/centola/worktrees`, or
@@ -192,7 +192,7 @@ top of `common_tool_definitions()`.
 ## Coder harness
 
 By default, the coder provisions a scratch git worktree on branch
-`centola/coder-<run>` and runs a tool loop that ends with `finish`
+`centola/coder-<short-hash>` and runs a tool loop that ends with `finish`
 (`agent/coder/run.rs:78`). The
 human then reviews the worktree diff and merges or discards it. The default
 image is Debian slim with `git`, `ripgrep` (`rg`), `sed`, `diffutils`, `patch`,

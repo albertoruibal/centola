@@ -22,6 +22,21 @@ const DEFAULT_COMMIT_MESSAGE: &str = "centola agent: snapshot";
 const FALLBACK_AUTHOR_NAME: &str = "Centola Agent";
 const FALLBACK_AUTHOR_EMAIL: &str = "agent@local";
 
+/// Number of SHA-256 bytes kept in branch, worktree, and sandbox names.
+pub(crate) const NAME_HASH_BYTES: usize = 4;
+/// Hex length of a [`NAME_HASH_BYTES`] digest.
+pub(crate) const NAME_HASH_LEN: usize = NAME_HASH_BYTES * 2;
+
+/// Short hex digest used to keep agent-facing names compact.
+pub(crate) fn short_hash(value: &[u8]) -> String {
+    let digest = Sha256::digest(value);
+    digest
+        .iter()
+        .take(NAME_HASH_BYTES)
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RebaseOutcome {
     Completed,
@@ -703,17 +718,12 @@ pub fn branch_name(run_id: &str) -> String {
 
 /// The scratch branch name for `run_id` under `kind`.
 pub fn branch_name_for(kind: WorkspaceKind, run_id: &str) -> String {
-    format!("{}{run_id}", kind.branch_prefix())
+    format!("{}{}", kind.branch_prefix(), short_hash(run_id.as_bytes()))
 }
 
-/// Stable hash identifying one repository on the host.
+/// Stable short hash identifying one repository on the host.
 pub(crate) fn repo_key(repo: &Path) -> String {
-    let digest = Sha256::digest(repo.as_os_str().as_encoded_bytes());
-    digest
-        .iter()
-        .take(16)
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    short_hash(repo.as_os_str().as_encoded_bytes())
 }
 
 fn default_worktree_root() -> PathBuf {
@@ -754,7 +764,11 @@ pub fn worktree_root_for_kind(
     configured_root: Option<&Path>,
     kind: WorkspaceKind,
 ) -> PathBuf {
-    repo_worktree_parent(repo, configured_root).join(format!("{}{run_id}", kind.worktree_prefix()))
+    repo_worktree_parent(repo, configured_root).join(format!(
+        "{}{}",
+        kind.worktree_prefix(),
+        short_hash(run_id.as_bytes())
+    ))
 }
 
 fn legacy_worktree_root_for_kind(
@@ -901,7 +915,12 @@ mod tests {
         .await
         .expect("branch list")
         .stdout;
-        assert!(branches.contains("centola/coder-run1"));
+        assert!(branches.contains(&branch_name("run1")));
+        assert_eq!(workspace.branch, branch_name("run1"));
+        assert_eq!(
+            workspace.branch.chars().count(),
+            "centola/coder-".len() + NAME_HASH_LEN
+        );
 
         let root = workspace.root.clone();
         let repo_parent = root.parent().expect("repo parent").to_path_buf();
@@ -925,7 +944,7 @@ mod tests {
         .await
         .expect("worktree list")
         .stdout;
-        assert!(!list.contains("centola-coder-run1"));
+        assert!(!list.contains(&format!("centola-coder-{}", short_hash(b"run1"))));
 
         let branches = run_git_checked(
             repo.path(),
