@@ -885,18 +885,12 @@ impl CoderState {
         let (mode, task, bare) = parse_sticky_prompt(&self.task, self.mode);
         let (task, merge_command) = git_centola_types::strip_merge_command(&task);
         Self::show_edit_attachment_shelf(ui, &mut self.draft_images, "draft-images");
-        let response = ui.add(
-            egui::TextEdit::multiline(&mut self.task)
-                .id_salt("coding-agent-task")
-                .desired_rows(3)
-                .desired_width(f32::INFINITY)
-                .hint_text(
-                    "Describe the task (fix a bug, add a feature, write tests…). Start with /plan, /ask, or /build to switch modes. Paste or attach images.",
-                )
-                .return_key(egui::KeyboardShortcut::new(
-                    egui::Modifiers::SHIFT,
-                    egui::Key::Enter,
-                )),
+        let response = super::controls::composer_input(
+            ui,
+            "coding-agent-task",
+            &mut self.task,
+            3,
+            "Describe the task (fix a bug, add a feature, write tests…). Start with /plan, /ask, or /build to switch modes. Paste or attach images.",
         );
         if std::mem::take(&mut self.focus_prompt) {
             response.request_focus();
@@ -1062,18 +1056,12 @@ impl CoderState {
         Self::show_edit_attachment_shelf(ui, &mut self.follow_up_images, "follow-up-images");
         let can_submit = !self.starting
             && (!prompt.is_empty() || bare || merge_only || !self.follow_up_images.is_empty());
-        let response = ui.add(
-            egui::TextEdit::multiline(&mut self.follow_up_text)
-                .id_salt(("coding-agent-follow-up", job.id.as_str()))
-                .desired_rows(2)
-                .desired_width(f32::INFINITY)
-                .hint_text(
-                    "Add another prompt to this session… (/plan, /ask, or /build to switch modes)",
-                )
-                .return_key(egui::KeyboardShortcut::new(
-                    egui::Modifiers::SHIFT,
-                    egui::Key::Enter,
-                )),
+        let response = super::controls::composer_input(
+            ui,
+            ("coding-agent-follow-up", job.id.as_str()),
+            &mut self.follow_up_text,
+            2,
+            "Add another prompt to this session… (/plan, /ask, or /build to switch modes)",
         );
         if std::mem::take(&mut self.focus_prompt) {
             response.request_focus();

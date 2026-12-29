@@ -46,6 +46,14 @@ input, select, textarea {
   font-size: 16px;
 }
 textarea { resize: vertical; }
+/* Composer inputs are capped so a pasted long prompt scrolls inside the field
+   instead of pushing the mode row and Start/Send buttons out of view. */
+.composer textarea {
+  resize: vertical;
+  min-height: 84px;
+  max-height: 40vh;
+  overflow-y: auto;
+}
 
 button {
   background: var(--accent);
@@ -424,7 +432,7 @@ button.secondary {
   }
   #new-session-panel { overflow-y: auto; }
   #new-session-form { flex: 1 1 auto; min-height: 0; }
-  #task-input { flex: 1 1 auto; min-height: 120px; }
+  #task-input { flex: 1 1 auto; min-height: 120px; max-height: 40vh; }
   #session-panel > :not(#conversation-view) { flex: 0 0 auto; }
   #conversation-view {
     flex: 1 1 auto;

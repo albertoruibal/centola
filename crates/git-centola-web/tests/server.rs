@@ -519,6 +519,15 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     assert!(tool_arg_rule.contains("text-overflow: ellipsis"));
     assert!(tool_arg_rule.contains("white-space: nowrap"));
     assert!(tool_arg_rule.contains("min-width: 0"));
+    // A long pasted prompt must scroll inside the composer instead of growing
+    // the field and pushing the Start/Send buttons out of view.
+    let composer_textarea_rule = body
+        .split(".composer textarea {")
+        .nth(1)
+        .and_then(|rest| rest.split('}').next())
+        .expect("composer textarea rule");
+    assert!(composer_textarea_rule.contains("max-height"));
+    assert!(composer_textarea_rule.contains("overflow-y: auto"));
 
     let (status, _, body) =
         raw_request(addr, "GET", "/", &host, &[("Authorization", "x")], None).await;

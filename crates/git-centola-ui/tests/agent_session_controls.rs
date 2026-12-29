@@ -834,6 +834,56 @@ fn new_session_icon_adds_an_implementation_session() {
 }
 
 #[test]
+fn a_long_pasted_task_scrolls_instead_of_hiding_the_composer_buttons() {
+    let mut window = AgentWindowState::coder();
+    window.open = true;
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (AgentWindowState, DiffViewer)| {
+                let _ = state.0.show(
+                    ui.ctx(),
+                    &mut state.1,
+                    Some(RepoId(1)),
+                    &git_centola_types::PublicAiSettings::default(),
+                );
+            },
+            (window, DiffViewer::default()),
+        );
+    harness.run_steps(2);
+
+    harness.state_mut().0.add_coder_session(RepoId(1), None);
+    harness.run_steps(2);
+    let session = &mut harness.state_mut().0.sessions[0];
+    session.coder.as_mut().expect("coder state").task = "short task".to_owned();
+    harness.run_steps(2);
+    let short_input = harness
+        .get_by_role(egui::accesskit::Role::MultilineTextInput)
+        .rect();
+
+    let plan = "1. step\n".repeat(200);
+    let session = &mut harness.state_mut().0.sessions[0];
+    session.coder.as_mut().expect("coder state").task = plan;
+    harness.run_steps(2);
+
+    let input = harness
+        .get_by_role(egui::accesskit::Role::MultilineTextInput)
+        .rect();
+    assert!(
+        input.height() > short_input.height(),
+        "a pasted plan should still grow the composer a little: short={short_input:?} long={input:?}"
+    );
+    let start = harness.get_by_label("Start").rect();
+    let window_rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1000.0, 700.0));
+    assert!(
+        start.top() > input.top() && start.bottom() <= window_rect.bottom(),
+        "the Start button should stay visible under the capped input: input={input:?} start={start:?}"
+    );
+}
+
+#[test]
 fn implementation_session_start_emits_a_coder_action() {
     let mut window = AgentWindowState::coder();
     window.open = true;

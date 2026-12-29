@@ -101,6 +101,48 @@ pub(super) fn conversation_label_font() -> egui::FontId {
     crate::theme::conversation_label_font()
 }
 
+/// Visible rows a composer input shows before it stops growing, so pasting a
+/// long plan cannot push the composer's options and buttons out of view.
+const COMPOSER_MAX_ROWS: usize = 8;
+
+/// Multiline composer input that grows with its text up to
+/// [`COMPOSER_MAX_ROWS`] rows and then scrolls internally. This keeps the
+/// option row and buttons below the input visible no matter how much text is
+/// pasted into it.
+pub(super) fn composer_input(
+    ui: &mut egui::Ui,
+    id_salt: impl egui::AsIdSalt + Copy,
+    text: &mut String,
+    rows: usize,
+    hint_text: &str,
+) -> egui::Response {
+    let font_id = egui::TextStyle::Body.resolve(ui.style());
+    let line_height =
+        ui.fonts_mut(|fonts| fonts.row_height(&font_id)) + ui.spacing().extra_text_line_spacing;
+    // Match the text edit frame's vertical padding so the cap shows exactly
+    // `COMPOSER_MAX_ROWS` lines.
+    let max_height =
+        line_height * COMPOSER_MAX_ROWS as f32 + ui.spacing().button_padding.y * 2.0 + 4.0;
+    egui::ScrollArea::vertical()
+        .id_salt(("composer-input-scroll", id_salt))
+        .auto_shrink([false, true])
+        .max_height(max_height)
+        .show(ui, |ui| {
+            ui.add(
+                egui::TextEdit::multiline(text)
+                    .id_salt(id_salt)
+                    .desired_rows(rows)
+                    .desired_width(f32::INFINITY)
+                    .hint_text(hint_text)
+                    .return_key(egui::KeyboardShortcut::new(
+                        egui::Modifiers::SHIFT,
+                        egui::Key::Enter,
+                    )),
+            )
+        })
+        .inner
+}
+
 /// Muted caption on the composer's option row. It uses the compact caption
 /// font, the same one [`composer_checkbox`] labels with, so the whole row
 /// renders at one size and the row's vertical centering puts every label on a
