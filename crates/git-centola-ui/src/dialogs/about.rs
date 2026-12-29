@@ -83,7 +83,7 @@ impl AboutDialog {
             ui,
             &palette,
             "Features",
-            "A native Rust UI over your own git CLI — no webview, no JavaScript, no wrapper.",
+            "A native Rust desktop UI over your own git CLI — no webview, no Electron or Tauri.",
         );
         ui.add_space(2.0);
         features(ui, &palette);
@@ -280,6 +280,26 @@ fn features(ui: &mut egui::Ui, palette: &Palette) {
             "Themes",
             "Pick from 16 light and dark palettes, or follow the system setting.",
         ),
+        (
+            Icon::Book,
+            "Skills",
+            "Search repository .agents/skills and global skill packs on demand.",
+        ),
+        (
+            Icon::WindowMaximize,
+            "Coder web interface",
+            "Optional browser UI for coder sessions with a saved access token.",
+        ),
+        (
+            Icon::Puzzle,
+            "Browser & VNC",
+            "Drive Chromium in the sandbox and open a VNC tab on its X11 desktop.",
+        ),
+        (
+            Icon::Box,
+            "Sandbox containers",
+            "Per-session containers with GPU sharing and a Sandboxes page to manage them.",
+        ),
     ];
 
     let gap = 8.0;
@@ -397,7 +417,9 @@ fn agents(ui: &mut egui::Ui, palette: &Palette) {
                 "Edit code in a scratch or main worktree",
                 "Work in Plan, Ask, or Build task modes",
                 "Run commands in a sandbox container (Docker, Apple, or WSL)",
+                "Attach images and follow repository instruction files",
                 "Track todos and answer questions mid-run",
+                "Follow up in the desktop app or optional web UI",
                 "Merge, rebase, or discard the result",
             ],
         },

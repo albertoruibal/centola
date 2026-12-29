@@ -119,11 +119,11 @@ expression: tree
                   "children": [
                     {
                       "role": "TextRun",
-                      "value": "A native Rust UI over your own git CLI — no webview, no JavaScript, no wrapper."
+                      "value": "A native Rust desktop UI over your own git CLI — no webview, no Electron or Tauri."
                     }
                   ],
                   "role": "Label",
-                  "value": "A native Rust UI over your own git CLI — no webview, no JavaScript, no wrapper."
+                  "value": "A native Rust desktop UI over your own git CLI — no webview, no Electron or Tauri."
                 },
                 {
                   "children": [
@@ -681,6 +681,187 @@ expression: tree
                     {
                       "children": [
                         {
+                          "children": [
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Skills"
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Skills"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Search repository .agents/skills and "
+                                    },
+                                    {
+                                      "role": "TextRun",
+                                      "value": "global skill packs on demand."
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Search repository .agents/skills and global skill packs on demand."
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            }
+                          ],
+                          "role": "GenericContainer"
+                        }
+                      ],
+                      "role": "GenericContainer"
+                    },
+                    {
+                      "children": [
+                        {
+                          "children": [
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Coder web interface"
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Coder web interface"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Optional browser UI for coder sessions "
+                                    },
+                                    {
+                                      "role": "TextRun",
+                                      "value": "with a saved access token."
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Optional browser UI for coder sessions with a saved access token."
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            }
+                          ],
+                          "role": "GenericContainer"
+                        }
+                      ],
+                      "role": "GenericContainer"
+                    },
+                    {
+                      "children": [
+                        {
+                          "children": [
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Browser & VNC"
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Browser & VNC"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Drive Chromium in the sandbox and open "
+                                    },
+                                    {
+                                      "role": "TextRun",
+                                      "value": "a VNC tab on its X11 desktop."
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Drive Chromium in the sandbox and open a VNC tab on its X11 desktop."
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            }
+                          ],
+                          "role": "GenericContainer"
+                        }
+                      ],
+                      "role": "GenericContainer"
+                    },
+                    {
+                      "children": [
+                        {
+                          "children": [
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Sandbox containers"
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Sandbox containers"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Per-session containers with GPU sharing "
+                                    },
+                                    {
+                                      "role": "TextRun",
+                                      "value": "and a Sandboxes page to manage them."
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Per-session containers with GPU sharing and a Sandboxes page to manage them."
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            }
+                          ],
+                          "role": "GenericContainer"
+                        }
+                      ],
+                      "role": "GenericContainer"
+                    }
+                  ],
+                  "role": "GenericContainer"
+                },
+                {
+                  "children": [
+                    {
+                      "children": [
+                        {
                           "role": "TextRun",
                           "value": "Agents"
                         }
@@ -816,11 +997,45 @@ expression: tree
                                   "children": [
                                     {
                                       "role": "TextRun",
+                                      "value": "Attach images and follow repository instruction "
+                                    },
+                                    {
+                                      "role": "TextRun",
+                                      "value": "files"
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Attach images and follow repository instruction files"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
                                       "value": "Track todos and answer questions mid-run"
                                     }
                                   ],
                                   "role": "Label",
                                   "value": "Track todos and answer questions mid-run"
+                                }
+                              ],
+                              "role": "GenericContainer"
+                            },
+                            {
+                              "children": [
+                                {
+                                  "children": [
+                                    {
+                                      "role": "TextRun",
+                                      "value": "Follow up in the desktop app or optional web UI"
+                                    }
+                                  ],
+                                  "role": "Label",
+                                  "value": "Follow up in the desktop app or optional web UI"
                                 }
                               ],
                               "role": "GenericContainer"

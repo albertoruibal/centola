@@ -158,6 +158,49 @@ fn about_page_describes_the_tabbed_workspace() {
     }
 }
 
+/// Features added since the last release must appear on the About page.
+#[test]
+fn about_page_lists_post_release_features() {
+    let dialog = AboutDialog::default();
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 800.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, dialog: &mut AboutDialog| {
+                dialog.show_page(ui);
+            },
+            dialog,
+        );
+    harness.run();
+
+    for current in [
+        "Skills",
+        "Search repository .agents/skills and global skill packs on demand.",
+        "Coder web interface",
+        "Optional browser UI for coder sessions with a saved access token.",
+        "Browser & VNC",
+        "Drive Chromium in the sandbox and open a VNC tab on its X11 desktop.",
+        "Sandbox containers",
+        "Per-session containers with GPU sharing and a Sandboxes page to manage them.",
+        "Attach images and follow repository instruction files",
+        "Follow up in the desktop app or optional web UI",
+    ] {
+        assert!(
+            harness.query_by_label(current).is_some(),
+            "About is missing {current}"
+        );
+    }
+    assert!(
+        harness
+            .query_by_label(
+                "A native Rust UI over your own git CLI — no webview, no JavaScript, no wrapper."
+            )
+            .is_none(),
+        "About still claims there is no JavaScript"
+    );
+}
+
 /// Feature cards describe themselves in the card body; the description used to
 /// be reachable only through a hover tooltip.
 #[test]
