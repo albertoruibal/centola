@@ -9,8 +9,8 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use git_centola_types::{
-    Command, CommandEnvelope, CommandResult, ErrorPayload, Event, ForgeInfo, ForgeKind, RequestId,
-    ReviewRule,
+    Command, CommandEnvelope, CommandKind, CommandResult, ErrorPayload, Event, ForgeInfo,
+    ForgeKind, RequestId, ReviewRule,
 };
 
 use crate::activity::ActivityTracker;
@@ -401,6 +401,11 @@ pub async fn run_dispatcher(
     let mut commands_closed = false;
 
     loop {
+        // Pull every command that is already waiting into the priority queue
+        // before picking the next one. Otherwise a fresh click would sit in the
+        // channel behind whatever backlog of background polls was collected
+        // while the previous command ran.
+        drain_ready(&mut queued, &mut commands);
         let envelope = match queued.pop_front() {
             Some(envelope) => envelope,
             None if commands_closed => break,
@@ -450,7 +455,7 @@ pub async fn run_dispatcher(
                                 queued.retain(|item| item.request_id != *target);
                             }
                         } else {
-                            queued.push_back(next);
+                            enqueue_queued(&mut queued, next);
                         }
                     }
                     None => commands_closed = true,
@@ -516,6 +521,77 @@ fn cancel_targets(target: RequestId, running: RequestId) -> bool {
     target == running || target.0 == 0
 }
 
+/// Pull every command already waiting in the channel into the priority queue.
+/// Cancels received while idle only drop queued requests: there is no running
+/// command to interrupt between iterations.
+fn drain_ready(
+    queued: &mut std::collections::VecDeque<CommandEnvelope>,
+    commands: &mut mpsc::Receiver<CommandEnvelope>,
+) {
+    while let Ok(next) = commands.try_recv() {
+        if let Command::Cancel { request_id: target } = &next.command {
+            if target.0 != 0 {
+                queued.retain(|item| item.request_id != *target);
+            }
+            continue;
+        }
+        enqueue_queued(queued, next);
+    }
+}
+
+/// Priority class for a command waiting behind the running one. Interactive
+/// clicks run first, then the reads a click needs to render (commit details,
+/// diffs, file contents), then background housekeeping (repository refreshes)
+/// and finally the per-session status polls that arrive every half second for
+/// every running coder/review/audit session. Without this ordering, opening a
+/// commit while many coder sessions are in progress waits behind a backlog of
+/// status polls, each of which runs git work in the backend.
+fn queue_priority(command: &Command) -> u8 {
+    let kind = command.kind();
+    if kind.is_user_initiated() {
+        return 0;
+    }
+    if matches!(
+        kind,
+        CommandKind::AgentStatus | CommandKind::ReviewStatus | CommandKind::AuditStatus
+    ) {
+        return 3;
+    }
+    if matches!(
+        kind,
+        CommandKind::CommitDetails
+            | CommandKind::Diff
+            | CommandKind::WorktreeDiff
+            | CommandKind::FileContents
+            | CommandKind::BlameFile
+            | CommandKind::ReadCommitMessage
+            | CommandKind::Log
+            | CommandKind::LogPage
+            | CommandKind::AgentLog
+            | CommandKind::AgentDiff
+            | CommandKind::AgentHistory
+            | CommandKind::ReviewLog
+            | CommandKind::AuditLog
+    ) {
+        return 1;
+    }
+    2
+}
+
+/// Insert a queued command by priority class, keeping arrival order inside a
+/// class.
+fn enqueue_queued(
+    queued: &mut std::collections::VecDeque<CommandEnvelope>,
+    envelope: CommandEnvelope,
+) {
+    let priority = queue_priority(&envelope.command);
+    let position = queued
+        .iter()
+        .position(|item| queue_priority(&item.command) > priority)
+        .unwrap_or(queued.len());
+    queued.insert(position, envelope);
+}
+
 fn panic_message(payload: &(dyn Any + Send)) -> String {
     if let Some(message) = payload.downcast_ref::<&str>() {
         (*message).to_owned()
@@ -564,6 +640,122 @@ mod tests {
         };
         let resolved = resolve_review_rule(Some(explicit), &settings, &[]);
         assert_eq!(resolved.comment_prefix, "> ");
+    }
+
+    #[test]
+    fn queued_agent_polls_yield_to_interactive_commands() {
+        let mut queued = std::collections::VecDeque::new();
+        enqueue_queued(
+            &mut queued,
+            CommandEnvelope::new(RequestId(1), Command::Activity),
+        );
+        enqueue_queued(
+            &mut queued,
+            CommandEnvelope::new(
+                RequestId(2),
+                Command::AgentStatus {
+                    repo: git_centola_types::RepoId(1),
+                    job_id: "agent-1".to_owned(),
+                },
+            ),
+        );
+        enqueue_queued(
+            &mut queued,
+            CommandEnvelope::new(
+                RequestId(3),
+                Command::CommitDetails {
+                    repo: git_centola_types::RepoId(1),
+                    id: "abc".to_owned(),
+                },
+            ),
+        );
+        enqueue_queued(
+            &mut queued,
+            CommandEnvelope::new(
+                RequestId(4),
+                Command::AgentStatus {
+                    repo: git_centola_types::RepoId(1),
+                    job_id: "agent-2".to_owned(),
+                },
+            ),
+        );
+        enqueue_queued(
+            &mut queued,
+            CommandEnvelope::new(
+                RequestId(5),
+                Command::Status {
+                    repo: git_centola_types::RepoId(1),
+                },
+            ),
+        );
+        enqueue_queued(
+            &mut queued,
+            CommandEnvelope::new(
+                RequestId(6),
+                Command::Diff {
+                    repo: git_centola_types::RepoId(1),
+                    id: "abc".to_owned(),
+                    path: "src/lib.rs".to_owned(),
+                },
+            ),
+        );
+        enqueue_queued(
+            &mut queued,
+            CommandEnvelope::new(
+                RequestId(7),
+                Command::Fetch {
+                    repo: git_centola_types::RepoId(1),
+                },
+            ),
+        );
+
+        let order: Vec<u64> = queued.iter().map(|item| item.request_id.0).collect();
+        assert_eq!(
+            order,
+            vec![7, 3, 6, 1, 5, 2, 4],
+            "interactive click, then reads, then refreshes, then agent polls and activity"
+        );
+
+        let cancel_target = RequestId(2);
+        queued.retain(|item| item.request_id != cancel_target);
+        let remaining: Vec<u64> = queued.iter().map(|item| item.request_id.0).collect();
+        assert_eq!(remaining, vec![7, 3, 6, 1, 5, 4]);
+    }
+
+    #[tokio::test]
+    async fn waiting_commands_are_drained_into_the_priority_queue() {
+        let (tx, mut rx) = mpsc::channel(16);
+        let mut queued = std::collections::VecDeque::new();
+        tx.send(CommandEnvelope::new(
+            RequestId(1),
+            Command::AgentStatus {
+                repo: git_centola_types::RepoId(1),
+                job_id: "agent-1".to_owned(),
+            },
+        ))
+        .await
+        .expect("poll queued");
+        tx.send(CommandEnvelope::new(
+            RequestId(2),
+            Command::CommitDetails {
+                repo: git_centola_types::RepoId(1),
+                id: "abc".to_owned(),
+            },
+        ))
+        .await
+        .expect("details queued");
+        tx.send(CommandEnvelope::new(
+            RequestId(3),
+            Command::Status {
+                repo: git_centola_types::RepoId(1),
+            },
+        ))
+        .await
+        .expect("status queued");
+
+        drain_ready(&mut queued, &mut rx);
+        let order: Vec<u64> = queued.iter().map(|item| item.request_id.0).collect();
+        assert_eq!(order, vec![2, 3, 1]);
     }
 
     #[test]
