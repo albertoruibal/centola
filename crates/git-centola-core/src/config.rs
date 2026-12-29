@@ -82,9 +82,6 @@ fn apply_skills_patch(target: &mut SkillsSettings, patch: SkillsPatch) {
     if let Some(enabled) = patch.enabled {
         target.enabled = enabled;
     }
-    if let Some(allow_editing) = patch.allow_editing {
-        target.allow_editing = allow_editing;
-    }
 }
 
 fn apply_agent_patch(target: &mut AgentSettings, patch: git_centola_types::AgentSettingsPatch) {
@@ -191,8 +188,6 @@ pub struct FunctionPluginsSettings {
 pub struct SkillsSettings {
     /// Expose `skill_search` and `skill_get` to the agents.
     pub enabled: bool,
-    /// Also expose `skill_save` so agents can create and edit skills.
-    pub allow_editing: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -689,7 +684,6 @@ impl Settings {
             },
             skills: PublicSkillsSettings {
                 enabled: self.skills.enabled,
-                allow_editing: self.skills.allow_editing,
                 skills: Vec::new(),
             },
             ai: PublicAiSettings {
@@ -831,11 +825,6 @@ impl Settings {
 
     /// Reject function plugin settings that cannot be used safely or at all.
     pub fn validate(&self) -> Result<(), String> {
-        if self.skills.allow_editing && !self.skills.enabled {
-            return Err(
-                "Allow agents to edit skills requires Enable skills for the agents".to_owned(),
-            );
-        }
         let firecrawl = &self.function_plugins.firecrawl;
         if !firecrawl.enabled {
             return Ok(());
@@ -1738,48 +1727,33 @@ mod tests {
         assert!(!serialized.contains("env-fc"));
     }
     #[test]
-    fn skills_patch_defaults_off_and_editing_implies_enabled() {
+    fn skills_patch_switches_enabled() {
         let mut settings = Settings::default();
         assert!(!settings.skills.enabled);
-        assert!(!settings.skills.allow_editing);
 
         settings.apply_patch(SettingsPatch {
             skills: Some(SkillsPatch {
                 enabled: Some(true),
-                allow_editing: Some(true),
             }),
             ..SettingsPatch::default()
         });
         assert!(settings.skills.enabled);
-        assert!(settings.skills.allow_editing);
         assert!(settings.validate().is_ok());
+
+        settings.apply_patch(SettingsPatch {
+            skills: Some(SkillsPatch { enabled: None }),
+            ..SettingsPatch::default()
+        });
+        assert!(settings.skills.enabled);
 
         settings.apply_patch(SettingsPatch {
             skills: Some(SkillsPatch {
                 enabled: Some(false),
-                allow_editing: None,
             }),
             ..SettingsPatch::default()
         });
         assert!(!settings.skills.enabled);
-        assert!(settings.skills.allow_editing);
-        // Editing without exposing the tools is a configuration warning, not
-        // a way to enable editing on its own.
-        assert!(settings.validate().unwrap_err().contains("skills"));
-
-        settings.apply_patch(SettingsPatch {
-            skills: Some(SkillsPatch {
-                enabled: None,
-                allow_editing: Some(false),
-            }),
-            ..SettingsPatch::default()
-        });
-        assert!(!settings.skills.allow_editing);
         assert!(settings.validate().is_ok());
-
-        let mut invalid = Settings::default();
-        invalid.skills.allow_editing = true;
-        assert!(invalid.validate().unwrap_err().contains("skills"));
     }
 
     #[test]

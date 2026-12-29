@@ -994,7 +994,6 @@ fn skills_page_lists_installed_skills_in_a_full_height_table() {
     // No settings toggles or download form left in the page body.
     for label in [
         "Enable skills for the agents",
-        "Allow agents to edit skills",
         "Download skill sets",
         "Install",
     ] {

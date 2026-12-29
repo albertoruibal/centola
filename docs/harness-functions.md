@@ -267,7 +267,7 @@ independently, so one misconfigured plugin never hides the others.
 | --- | --- | --- |
 | Firecrawl | `firecrawl_search`, `firecrawl_scrape`, `firecrawl_extract` | `function_plugins.firecrawl` (`enabled`, `url`, `api_key`) |
 | Browser | `browser_run` | `function_plugins.browser` (`enabled`, default `false`) |
-| Skills | `skill_search`, `skill_get`, plus `skill_save` when editing is allowed | `skills` (`enabled`, `allow_editing`) |
+| Skills | `skill_search`, `skill_get` | `skills` (`enabled`) |
 | Ask the user | `ask_user` | `function_plugins.ask_user` (`enabled`, default `true`) |
 
 `ask_user` takes `question`, `options` (2-5 of `label`, `description?`), and

@@ -99,6 +99,7 @@ impl FunctionPlugin for BrowserPlugin {
             PluginContext {
                 sandbox: None,
                 exec_timeout_ms: 0,
+                workspace_root: None,
             },
         )
     }
@@ -178,6 +179,7 @@ mod tests {
                 PluginContext {
                     sandbox: None,
                     exec_timeout_ms: 0,
+                    workspace_root: None,
                 },
                 &cancel,
             )
@@ -191,6 +193,7 @@ mod tests {
                 PluginContext {
                     sandbox: None,
                     exec_timeout_ms: 0,
+                    workspace_root: None,
                 },
                 &cancel,
             )
@@ -207,6 +210,7 @@ mod tests {
                     PluginContext {
                         sandbox: None,
                         exec_timeout_ms: 0,
+                        workspace_root: None,
                     },
                 )
                 .await

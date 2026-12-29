@@ -12,12 +12,14 @@ use crate::agent::tools::ToolDefinition;
 use crate::config::Settings;
 use crate::error::BackendError;
 
-/// Runtime context a plugin call can use beyond the raw arguments. Only the
-/// browser plugin needs it today (it drives Chromium in the run's sandbox).
+/// Runtime context a plugin call can use beyond the raw arguments. The browser
+/// plugin drives Chromium in the run's sandbox, and the skills plugin reads
+/// skills from the run's repository checkout.
 #[derive(Clone, Copy)]
 pub struct PluginContext<'a> {
     pub sandbox: Option<&'a Sandbox>,
     pub exec_timeout_ms: u64,
+    pub workspace_root: Option<&'a Path>,
 }
 
 mod ask_user;
@@ -228,6 +230,7 @@ impl FunctionPlugins {
             PluginContext {
                 sandbox: None,
                 exec_timeout_ms: 0,
+                workspace_root: None,
             },
         )
         .await

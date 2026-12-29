@@ -110,32 +110,13 @@ impl SettingsDialog {
         plugin_block(ui, "Skills", |ui| {
             hint(
                 ui,
-                "Skills are reusable instruction packs stored on this machine. When enabled, the \
-                 models get skill_search and skill_get so they can look up a skill on demand; \
-                 skill bodies are never added to every prompt.",
+                "Skills are reusable instruction packs. When enabled, the models get skill_search \
+                 and skill_get to look up skills on demand; each repository's .agents/skills \
+                 directory is searched first, and skill bodies are never added to every prompt. \
+                 Models add or edit repository skills with the normal file tools.",
             );
             ui.add_space(4.0);
             toggle_row_plain(ui, "Enable skills for the agents", &mut self.skills_enabled);
-            if !self.skills_enabled {
-                self.skills_allow_editing = false;
-            }
-            ui.add_space(4.0);
-            toggle_row_plain_enabled(
-                ui,
-                "Allow agents to edit skills",
-                &mut self.skills_allow_editing,
-                self.skills_enabled,
-            )
-            .on_hover_text(
-                "Adds skill_save so models can create and overwrite skills that persist across runs.",
-            );
-            if self.skills_enabled && self.skills_allow_editing {
-                hint(
-                    ui,
-                    "Warning: models can save instructions that affect later runs and other agents. \
-                     Review new or changed skills on the Skills page.",
-                );
-            }
         });
     }
 

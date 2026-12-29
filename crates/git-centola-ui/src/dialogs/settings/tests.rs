@@ -840,7 +840,6 @@ fn plugins_tab_shows_skills_and_firecrawl_controls() {
     dialog.loaded = true;
     dialog.tab = Some(SettingsTab::Plugins);
     dialog.skills_enabled = true;
-    dialog.skills_allow_editing = true;
     let mut harness = Harness::builder()
         .with_size([900.0, 1200.0])
         .allow_missing_glyphs()
@@ -854,7 +853,6 @@ fn plugins_tab_shows_skills_and_firecrawl_controls() {
     harness.run();
     for label in [
         "Enable skills for the agents",
-        "Allow agents to edit skills",
         "Enable Firecrawl LLM functions",
     ] {
         assert!(
@@ -878,15 +876,15 @@ fn plugins_tab_shows_skills_and_firecrawl_controls() {
     let checkbox = harness
         .get_by_role_and_label(
             egui::accesskit::Role::CheckBox,
-            "Allow agents to edit skills",
+            "Enable skills for the agents",
         )
         .rect();
     let label = harness
-        .get_by_role_and_label(egui::accesskit::Role::Label, "Allow agents to edit skills")
+        .get_by_role_and_label(egui::accesskit::Role::Label, "Enable skills for the agents")
         .rect();
     assert!(
         checkbox.left() >= label.right() - 1.0,
-        "the edit-skills checkbox should sit to the right of its label: checkbox={checkbox:?} label={label:?}"
+        "the skills checkbox should sit to the right of its label: checkbox={checkbox:?} label={label:?}"
     );
 }
 
@@ -968,13 +966,11 @@ fn browser_plugin_defaults_off_and_patches_through_settings() {
 fn settings_dialog_loads_skills_plugin_switches_from_public_settings() {
     let mut settings = git_centola_backend::Settings::default();
     settings.skills.enabled = true;
-    settings.skills.allow_editing = true;
     settings.function_plugins.ask_user.enabled = false;
     let mut dialog = SettingsDialog::default();
     dialog.start(Theme::Dark);
     dialog.load(settings.public());
     assert!(dialog.skills_enabled);
-    assert!(dialog.skills_allow_editing);
     assert!(!dialog.ask_user_enabled);
 }
 

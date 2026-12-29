@@ -43,7 +43,6 @@ impl SettingsDialog {
         self.ask_user_enabled = settings.function_plugins.ask_user.enabled;
         self.browser_enabled = settings.function_plugins.browser.enabled;
         self.skills_enabled = settings.skills.enabled;
-        self.skills_allow_editing = settings.skills.allow_editing;
         self.ai_enabled = settings.ai.enabled;
         self.providers = settings
             .ai
@@ -225,7 +224,6 @@ impl SettingsDialog {
             }),
             skills: Some(SkillsPatch {
                 enabled: Some(self.skills_enabled),
-                allow_editing: Some(self.skills_allow_editing),
             }),
             theme: Some(self.theme),
             ai: Some(AiSettingsPatch {

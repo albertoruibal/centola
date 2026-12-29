@@ -57,6 +57,7 @@ pub async fn execute_common(
                 PluginContext {
                     sandbox: context.sandbox,
                     exec_timeout_ms: context.exec_timeout_ms,
+                    workspace_root: Some(&context.workspace.root),
                 },
             )
             .await?

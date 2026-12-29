@@ -635,7 +635,6 @@ pub struct PublicSkillDocument {
 #[serde(default)]
 pub struct PublicSkillsSettings {
     pub enabled: bool,
-    pub allow_editing: bool,
     pub skills: Vec<PublicSkill>,
 }
 
@@ -889,8 +888,6 @@ pub struct FunctionPluginsPatch {
 pub struct SkillsPatch {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub enabled: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub allow_editing: Option<bool>,
 }
 
 const REDACTED: &str = "<redacted>";
@@ -1122,13 +1119,11 @@ mod tests {
         let decoded: SkillsPatch =
             serde_json::from_str(r#"{"enabled":true}"#).expect("deserialize");
         assert_eq!(decoded.enabled, Some(true));
-        assert_eq!(decoded.allow_editing, None);
 
         let encoded = serde_json::to_string(&decoded).expect("serialize");
         assert_eq!(encoded, r#"{"enabled":true}"#);
         let default = SkillsPatch::default();
         assert_eq!(default.enabled, None);
-        assert_eq!(default.allow_editing, None);
     }
 
     #[test]

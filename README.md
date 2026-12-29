@@ -70,15 +70,17 @@ Centola uses XDG-style paths on every platform.
   are kept beyond the cap). Each session also keeps a prompt/response
   transcript; coder sessions accept follow-up prompts while running or after
   they finish.
-- Skills: `~/.config/centola/skills/<id>/SKILL.md` (override with
-  `CENTOLA_SKILLS_DIR`), one directory per skill with simple front matter
+- Skills: each repository may keep its own skills under `.agents/skills/<id>/SKILL.md`
+  in its working tree; those take precedence over the global skill store at
+  `~/.config/centola/skills/<id>/SKILL.md` (override with `CENTOLA_SKILLS_DIR`).
+  Skills use one directory per skill with simple front matter
   (block-scalar and quoted descriptions included; up to 256 KiB per document and
   4096 characters per description). Skills are never injected into prompts. Settings → Plugins turns on the
   `skill_search` and `skill_get` tools for the coder, reviewer, and auditor;
-  a second switch adds `skill_save` so models can create or overwrite skills
-  (off by default and global to the app). The Skills entry only appears in the
+  agents add or edit repository skills with the normal repository file tools
+  rather than a dedicated skill-writing function. The Skills entry only appears in the
   sidebar once skills are enabled. The Skills page lists, enables, edits, and
-  removes skills in a table, and its title bar holds New skill, Download skill
+  removes global skills in a table, and its title bar holds New skill, Download skill
   sets (a dialog choosing a known repository or a custom GitHub URL), and
   Reload. New skill and Edit skill open a scrollable popup editor so a
   long SKILL.md never pushes its Save and Cancel buttons out of the window. Downloading skill sets requires container network access in

@@ -141,9 +141,10 @@ impl CentolaApp {
             .show(ui, |ui| {
                 ui.label(
                     egui::RichText::new(
-                        "Skills are instruction packs the agents can look up on demand. Enable \
-                         skills in Settings → Plugins to expose skill_search and skill_get to the \
-                         models.",
+                        "Skills are instruction packs the agents can look up on demand. Each \
+                         repository's .agents/skills directory is searched first, then the global \
+                         store shown here. Enable skills in Settings → Plugins to expose \
+                         skill_search and skill_get to the models.",
                     )
                     .color(palette.text_muted),
                 );

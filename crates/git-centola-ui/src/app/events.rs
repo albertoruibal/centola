@@ -307,7 +307,7 @@ impl CentolaApp {
             if self.agent_finish_sound {
                 crate::sound::play_agent_finished();
             }
-            // Agents may have saved skills through skill_save.
+            // Skills may have been added or edited in the repository worktree.
             self.send(Command::ListSkills);
         }
 

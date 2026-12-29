@@ -95,7 +95,6 @@ pub struct SettingsDialog {
     pub firecrawl_api_key: String,
     pub firecrawl_has_api_key: bool,
     pub skills_enabled: bool,
-    pub skills_allow_editing: bool,
     pub ai_enabled: bool,
     pub models: Vec<AiModelInfo>,
     pub models_for: Option<String>,

@@ -212,18 +212,6 @@ pub(super) fn toggle_row_plain(ui: &mut egui::Ui, label: &str, value: &mut bool)
     toggle_row_inner(ui, label, value, false);
 }
 
-/// Like [`toggle_row_plain`] but the check and label are disabled when
-/// `enabled` is false. Returns the checkbox response for hover text.
-pub(super) fn toggle_row_plain_enabled(
-    ui: &mut egui::Ui,
-    label: &str,
-    value: &mut bool,
-    enabled: bool,
-) -> egui::Response {
-    ui.add_enabled_ui(enabled, |ui| toggle_row_inner(ui, label, value, false))
-        .inner
-}
-
 fn toggle_row_inner(
     ui: &mut egui::Ui,
     label: &str,

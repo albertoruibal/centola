@@ -310,6 +310,14 @@ fn valid_id(id: &str) -> bool {
             .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-' || ch == '_')
 }
 
+/// Directory inside a repository holding that repository's own skills.
+pub const REPO_SKILLS_DIR: &str = ".agents/skills";
+
+/// Path of the skills directory inside a repository checkout.
+pub fn repo_skills_dir(repo_root: &Path) -> PathBuf {
+    repo_root.join(REPO_SKILLS_DIR)
+}
+
 /// Directory holding every skill.
 pub fn dir(root: &Path) -> PathBuf {
     root.to_path_buf()
@@ -706,6 +714,26 @@ mod tests {
 
         let too_big = Skill::draft("Big", "", "x".repeat(MAX_SKILL_BYTES + 1));
         assert!(save(dir.path(), &too_big).is_err());
+    }
+
+    #[test]
+    fn repository_skills_live_under_dot_agents_skills() {
+        let repo = root();
+        let skill_dir = repo_skills_dir(repo.path()).join("chart-helper");
+        fs::create_dir_all(&skill_dir).expect("mkdir");
+        fs::write(
+            skill_dir.join("SKILL.md"),
+            "---\nname: Chart helper\ndescription: Draw charts\n---\nUse matplotlib.",
+        )
+        .expect("write");
+        let skills_root = repo_skills_dir(repo.path());
+        let listed = list(&skills_root);
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].id, "chart-helper");
+        assert_eq!(
+            get(&skills_root, "chart-helper").expect("get").body,
+            "Use matplotlib."
+        );
     }
 
     #[test]
