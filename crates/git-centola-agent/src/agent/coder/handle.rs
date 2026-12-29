@@ -199,6 +199,19 @@ impl AgentHandle {
         self.lock_record().pending_prompts.push_back(prompt);
     }
 
+    /// Prefix every queued prompt's text with `prefix`, so a prompt queued for a
+    /// resuming session picks up a rebase-conflict note before the loop runs.
+    pub fn prepend_pending_prompt(&self, prefix: &str) {
+        let mut record = self.lock_record();
+        for prompt in &mut record.pending_prompts {
+            if prompt.text.is_empty() {
+                prompt.text = prefix.to_owned();
+            } else {
+                prompt.text = format!("{prefix}\n\n{}", prompt.text);
+            }
+        }
+    }
+
     pub fn drain_prompts(&self) -> Vec<AgentPrompt> {
         let mut record = self.lock_record();
         record.pending_prompts.drain(..).collect()

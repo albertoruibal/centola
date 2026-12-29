@@ -2305,6 +2305,7 @@ async fn follow_up_after_done_continues_and_keeps_history() {
     assert_eq!(before[1].text, "first reply");
     assert_eq!(before[2].role, AgentTurnRole::Assistant);
     assert_eq!(before[2].text, "first");
+    let history_len_before = before.len();
 
     let base_url =
         scripted_server(vec![finish_response_with_content("second", "second reply")]).await;
@@ -2316,7 +2317,7 @@ async fn follow_up_after_done_continues_and_keeps_history() {
         tool_result_chars: 4096,
         ..StoredProvider::default()
     };
-    manager
+    let queued = manager
         .send_prompt(
             "job",
             "do more".to_owned(),
@@ -2329,6 +2330,12 @@ async fn follow_up_after_done_continues_and_keeps_history() {
         )
         .await
         .expect("send follow-up");
+    // The prompt is visible in the conversation as soon as send_prompt
+    // returns, before the worktree sync and sandbox start finish.
+    assert!(matches!(queued.state, AgentJobState::Running), "{queued:?}");
+    assert_eq!(queued.history_count as usize, history_len_before + 1);
+    let history = manager.history("job");
+    assert_eq!(history.last().expect("user turn").text, "do more");
 
     timeout(Duration::from_secs(10), async {
         loop {

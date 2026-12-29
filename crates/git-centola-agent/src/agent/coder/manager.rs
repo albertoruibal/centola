@@ -370,7 +370,7 @@ impl AgentManager {
     ) -> Result<AgentJob, BackendError> {
         let (clean_prompt, merge_command) = git_centola_types::strip_merge_command(prompt.trim());
         let merge_on_finish = merge_on_finish.or(merge_command.then_some(true));
-        let mut prompt = if merge_command {
+        let prompt = if merge_command {
             clean_prompt
         } else {
             prompt.trim().to_owned()
@@ -456,57 +456,81 @@ impl AgentManager {
                     }
                     checkpoint
                 };
-                let was_rebasing = handle
-                    .workspace()
-                    .rebase_in_progress()
-                    .await
-                    .unwrap_or(false);
-                let _ = Self::sync_worktree_onto_base(&handle, false, &CancellationToken::new())
-                    .await?;
-                if !was_rebasing
-                    && handle
-                        .workspace()
-                        .rebase_in_progress()
-                        .await
-                        .unwrap_or(false)
-                {
-                    // Leave the worktree stopped at the conflict and tell the
-                    // session to resolve it before it implements.
-                    prompt = format!("{REBASE_BEFORE_START_PROMPT}\n\n{prompt}");
-                }
-                let config = handle.config();
-                let sandbox = start_agent_sandbox(&config, handle.workspace()).await?;
-                handle.set_vnc_port(sandbox.as_ref().and_then(|sandbox| sandbox.vnc_port));
                 if let Some(mode) = mode {
                     handle.set_mode(mode);
                 }
-                handle.append_user_turn_with_images(
-                    prompt.clone(),
-                    images.clone(),
-                    checkpoint.step as u32 + 1,
-                );
-                handle.enqueue_prompt(AgentPrompt {
-                    text: prompt,
-                    images,
-                });
                 let config = handle.config();
                 let context_window = coder_context_window(
                     &provider,
                     tool_catalogue_with_git(config.mode, &plugins, config.main_worktree).tokens(),
                     config.context_budget_percent,
                 );
+                // Record the prompt and flip the job to running right away so
+                // the conversation shows the new message immediately. Syncing
+                // the worktree onto the base and starting the sandbox can take
+                // a long time, so they run in the background below.
+                let step = checkpoint.step as u32 + 1;
+                handle.append_user_turn_with_images(prompt.clone(), images.clone(), step);
+                handle.enqueue_prompt(AgentPrompt {
+                    text: prompt,
+                    images,
+                });
                 handle.reset_for_resume();
                 handle.set_context_window(context_window);
                 handle.set_state(AgentJobState::Running);
-                spawn_agent(
-                    handle.clone(),
-                    provider,
-                    api_key,
-                    sandbox,
-                    Some(checkpoint),
-                    plugins,
-                );
-                Ok(handle.status())
+                let job = handle.status();
+                tokio::spawn(async move {
+                    let was_rebasing = handle
+                        .workspace()
+                        .rebase_in_progress()
+                        .await
+                        .unwrap_or(false);
+                    if let Err(error) =
+                        Self::sync_worktree_onto_base(&handle, false, &CancellationToken::new())
+                            .await
+                    {
+                        Self::fail_background_resume(&handle, error);
+                        return;
+                    }
+                    if !was_rebasing
+                        && handle
+                            .workspace()
+                            .rebase_in_progress()
+                            .await
+                            .unwrap_or(false)
+                    {
+                        // Leave the worktree stopped at the conflict and tell the
+                        // session to resolve it before it implements.
+                        handle.prepend_pending_prompt(REBASE_BEFORE_START_PROMPT);
+                        handle.persist();
+                    }
+                    let config = handle.config();
+                    let sandbox = match start_agent_sandbox(&config, handle.workspace()).await {
+                        Ok(sandbox) => sandbox,
+                        Err(error) => {
+                            Self::fail_background_resume(&handle, error);
+                            return;
+                        }
+                    };
+                    handle.set_vnc_port(sandbox.as_ref().and_then(|sandbox| sandbox.vnc_port));
+                    // The user may have paused or cancelled while the worktree
+                    // and sandbox were being prepared.
+                    if Self::abort_prepared_resume(&handle) {
+                        if let Some(sandbox) = sandbox {
+                            sandbox.stop().await;
+                        }
+                        return;
+                    }
+                    spawn_agent(
+                        handle.clone(),
+                        provider,
+                        api_key,
+                        sandbox,
+                        Some(checkpoint),
+                        plugins,
+                    );
+                });
+                Ok(job)
             }
             AgentJobState::Cancelled { .. } | AgentJobState::Failed { .. } => {
                 Err(BackendError::InvalidInput(
@@ -514,6 +538,35 @@ impl AgentManager {
                 ))
             }
         }
+    }
+
+    /// Mark a session that was resuming in the background as failed, unless
+    /// the user paused or cancelled it while its worktree and sandbox were
+    /// being prepared.
+    fn fail_background_resume(handle: &AgentHandle, error: BackendError) {
+        if !matches!(handle.status().state, AgentJobState::Running) {
+            return;
+        }
+        handle.set_state(AgentJobState::Failed {
+            error: error.to_string(),
+        });
+    }
+
+    /// Finish the state of a session that was paused or cancelled before its
+    /// background resume could start the loop. Returns true when there is
+    /// nothing left to start.
+    fn abort_prepared_resume(handle: &AgentHandle) -> bool {
+        let status = handle.status();
+        if matches!(status.state, AgentJobState::Running) {
+            if !handle.is_cancelled() {
+                return false;
+            }
+            handle.set_checkpoint(None);
+            handle.set_state(AgentJobState::Cancelled {
+                commits: status.commits,
+            });
+        }
+        true
     }
 
     pub fn history(&self, id: &str) -> Vec<AgentTurn> {
