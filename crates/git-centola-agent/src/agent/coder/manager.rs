@@ -997,6 +997,7 @@ impl AgentManager {
         self.handles.lock_or_recover().remove(id);
         stop_session_containers_for(
             &handle.sessions_dir,
+            &handle.repo,
             &handle.job_id,
             handle.config().runtime,
         )
@@ -1303,10 +1304,11 @@ pub(super) async fn start_agent_sandbox(
 /// releasing any open-tab hold first.
 async fn stop_session_containers_for(
     _sessions_dir: &Path,
+    repo: &Path,
     job_id: &str,
     runtime: crate::agent::sandbox::SandboxRuntime,
 ) {
-    crate::agent::sandbox::force_stop_session_containers(runtime, job_id).await;
+    crate::agent::sandbox::force_stop_session_containers(runtime, repo, job_id).await;
 }
 
 fn spawn_agent(
