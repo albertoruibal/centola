@@ -179,8 +179,10 @@ impl SettingsDialog {
              and rebuilt on demand here; a normal rebuild refreshes base images and reuses \
              cached layers, while Clean rebuild bypasses the cache. A repository can override \
              this Containerfile with .agents/Dockerfile.agents at its root; that image is built \
-             with the repository root as context so COPY can reference repository files. The \
-             image must provide bash, timeout, and git. Each session gets its own persistent \
+             with the repository root as context so COPY can reference repository files. Every \
+             sandbox Dockerfile must define an ENTRYPOINT that keeps the container alive; the \
+             default starts Xvfb on :99, openbox, and (when VNC is enabled) x11vnc. The image \
+             must provide bash, timeout, and git. Each session gets its own persistent \
              container kept alive while its tab is open; rebuilding resets it. The default \
              image includes build-essential and the Auditor's static scanners; \
              dependency/CVE databases are not pre-baked, so use a network-enabled run or a \

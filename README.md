@@ -93,7 +93,8 @@ Centola uses XDG-style paths on every platform.
   Docker, and worktree root under Settings → Sandbox. A repository can override the shared
   Containerfile with `.agents/Dockerfile.agents` at its root; that image is
   built with the repository root as build context so `COPY` can reference
-  repository files. The effective image is rebuilt with Docker's layer cache
+  repository files. Every sandbox Dockerfile must define an `ENTRYPOINT` that
+  keeps the container alive. The effective image is rebuilt with Docker's layer cache
   before each run, and changes recreate only that session's container.
   Settings → AI coder also has an opt-in "Enable VNC viewer tab" switch and an
   on-by-default "Include repository instruction files" switch that adds
@@ -103,12 +104,11 @@ Centola uses XDG-style paths on every platform.
   a unique `127.0.0.1` port; each coder session gets a VNC tab that connects to
   that port with a built-in Rust VNC client (`vnc-rs`) and forwards mouse and
   keyboard input. Port publishing needs container networking, so enabling the
-  switch also allows network in the coder sandbox. The sandbox image itself
-  starts Xvfb on `:99` (1920x1080) and a light window manager (`openbox`) at
-  startup, so GUI tools have a display (when the image installs them); the
-  harness only launches Chromium. The image must install `xvfb`, `openbox`,
-  and `x11vnc` — the default Containerfile carries that block commented out, so
-  uncomment it and rebuild sandboxes to enable X11. Each session has its own
+  switch also allows network in the coder sandbox. The sandbox image's own
+  `ENTRYPOINT` starts Xvfb on `:99` (1920x1080), a light window manager
+  (`openbox`), and (when VNC is enabled) `x11vnc`; the harness only launches
+  Chromium. The image must install `xvfb`, `openbox`, and `x11vnc` — the default
+  Containerfile does so and defines the entrypoint. Each session has its own
   sandbox container, kept alive while its tab is open (including coder web
   tabs). The
   runtime is selected automatically among Docker, Apple container (macOS 26+

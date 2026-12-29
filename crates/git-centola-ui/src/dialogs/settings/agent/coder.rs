@@ -48,12 +48,11 @@ impl SettingsDialog {
         toggle_row_plain(ui, "Enable VNC viewer tab", &mut self.coder_vnc_enabled);
         hint(
             ui,
-            "Off by default. Adds a VNC tab to every coder session and starts an X11 display \
-             (Xvfb) with a light window manager (openbox) at sandbox startup when the image \
-             installs them, plus an x11vnc server on port 5900 when this tab is enabled, \
-             published on a unique 127.0.0.1 port. The default Containerfile carries the needed \
-             xvfb, openbox, and x11vnc block commented out, so uncomment it and rebuild \
-             sandboxes to run X11. Port publishing needs container networking, so enabling \
+            "Off by default. Adds a VNC tab to every coder session. The sandbox image's \
+             ENTRYPOINT starts an X11 display (Xvfb on :99) and a light window manager (openbox), \
+             plus an x11vnc server on port 5900 when this tab is enabled, published on a unique \
+             127.0.0.1 port. The default Containerfile installs xvfb, openbox, and x11vnc and \
+             defines that entrypoint. Port publishing needs container networking, so enabling \
              this also allows network in the sandbox container.",
         );
         ui.add_space(10.0);

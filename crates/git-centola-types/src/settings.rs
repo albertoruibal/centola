@@ -119,16 +119,18 @@ impl Default for AuditRule {
 }
 
 /// Default sandbox image with the `bash` and `timeout` the sandbox preflights,
-/// common build, review, and text tools, and the Auditor's static, secret, and
+/// common build, review, and text tools, the Auditor's static, secret, and
 /// configuration scanners (`bandit`, `checksec`, `cppcheck`, `flawfinder`,
 /// `git-secrets`, `gitleaks`, `graudit`, `lua-check`, `shellcheck`,
-/// `yamllint`). Commented examples install an X11 display with a light window
-/// manager (for GUI tools, the browser tool plugin, and the VNC viewer tab),
-/// Chromium, and the Rust, Java, and Node toolchains for customizing the
-/// image. Dependency/CVE databases are not baked in; use an explicit
-/// network-enabled run or a custom image with an offline database. A
-/// repository can override this image with `.agents/Dockerfile.agents` at the
-/// repository root.
+/// `yamllint`), and the X11 display, light window manager, and VNC server
+/// (`xvfb`, `openbox`, `x11vnc`). Its `ENTRYPOINT` starts Xvfb on `:99`,
+/// openbox, and (when `CENTOLA_VNC=1`) x11vnc, then keeps the container alive.
+/// Commented examples install Chromium (for the browser tool plugin), and the
+/// Rust, Java, and Node toolchains for customizing the image. Dependency/CVE
+/// databases are not baked in; use an explicit network-enabled run or a custom
+/// image with an offline database. A repository can override this image with
+/// `.agents/Dockerfile.agents` at the repository root; every sandbox Dockerfile
+/// must define an `ENTRYPOINT` that keeps the container alive.
 pub const DEFAULT_SANDBOX_MEMORY_MB: u64 = 4096;
 pub const DEFAULT_SANDBOX_CPUS: u32 = 2;
 pub const DEFAULT_SANDBOX_TMPFS_MB: u64 = 5120;
@@ -139,15 +141,8 @@ pub const DEFAULT_DOCKERFILE: &str = r#"FROM debian:stable-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \
     bash build-essential ca-certificates curl diffutils file git jq patch \
     procps python3 ripgrep sed \
+    xvfb openbox x11vnc \
  && rm -rf /var/lib/apt/lists/*
-
-# X11 display and light window manager (uncomment to install; the sandbox
-# runtime starts Xvfb on :99, openbox, and x11vnc on port 5900 for the VNC
-# viewer tab in Settings -> AI coder, published on a unique loopback port on
-# the host)
-# RUN apt-get update && apt-get install -y --no-install-recommends \
-#       xvfb openbox x11vnc \
-#  && rm -rf /var/lib/apt/lists/*
 
 # Security audit tools (static, secret, and configuration scanners)
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -177,6 +172,21 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # RUN apt-get update && apt-get install -y --no-install-recommends \
 #       chromium fonts-liberation \
 #  && rm -rf /var/lib/apt/lists/*
+
+# Sandbox entrypoint: starts X11 (Xvfb on :99), the openbox window manager,
+# and x11vnc on port 5900 when CENTOLA_VNC=1, then keeps the container alive.
+RUN printf '%s\n' \
+    '#!/bin/sh' \
+    'Xvfb :99 -screen 0 1920x1080x24 -ac -nolisten tcp &' \
+    'export DISPLAY=:99' \
+    'sleep 0.5' \
+    'openbox &' \
+    'if [ "$CENTOLA_VNC" = 1 ]; then x11vnc -display :99 -forever -shared -nopw -rfbport 5900 -listen 0.0.0.0 -quiet & fi' \
+    'exec sleep infinity' \
+    > /usr/local/bin/centola-sandbox-start \
+ && chmod 0755 /usr/local/bin/centola-sandbox-start
+
+ENTRYPOINT ["/usr/local/bin/centola-sandbox-start"]
 "#;
 
 pub const AUDIT_DOCKERFILE: &str = DEFAULT_DOCKERFILE;
@@ -939,18 +949,22 @@ mod tests {
             "ripgrep",
             "sed",
             "shellcheck",
+            "x11vnc",
+            "xvfb",
             "yamllint",
         ] {
             assert!(DEFAULT_DOCKERFILE.contains(tool), "missing {tool}");
         }
+        assert!(DEFAULT_DOCKERFILE.contains("openbox"));
         assert!(DEFAULT_DOCKERFILE.contains("# Security audit tools"));
         assert!(DEFAULT_DOCKERFILE.contains("# Rust toolchain (uncomment to install via rustup)"));
         assert!(DEFAULT_DOCKERFILE.contains("# Java (uncomment to install)"));
         assert!(DEFAULT_DOCKERFILE.contains("# Node.js (uncomment to install)"));
         assert!(DEFAULT_DOCKERFILE.contains("# Chromium for the browser tool plugin"));
         assert!(DEFAULT_DOCKERFILE.contains("#       chromium fonts-liberation"));
-        assert!(DEFAULT_DOCKERFILE.contains("# X11 display and light window manager"));
-        assert!(DEFAULT_DOCKERFILE.contains("#       xvfb openbox x11vnc"));
+        assert!(
+            DEFAULT_DOCKERFILE.contains("ENTRYPOINT [\"/usr/local/bin/centola-sandbox-start\"]")
+        );
         assert_eq!(DEFAULT_SANDBOX_TMPFS_MB, 5120);
     }
 
@@ -1032,21 +1046,25 @@ mod tests {
     }
 
     #[test]
-    fn default_image_documents_x11_and_a_light_window_manager() {
-        // The X11 + window manager block is opt-in: the base image installs
-        // none of the X11 tools until the block is uncommented.
+    fn default_image_installs_and_starts_x11_window_manager_and_vnc() {
         let install_lines = DEFAULT_DOCKERFILE
             .lines()
             .filter(|line| !line.trim_start().starts_with('#'))
             .collect::<Vec<_>>()
             .join("\n");
         for tool in ["xvfb", "x11vnc", "openbox"] {
-            assert!(!install_lines.contains(tool), "{tool}: {install_lines}");
+            assert!(install_lines.contains(tool), "{tool}: {install_lines}");
         }
-        // Uncommenting it installs Xvfb, a light window manager, and x11vnc;
-        // the sandbox entrypoint exports DISPLAY and starts them.
-        assert!(DEFAULT_DOCKERFILE.contains("# X11 display and light window manager"));
-        assert!(DEFAULT_DOCKERFILE.contains("#       xvfb openbox x11vnc"));
+        // The configured Dockerfile's own entrypoint starts the display, the
+        // window manager, and the optional VNC server, then sleeps.
+        assert!(
+            DEFAULT_DOCKERFILE.contains("ENTRYPOINT [\"/usr/local/bin/centola-sandbox-start\"]")
+        );
+        assert!(DEFAULT_DOCKERFILE.contains("Xvfb :99 -screen 0 1920x1080x24"));
+        assert!(DEFAULT_DOCKERFILE.contains("openbox &"));
+        assert!(DEFAULT_DOCKERFILE.contains("CENTOLA_VNC"));
+        assert!(DEFAULT_DOCKERFILE.contains("x11vnc -display :99"));
+        assert!(DEFAULT_DOCKERFILE.contains("exec sleep infinity"));
     }
 
     #[test]

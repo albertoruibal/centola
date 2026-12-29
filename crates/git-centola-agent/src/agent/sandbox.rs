@@ -30,37 +30,6 @@ const CONTAINER_PREFIX: &str = "centola-sandbox-";
 const SANDBOX_VNC_PORT: u16 = 5900;
 const VNC_HOST: &str = "127.0.0.1";
 const VNC_PORT_FILE_PREFIX: &str = "vnc-";
-/// Idempotent startup entrypoint baked into every sandbox runtime image. It
-/// starts X11 (Xvfb) and a light window manager (openbox) when the image
-/// installs them, optionally starts x11vnc for the VNC viewer tab, and then
-/// runs the container command (default `sleep infinity`). The display
-/// resolution is fixed at 1920x1080.
-const SANDBOX_START_SCRIPT: &str = r#"#!/bin/bash
-export DISPLAY=${DISPLAY:-:99}
-if command -v Xvfb >/dev/null 2>&1; then
-  if [ ! -f /tmp/.centola-xvfb.pid ] || ! kill -0 "$(cat /tmp/.centola-xvfb.pid)" 2>/dev/null; then
-    nohup Xvfb :99 -screen 0 1920x1080x24 -ac -nolisten tcp >/tmp/centola-xvfb.log 2>&1 &
-    echo $! > /tmp/.centola-xvfb.pid
-    i=0
-    while [ ! -S /tmp/.X11-unix/X99 ] && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
-  fi
-  if command -v openbox >/dev/null 2>&1 && { [ ! -f /tmp/.centola-openbox.pid ] || ! kill -0 "$(cat /tmp/.centola-openbox.pid)" 2>/dev/null; }; then
-    nohup openbox >/tmp/centola-openbox.log 2>&1 &
-    echo $! > /tmp/.centola-openbox.pid
-  fi
-fi
-if [ "${CENTOLA_VNC:-0}" = 1 ] && command -v x11vnc >/dev/null 2>&1; then
-  if [ ! -f /tmp/.centola-x11vnc.pid ] || ! kill -0 "$(cat /tmp/.centola-x11vnc.pid)" 2>/dev/null; then
-    nohup x11vnc -display :99 -forever -shared -nopw -rfbport 5900 -listen 0.0.0.0 -quiet >/tmp/centola-x11vnc.log 2>&1 &
-    echo $! > /tmp/.centola-x11vnc.pid
-  fi
-fi
-if [ "$#" -eq 0 ]; then
-  exec sleep infinity
-fi
-exec "$@"
-"#;
-const SANDBOX_START_PATH: &str = "/usr/local/bin/centola-sandbox-start";
 const BUILD_CACHE_PREFIX: &str = ".centola-build-cache-";
 const PIDS_LIMIT: &str = "512";
 const BACKSTOP_SLACK_MS: u64 = 5_000;
@@ -227,7 +196,8 @@ pub async fn ensure_image_with_log(
 /// configured Containerfile with `.agents/Dockerfile.agents` at its root; that
 /// Dockerfile is built with the repository root as its build context so `COPY`
 /// can reference repository files. Otherwise the configured Dockerfile is built
-/// with an empty context.
+/// with an empty context. Every sandbox Dockerfile must define an `ENTRYPOINT`
+/// that keeps the container alive.
 pub async fn ensure_image_for_repo(
     runtime: SandboxRuntime,
     repo_path: &Path,
@@ -283,83 +253,35 @@ async fn ensure_image_with_tag(
             "the Dockerfile is empty".to_owned(),
         ));
     }
+    if !dockerfile_has_entrypoint(dockerfile) {
+        return Err(BackendError::InvalidInput(
+            "the sandbox Dockerfile must define an ENTRYPOINT that keeps the container alive; \
+             the default entrypoint starts Xvfb on :99, openbox, and (when CENTOLA_VNC=1) \
+             x11vnc before running `sleep infinity`"
+                .to_owned(),
+        ));
+    }
 
     static BUILD_LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
     let lock = BUILD_LOCK.get_or_init(|| tokio::sync::Mutex::new(()));
     let _guard = lock.lock().await;
 
     if policy == ImageBuildPolicy::IfMissing && image_exists(runtime, &tag).await {
-        return build_runtime_image(runtime, &tag, policy, log).await;
+        return Ok((tag, false));
     }
     build_image(runtime, dockerfile, context, &tag, policy, log).await?;
-    build_runtime_image(runtime, &tag, policy, log).await
+    Ok((tag, true))
 }
 
-/// Wrap a built base image in a tiny derived runtime image whose ENTRYPOINT
-/// starts X11, the window manager, and (when `CENTOLA_VNC=1`) x11vnc from the
-/// image itself before running the container command. The wrapper script and
-/// derived Dockerfile live in a temporary build context, so the layer is tiny
-/// and Docker-cached.
-async fn build_runtime_image(
-    runtime: SandboxRuntime,
-    base_tag: &str,
-    policy: ImageBuildPolicy,
-    log: Option<&BuildLogSink>,
-) -> Result<(String, bool), BackendError> {
-    let base_id = image_id(runtime, base_tag)
-        .await
-        .unwrap_or_else(|| base_tag.to_owned());
-    let mut hasher = Sha256::new();
-    hasher.update(base_id.as_bytes());
-    hasher.update(SANDBOX_START_SCRIPT.as_bytes());
-    let digest = hasher.finalize();
-    let suffix: String = digest
-        .iter()
-        .take(BUILT_IMAGE_HASH_BYTES)
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    let runtime_tag = format!("{BUILT_IMAGE_PREFIX}:runtime-{suffix}");
-    if policy == ImageBuildPolicy::IfMissing && image_exists(runtime, &runtime_tag).await {
-        return Ok((runtime_tag, false));
-    }
-    let dir = tempfile::tempdir().map_err(|error| {
-        BackendError::InvalidInput(format!(
-            "cannot create a Dockerfile build directory: {error}"
-        ))
-    })?;
-    let dockerfile_path = dir.path().join("Dockerfile");
-    let script_path = dir.path().join("centola-sandbox-start");
-    let dockerfile = format!(
-        "FROM {base_tag}\n\
-         COPY centola-sandbox-start {SANDBOX_START_PATH}\n\
-         RUN chmod 0755 {SANDBOX_START_PATH}\n\
-         ENTRYPOINT [\"{SANDBOX_START_PATH}\"]\n\
-         CMD [\"sleep\", \"infinity\"]\n"
-    );
-    std::fs::write(&dockerfile_path, dockerfile)?;
-    std::fs::write(&script_path, SANDBOX_START_SCRIPT)?;
-    let args = build_args(runtime, &runtime_tag, &dockerfile_path, dir.path(), policy)?;
-    let cancel = CancellationToken::new();
-    let output = match log {
-        Some(log) => {
-            run_program_streaming(
-                &runtime.program(),
-                &args,
-                Path::new("."),
-                &cancel,
-                Arc::clone(log),
-            )
-            .await?
-        }
-        None => run_container(runtime, &args, &cancel).await?,
-    };
-    if !output.status.success() {
-        return Err(BackendError::Upstream(format!(
-            "failed to build the sandbox runtime image: {}",
-            first_line(&output)
-        )));
-    }
-    Ok((runtime_tag, true))
+/// Whether the Dockerfile defines an `ENTRYPOINT` instruction. A custom image
+/// owns its container startup; Centola requires the entrypoint to keep the
+/// container alive (the default image starts X11, openbox, and optional VNC).
+fn dockerfile_has_entrypoint(dockerfile: &str) -> bool {
+    dockerfile.lines().any(|line| {
+        line.split_whitespace()
+            .next()
+            .is_some_and(|word| word.eq_ignore_ascii_case("ENTRYPOINT"))
+    })
 }
 
 async fn image_exists(runtime: SandboxRuntime, tag: &str) -> bool {
@@ -3930,28 +3852,32 @@ mod tests {
     }
 
     #[test]
-    fn sandbox_start_script_starts_display_window_manager_and_optional_vnc() {
-        assert!(SANDBOX_START_SCRIPT.contains("export DISPLAY=${DISPLAY:-:99}"));
-        assert!(
-            SANDBOX_START_SCRIPT.contains("Xvfb :99 -screen 0 1920x1080x24"),
-            "the sandbox start script fixes the Xvfb resolution"
-        );
-        assert!(SANDBOX_START_SCRIPT.contains("nohup openbox"));
-        assert!(SANDBOX_START_SCRIPT.contains("CENTOLA_VNC"));
-        assert!(SANDBOX_START_SCRIPT.contains("nohup x11vnc -display :99"));
-        assert!(SANDBOX_START_SCRIPT.contains("exec sleep infinity"));
-        assert!(SANDBOX_START_SCRIPT.contains("exec \"$@\""));
-        // X11 and the window manager start even without VNC, but only when the
-        // image actually installed them (the default Containerfile ships them
-        // commented out).
-        let vnc_at = SANDBOX_START_SCRIPT.find("x11vnc").expect("vnc block");
-        let vnc_guard = SANDBOX_START_SCRIPT[..vnc_at]
-            .rfind("if [")
-            .expect("vnc guard");
-        assert!(SANDBOX_START_SCRIPT[vnc_guard..vnc_at].contains("CENTOLA_VNC"));
-        let openbox_at = SANDBOX_START_SCRIPT.find("nohup openbox").expect("openbox");
-        assert!(SANDBOX_START_SCRIPT[..openbox_at].contains("command -v openbox"));
-        assert!(SANDBOX_START_SCRIPT[..openbox_at].contains("command -v Xvfb"));
+    fn dockerfile_has_entrypoint_detects_the_configured_dockerfile() {
+        assert!(dockerfile_has_entrypoint(
+            git_centola_types::DEFAULT_DOCKERFILE
+        ));
+        assert!(dockerfile_has_entrypoint(
+            "FROM debian:stable-slim\nentrypoint [\"/bin/sh\"]\n"
+        ));
+        assert!(!dockerfile_has_entrypoint("FROM debian:stable-slim\n"));
+        assert!(!dockerfile_has_entrypoint(
+            "FROM debian:stable-slim\n# ENTRYPOINT [\"/bin/sh\"]\n"
+        ));
+        assert!(!dockerfile_has_entrypoint(
+            "FROM debian:stable-slim\nRUN echo ENTRYPOINT\n"
+        ));
+    }
+
+    #[tokio::test]
+    async fn dockerfile_without_entrypoint_is_rejected() {
+        let error = ensure_image(
+            SandboxRuntime::Docker,
+            "FROM debian:stable-slim\n",
+            ImageBuildPolicy::IfMissing,
+        )
+        .await
+        .expect_err("missing entrypoint");
+        assert!(error.to_string().contains("ENTRYPOINT"), "{error}");
     }
 
     #[test]

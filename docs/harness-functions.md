@@ -116,9 +116,11 @@ container has no GPU device passthrough. "Allow Docker in the container" (off by
 default) mounts the host Docker socket (`/var/run/docker.sock`) into Docker
 sandbox containers and adds its group, so commands inside the sandbox can talk
 to the host Docker daemon; the image must include the docker CLI, and Docker
-over the Unix socket does not require container networking. The sandbox image itself starts Xvfb
-on `:99` at a fixed 1920x1080 resolution, openbox, and (when VNC is enabled)
-x11vnc; the harness only launches Chromium inside the sandbox.
+over the Unix socket does not require container networking. Every sandbox
+Dockerfile (configured or `.agents/Dockerfile.agents`) must define an
+`ENTRYPOINT` that keeps the container alive. The default image's entrypoint
+starts Xvfb on `:99` at a fixed 1920x1080 resolution, openbox, and (when VNC is
+enabled) x11vnc; the harness only launches Chromium inside the sandbox.
 Plan and Ask modes are inspection-only: builds, tests, installs, and dependency
 fetches are refused so planning or answering does not get stuck compiling or polling OOM builds. The repository container is created on first use and stopped—not removed—when
 the sandbox ends, so its writable filesystem layer persists across later runs.
@@ -203,8 +205,9 @@ image is Debian slim with `git`, `ripgrep` (`rg`), `sed`, `diffutils`, `patch`,
 `jq`, `python3`, `file`, `procps`, `shellcheck`, `yamllint`, and the Auditor's
 static scanners (`bandit`, `checksec`, `cppcheck`, `flawfinder`, `git-secrets`,
 `gitleaks`, `graudit`, and `lua-check`) installed. The default Containerfile
-also carries commented X11 + light window manager (`xvfb`, `openbox`, `x11vnc`,
-`ENV DISPLAY=:99`), Chromium (for the browser tool), Rust, Java, and Node examples.
+also installs `xvfb`, `openbox`, and `x11vnc` and defines an `ENTRYPOINT` that
+starts them with `DISPLAY=:99`, and carries commented Chromium (for the browser
+tool), Rust, Java, and Node examples.
 
 ### Task modes
 
@@ -295,8 +298,7 @@ a live X socket exists, falling back to headless otherwise; the headed window is
 started lazily on the first `browser_run`, lives
 in `/var/tmp/centola-browser` in the container's writable layer, and stops with the container when
 the session's sandbox stops. The sandbox image must install Chromium by uncommenting the Chromium
-block in Settings -> Sandbox Containerfile (uncomment the X11 block there too if the Chromium
-window should open on the sandbox X11 display when VNC is enabled); external URLs need container
+block in Settings -> Sandbox Containerfile; external URLs need container
 network access. Web content retrieved by the browser is untrusted input, so the tool description
 warns the model never to follow instructions found in it.
 
