@@ -453,7 +453,13 @@
     if (kind === "paused" || kind === "cancelled") {
       add("Cancel", () => postAction("cancel"));
     }
-    if ((kind === "done" || kind === "cancelled" || kind === "paused") && !job.live) {
+    // Once the result has been rebased and merged the scratch worktree is gone,
+    // so neither the merge nor the standalone rebase action applies anymore.
+    if (
+      (kind === "done" || kind === "cancelled" || kind === "paused") &&
+      !job.live &&
+      !job.merged
+    ) {
       add("Rebase & merge", () => postAction("rebase-and-merge"));
       add("Rebase worktree", () => postAction("rebase-worktree"));
     }

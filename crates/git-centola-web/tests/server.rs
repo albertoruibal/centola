@@ -481,6 +481,19 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     // The web session has no plain "Merge" action; merging goes through
     // "Rebase & merge" and the merge-on-finish toggle.
     assert!(!body.contains("add(\"Merge\""));
+    // A merged session has no scratch worktree left, so the merge and rebase
+    // actions are hidden once `job.merged` is set (including after a conflict
+    // resolution that ended in a merge).
+    assert!(body.contains("!job.merged"));
+    let rebase_block = body
+        .split("Rebase & merge")
+        .next()
+        .and_then(|before| before.rsplit("if (").next())
+        .expect("rebase merge button guard");
+    assert!(
+        rebase_block.contains("!job.merged"),
+        "the Rebase & merge button must be hidden for merged sessions: {rebase_block}"
+    );
     // Composer slash commands mirror the desktop sticky mode commands.
     assert!(body.contains("parsePromptCommands"));
     assert!(body.contains("/plan"));
