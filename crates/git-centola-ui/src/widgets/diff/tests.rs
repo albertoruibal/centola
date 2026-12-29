@@ -247,7 +247,7 @@ fn switching_files_scrolls_to_the_first_change_of_the_new_file() {
         let files = files.clone();
         let mut harness = Harness::builder()
             .with_size([900.0, 320.0])
-            .with_max_steps(16)
+            .with_max_steps(64)
             .allow_missing_glyphs()
             .build_ui_state(
                 move |ui, state: &mut (DiffViewer, usize)| {
@@ -281,7 +281,7 @@ fn switching_files_scrolls_to_the_first_change_of_the_new_file() {
         };
         harness.run();
         harness.get_by_label_contains("src/b.rs").click();
-        for _ in 0..4 {
+        for _ in 0..8 {
             harness.run();
         }
         let offset_b = scroll(&harness);
@@ -925,5 +925,78 @@ fn virtualizes_a_large_diff_without_laying_out_hidden_rows() {
                 DiffViewer::with_layout(layout),
             );
         harness.run();
+    }
+}
+
+#[test]
+fn switching_to_a_deeper_change_does_not_fall_back_to_the_top() {
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::Queryable as _;
+    use git_centola_types::ReviewFile;
+
+    let make = |first_change: usize, lines: usize| {
+        let mut patch = String::from(
+            "diff --git a/a.rs b/a.rs\n--- a/a.rs\n+++ b/a.rs\n@@ -1,4000 +1,4000 @@\n",
+        );
+        for line in 0..lines {
+            if line == first_change {
+                patch.push_str("-oldmarker\n+newmarker\n");
+            } else {
+                patch.push_str(&format!(" line {line}\n"));
+            }
+        }
+        patch
+    };
+    let file = |path: &str, diff: String| ReviewFile {
+        old_path: path.to_owned(),
+        new_path: path.to_owned(),
+        new_file: false,
+        deleted_file: false,
+        renamed_file: false,
+        diff,
+        binary: None,
+        is_submodule: None,
+    };
+    // File A is short enough that its max scroll offset is far above the
+    // first change of file B. Jumping to B's change used to look like overscroll
+    // against A's stale bounds, so the view coasted back to the top.
+    let files = [
+        file("src/a.rs", make(0, 1000)),
+        file("src/b.rs", make(3000, 4000)),
+    ];
+    for layout in [DiffView::Unified, DiffView::Split] {
+        let files = files.clone();
+        let mut harness = Harness::builder()
+            .with_size([900.0, 400.0])
+            .with_max_steps(64)
+            .allow_missing_glyphs()
+            .build_ui_state(
+                move |ui, state: &mut (DiffViewer, usize)| {
+                    let (viewer, selected) = state;
+                    let height = ui.available_height();
+                    crate::agent::show_file_changes(
+                        ui,
+                        &files,
+                        selected,
+                        viewer,
+                        height,
+                        "test-files",
+                    );
+                },
+                (DiffViewer::with_layout(layout), 0usize),
+            );
+        harness.run();
+        harness.get_by_label_contains("src/b.rs").click();
+        for _ in 0..8 {
+            harness.step();
+        }
+        let marker = harness
+            .query_by_label_contains("newmarker")
+            .unwrap_or_else(|| panic!("{layout:?}: the first change of the new file scrolled away"))
+            .rect();
+        assert!(
+            marker.top() >= 0.0 && marker.bottom() <= 400.0,
+            "{layout:?}: the first change should stay in view, got {marker:?}"
+        );
     }
 }

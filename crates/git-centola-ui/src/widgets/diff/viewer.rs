@@ -421,7 +421,10 @@ impl DiffViewer {
         let palette = HighlightPalette::for_visuals(ui.visuals());
         let base = ui.visuals().text_color();
         let font = FontId::monospace(12.0);
-        let row_height = ui.text_style_height(&egui::TextStyle::Monospace).max(14.0);
+        // Rows are laid out at the height of the monospace font the lines are
+        // rendered with, not the theme's `TextStyle::Monospace`, so derive the
+        // stride from the same font to keep offsets and rows in step.
+        let row_height = row_height_for(ui, &font);
         let target_offset = self
             .pending_scroll
             .and_then(|index| prepared.unified_change_rows.get(index).copied())
@@ -437,6 +440,11 @@ impl DiffViewer {
             .id_salt("diff-unified")
             .auto_shrink([false, false]);
         if let Some(offset) = target_offset {
+            // The scroll area still holds the previous file's `max_offset`, so a
+            // jump past it is read as overscroll and the rubber-band spring
+            // coasts the view back to the old file's start. Drop the stale state
+            // so the jump lands on fresh bounds.
+            reset_scroll_state(ui, "diff-unified");
             area = area.vertical_scroll_offset(offset);
         }
         #[cfg_attr(not(test), allow(unused_variables))]
@@ -478,13 +486,13 @@ impl DiffViewer {
         let palette = HighlightPalette::for_visuals(ui.visuals());
         let base = ui.visuals().text_color();
         let font = FontId::monospace(12.0);
-        let row_height = ui.text_style_height(&egui::TextStyle::Monospace).max(14.0);
+        let row_height = row_height_for(ui, &font);
         let height = ui.available_height();
-        let mut shared_scroll = self
+        let target = self
             .pending_scroll
             .and_then(|index| prepared.split_change_rows.get(index).copied())
-            .map(|row| scroll_offset_for_row(row, row_height, height, ui.spacing().item_spacing.y))
-            .unwrap_or(self.split_scroll_y);
+            .map(|row| scroll_offset_for_row(row, row_height, height, ui.spacing().item_spacing.y));
+        let mut shared_scroll = target.unwrap_or(self.split_scroll_y);
         let mut response = ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover());
         response |= ui
             .horizontal(|ui| {
@@ -493,6 +501,9 @@ impl DiffViewer {
                     egui::vec2(width, height),
                     egui::Layout::top_down(Align::Min),
                     |ui| {
+                        if target.is_some() {
+                            reset_scroll_state(ui, "diff-split-old");
+                        }
                         show_virtual_rows(
                             egui::ScrollArea::both()
                                 .id_salt("diff-split-old")
@@ -524,6 +535,9 @@ impl DiffViewer {
                     egui::vec2(width, height),
                     egui::Layout::top_down(Align::Min),
                     |ui| {
+                        if target.is_some() {
+                            reset_scroll_state(ui, "diff-split-new");
+                        }
                         show_virtual_rows(
                             egui::ScrollArea::both()
                                 .id_salt("diff-split-new")
@@ -567,6 +581,24 @@ impl DiffViewer {
     }
 }
 
+/// Height of one rendered diff row.
+fn row_height_for(ui: &egui::Ui, font: &FontId) -> f32 {
+    ui.fonts_mut(|fonts| fonts.row_height(font)).max(14.0)
+}
+
+/// Forget a scroll area's stored state before jumping to a diff change.
+///
+/// The stored state carries the previous file's `max_offset`. Without dropping
+/// it, egui compares the jump target against those stale bounds, treats the
+/// jump as overscroll and lets the rubber-band spring pull the view away from
+/// the change.
+fn reset_scroll_state(ui: &egui::Ui, salt: &str) {
+    // `ScrollArea` keys its state by `ui.make_persistent_id(IdSalt::new(id_salt))`.
+    let id = ui.make_persistent_id(egui::IdSalt::new(salt));
+    ui.ctx()
+        .data_mut(|data| data.remove::<egui::scroll_area::State>(id));
+}
+
 fn show_virtual_rows(
     area: egui::ScrollArea,
     ui: &mut egui::Ui,
@@ -589,7 +621,31 @@ fn show_virtual_rows(
         }
         ui.add_space(min_row as f32 * stride);
         for index in min_row..max_row {
-            add_row(ui, index);
+            // Pin each row to an exact height. The scroll offset a change is
+            // jumped to is computed from `row_height`, so letting a row take
+            // the height its text lays out to (which differs from `row_height`
+            // by the font's pixel rounding, and from the theme's monospace style
+            // size) would accumulate a drift that grows with the line number
+            // and land the viewport past the change.
+            let (rect, _) = ui.allocate_exact_size(
+                egui::vec2(ui.available_width(), row_height),
+                egui::Sense::hover(),
+            );
+            let mut row_ui = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(rect)
+                    .layout(egui::Layout::top_down(egui::Align::Min)),
+            );
+            add_row(&mut row_ui, index);
+            // Keep the row's horizontal extent (long lines scroll sideways) and
+            // its pinned height, so a tall-ish row cannot reintroduce drift.
+            let content = row_ui.min_rect();
+            if content.is_finite() {
+                ui.expand_to_include_rect(egui::Rect::from_x_y_ranges(
+                    content.x_range(),
+                    rect.y_range(),
+                ));
+            }
         }
     })
 }
@@ -599,12 +655,12 @@ fn scroll_offset_for_row(row: usize, row_height: f32, viewport_height: f32, spac
     (row as f32 * stride + row_height * 0.5 - viewport_height * 0.5).max(0.0)
 }
 
-fn show_meta_row(ui: &mut egui::Ui, line: &DiffLine, base: Color32) {
+fn show_meta_row(ui: &mut egui::Ui, line: &DiffLine, base: Color32, font: &FontId) {
     let display = display_line(&line.text);
     ui.add(
         egui::Label::new(
             egui::RichText::new(display.as_ref())
-                .monospace()
+                .font(font.clone())
                 .color(base.gamma_multiply(0.55)),
         )
         .wrap_mode(egui::TextWrapMode::Extend),
@@ -621,7 +677,7 @@ fn show_unified_row(
     font: &FontId,
 ) {
     match row {
-        UnifiedRow::Meta(loc) => show_meta_row(ui, prepared.meta(loc), base),
+        UnifiedRow::Meta(loc) => show_meta_row(ui, prepared.meta(loc), base, font),
         UnifiedRow::Single(loc) => {
             let parts = line_parts(
                 prepared.line(loc),
