@@ -168,6 +168,16 @@ impl CentolaApp {
                 }
                 _ => None,
             };
+            let uninitialized_repository = match (&event, pending.as_ref()) {
+                (
+                    Event::CommandFailed { error, .. },
+                    Some(PendingRequest {
+                        target: Some(PendingTarget::OpenDirectory { path }),
+                        ..
+                    }),
+                ) if error.code == "not_a_repository" && path.is_dir() => Some(path.clone()),
+                _ => None,
+            };
             let force_worktree_remove = match (&event, pending.as_ref()) {
                 (
                     Event::CommandFailed { error, .. },
@@ -298,6 +308,22 @@ impl CentolaApp {
                                 .to_owned(),
                         ),
                         ConfirmIntent::RemoveWorktree { path, force: true },
+                    );
+                }
+                if let Some(path) = uninitialized_repository
+                    && !self.dialogs.confirm.open
+                {
+                    self.state.error = None;
+                    self.dialogs.confirm.ask(
+                        "Initialize Git repository?",
+                        format!(
+                            "{} is not a git repository. Initialize one here?",
+                            path.display()
+                        ),
+                        "Initialize",
+                        false,
+                        None,
+                        ConfirmIntent::InitializeRepository { path },
                     );
                 }
             }

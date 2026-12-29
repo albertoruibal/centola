@@ -474,3 +474,17 @@ fn rejects_escaping_or_git_paths_and_invalid_names() {
         BackendError::InvalidInput(_)
     ));
 }
+
+#[tokio::test]
+async fn discovering_a_plain_directory_reports_not_a_repository() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let path = directory.path().join("plain");
+    fs::create_dir_all(&path).expect("plain dir");
+    let error = discover(&path, &CancellationToken::new())
+        .await
+        .expect_err("a plain directory is not a repository");
+    assert!(
+        matches!(error, BackendError::NotARepository(_)),
+        "{error:?}"
+    );
+}

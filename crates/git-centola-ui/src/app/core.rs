@@ -176,7 +176,11 @@ impl CentolaApp {
 
         if let Some(path) = host::initial_repository() {
             app.state.repo_path = path.display().to_string();
-            app.send(Command::OpenRepo { path });
+            app.send_with_repo(
+                None,
+                Command::OpenRepo { path: path.clone() },
+                Some(PendingTarget::OpenDirectory { path }),
+            );
         } else if let Some(path) = app.workspace.active_path() {
             app.state.repo_path = path.display().to_string();
             app.send(Command::OpenRepo { path });

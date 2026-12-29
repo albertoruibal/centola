@@ -127,3 +127,25 @@ impl CentolaApp {
         self.dialogs.cherry_pick.start(id, self.branch(), parents);
     }
 }
+
+impl CentolaApp {
+    /// Open a folder picker and open the chosen directory as a repository.
+    /// If the backend reports it is not a git worktree, the failure handler asks
+    /// whether to initialize git there.
+    pub(in crate::app) fn pick_and_open_repository(&mut self) {
+        let start_directory = self.workspace.last_open_dir().map(PathBuf::from);
+        if let Some(path) = host::pick_repository_folder(start_directory.as_deref()) {
+            self.open_repository_path(path);
+        }
+    }
+
+    pub(in crate::app) fn open_repository_path(&mut self, path: PathBuf) {
+        self.workspace.set_last_open_dir(Some(path.clone()));
+        self.state.repo_path = path.display().to_string();
+        self.send_with_repo(
+            None,
+            Command::OpenRepo { path: path.clone() },
+            Some(PendingTarget::OpenDirectory { path }),
+        );
+    }
+}

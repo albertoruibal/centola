@@ -290,6 +290,12 @@ pub(super) enum PendingTarget {
     },
     CopyComment,
     WorkspaceRepo,
+    /// A directory picked by the user to open as a repository. When the
+    /// backend reports it is not a git worktree, the app offers to initialize
+    /// one there.
+    OpenDirectory {
+        path: PathBuf,
+    },
     CompareDialog,
     ExplorerListing {
         worktree: PathBuf,

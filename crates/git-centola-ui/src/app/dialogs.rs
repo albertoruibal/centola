@@ -548,6 +548,10 @@ impl CentolaApp {
                         }
                         continue;
                     }
+                    if let ConfirmIntent::InitializeRepository { path } = intent {
+                        self.send_with_repo(None, Command::InitRepo { path }, None);
+                        continue;
+                    }
                     let Some(repo) = repo else {
                         continue;
                     };
@@ -651,7 +655,9 @@ impl CentolaApp {
                                 Some(PendingTarget::ExplorerMutation { worktree, parent }),
                             );
                         }
-                        ConfirmIntent::DeleteSkills { .. } | ConfirmIntent::Generic => {}
+                        ConfirmIntent::DeleteSkills { .. }
+                        | ConfirmIntent::InitializeRepository { .. }
+                        | ConfirmIntent::Generic => {}
                     }
                 }
                 DialogAction::Prompt { intent, value } => {

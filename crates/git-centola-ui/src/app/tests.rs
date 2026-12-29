@@ -1748,7 +1748,7 @@ fn sidebar_navigates_modes_without_open_item_tabs() {
 }
 
 #[test]
-fn title_bar_git_add_button_opens_repository_menu() {
+fn title_bar_git_add_button_opens_the_folder_picker() {
     use egui_kittest::{Harness, kittest::Queryable};
 
     let mut workspace = Workspace::default();
@@ -1767,10 +1767,12 @@ fn title_bar_git_add_button_opens_repository_menu() {
         add.left() >= tab.right() - 0.5,
         "add button should sit just after the tab: tab={tab:?} add={add:?}"
     );
-    harness.get_by_label("Open repository").click();
-    harness.run();
-    assert!(harness.query_by_label("Open repository…").is_some());
-    assert!(harness.query_by_label("Initialize repository…").is_some());
+    assert!(
+        harness.query_by_label("Open repository…").is_none()
+            && harness.query_by_label("Initialize repository…").is_none()
+            && harness.query_by_label("Session actions").is_none(),
+        "the + button must not open a contextual menu"
+    );
 }
 
 #[test]
@@ -1792,15 +1794,11 @@ fn title_bar_agent_actions_manage_sessions() {
         .build_ui_state(|ui, app: &mut CentolaApp| app.toolbar(ui), app);
     harness.run();
 
-    harness.get_by_label("Session actions").click();
-    harness.run();
     harness.get_by_label("New session").click();
     harness.run();
     assert_eq!(harness.state().coder.sessions.len(), 2);
     assert_eq!(harness.state().page, AppPage::Coder);
 
-    harness.get_by_label("Session actions").click();
-    harness.run();
     harness.get_by_label("Restore previous session").click();
     harness.run();
     assert!(harness.state().coder.saved_open);
@@ -1848,17 +1846,20 @@ fn title_bar_plus_button_is_title_bar_sized() {
         .build_ui_state(|ui, app: &mut CentolaApp| app.toolbar(ui), app);
     harness.run_steps(2);
 
-    let plus = harness.get_by_label("Session actions").rect();
+    let plus = harness.get_by_label("New session").rect();
+    let restore = harness.get_by_label("Restore previous session").rect();
     let tab = harness.get_by_label("implement one").rect();
-    assert!(
-        plus.width() >= crate::icons::TITLE_BAR_BUTTON_SIZE.x - 0.5
-            && plus.height() >= crate::icons::TITLE_BAR_BUTTON_SIZE.y - 0.5,
-        "the + button should be a full title bar button: plus={plus:?}"
-    );
-    assert!(
-        plus.height() >= tab.height() - 0.5,
-        "the + button should be as tall as a title bar tab: plus={plus:?} tab={tab:?}"
-    );
+    for (label, rect) in [("New session", plus), ("Restore previous session", restore)] {
+        assert!(
+            rect.width() >= crate::icons::TITLE_BAR_BUTTON_SIZE.x - 0.5
+                && rect.height() >= crate::icons::TITLE_BAR_BUTTON_SIZE.y - 0.5,
+            "the {label} button should be a full title bar button: {rect:?}"
+        );
+        assert!(
+            rect.height() >= tab.height() - 0.5,
+            "the {label} button should be as tall as a title bar tab: {rect:?} tab={tab:?}"
+        );
+    }
 }
 
 #[test]
@@ -1936,7 +1937,7 @@ fn title_bar_plus_button_does_not_overlap_the_next_icon() {
         .build_ui_state(|ui, app: &mut CentolaApp| app.toolbar(ui), app);
     harness.run_steps(2);
     assert_clear(
-        harness.get_by_label("Session actions").rect(),
+        harness.get_by_label("Restore previous session").rect(),
         harness.get_by_label("Pause").rect(),
         "reviewer",
     );
@@ -1958,7 +1959,7 @@ fn title_bar_plus_button_does_not_overlap_the_next_icon() {
         .build_ui_state(|ui, app: &mut CentolaApp| app.toolbar(ui), app);
     harness.run_steps(2);
     assert_clear(
-        harness.get_by_label("Session actions").rect(),
+        harness.get_by_label("Restore previous session").rect(),
         harness.get_by_label("Pause").rect(),
         "coder",
     );
@@ -1992,7 +1993,7 @@ fn title_bar_plus_button_does_not_overlap_the_next_icon() {
         .build_ui_state(|ui, app: &mut CentolaApp| app.toolbar(ui), app);
     harness.run_steps(2);
     assert_clear(
-        harness.get_by_label("Session actions").rect(),
+        harness.get_by_label("Restore previous session").rect(),
         harness.get_by_label("Pause").rect(),
         "auditor",
     );
@@ -2274,14 +2275,10 @@ fn collapsed_agent_page_shows_session_tabs_and_actions() {
     harness.run_steps(2);
     assert_eq!(harness.state().coder.active, Some(0));
 
-    harness.get_by_label("Session actions").click();
-    harness.run_steps(2);
     harness.get_by_label("New session").click();
     harness.run_steps(2);
     assert_eq!(harness.state().coder.sessions.len(), 3);
 
-    harness.get_by_label("Session actions").click();
-    harness.run_steps(2);
     harness.get_by_label("Restore previous session").click();
     harness.run_steps(2);
     assert!(harness.state().coder.saved_open);
@@ -7215,6 +7212,95 @@ fn model_log_audit_resume_targets_the_logged_audit_repository() {
             index: 1,
         }
     );
+}
+
+#[test]
+fn opening_a_directory_without_git_offers_to_initialize_it() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let path = directory.path().join("plain");
+    std::fs::create_dir_all(&path).expect("plain dir");
+    let (mut app, mut commands) = app_with_workspace(Workspace::default());
+
+    app.open_repository_path(path.clone());
+
+    let envelope = commands.try_recv().expect("open repo command");
+    assert_eq!(envelope.command, Command::OpenRepo { path: path.clone() });
+    let request_id = envelope.request_id;
+    app.pending.insert(
+        request_id,
+        PendingRequest {
+            target: Some(PendingTarget::OpenDirectory { path: path.clone() }),
+            repo: None,
+            kind: CommandKind::OpenRepo,
+            label: None,
+        },
+    );
+    app.event_tx
+        .try_send(Event::CommandFailed {
+            request_id,
+            command: CommandKind::OpenRepo,
+            error: git_centola_types::ErrorPayload::new(
+                "not_a_repository",
+                format!("{} is not a git worktree", path.display()),
+                "",
+            ),
+        })
+        .expect("queue not a repository failure");
+
+    app.drain_events(&egui::Context::default());
+
+    assert!(app.state.error.is_none());
+    assert!(app.dialogs.confirm.open);
+    assert_eq!(app.dialogs.confirm.title, "Initialize Git repository?");
+    assert_eq!(
+        app.dialogs.confirm.intent,
+        Some(ConfirmIntent::InitializeRepository { path: path.clone() })
+    );
+
+    app.handle_dialog_actions(
+        &egui::Context::default(),
+        vec![DialogAction::Confirm(ConfirmIntent::InitializeRepository {
+            path: path.clone(),
+        })],
+    );
+    let init = commands.try_recv().expect("init repo command");
+    assert_eq!(init.command, Command::InitRepo { path });
+}
+
+#[test]
+fn background_workspace_refusals_do_not_offer_to_initialize_git() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let path = directory.path().join("plain");
+    std::fs::create_dir_all(&path).expect("plain dir");
+    let (mut app, _commands) = app_with_workspace(Workspace::default());
+    let request_id = RequestId(4);
+    app.pending.insert(
+        request_id,
+        PendingRequest {
+            target: Some(PendingTarget::WorkspaceRepo),
+            repo: None,
+            kind: CommandKind::OpenRepo,
+            label: None,
+        },
+    );
+    app.event_tx
+        .try_send(Event::CommandFailed {
+            request_id,
+            command: CommandKind::OpenRepo,
+            error: git_centola_types::ErrorPayload::new(
+                "not_a_repository",
+                format!("{} is not a git worktree", path.display()),
+                "",
+            ),
+        })
+        .expect("queue workspace repo failure");
+    app.drain_events(&egui::Context::default());
+
+    assert!(!app.dialogs.confirm.open);
+    assert!(!matches!(
+        app.dialogs.confirm.intent,
+        Some(ConfirmIntent::InitializeRepository { .. })
+    ));
 }
 
 #[test]

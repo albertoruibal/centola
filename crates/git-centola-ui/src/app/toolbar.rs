@@ -513,7 +513,8 @@ impl CentolaApp {
 
     fn title_management_count(&self) -> usize {
         match self.page {
-            AppPage::History | AppPage::Coder | AppPage::Reviewer | AppPage::Auditor => 1,
+            AppPage::History | AppPage::Reviewer => 1,
+            AppPage::Coder | AppPage::Auditor => 2,
             AppPage::Editor
             | AppPage::Settings
             | AppPage::About
@@ -546,42 +547,10 @@ impl CentolaApp {
         ui.spacing_mut().item_spacing.x = 4.0;
         match self.page {
             AppPage::History => {
-                let response = icons::title_bar_button(ui, Icon::Plus, "Open repository", true);
-                let mut open_repo = false;
-                let mut init_repo = false;
-                egui::Popup::from_toggle_button_response(&response)
-                    .kind(egui::PopupKind::Menu)
-                    .style(theme::menu_style)
-                    .show(|ui| {
-                        ui.set_min_width(theme::MENU_WIDTH);
-                        if ui.button("Open repository…").clicked() {
-                            open_repo = true;
-                            ui.close();
-                        }
-                        if ui.button("Initialize repository…").clicked() {
-                            init_repo = true;
-                            ui.close();
-                        }
-                    });
+                let open_repo = icons::title_bar_button(ui, Icon::Plus, "Open repository", true);
                 ui.spacing_mut().item_spacing.x = spacing;
-                let start_directory = self.workspace.last_open_dir().map(PathBuf::from);
-                if open_repo
-                    && let Some(path) = host::pick_repository_folder(start_directory.as_deref())
-                {
-                    self.workspace.set_last_open_dir(Some(path.clone()));
-                    self.state.repo_path = path.display().to_string();
-                    self.send(Command::OpenRepo {
-                        path: self.state.repo_path.clone().into(),
-                    });
-                }
-                if init_repo
-                    && let Some(path) = host::pick_initialize_folder(start_directory.as_deref())
-                {
-                    self.workspace.set_last_open_dir(Some(path.clone()));
-                    self.state.repo_path = path.display().to_string();
-                    self.send(Command::InitRepo {
-                        path: self.state.repo_path.clone().into(),
-                    });
+                if open_repo.clicked() {
+                    self.pick_and_open_repository();
                 }
             }
             AppPage::Coder | AppPage::Reviewer | AppPage::Auditor => {
@@ -592,23 +561,18 @@ impl CentolaApp {
                     _ => unreachable!(),
                 };
                 let allows_new = matches!(kind, AgentWindowKind::Coder | AgentWindowKind::Auditor);
-                let response = icons::title_bar_button(ui, Icon::Plus, "Session actions", true);
                 let mut new_session = false;
                 let mut restore = false;
-                egui::Popup::from_toggle_button_response(&response)
-                    .kind(egui::PopupKind::Menu)
-                    .style(theme::menu_style)
-                    .show(|ui| {
-                        ui.set_min_width(theme::MENU_WIDTH);
-                        if allows_new && ui.button("New session").clicked() {
-                            new_session = true;
-                            ui.close();
-                        }
-                        if ui.button("Restore previous session").clicked() {
-                            restore = true;
-                            ui.close();
-                        }
-                    });
+                if allows_new
+                    && icons::title_bar_button(ui, Icon::Plus, "New session", true).clicked()
+                {
+                    new_session = true;
+                }
+                if icons::title_bar_button(ui, Icon::History, "Restore previous session", true)
+                    .clicked()
+                {
+                    restore = true;
+                }
                 ui.spacing_mut().item_spacing.x = spacing;
                 if new_session && self.new_sidebar_agent_session(kind) {
                     self.persist_workspace();

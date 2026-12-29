@@ -221,12 +221,6 @@ pub fn pick_repository_folder(start_directory: Option<&Path>) -> Option<PathBuf>
     pick_folder("Open Git repository", start_directory)
 }
 
-/// Open a native folder picker for choosing where to initialize a repository,
-/// starting in the directory last used by the picker.
-pub fn pick_initialize_folder(start_directory: Option<&Path>) -> Option<PathBuf> {
-    pick_folder("Initialize Git repository", start_directory)
-}
-
 /// Open a native file picker for selecting one or more images to attach.
 pub fn pick_images() -> Option<Vec<PathBuf>> {
     rfd::FileDialog::new()

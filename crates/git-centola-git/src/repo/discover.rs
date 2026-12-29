@@ -29,14 +29,19 @@ pub async fn discover(
         return Err(BackendError::NotARepository(path));
     }
 
-    let work_tree = run_git_checked(
+    // A directory that is not inside a git worktree is a normal user pick,
+    // not a broken repository: report it as `NotARepository` so the UI can
+    // offer to initialize git there.
+    let work_tree = run_git(
         &path,
         &["rev-parse".to_owned(), "--is-inside-work-tree".to_owned()],
         cancel,
     )
-    .await?;
-    if work_tree.stdout.trim() != "true" {
-        return Err(BackendError::NotARepository(path));
+    .await;
+    match work_tree {
+        Ok(output) if output.status.success() && output.stdout.trim() == "true" => {}
+        Ok(_) => return Err(BackendError::NotARepository(path)),
+        Err(error) => return Err(error),
     }
 
     let root = run_git_checked(

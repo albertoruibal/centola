@@ -56,6 +56,9 @@ pub enum ConfirmIntent {
         path: String,
         is_dir: bool,
     },
+    InitializeRepository {
+        path: PathBuf,
+    },
     Generic,
 }
 
