@@ -640,6 +640,7 @@ pub struct PublicSettings {
     pub sandbox_cpus: u32,
     pub sandbox_tmpfs_mb: u64,
     pub sandbox_gpu: bool,
+    pub sandbox_dind: bool,
     pub exec_timeout_ms: u64,
     pub worktree_root: Option<PathBuf>,
     pub ignore_globs: Vec<String>,
@@ -717,6 +718,8 @@ pub struct SettingsPatch {
     pub sandbox_tmpfs_mb: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sandbox_gpu: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sandbox_dind: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub exec_timeout_ms: Option<u64>,
     #[serde(

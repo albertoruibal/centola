@@ -82,6 +82,14 @@ impl SettingsDialog {
              GPU device passthrough.",
         );
         ui.add_space(10.0);
+        toggle_row_plain(ui, "Allow Docker in the container", &mut self.sandbox_dind);
+        hint(
+            ui,
+            "Off by default. Lets commands inside Docker sandbox containers use the host Docker \
+             daemon through the mounted Docker socket (/var/run/docker.sock). The sandbox image \
+             must include the docker CLI, and the model then controls the host Docker daemon.",
+        );
+        ui.add_space(10.0);
         field_row(ui, "/tmp size (MB)", |ui| {
             ui.add(egui::DragValue::new(&mut self.sandbox_tmpfs_mb).range(16..=65_536));
         });

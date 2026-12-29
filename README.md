@@ -89,7 +89,8 @@ Centola uses XDG-style paths on every platform.
 - Scratch worktrees: `$XDG_STATE_HOME/centola/worktrees/` (default `~/.local/state/...`).
 - UI layout: `$XDG_STATE_HOME/centola/ui-state.json`.
 - Agent sandbox (coder, reviewer, and auditor bash): all agents share one
-  Containerfile, runtime, network setting, shell timeout, GPU sharing, and worktree root under Settings → Sandbox. A repository can override the shared
+  Containerfile, runtime, network setting, shell timeout, GPU sharing, Docker in
+  Docker, and worktree root under Settings → Sandbox. A repository can override the shared
   Containerfile with `.agents/Dockerfile.agents` at its root; that image is
   built with the repository root as build context so `COPY` can reference
   repository files. The effective image is rebuilt with Docker's layer cache

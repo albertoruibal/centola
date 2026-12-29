@@ -66,7 +66,9 @@ Docker keeps the hardening flags compatible with a writable container layer
 favour of a `nproc` ulimit. WSL containers use `start`/`stop` and Windows drive
 paths for bind mounts. "Share the GPU with the container" in Settings → Sandbox
 (off by default) passes the host GPU devices through to Docker and WSL sandbox
-containers; Apple container has no GPU device passthrough.
+containers; Apple container has no GPU device passthrough. "Allow Docker in the
+container" in Settings → Sandbox (off by default) mounts the host Docker socket
+into Docker sandbox containers so the docker CLI works inside them.
 
 Sandbox function plugins add optional host-side tools to the coder, reviewer,
 and auditor. The Firecrawl plugin exposes `firecrawl_search`, `firecrawl_scrape`,

@@ -177,6 +177,10 @@ pub struct AgentRunConfig {
     /// Share the host GPUs with the sandbox container.
     #[serde(default)]
     pub gpu: bool,
+    /// Allow Docker commands inside the sandbox by mounting the host Docker
+    /// socket.
+    #[serde(default)]
+    pub docker_in_docker: bool,
     /// Publish a VNC server from the sandbox container on a unique loopback
     /// port and show the VNC viewer tab for this session.
     #[serde(default)]

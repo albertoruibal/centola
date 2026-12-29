@@ -17,6 +17,7 @@ expression: settings
     "sandbox_cpus": 2,
     "sandbox_tmpfs_mb": 5120,
     "sandbox_gpu": false,
+    "sandbox_dind": false,
     "exec_timeout_ms": 600000,
     "worktree_root": null,
     "ignore_globs": [

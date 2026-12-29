@@ -664,6 +664,7 @@ impl GpuSharing {
 
 const GPU_DEVICE_PATHS: &[&str] = &["/dev/dri", "/dev/kfd"];
 const GPU_GROUP_NAMES: &[&str] = &["render", "video", "nvidia"];
+const DOCKER_SOCKET_PATH: &str = "/var/run/docker.sock";
 
 /// Existing host GPU device nodes: `/dev/dri`, `/dev/kfd`, and `/dev/nvidia*`.
 fn host_gpu_devices() -> Vec<String> {
@@ -743,6 +744,41 @@ fn lookup_group_gid(name: &str) -> Option<u32> {
     Some(unsafe { (*group).gr_gid })
 }
 
+/// Probe the host Docker socket when Docker in Docker is enabled. Docker
+/// containers share the host Docker daemon through the socket; Apple container
+/// has no host Docker socket and WSL containers use their own socket path.
+fn docker_socket_group(
+    runtime: SandboxRuntime,
+    enabled: bool,
+) -> Result<Option<u32>, BackendError> {
+    if !enabled || runtime != SandboxRuntime::Docker {
+        return Ok(None);
+    }
+    let socket = Path::new(DOCKER_SOCKET_PATH);
+    if !socket.exists() {
+        return Err(BackendError::InvalidInput(format!(
+            "Docker in Docker is enabled in Settings -> Sandbox, but the host Docker socket {DOCKER_SOCKET_PATH} was not found"
+        )));
+    }
+    Ok(host_socket_group(socket))
+}
+
+/// A Unix socket owned by a non-root group needs that group to be usable by
+/// the container's host user.
+fn host_socket_group(socket: &Path) -> Option<u32> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let gid = fs::metadata(socket).ok()?.gid();
+        (gid != 0).then_some(gid)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = socket;
+        None
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn container_config_fingerprint(
     runtime: SandboxRuntime,
@@ -755,6 +791,7 @@ fn container_config_fingerprint(
     cpu_limit: &str,
     tmpfs_limit: &str,
     gpu: bool,
+    docker_in_docker: bool,
     git_write: bool,
     vnc_enabled: bool,
 ) -> Result<String, BackendError> {
@@ -777,6 +814,7 @@ fn container_config_fingerprint(
         limits.join("|"),
         git_write.to_string(),
         gpu.to_string(),
+        docker_in_docker.to_string(),
         vnc_enabled.to_string(),
     ];
     let digest = Sha256::digest(parts.join("\n").as_bytes());
@@ -1945,6 +1983,9 @@ pub struct Sandbox {
     pub network_allowed: bool,
     pub git_write: bool,
     pub gpu: bool,
+    /// Share the host Docker daemon by mounting its socket into the container.
+    pub docker_in_docker: bool,
+    docker_socket_group: Option<u32>,
     /// Host loopback port publishing the sandbox's VNC server (port 5900
     /// inside the container), when the VNC viewer is enabled.
     pub vnc_port: Option<u16>,
@@ -1983,6 +2024,7 @@ impl Sandbox {
             false,
             false,
             false,
+            false,
         )
         .await
     }
@@ -1999,6 +2041,7 @@ impl Sandbox {
         cpus: u32,
         tmpfs_mb: u64,
         gpu: bool,
+        docker_in_docker: bool,
         git_write: bool,
         vnc_enabled: bool,
     ) -> Result<Self, BackendError> {
@@ -2014,6 +2057,7 @@ impl Sandbox {
             cpus,
             tmpfs_mb,
             gpu,
+            docker_in_docker,
             git_write,
             vnc_enabled,
         )
@@ -2039,6 +2083,7 @@ impl Sandbox {
                 cpus,
                 tmpfs_mb,
                 gpu,
+                docker_in_docker,
                 git_write,
                 vnc_enabled,
             )
@@ -2060,6 +2105,7 @@ impl Sandbox {
         cpus: u32,
         tmpfs_mb: u64,
         gpu: bool,
+        docker_in_docker: bool,
         git_write: bool,
         vnc_enabled: bool,
     ) -> Result<Self, BackendError> {
@@ -2104,6 +2150,7 @@ impl Sandbox {
         let cpu_limit = cpu_limit_for(cpus);
         let tmpfs_limit = format_tmpfs_limit(runtime, tmpfs_mb);
         let gpu_sharing = GpuSharing::detect(runtime, gpu)?;
+        let docker_socket_group = docker_socket_group(runtime, docker_in_docker)?;
         let config_hash = container_config_fingerprint(
             runtime,
             mount_parent,
@@ -2115,6 +2162,7 @@ impl Sandbox {
             &cpu_limit,
             &tmpfs_limit,
             gpu,
+            docker_in_docker,
             git_write,
             vnc_enabled,
         )?;
@@ -2137,6 +2185,8 @@ impl Sandbox {
             network_allowed,
             git_write,
             gpu,
+            docker_in_docker,
+            docker_socket_group,
             vnc_port: None,
             gpu_sharing,
             memory_limit,
@@ -2724,6 +2774,15 @@ impl Sandbox {
             ]),
         }
         self.gpu_sharing.apply(&mut args);
+        if self.docker_in_docker && self.runtime == SandboxRuntime::Docker {
+            args.extend([
+                "-v".to_owned(),
+                format!("{DOCKER_SOCKET_PATH}:{DOCKER_SOCKET_PATH}"),
+            ]);
+            if let Some(group) = self.docker_socket_group {
+                args.extend(["--group-add".to_owned(), group.to_string()]);
+            }
+        }
         args.extend([
             "--workdir".to_owned(),
             "/workspaces".to_owned(),
@@ -3029,6 +3088,8 @@ mod tests {
             network_allowed: false,
             git_write: false,
             gpu: false,
+            docker_in_docker: false,
+            docker_socket_group: None,
             vnc_port: None,
             gpu_sharing: GpuSharing::default(),
             memory_limit: memory_limit_for(runtime, DEFAULT_SANDBOX_MEMORY_MB),
@@ -3699,6 +3760,7 @@ mod tests {
         assert!(!args.contains(&"--rm".to_owned()));
         assert!(args.contains(&"--pids-limit".to_owned()));
         assert!(args.contains(&"--user".to_owned()));
+        assert!(!args.contains(&"--privileged".to_owned()));
         assert!(args.contains(&"4g".to_owned()));
         assert!(
             args.iter().any(|arg| arg.contains("tmpfs-size=5g")),
@@ -3909,6 +3971,7 @@ mod tests {
                 "512m",
                 false,
                 false,
+                false,
                 vnc,
             )
             .expect("fingerprint")
@@ -4113,7 +4176,7 @@ mod tests {
     fn container_fingerprint_changes_with_network_and_image() {
         let mount = Path::new("/tmp/centola-repo-a");
         let git_dir = Path::new("/tmp/repo-a/.git");
-        let fingerprint = |network, image, cpus, tmpfs, gpu, git_write| {
+        let fingerprint = |network, image, cpus, tmpfs, gpu, docker_in_docker, git_write| {
             container_config_fingerprint(
                 SandboxRuntime::Docker,
                 mount,
@@ -4125,36 +4188,44 @@ mod tests {
                 cpus,
                 tmpfs,
                 gpu,
+                docker_in_docker,
                 git_write,
                 false,
             )
             .expect("fingerprint")
         };
-        let base = fingerprint(false, "image:a", "2", "512m", false, false);
+        let base = fingerprint(false, "image:a", "2", "512m", false, false, false);
         assert_eq!(
             base,
-            fingerprint(false, "image:a", "2", "512m", false, false)
+            fingerprint(false, "image:a", "2", "512m", false, false, false)
         );
         assert_ne!(
             base,
-            fingerprint(true, "image:a", "2", "512m", false, false)
+            fingerprint(true, "image:a", "2", "512m", false, false, false)
         );
         assert_ne!(
             base,
-            fingerprint(false, "image:b", "2", "512m", false, false)
+            fingerprint(false, "image:b", "2", "512m", false, false, false)
         );
         assert_ne!(
             base,
-            fingerprint(false, "image:a", "4", "512m", false, false)
-        );
-        assert_ne!(base, fingerprint(false, "image:a", "2", "1g", false, false));
-        assert_ne!(
-            base,
-            fingerprint(false, "image:a", "2", "512m", true, false)
+            fingerprint(false, "image:a", "4", "512m", false, false, false)
         );
         assert_ne!(
             base,
-            fingerprint(false, "image:a", "2", "512m", false, true)
+            fingerprint(false, "image:a", "2", "1g", false, false, false)
+        );
+        assert_ne!(
+            base,
+            fingerprint(false, "image:a", "2", "512m", true, false, false)
+        );
+        assert_ne!(
+            base,
+            fingerprint(false, "image:a", "2", "512m", false, true, false)
+        );
+        assert_ne!(
+            base,
+            fingerprint(false, "image:a", "2", "512m", false, false, true)
         );
     }
 
@@ -4191,6 +4262,57 @@ mod tests {
             .expect("args");
         assert!(!plain.contains(&"--device".to_owned()), "{plain:?}");
         assert!(!plain.contains(&"--group-add".to_owned()), "{plain:?}");
+    }
+
+    #[test]
+    fn docker_args_mount_the_host_docker_socket_when_enabled() {
+        let mut docker = sandbox(SandboxRuntime::Docker);
+        docker.docker_in_docker = true;
+        docker.docker_socket_group = Some(999);
+        let args = docker.run_args(Some((1000, 1000))).expect("args");
+        assert!(
+            args.windows(2).any(|pair| {
+                pair[0] == "-v" && pair[1] == "/var/run/docker.sock:/var/run/docker.sock"
+            }),
+            "{args:?}"
+        );
+        assert!(
+            args.windows(2)
+                .any(|pair| pair[0] == "--group-add" && pair[1] == "999"),
+            "{args:?}"
+        );
+        assert!(
+            args.windows(2)
+                .any(|pair| pair[0] == "--network" && pair[1] == "none"),
+            "Docker over a Unix socket does not need container networking: {args:?}"
+        );
+
+        let apple = sandbox(SandboxRuntime::Apple);
+        let plain = apple.run_args(Some((501, 20))).expect("args");
+        assert!(
+            !plain.iter().any(|arg| arg.contains("docker.sock")),
+            "{plain:?}"
+        );
+
+        let default = sandbox(SandboxRuntime::Docker)
+            .run_args(Some((1000, 1000)))
+            .expect("args");
+        assert!(
+            !default.iter().any(|arg| arg.contains("docker.sock")),
+            "{default:?}"
+        );
+    }
+
+    #[test]
+    fn docker_in_docker_detection_is_off_by_default() {
+        assert_eq!(
+            docker_socket_group(SandboxRuntime::Docker, false).expect("disabled"),
+            None
+        );
+        assert_eq!(
+            docker_socket_group(SandboxRuntime::Apple, true).expect("apple"),
+            None
+        );
     }
 
     #[test]

@@ -724,11 +724,25 @@ fn rendering_sandbox_settings_does_not_clamp_the_shell_timeout() {
         harness.state().0.patch().sandbox_gpu,
         Some(git_centola_backend::Settings::default().sandbox_gpu)
     );
+    assert_eq!(
+        harness.state().0.sandbox_dind,
+        git_centola_backend::Settings::default().sandbox_dind
+    );
+    assert_eq!(
+        harness.state().0.patch().sandbox_dind,
+        Some(git_centola_backend::Settings::default().sandbox_dind)
+    );
     assert!(
         harness
             .query_by_label("Share the GPU with the container")
             .is_some(),
         "sandbox GPU toggle must be visible"
+    );
+    assert!(
+        harness
+            .query_by_label("Allow Docker in the container")
+            .is_some(),
+        "sandbox Docker in Docker toggle must be visible"
     );
     assert!(
         harness.query_by_label("Memory limit (MB)").is_some(),
@@ -794,6 +808,19 @@ fn loads_and_patches_the_sandbox_gpu_setting() {
 
     dialog.sandbox_gpu = false;
     assert_eq!(dialog.patch().sandbox_gpu, Some(false));
+}
+
+#[test]
+fn loads_and_patches_the_sandbox_docker_in_docker_setting() {
+    let mut settings = git_centola_backend::Settings::default();
+    settings.sandbox_dind = true;
+    let mut dialog = SettingsDialog::default();
+    dialog.load(settings.public());
+    assert!(dialog.sandbox_dind);
+    assert_eq!(dialog.patch().sandbox_dind, Some(true));
+
+    dialog.sandbox_dind = false;
+    assert_eq!(dialog.patch().sandbox_dind, Some(false));
 }
 
 #[test]

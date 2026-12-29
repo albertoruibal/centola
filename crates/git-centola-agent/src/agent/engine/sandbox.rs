@@ -23,6 +23,10 @@ pub struct RunSandboxConfig {
     pub tmpfs_mb: u64,
     #[serde(default)]
     pub gpu: bool,
+    /// Allow Docker commands inside the sandbox by mounting the host Docker
+    /// socket.
+    #[serde(default)]
+    pub docker_in_docker: bool,
     pub exec_timeout_ms: u64,
     pub worktree_root: Option<PathBuf>,
     #[serde(default)]
@@ -44,6 +48,7 @@ impl RunSandboxConfig {
         cpus: u32,
         tmpfs_mb: u64,
         gpu: bool,
+        docker_in_docker: bool,
     ) -> Self {
         Self {
             enabled: true,
@@ -54,6 +59,7 @@ impl RunSandboxConfig {
             cpus,
             tmpfs_mb,
             gpu,
+            docker_in_docker,
             exec_timeout_ms: settings.exec_timeout_ms,
             worktree_root: settings.worktree_root.clone(),
             git_write: false,
@@ -72,6 +78,7 @@ impl RunSandboxConfig {
             cpus: git_centola_types::DEFAULT_SANDBOX_CPUS,
             tmpfs_mb: git_centola_types::DEFAULT_SANDBOX_TMPFS_MB,
             gpu: false,
+            docker_in_docker: false,
             exec_timeout_ms: git_centola_types::DEFAULT_EXEC_TIMEOUT_MS,
             worktree_root: root,
             git_write: false,
@@ -113,6 +120,7 @@ pub(crate) async fn start_run_sandbox(
         config.cpus,
         config.tmpfs_mb,
         config.gpu,
+        config.docker_in_docker,
         config.git_write,
         config.vnc_enabled,
     )

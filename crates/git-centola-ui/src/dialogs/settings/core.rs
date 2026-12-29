@@ -28,6 +28,7 @@ impl SettingsDialog {
         self.sandbox_cpus = settings.sandbox_cpus;
         self.sandbox_tmpfs_mb = settings.sandbox_tmpfs_mb;
         self.sandbox_gpu = settings.sandbox_gpu;
+        self.sandbox_dind = settings.sandbox_dind;
         self.exec_timeout_ms = settings.exec_timeout_ms;
         self.worktree_root = settings
             .worktree_root
@@ -191,6 +192,7 @@ impl SettingsDialog {
             sandbox_cpus: Some(self.sandbox_cpus),
             sandbox_tmpfs_mb: Some(self.sandbox_tmpfs_mb),
             sandbox_gpu: Some(self.sandbox_gpu),
+            sandbox_dind: Some(self.sandbox_dind),
             exec_timeout_ms: Some(self.exec_timeout_ms),
             worktree_root: Some(
                 (!self.worktree_root.trim().is_empty())

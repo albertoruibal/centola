@@ -112,7 +112,11 @@ and `/tmp` size limits are configurable from Settings → Sandbox ("Memory limit
 passes host GPU devices through (`/dev/dri`, `/dev/kfd`, and `/dev/nvidia*`) with
 the render, video, and nvidia groups added so the host user can open them;
 the image must include the matching drivers and userspace libraries. Apple
-container has no GPU device passthrough. The sandbox image itself starts Xvfb
+container has no GPU device passthrough. "Allow Docker in the container" (off by
+default) mounts the host Docker socket (`/var/run/docker.sock`) into Docker
+sandbox containers and adds its group, so commands inside the sandbox can talk
+to the host Docker daemon; the image must include the docker CLI, and Docker
+over the Unix socket does not require container networking. The sandbox image itself starts Xvfb
 on `:99` at a fixed 1920x1080 resolution, openbox, and (when VNC is enabled)
 x11vnc; the harness only launches Chromium inside the sandbox.
 Plan and Ask modes are inspection-only: builds, tests, installs, and dependency
