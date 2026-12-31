@@ -94,7 +94,10 @@ async fn raw_request(
         .and_then(|line| line.split_whitespace().nth(1))
         .and_then(|code| code.parse::<u16>().ok())
         .unwrap_or(0);
-    (status, head.to_owned(), body.to_owned())
+    // Windows checkouts materialize CSS/JS/HTML with CRLF, so normalize
+    // asset bodies to LF to keep the text assertions platform-independent.
+    let body = body.replace("\r\n", "\n");
+    (status, head.to_owned(), body)
 }
 
 /// Attempt an HTTP/1.1 plaintext request, bypassing TLS.
