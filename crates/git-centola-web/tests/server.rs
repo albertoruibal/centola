@@ -1097,14 +1097,20 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     assert!(body.contains(".top-bar {"));
     assert!(body.contains(".top-bar-button {"));
     assert!(body.contains(".top-bar-title {"));
-    // The top bar is a bit taller than its 40px round buttons so the title gets
-    // vertical breathing room.
+    // The top bar is always at least as tall as its 40px round controls plus
+    // safe-area inset, padding and border; in full-screen display mode the
+    // in-flow full-screen toggle is hidden, so a fixed min-height or the
+    // title height would leave the bar shorter than the floating controls.
     let top_bar_rule = body
         .split("\n.top-bar {")
         .nth(1)
         .and_then(|rest| rest.split('}').next())
         .expect("top bar rule");
-    assert!(top_bar_rule.contains("min-height: 52px;"));
+    assert!(top_bar_rule.contains("min-height: var(--top-bar-height);"));
+    assert!(!top_bar_rule.contains("min-height: 52px;"));
+    assert!(body.contains(
+        "--top-bar-height: calc(40px + max(6px, env(safe-area-inset-top)) + 6px + 1px);"
+    ));
     // Every round button — the top bar controls and the composer chevron and
     // submit buttons — shares the same 40px size.
     let top_bar_button_rule = body
