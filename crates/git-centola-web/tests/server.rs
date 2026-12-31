@@ -931,14 +931,27 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
         rebase_block.contains("!job.merged"),
         "the Rebase & merge button must be hidden for merged sessions: {rebase_block}"
     );
-    // A merged session keeps its saved session, so it can still be closed from
-    // the session actions instead of being left with no action at all.
+    // Finished sessions offer both Close (keep the saved session and worktree)
+    // and Discard (remove the session, its worktree and branch); a running
+    // session offers Close but not Discard, like the desktop app.
     assert!(
         !body.contains("if (!job.merged)"),
-        "the discard/close action must not be hidden for merged sessions"
+        "the close action must not be hidden for merged sessions"
     );
-    assert!(body.contains("\"Close session\""));
-    assert!(body.contains("Close this merged coder session?"));
+    assert!(body.contains("add(\"Close\", () => postAction(\"close\"));"));
+    assert!(body.contains("add(\"Discard\", () => postAction(\"discard\"));"));
+    let discard_guard = body
+        .split("add(\"Discard\", () => postAction(\"discard\"))")
+        .next()
+        .and_then(|before| before.rsplit("if (").next())
+        .expect("discard button guard");
+    assert!(
+        discard_guard.contains("kind !== \"running\"") && discard_guard.contains("awaitingInput"),
+        "Discard must be hidden while the session is running: {discard_guard}"
+    );
+    assert!(!body.contains("Close session"));
+    assert!(body.contains("Close this coder session? Its saved session and worktree stay."));
+    assert!(body.contains("Discard this coder session and its worktree?"));
     // Composer slash commands mirror the desktop sticky mode commands.
     assert!(body.contains("parsePromptCommands"));
     assert!(body.contains("/plan"));
@@ -963,21 +976,21 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     assert!(body.contains("newClientTabId"));
     assert!(body.contains("tabId: state.clientTabId"));
     // The sessions drawer rows carry no close X, and there is no separate
-    // "Close tab" action: "Close session"/"Discard" also closes the tab.
+    // "Close tab" action: the Close action only closes the tab.
     assert!(!body.contains("sessions-row-close"));
     assert!(!body.contains("closeSessionTab"));
     assert!(!body.contains("\"Close tab\""));
-    assert!(body.contains("add(job.merged ? \"Close session\" : \"Discard\", () => postAction(\"discard\", Boolean(job.merged)))"));
     // The top-right session actions menu is seeded when a session is selected,
-    // so Discard is offered from the top-right menu right away instead of only
-    // after the first job status poll succeeds.
+    // so Close and Discard are offered from the top-right menu right away
+    // instead of only after the first job status poll succeeds.
     let select_block = body
         .split("async function selectJob(")
         .nth(1)
         .and_then(|rest| rest.split("async function refreshJob(").next())
         .expect("selectJob body");
     assert!(select_block.contains("renderSessionActionsMenu(summaryActions)"));
-    assert!(select_block.contains("label: summary.merged ? \"Close session\" : \"Discard\""));
+    assert!(select_block.contains("label: \"Close\", handler: () => postAction(\"close\")"));
+    assert!(select_block.contains("summaryKind !== \"running\""));
     assert!(select_block.contains("updateSessionActionsFab()"));
     assert!(body.contains("loadDesktopActiveOrder"));
     // A session started or restored from the browser must show up in the tab
@@ -1171,18 +1184,37 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     assert!(!css_before_desktop.contains(".sessions-drawer.hidden,"));
     assert!(!css_before_desktop.contains(".top-bar-button.floating-control { display: none; }"));
     assert!(js_body.contains("document.body.classList.toggle(\"has-actions-panel\", hasSession)"));
-    // The backend failure notice is one centred banner over the window.
-    let notice_rule = css_body
-        .split("\n.top-bar-error {")
+    // Every error/notice line (backend failure, session action, form errors,
+    // restore dialog) is one centred banner over the window, not a strip in a
+    // panel, and a backend failure is only worded once.
+    assert!(!css_body.contains(".top-bar-error"));
+    assert!(!css_body.contains(".thread-error"));
+    let banner_rule = css_body
+        .split("\n.error-banner {")
         .nth(1)
         .and_then(|rest| rest.split('}').next())
-        .expect("top-bar-error rule");
+        .expect("error banner rule");
     assert!(
-        notice_rule.contains("top: 50%;")
-            && notice_rule.contains("margin: 0 auto;")
-            && notice_rule.contains("transform: translateY(-50%);"),
-        "the backend notice must be centred in the window, got {notice_rule}"
+        banner_rule.contains("position: fixed;")
+            && banner_rule.contains("top: 50%;")
+            && banner_rule.contains("left: 50%;")
+            && banner_rule.contains("transform: translate(-50%, -50%);")
+            && banner_rule.contains("text-align: center;"),
+        "error notices must be centred in the window, got {banner_rule}"
     );
+    for id in [
+        "repo-error",
+        "new-session-error",
+        "session-error",
+        "restore-error",
+    ] {
+        assert!(
+            index_body.contains(&format!("id=\"{id}\" class=\"error error-banner\"")),
+            "{id} must render as a centred error banner"
+        );
+    }
+    assert!(js_body.contains("setViewError("));
+    assert!(js_body.contains("isBackendNotice(error) ? \"\" : ((error && error.message) || \"\")"));
     assert!(js_body.contains("for (const target of [menu, panel])"));
     assert!(js_body.contains("matchMedia(\"(min-width: 1660px)\")"));
     assert!(body.contains(".overlay.composer-options-overlay {"));
@@ -1247,7 +1279,9 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
         .and_then(|rest| rest.split('}').next())
         .expect("top bar rule");
     assert!(top_bar_overlay.contains("position: fixed;"));
-    assert!(body.contains(".panel-heading .sheet-close svg,\n.drawer-brand .sheet-close svg { display: block; }"));
+    assert!(body.contains(
+        ".panel-heading .sheet-close svg,\n.drawer-brand .sheet-close svg { display: block; }"
+    ));
     // The drawer's close X sits on the brand row at the top-right corner,
     // not down at the "Open sessions" heading level.
     assert!(body.contains(".drawer-brand .sheet-close { margin-left: auto; }"));

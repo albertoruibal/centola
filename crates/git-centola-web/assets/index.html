@@ -36,7 +36,7 @@
       <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><circle cx="12" cy="5" r="1.8" fill="currentColor"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/><circle cx="12" cy="19" r="1.8" fill="currentColor"/></svg>
     </button>
   </header>
-  <p id="repo-error" class="error top-bar-error" role="alert"></p>
+  <p id="repo-error" class="error error-banner" role="alert"></p>
 
   <div id="app-shell" class="app-shell">
     <main class="content">
@@ -57,13 +57,13 @@
               </div>
             </div>
             <span id="new-session-repo" class="field-label repo-label-row"><span class="repo-label-caption">Repo</span><span class="repo-label-name"></span></span>
-            <p id="new-session-error" class="error" role="alert"></p>
+            <p id="new-session-error" class="error error-banner" role="alert"></p>
           </form>
         </div>
       </section>
 
       <section id="session-panel" class="thread hidden">
-        <p id="session-error" class="error thread-error" role="alert"></p>
+        <p id="session-error" class="error error-banner" role="alert"></p>
         <nav id="session-view-tabs" class="session-view-tabs hidden" role="tablist" aria-label="Session views">
           <button type="button" class="session-view-tab active" data-session-tab="conversation" role="tab" aria-selected="true" aria-controls="conversation-panel">Conversation</button>
           <button type="button" class="session-view-tab hidden" data-session-tab="diff" role="tab" aria-selected="false" aria-controls="diff-panel">Diff</button>
@@ -114,7 +114,7 @@
           <select id="restore-repo-select"></select>
         </label>
       </div>
-      <p id="restore-error" class="error" role="alert"></p>
+      <p id="restore-error" class="error error-banner" role="alert"></p>
       <div id="restore-list" class="restore-list"></div>
       <p id="restore-empty" class="muted">No saved sessions for this repository.</p>
     </section>

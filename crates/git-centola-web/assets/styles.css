@@ -198,28 +198,6 @@
 }
 .sessions-connection-status.ok { color: var(--ok); }
 .sessions-connection-status.error { color: var(--danger); }
-/* The backend failure notice is one centred banner over the window rather
-   than a strip under the bar, so it reads once wherever the user is looking. */
-.top-bar-error {
-  position: fixed;
-  top: 50%;
-  left: 0;
-  right: 0;
-  z-index: 16;
-  width: fit-content;
-  max-width: min(520px, calc(100vw - 48px));
-  margin: 0 auto;
-  padding: 10px 16px;
-  min-height: 0;
-  text-align: center;
-  background: var(--panel-2);
-  border: 1px solid var(--danger);
-  border-radius: var(--radius);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
-  transform: translateY(-50%);
-  pointer-events: none;
-}
-.top-bar-error:empty { display: none; }
 
 /* The sessions drawer and the input-options bottom sheet slide and fade in fast
    when hidden is removed and play their closing animation for a moment before
@@ -692,8 +670,6 @@ button.secondary {
   min-height: 0;
   min-width: 0;
 }
-.thread-error { padding: 0 12px; margin: 0; flex: 0 0 auto; }
-.thread-error:empty { display: none; }
 
 .session-dot {
   flex: 0 0 auto;
@@ -1290,7 +1266,30 @@ button.secondary {
 }
 .welcome h2 { font-size: 18px; }
 
-.error { color: var(--danger); min-height: 1.2em; margin-top: 6px; font-size: 13px; }
+/* Any error or notice (backend failure, session action, new-session form,
+   restore dialog) reads as one centred banner over the window instead of a
+   strip inside a panel, so it is visible wherever the user is looking. */
+.error { color: var(--danger); font-size: 13px; }
+.error-banner {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: 35;
+  width: fit-content;
+  max-width: min(520px, calc(100vw - 48px));
+  min-height: 0;
+  margin: 0;
+  padding: 10px 16px;
+  font-size: 13px;
+  text-align: center;
+  background: var(--panel-2);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.error-banner:empty { display: none; }
 
 /* Respect a user's reduced-motion preference: show and hide without motion. */
 @media (prefers-reduced-motion: reduce) {
@@ -1411,7 +1410,6 @@ button.secondary {
   /* Desktop browsers already have a fullscreen shortcut; the toggle is for
      phones, including a phone in landscape wider than this breakpoint. */
   .fullscreen-button { display: none; }
-  .thread-error { padding: 0 16px; }
   #conversation-view { padding: 8px 16px; }
   .composer { padding: 10px 16px; }
   .form-grid { flex-direction: row; flex-wrap: wrap; }
@@ -1494,8 +1492,6 @@ button.secondary {
     padding-right: 14px;
   }
   body.has-actions-panel .top-bar { right: var(--actions-panel-width); }
-  .top-bar-error { left: var(--sidebar-width); right: 0; }
-  body.has-actions-panel .top-bar-error { right: var(--actions-panel-width); }
   .app-shell { margin-left: var(--sidebar-width); }
   body.has-actions-panel .app-shell { margin-right: var(--actions-panel-width); }
   .session-view-tabs { left: var(--sidebar-width); right: 0; }

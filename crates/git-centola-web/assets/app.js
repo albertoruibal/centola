@@ -1034,11 +1034,12 @@
       summaryActions.push({ label: "Pause", handler: () => postAction("pause"), kind: "secondary" });
       summaryActions.push({ label: "Cancel", handler: () => postAction("cancel"), kind: "secondary" });
     }
-    summaryActions.push({
-      label: summary.merged ? "Close session" : "Discard",
-      handler: () => postAction("discard", Boolean(summary.merged)),
-      kind: "secondary",
-    });
+    // Closing keeps the saved session and its worktree; discarding removes the
+    // session, its scratch worktree and branch as well.
+    summaryActions.push({ label: "Close", handler: () => postAction("close"), kind: "secondary" });
+    if (summaryKind !== "running" && summaryKind !== "awaitingInput") {
+      summaryActions.push({ label: "Discard", handler: () => postAction("discard"), kind: "secondary" });
+    }
     state.jobActions = summaryActions;
     renderSessionActionsMenu(summaryActions);
     updateSessionActionsFab();
@@ -1144,9 +1145,13 @@
     if (job.mergeInProgress) {
       add("Continue rebase", () => postAction("continue-rebase"));
     }
-    // One close action per session: it removes the session and closes its tab
-    // (the backend job list no longer lists it, so the tab strip drops it too).
-    add(job.merged ? "Close session" : "Discard", () => postAction("discard", Boolean(job.merged)));
+    // Closing keeps the saved session and its worktree; discarding removes the
+    // session, its scratch worktree and branch as well. A running agent must be
+    // paused or cancelled before it can be discarded.
+    add("Close", () => postAction("close"));
+    if (kind !== "running" && kind !== "awaitingInput") {
+      add("Discard", () => postAction("discard"));
+    }
     if (kind === "failed" && info.body && info.body.error) {
       $("session-error").textContent = info.body.error;
     }
@@ -2436,8 +2441,7 @@
       return;
     }
     if (!task) return;
-    const errorNode = $("new-session-error");
-    errorNode.textContent = "";
+    $("new-session-error").textContent = "";
     const submit = event.submitter || event.target.querySelector("button[type=submit]");
     if (submit) submit.disabled = true;
     try {
@@ -2485,21 +2489,36 @@
     }
   }
 
-  async function postAction(action, merged) {
+  async function postAction(action) {
     const jobId = state.selectedJobId;
     const repoId = state.selectedJobRepoId;
     if (jobId === null || repoId === null) return;
-    if (action === "discard") {
-      const message = merged
-        ? "Close this merged coder session?"
-        : "Discard this coder session and its worktree?";
-      if (!window.confirm(message)) return;
-    }
+    if (action === "discard" && !window.confirm("Discard this coder session and its worktree?")) return;
+    if (action === "close" && !window.confirm("Close this coder session? Its saved session and worktree stay.")) return;
     if ((action === "merge" || action === "rebase-and-merge") && !window.confirm("Merge this coder session's changes into HEAD?")) return;
     $("session-error").textContent = "";
     try {
       await api(`/api/repos/${repoId}/coder/sessions/${encodeURIComponent(jobId)}/${action}`, { method: "POST", body: {} });
       if (action === "discard") forgetWebTab(repoId, jobId);
+      if (action === "close") {
+        // Closing the tab leaves the saved session and worktree intact, so drop
+        // the tab locally and open the next one (or the welcome panel).
+        forgetWebTab(repoId, jobId);
+        state.openTabIds = state.openTabIds.filter(
+          (tab) => !(tab.repoId === repoId && tab.jobId === jobId),
+        );
+        closeWebTab();
+        state.selectedJobId = null;
+        state.selectedJobRepoId = null;
+        state.job = null;
+        state.turns = [];
+        resetDiff();
+        renderSessionTabs();
+        const next = state.openTabIds.find((tab) => tab.repoId === repoId) || state.openTabIds[0];
+        if (next) await selectJob(next.repoId, next.jobId);
+        else showWelcome();
+        return;
+      }
       if (action === "merge" || action === "discard") {
         await loadSessions();
         return;
