@@ -1142,9 +1142,10 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     // rather than a Done text button.
     assert!(body.contains(".panel-heading .sheet-close,\n.drawer-brand .sheet-close {"));
     assert!(body.contains(".actions-menu {"));
-    // Desktop mode: on wide screens the left sessions drawer docks as a fixed
+    // Desktop mode: on wide screens (>= 1660px) the left sessions drawer docks as a fixed
     // sidebar and the top-right session actions become a fixed right-hand
-    // panel listing the same available actions.
+    // panel listing the same available actions. Narrower widths keep the side
+    // panels in mobile view mode (drawer, scrim and dropdown).
     let (_, _, css_body) = raw_request(addr, "GET", "/styles.css", &host, &[], None).await;
     let (_, _, js_body) = raw_request(addr, "GET", "/app.js", &host, &[], None).await;
     let (_, _, index_body) =
@@ -1153,16 +1154,25 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     assert!(index_body.contains("id=\"session-actions-panel-list\""));
     assert!(css_body.contains("--sidebar-width: 320px;"));
     assert!(css_body.contains("--actions-panel-width: 260px;"));
-    assert!(css_body.contains(".sessions-drawer.hidden,"));
+    let (css_before_desktop, desktop_css) = css_body
+        .split_once("@media (min-width: 1660px) {")
+        .expect("side panels dock at >= 1660px");
+    assert!(desktop_css.contains(".sessions-drawer.hidden,"));
     assert!(
-        css_body.contains("body.has-actions-panel .top-bar { right: var(--actions-panel-width); }")
+        desktop_css
+            .contains("body.has-actions-panel .top-bar { right: var(--actions-panel-width); }")
     );
-    assert!(css_body.contains(
+    assert!(desktop_css.contains(
         "body.has-actions-panel .app-shell { margin-right: var(--actions-panel-width); }"
     ));
-    assert!(css_body.contains(".top-bar-button.floating-control { display: none; }"));
+    assert!(desktop_css.contains(".top-bar-button.floating-control { display: none; }"));
+    // Below 1660px the side panels stay in mobile view mode: no narrower media
+    // query docks the drawer or the actions panel.
+    assert!(!css_before_desktop.contains(".sessions-drawer.hidden,"));
+    assert!(!css_before_desktop.contains(".top-bar-button.floating-control { display: none; }"));
     assert!(js_body.contains("document.body.classList.toggle(\"has-actions-panel\", hasSession)"));
     assert!(js_body.contains("for (const target of [menu, panel])"));
+    assert!(js_body.contains("matchMedia(\"(min-width: 1660px)\")"));
     assert!(body.contains(".overlay.composer-options-overlay {"));
     assert!(body.contains(".composer-options-list {"));
     // In the input-options sheet, checkbox labels stay on the left and the
@@ -1817,9 +1827,11 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
         "stale welcome text"
     );
     assert!(!body.contains("appear in the tab strip"));
-    // Desktop mode docks the sessions drawer as a fixed left panel, so the
-    // welcome copy points to that panel (and the small-screen top-left button).
+    // Desktop mode docks the sessions drawer as a fixed left panel on wide
+    // screens (>= 1660px), so the welcome copy points to that panel (and the
+    // top-left button on narrower windows).
     assert!(body.contains("appear in the sessions panel on the left"));
+    assert!(body.contains("or the top-left button on narrower windows"));
     // The follow-up composer keeps only the input-options chevron and the
     // Send icon button; the mode select, merge-on-finish, attach and help
     // live in the sheet.

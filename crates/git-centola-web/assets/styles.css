@@ -24,7 +24,8 @@
      a wide desktop window from edge to edge. */
   --sheet-max-width: 560px;
   /* Desktop mode: the fixed sessions panel on the left and the session
-     actions panel on the right dock as side columns instead of overlays. */
+     actions panel on the right dock as side columns instead of overlays on
+     wide screens (>= 1660px). */
   --sidebar-width: 320px;
   --actions-panel-width: 260px;
   /* The title bar and view tabs overlay the content, so the conversation
@@ -404,9 +405,9 @@
 }
 .actions-menu button:hover { background: var(--panel-3); filter: none; }
 
-/* Session actions panel: on desktop the top-right session menu becomes a
-   fixed right-hand panel listing the same available actions. It stays hidden
-   on small screens, which keep the top-right dropdown. */
+/* Session actions panel: on wide desktop screens the top-right session menu
+   becomes a fixed right-hand panel listing the same available actions. It
+   stays hidden below that, where the top-right dropdown is used instead. */
 .actions-panel { display: none; }
 .actions-panel-list { display: flex; flex-direction: column; gap: 6px; }
 
@@ -1426,11 +1427,13 @@ button.secondary {
   .content { max-width: none; }
 }
 
-/* Desktop mode: the left sessions drawer and the right session-actions menu
-   become fixed, always-visible side panels listing the available sessions and
-   actions. The floating hamburger and three-dot toggles, the drawer scrim and
-   the dropdown stay for small screens only. */
-@media (min-width: 820px) {
+/* Desktop mode: on wide screens (1660px and up, so both side panels fit
+   beside the 1040px conversation column) the left sessions drawer and the
+   right session-actions menu become fixed, always-visible side panels listing
+   the available sessions and actions. Below that width the panels stay in
+   mobile view mode: the floating hamburger and three-dot toggles, the drawer
+   scrim and the dropdown. */
+@media (min-width: 1660px) {
   .sessions-drawer,
   .sessions-drawer.hidden,
   .sessions-drawer.closing {

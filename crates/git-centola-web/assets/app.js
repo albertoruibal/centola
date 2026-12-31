@@ -622,8 +622,9 @@
       && !$("session-panel").classList.contains("hidden")
       && state.jobActions.length > 0;
     $("session-actions-toggle").classList.toggle("hidden", !hasSession);
-    // On desktop the same actions are docked in a fixed right-hand panel,
-    // which only shows while the session has actions available.
+    // On wide desktop screens (>= 1660px) the same actions are docked in a
+    // fixed right-hand panel, which only shows while the session has actions
+    // available; narrower windows keep the top-right dropdown.
     $("session-actions-panel").classList.toggle("hidden", !hasSession);
     document.body.classList.toggle("has-actions-panel", hasSession);
     if (!hasSession && state.actionsOpen) closeSessionActions({ returnFocus: false });
@@ -1140,8 +1141,8 @@
   }
 
   /* Session actions: the state-derived actions for the current session are
-     mirrored in the top-right dropdown (small screens) and in the fixed
-     right-hand actions panel (desktop mode). */
+     mirrored in the top-right dropdown (narrow windows, mobile view mode) and
+     in the fixed right-hand actions panel (wide desktop screens). */
   function renderSessionActionsMenu(actions) {
     const menu = $("session-actions-menu");
     const panel = $("session-actions-panel-list");
@@ -2816,6 +2817,26 @@
   document.addEventListener("fullscreenchange", syncFullscreenState);
   document.addEventListener("webkitfullscreenchange", syncFullscreenState);
   syncFullscreenState();
+
+  /* The side panels dock on wide screens (>= 1660px); narrower widths keep
+     the mobile drawer, scrim and dropdown. Crossing into desktop mode while a
+     mobile overlay is open closes it so the scrim and dropdown do not linger
+     over the docked panels; narrowing again restores the mobile view mode. */
+  const desktopMedia = window.matchMedia
+    ? window.matchMedia("(min-width: 1660px)")
+    : null;
+  if (desktopMedia) {
+    const closeMobileOverlays = () => {
+      if (!desktopMedia.matches) return;
+      closeSessionSheet({ returnFocus: false });
+      closeSessionActions({ returnFocus: false });
+    };
+    if (desktopMedia.addEventListener) {
+      desktopMedia.addEventListener("change", closeMobileOverlays);
+    } else if (desktopMedia.addListener) {
+      desktopMedia.addListener(closeMobileOverlays);
+    }
+  }
 
   loadState();
   window.setInterval(tick, 1200);
