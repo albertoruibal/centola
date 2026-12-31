@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -237,6 +238,49 @@ impl AgentWorkspace {
         identity_or_fallback(name.as_deref(), email.as_deref())
     }
 
+    fn normalize_commit_message(message: &str) -> Cow<'_, str> {
+        if !message.contains('\\') {
+            return Cow::Borrowed(message);
+        }
+        let mut out = String::with_capacity(message.len());
+        let mut chars = message.chars().peekable();
+        let mut changed = false;
+        while let Some(ch) = chars.next() {
+            if ch == '\\' {
+                match chars.peek().copied() {
+                    Some('n') => {
+                        chars.next();
+                        out.push('\n');
+                        changed = true;
+                        continue;
+                    }
+                    Some('r') => {
+                        chars.next();
+                        if chars.peek() == Some(&'n') {
+                            chars.next();
+                        }
+                        out.push('\n');
+                        changed = true;
+                        continue;
+                    }
+                    Some('t') => {
+                        chars.next();
+                        out.push('\t');
+                        changed = true;
+                        continue;
+                    }
+                    _ => {}
+                }
+            }
+            out.push(ch);
+        }
+        if changed {
+            Cow::Owned(out)
+        } else {
+            Cow::Borrowed(message)
+        }
+    }
+
     /// Stage everything and commit. Returns `None` when the worktree is clean.
     pub async fn commit_all(&self, message: &str) -> Result<Option<String>, BackendError> {
         let cancel = CancellationToken::new();
@@ -252,10 +296,11 @@ impl AgentWorkspace {
             return Ok(None);
         }
 
-        let message = if message.trim().is_empty() {
-            DEFAULT_COMMIT_MESSAGE
+        let normalized = Self::normalize_commit_message(message);
+        let message = if normalized.trim().is_empty() {
+            Cow::Borrowed(DEFAULT_COMMIT_MESSAGE)
         } else {
-            message
+            normalized
         };
         let (name, email) = self.resolved_identity().await;
         run_git_checked(
@@ -267,7 +312,7 @@ impl AgentWorkspace {
                 format!("user.email={email}"),
                 "commit".to_owned(),
                 "-m".to_owned(),
-                message.to_owned(),
+                message.into_owned(),
             ],
             &cancel,
         )
@@ -978,6 +1023,36 @@ mod tests {
         let diff = workspace.diff().await.expect("diff");
         assert!(diff.contains("file.txt"));
         assert!(diff.contains("+two"));
+
+        workspace.discard().await.expect("discard");
+    }
+
+    #[tokio::test]
+    async fn commit_all_decodes_escaped_newlines_in_messages() {
+        let repo = fixture().await;
+        let parent = tempfile::tempdir().expect("worktree parent");
+        let workspace =
+            AgentWorkspace::provision(repo.path(), "HEAD", "escaped", Some(parent.path()))
+                .await
+                .expect("provision");
+
+        fs::write(workspace.root.join("file.txt"), "two\n").expect("edit");
+        workspace
+            .commit_all("subject\\n\\nbody\\n- item")
+            .await
+            .expect("commit")
+            .expect("a commit");
+
+        let cancel = CancellationToken::new();
+        let message = run_git_checked(
+            &workspace.root,
+            &["log".to_owned(), "-1".to_owned(), "--format=%B".to_owned()],
+            &cancel,
+        )
+        .await
+        .expect("commit message")
+        .stdout;
+        assert_eq!(message.trim_end(), "subject\n\nbody\n- item");
 
         workspace.discard().await.expect("discard");
     }

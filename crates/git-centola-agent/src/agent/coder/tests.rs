@@ -3370,6 +3370,10 @@ fn build_prompt_encourages_batching_edits_and_avoiding_debug_probes() {
         prompt.contains("settle the design before editing"),
         "{prompt}"
     );
+    assert!(
+        prompt.contains("do not restate a settled design across steps"),
+        "{prompt}"
+    );
     assert!(prompt.contains("re-read that exact block"), "{prompt}");
     assert!(
         prompt.contains("batch all edits before verifying"),

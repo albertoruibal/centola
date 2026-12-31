@@ -24,10 +24,15 @@ pub fn tool_definitions_with_git(mode: AgentTaskMode, git_write: bool) -> Vec<To
     if !git_write {
         tools.push(tool(
             "scratch_commit",
-            "Commit worktree changes on the scratch branch.",
+            "Commit worktree changes on the scratch branch. Use real newline characters in the message, not escaped \\n sequences.",
             json!({
                 "type": "object",
-                "properties": { "message": { "type": "string" } },
+                "properties": {
+                    "message": {
+                        "type": "string",
+                        "description": "Commit message with real newlines."
+                    }
+                },
                 "required": ["message"]
             }),
         ));
