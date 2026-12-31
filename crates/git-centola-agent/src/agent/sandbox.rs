@@ -259,7 +259,7 @@ async fn ensure_image_with_tag(
     if !dockerfile_has_entrypoint(dockerfile) {
         return Err(BackendError::InvalidInput(
             "the sandbox Dockerfile must define an ENTRYPOINT that keeps the container alive; \
-             the default entrypoint starts Xvfb on :99, openbox, and (when START_VNC=1) \
+             the default entrypoint starts Xvfb on :99, openbox, xterm, and (when START_VNC=1) \
              x11vnc before running `sleep infinity`"
                 .to_owned(),
         ));
@@ -278,7 +278,7 @@ async fn ensure_image_with_tag(
 
 /// Whether the Dockerfile defines an `ENTRYPOINT` instruction. A custom image
 /// owns its container startup; Centola requires the entrypoint to keep the
-/// container alive (the default image starts X11, openbox, and optional VNC).
+/// container alive (the default image starts X11, openbox, xterm, and optional VNC).
 fn dockerfile_has_entrypoint(dockerfile: &str) -> bool {
     dockerfile.lines().any(|line| {
         line.split_whitespace()

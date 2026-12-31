@@ -123,8 +123,11 @@ impl Default for AuditRule {
 /// configuration scanners (`bandit`, `checksec`, `cppcheck`, `flawfinder`,
 /// `git-secrets`, `gitleaks`, `graudit`, `lua-check`, `shellcheck`,
 /// `yamllint`), and the X11 display, light window manager, and VNC server
-/// (`xvfb`, `openbox`, `x11vnc`). Its `ENTRYPOINT` starts Xvfb on `:99`,
-/// openbox, and (when `START_VNC=1`) x11vnc, then keeps the container alive.
+/// (`xvfb`, `openbox`, `x11vnc`), the X terminal `xterm` (with `xfonts-base`),
+/// and the Vulkan userspace drivers (`libvulkan1`, `mesa-vulkan-drivers`,
+/// `vulkan-tools`) so WebGPU works in Chromium. Its `ENTRYPOINT` starts Xvfb
+/// on `:99`, openbox, and (when `START_VNC=1`) x11vnc and xterm, then keeps
+/// the container alive.
 /// Commented examples install Chromium (for the browser tool plugin), and the
 /// Rust, Java, and Node toolchains for customizing the image. Dependency/CVE
 /// databases are not baked in; use an explicit network-enabled run or a custom
@@ -141,7 +144,13 @@ pub const DEFAULT_DOCKERFILE: &str = r#"FROM debian:stable-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \
     bash build-essential ca-certificates curl diffutils file git jq patch \
     procps python3 ripgrep sed \
-    xvfb openbox x11vnc \
+    xvfb openbox x11vnc xterm xfonts-base \
+ && rm -rf /var/lib/apt/lists/*
+
+# Vulkan drivers and tools for WebGPU in Chromium (lavapipe provides a
+# software Vulkan device when no host GPU is passed through)
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libvulkan1 mesa-vulkan-drivers vulkan-tools \
  && rm -rf /var/lib/apt/lists/*
 
 # Security audit tools (static, secret, and configuration scanners)
@@ -174,7 +183,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 #  && rm -rf /var/lib/apt/lists/*
 
 # Sandbox entrypoint: starts X11 (Xvfb on :99), the openbox window manager,
-# and x11vnc on port 5900 when START_VNC=1, then keeps the container alive.
+# and x11vnc on port 5900 plus xterm when START_VNC=1, then keeps the container alive.
 RUN printf '%s\n' \
     '#!/bin/sh' \
     'Xvfb :99 -screen 0 1920x1080x24 -ac -nolisten tcp &' \
@@ -182,6 +191,7 @@ RUN printf '%s\n' \
     'sleep 0.5' \
     'openbox &' \
     'if [ "$START_VNC" = 1 ]; then x11vnc -display :99 -forever -shared -nopw -rfbport 5900 -listen 0.0.0.0 -quiet & fi' \
+    'if [ "$START_VNC" = 1 ]; then xterm & fi' \
     'exec sleep infinity' \
     > /usr/local/bin/start-sandbox \
  && chmod 0755 /usr/local/bin/start-sandbox
@@ -950,8 +960,13 @@ mod tests {
             "sed",
             "shellcheck",
             "x11vnc",
+            "xfonts-base",
+            "xterm",
             "xvfb",
             "yamllint",
+            "libvulkan1",
+            "mesa-vulkan-drivers",
+            "vulkan-tools",
         ] {
             assert!(DEFAULT_DOCKERFILE.contains(tool), "missing {tool}");
         }
@@ -1050,7 +1065,16 @@ mod tests {
             .filter(|line| !line.trim_start().starts_with('#'))
             .collect::<Vec<_>>()
             .join("\n");
-        for tool in ["xvfb", "x11vnc", "openbox"] {
+        for tool in [
+            "xvfb",
+            "x11vnc",
+            "openbox",
+            "xterm",
+            "xfonts-base",
+            "libvulkan1",
+            "mesa-vulkan-drivers",
+            "vulkan-tools",
+        ] {
             assert!(install_lines.contains(tool), "{tool}: {install_lines}");
         }
         // The configured Dockerfile's own entrypoint starts the display, the
@@ -1060,6 +1084,7 @@ mod tests {
         assert!(DEFAULT_DOCKERFILE.contains("openbox &"));
         assert!(DEFAULT_DOCKERFILE.contains("START_VNC"));
         assert!(DEFAULT_DOCKERFILE.contains("x11vnc -display :99"));
+        assert!(DEFAULT_DOCKERFILE.contains("xterm &"));
         assert!(DEFAULT_DOCKERFILE.contains("exec sleep infinity"));
     }
 

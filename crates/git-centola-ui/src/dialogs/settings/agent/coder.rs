@@ -51,7 +51,7 @@ impl SettingsDialog {
             "Off by default. Adds a VNC tab to every coder session. The sandbox image's \
              ENTRYPOINT starts an X11 display (Xvfb on :99) and a light window manager (openbox), \
              plus an x11vnc server on port 5900 when this tab is enabled, published on a unique \
-             127.0.0.1 port. The default Containerfile installs xvfb, openbox, and x11vnc and \
+             127.0.0.1 port. The default Containerfile installs xvfb, openbox, x11vnc, and xterm and \
              defines that entrypoint. Port publishing needs container networking, so enabling \
              this also allows network in the sandbox container.",
         );

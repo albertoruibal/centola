@@ -42,7 +42,8 @@ pub(super) fn launch_command(headed: bool) -> String {
     };
     format!(
         "mkdir -p {PROFILE_DIR} && rm -f {PORT_FILE} && \
-         {mode} --no-sandbox --disable-gpu --disable-dev-shm-usage \
+         {mode} --no-sandbox --disable-dev-shm-usage \
+         --enable-features=Vulkan --enable-unsafe-webgpu \
          --remote-debugging-port=0 \
          --user-data-dir={PROFILE_DIR} about:blank \
          >{LOG_FILE} 2>&1 </dev/null &"
@@ -319,6 +320,11 @@ mod tests {
             "{headed}"
         );
         assert!(headed.contains("--remote-debugging-port=0"), "{headed}");
+        // WebGPU needs the GPU process and Vulkan enabled, so Chromium must
+        // not be started with GPU acceleration disabled.
+        assert!(!headed.contains("--disable-gpu"), "{headed}");
+        assert!(headed.contains("--enable-features=Vulkan"), "{headed}");
+        assert!(headed.contains("--enable-unsafe-webgpu"), "{headed}");
         assert!(headed.contains(&format!(">{LOG_FILE} 2>&1")), "{headed}");
         assert!(headed.contains('&'), "{headed}");
 
@@ -328,6 +334,9 @@ mod tests {
             "{headless}"
         );
         assert!(!headless.contains("--start-maximized"), "{headless}");
+        assert!(!headless.contains("--disable-gpu"), "{headless}");
+        assert!(headless.contains("--enable-features=Vulkan"), "{headless}");
+        assert!(headless.contains("--enable-unsafe-webgpu"), "{headless}");
     }
 
     #[test]

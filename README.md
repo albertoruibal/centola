@@ -106,8 +106,13 @@ Centola uses XDG-style paths on every platform.
   keyboard input. Port publishing needs container networking, so enabling the
   switch also allows network in the coder sandbox. The sandbox image's own
   `ENTRYPOINT` starts Xvfb on `:99` (1920x1080), a light window manager
-  (`openbox`), and (when VNC is enabled) `x11vnc`; the harness only launches
-  Chromium. The image must install `xvfb`, `openbox`, and `x11vnc` — the default
+  (`openbox`), and (when VNC is enabled) `x11vnc` plus an `xterm` session for an interactive
+  terminal; the harness only launches
+  Chromium. The image also ships the Vulkan userspace drivers
+  (`libvulkan1`, `mesa-vulkan-drivers` with the lavapipe software device, and
+  `vulkan-tools`) so WebGPU works in Chromium; enable "Share the GPU with the
+  container" to use a host Vulkan device. The image must install `xvfb`,
+  `openbox`, `x11vnc`, and `xterm` — the default
   Containerfile does so and defines the entrypoint. Each session has its own
   sandbox container, kept alive while its tab is open (including coder web
   tabs). The

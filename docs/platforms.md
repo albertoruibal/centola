@@ -69,7 +69,12 @@ paths for bind mounts. "Share the GPU with the container" in Settings → Sandbo
 (off by default) passes the host GPU devices through to Docker and WSL sandbox
 containers; Apple container has no GPU device passthrough. "Allow Docker in the
 container" in Settings → Sandbox (off by default) mounts the host Docker socket
-into Docker sandbox containers so the docker CLI works inside them.
+into Docker sandbox containers so the docker CLI works inside them. The default
+sandbox image also includes the Vulkan userspace drivers (`libvulkan1`,
+`mesa-vulkan-drivers` with lavapipe, and `vulkan-tools`) so WebGPU works in
+Chromium, with or without host GPU passthrough. The default image's entrypoint
+starts an `xterm` session on the sandbox display in addition to `openbox` and
+`x11vnc`.
 
 Sandbox function plugins add optional host-side tools to the coder, reviewer,
 and auditor. The Firecrawl plugin exposes `firecrawl_search`, `firecrawl_scrape`,
@@ -85,8 +90,9 @@ console/page errors, failed requests, the final URL, a DOM snapshot, and an
 optional screenshot on the host. Chromium runs headless unless the VNC viewer
 is enabled for the sandbox; with VNC enabled it runs on the sandbox X11 display
 when a live display exists (the default Containerfile installs `xvfb`,
-`openbox`, and `x11vnc` and its `ENTRYPOINT` starts Xvfb on `:99` at the fixed
-1920x1080 resolution, openbox, and optional x11vnc) and opens its window
+`openbox`, `x11vnc`, and `xterm` and its `ENTRYPOINT` starts Xvfb on `:99` at
+the fixed 1920x1080 resolution, openbox, optional x11vnc, and an `xterm`
+session) and opens its window
 maximized to the full display, falling back to headless rendering otherwise; it
 starts on the first `browser_run` and stops with the container. Plugin
 credentials are resolved from current settings at start/resume time and are

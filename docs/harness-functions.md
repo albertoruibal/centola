@@ -120,7 +120,8 @@ over the Unix socket does not require container networking. Every sandbox
 Dockerfile (configured or `.agents/Dockerfile.agents`) must define an
 `ENTRYPOINT` that keeps the container alive. The default image's entrypoint
 starts Xvfb on `:99` at a fixed 1920x1080 resolution, openbox, and (when VNC is
-enabled) x11vnc; the harness only launches Chromium inside the sandbox.
+enabled) x11vnc and an xterm session; the harness only launches Chromium inside
+the sandbox.
 Plan and Ask modes are inspection-only: builds, tests, installs, and dependency
 fetches are refused so planning or answering does not get stuck compiling or polling OOM builds. The repository container is created on first use and stopped—not removed—when
 the sandbox ends, so its writable filesystem layer persists across later runs.
@@ -205,8 +206,10 @@ image is Debian slim with `git`, `ripgrep` (`rg`), `sed`, `diffutils`, `patch`,
 `jq`, `python3`, `file`, `procps`, `shellcheck`, `yamllint`, and the Auditor's
 static scanners (`bandit`, `checksec`, `cppcheck`, `flawfinder`, `git-secrets`,
 `gitleaks`, `graudit`, and `lua-check`) installed. The default Containerfile
-also installs `xvfb`, `openbox`, and `x11vnc` and defines an `ENTRYPOINT` that
-starts them with `DISPLAY=:99`, and carries commented Chromium (for the browser
+also installs `xvfb`, `openbox`, `x11vnc`, `xterm` (with `xfonts-base`), and
+the Vulkan userspace drivers (`libvulkan1`, `mesa-vulkan-drivers`, and
+`vulkan-tools`) for WebGPU, and defines an `ENTRYPOINT` that starts them with
+`DISPLAY=:99`, and carries commented Chromium (for the browser
 tool), Rust, Java, and Node examples.
 
 ### Task modes

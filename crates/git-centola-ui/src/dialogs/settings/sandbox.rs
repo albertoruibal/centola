@@ -181,10 +181,10 @@ impl SettingsDialog {
              this Containerfile with .agents/Dockerfile.agents at its root; that image is built \
              with the repository root as context so COPY can reference repository files. Every \
              sandbox Dockerfile must define an ENTRYPOINT that keeps the container alive; the \
-             default starts Xvfb on :99, openbox, and (when VNC is enabled) x11vnc. The image \
+             default starts Xvfb on :99, openbox, an xterm session, and (when VNC is enabled) x11vnc. The image \
              must provide bash, timeout, and git. Each session gets its own persistent \
              container kept alive while its tab is open; rebuilding resets it. The default \
-             image includes build-essential and the Auditor's static scanners; \
+             image includes build-essential, the Vulkan userspace drivers for WebGPU, and the Auditor's static scanners; \
              dependency/CVE databases are not pre-baked, so use a network-enabled run or a \
              custom image. Builds run on the host and need network access for package installs.",
         );
