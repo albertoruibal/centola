@@ -201,6 +201,38 @@ fn about_page_lists_post_release_features() {
     );
 }
 
+/// Agent bullets flow inside each card; they must not be shifted to line up
+/// with bullets in the other agent cards.
+#[test]
+fn agent_bullets_are_not_aligned_across_cards() {
+    let dialog = AboutDialog::default();
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 800.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, dialog: &mut AboutDialog| {
+                dialog.show_page(ui);
+            },
+            dialog,
+        );
+    harness.run();
+
+    // Coder's item at this index wraps to two lines; Auditor's does not, so
+    // Auditor's next bullet should follow at its own single-line spacing.
+    let pause = harness
+        .get_by_label("Pause, resume, or re-run from a step")
+        .rect();
+    let export = harness
+        .get_by_label("Export JSON, Markdown, or SARIF")
+        .rect();
+    let gap = export.top() - pause.top();
+    assert!(
+        gap < 26.0,
+        "Auditor bullets inherit Coder's row height: pause={pause:?} export={export:?}"
+    );
+}
+
 /// Feature cards describe themselves in the card body; the description used to
 /// be reachable only through a hover tooltip.
 #[test]

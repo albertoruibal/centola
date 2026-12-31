@@ -38,8 +38,9 @@ const NAV_PROGRESS_DOT_RADIUS: f32 = 3.0;
 /// Horizontal distance from the row's right edge to the expanded progress dot.
 const NAV_PROGRESS_DOT_INSET: f32 = 12.0;
 const SIDEBAR_TOGGLE_HEIGHT: f32 = 30.0;
-/// The collapse/expand chevron, scaled with the navigation icons.
-pub(super) const SIDEBAR_TOGGLE_ICON_SIZE: f32 = 20.0;
+/// The collapse/expand chevron, kept smaller than the navigation glyphs so it
+/// reads as a secondary control rather than a peer of the nav items.
+pub(super) const SIDEBAR_TOGGLE_ICON_SIZE: f32 = 16.0;
 const SIDEBAR_FOOTER_RESERVE: f32 = 212.0;
 
 #[derive(Clone, Copy)]

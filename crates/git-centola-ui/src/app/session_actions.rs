@@ -177,6 +177,9 @@ impl CentolaApp {
                 CoderAction::Resume(job_id) => Command::ResumeAgent { repo, job_id },
                 CoderAction::Cancel(job_id) => Command::CancelAgent { repo, job_id },
                 CoderAction::Discard(job_id) => Command::DiscardAgent { repo, job_id },
+                CoderAction::RebaseWorktree(job_id) => {
+                    Command::RebaseAgentWorktree { repo, job_id }
+                }
                 CoderAction::RebaseMerge(job_id) => {
                     self.dialogs.confirm.ask(
                         "Rebase and merge agent result",

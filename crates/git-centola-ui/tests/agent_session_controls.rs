@@ -2669,19 +2669,24 @@ fn implementation_top_bar_holds_the_job_actions() {
         );
     harness.run_steps(2);
     let content = harness.ctx.content_rect();
-    for label in ["Rebase & merge", "Discard"] {
+    for label in ["Rebase & merge", "Rebase", "Discard"] {
         let rect = harness.get_by_label(label).rect();
         assert!(
             rect.top() < 60.0 && rect.right() > content.center().x,
             "{label} should be in the top bar: content={content:?} button={rect:?}"
         );
     }
+    // The bar is laid out right-to-left, so the visual order matches the web
+    // actions menu: Rebase & merge, Rebase, Discard.
+    let merge = harness.get_by_label("Rebase & merge").rect();
+    let rebase = harness.get_by_label("Rebase").rect();
+    let discard = harness.get_by_label("Discard").rect();
     assert!(
-        harness.query_by_label("Merge…").is_none(),
-        "there must be only one rebase/merge button"
+        merge.right() <= rebase.left() && rebase.right() <= discard.left(),
+        "rebase actions must sit between Rebase & merge and Discard: merge={merge:?} rebase={rebase:?} discard={discard:?}"
     );
     assert!(
-        harness.query_by_label("Rebase…").is_none(),
+        harness.query_by_label("Merge…").is_none(),
         "there must be only one rebase/merge button"
     );
     let merge = harness.get_by_label("Merge on finish").rect();

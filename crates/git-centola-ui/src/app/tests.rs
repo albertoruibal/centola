@@ -2519,6 +2519,85 @@ fn sidebar_nav_glyphs_are_large_enough_to_read() {
 }
 
 #[test]
+fn sidebar_toggle_glyph_is_smaller_than_the_nav_glyphs() {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    fn collect_points(shape: &egui::Shape, out: &mut Vec<egui::Pos2>) {
+        match shape {
+            egui::Shape::Vec(shapes) => {
+                for shape in shapes {
+                    collect_points(shape, out);
+                }
+            }
+            egui::Shape::Path(path) => out.extend(path.points.iter().copied()),
+            egui::Shape::LineSegment { points, .. } => out.extend(points.iter().copied()),
+            _ => {}
+        }
+    }
+
+    fn glyph_size_in(harness: &Harness<'_, CentolaApp>, area: egui::Rect) -> (f32, f32) {
+        let mut points = Vec::new();
+        for clipped in &harness.output().shapes {
+            let is_stroke = matches!(
+                clipped.shape,
+                egui::Shape::Path(_) | egui::Shape::LineSegment { .. }
+            );
+            if !is_stroke {
+                continue;
+            }
+            let mut shape_points = Vec::new();
+            collect_points(&clipped.shape, &mut shape_points);
+            if !shape_points.is_empty() && shape_points.iter().all(|point| area.contains(*point)) {
+                points.extend(shape_points);
+            }
+        }
+        let (min, max) = points.iter().fold(
+            (
+                egui::pos2(f32::MAX, f32::MAX),
+                egui::pos2(f32::MIN, f32::MIN),
+            ),
+            |(min, max), point| (min.min(*point), max.max(*point)),
+        );
+        (max.x - min.x, max.y - min.y)
+    }
+
+    let (app, _commands) = app_with_workspace(Workspace::default());
+    let mut harness = Harness::builder()
+        .with_size([SIDEBAR_WIDTH + 16.0, 640.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, app: &mut CentolaApp| {
+                let margin = app.sidebar_margin();
+                egui::Frame::new()
+                    .inner_margin(margin)
+                    .show(ui, |ui| app.sidebar(ui));
+            },
+            app,
+        );
+    harness.run();
+
+    let row = harness.get_by_label("Editor").rect();
+    let (nav_width, nav_height) = glyph_size_in(&harness, row);
+    assert!(
+        nav_width > 0.0 && nav_height > 0.0,
+        "the Editor glyph should be painted, got {nav_width}x{nav_height}"
+    );
+
+    let toggle = harness.get_by_label("Collapse sidebar").rect();
+    let (toggle_width, toggle_height) = glyph_size_in(&harness, toggle);
+    assert!(
+        toggle_width > 0.0 && toggle_height > 0.0,
+        "the sidebar toggle glyph should be painted, got {toggle_width}x{toggle_height}"
+    );
+    assert!(
+        toggle_height < nav_height && toggle_width <= nav_width,
+        "the sidebar toggle glyph should read smaller than the nav icons: \
+         toggle {toggle_width}x{toggle_height} vs Editor {nav_width}x{nav_height}"
+    );
+}
+
+#[test]
 fn sidebar_icons_stay_in_place_when_collapsed() {
     use egui_kittest::{Harness, kittest::Queryable};
 
@@ -4000,6 +4079,45 @@ fn coder_rebase_merge_action_asks_and_dispatches_one_command() {
     assert_eq!(
         commands.try_recv().expect("rebase merge command").command,
         Command::RebaseAndMergeAgent {
+            repo: repo_id,
+            job_id: "agent-1".to_owned(),
+        }
+    );
+}
+
+#[test]
+fn coder_rebase_worktree_action_dispatches_without_dialog() {
+    let mut workspace = Workspace::default();
+    workspace.open_path(PathBuf::from("/tmp/repo"));
+    workspace.set_active(0);
+    let (mut app, mut commands) = app_with_workspace(workspace);
+    app.state.repo = Some(repo("/tmp/repo", 7));
+    let repo_id = RepoId(7);
+    let key = app.coder.add_coder_session(
+        repo_id,
+        Some(sample_agent_job(
+            "agent-1",
+            git_centola_types::AgentJobState::Done {
+                commits: vec!["a".repeat(40)],
+            },
+        )),
+    );
+
+    app.handle_coder_response(
+        &egui::Context::default(),
+        AgentWindowResponse {
+            coding_actions: vec![(key, CoderAction::RebaseWorktree("agent-1".to_owned()))],
+            ..Default::default()
+        },
+    );
+
+    assert!(!app.dialogs.confirm.open);
+    assert_eq!(
+        commands
+            .try_recv()
+            .expect("rebase worktree command")
+            .command,
+        Command::RebaseAgentWorktree {
             repo: repo_id,
             job_id: "agent-1".to_owned(),
         }

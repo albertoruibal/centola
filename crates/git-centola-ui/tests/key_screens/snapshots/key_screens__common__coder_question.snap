@@ -67,16 +67,6 @@ expression: tree
                                               "role": "Button"
                                             },
                                             {
-                                              "children": [
-                                                {
-                                                  "role": "TextRun",
-                                                  "value": "recommended"
-                                                }
-                                              ],
-                                              "role": "Label",
-                                              "value": "recommended"
-                                            },
-                                            {
                                               "label": "fast",
                                               "role": "Button"
                                             },
@@ -140,13 +130,8 @@ expression: tree
                                         {
                                           "children": [
                                             {
-                                              "children": [
-                                                {
-                                                  "role": "TextRun",
-                                                  "value": "Mode: build"
-                                                }
-                                              ],
-                                              "role": "Label",
+                                              "label": "Mode: build",
+                                              "role": "ComboBox",
                                               "value": "Mode: build"
                                             },
                                             {

@@ -171,6 +171,7 @@ pub enum CoderAction {
     Cancel(String),
     Discard(String),
     RebaseMerge(String),
+    RebaseWorktree(String),
     Answer {
         job_id: String,
         question_id: String,
@@ -531,7 +532,7 @@ impl CoderState {
         egui::Frame::group(ui.style()).show(ui, |ui| {
             ui.label(&question.prompt);
             for option in &question.options {
-                if ui.button(&option.label).clicked() {
+                if show_question_option(ui, &option.label, option.description.as_deref()) {
                     self.answer_text.clear();
                     actions.push(CoderAction::Answer {
                         job_id: job.id.clone(),
@@ -541,9 +542,6 @@ impl CoderState {
                             free_text: None,
                         },
                     });
-                }
-                if let Some(description) = &option.description {
-                    ui.weak(description);
                 }
             }
             if question.allow_free_text {
@@ -891,7 +889,7 @@ impl CoderState {
         if !ai_available || !self.jobs.is_empty() {
             return actions;
         }
-        let (mode, task, bare) = parse_sticky_prompt(&self.task, self.mode);
+        let (mut mode, task, bare) = parse_sticky_prompt(&self.task, self.mode);
         let (task, merge_command) = git_centola_types::strip_merge_command(&task);
         Self::show_edit_attachment_shelf(ui, &mut self.draft_images, "draft-images");
         let response = super::controls::composer_input(
@@ -926,7 +924,10 @@ impl CoderState {
                 })
                 .response
                 .labelled_by(repo_caption.id);
-            show_mode_indicator(ui, mode);
+            if show_mode_combo(ui, "coding-agent-mode", &mut mode) {
+                self.mode = mode;
+                self.task = rewrite_mode_command(&self.task, mode);
+            }
             let main = super::controls::composer_checkbox(
                 ui,
                 &mut self.main_worktree,
@@ -1047,7 +1048,7 @@ impl CoderState {
             job.state,
             AgentJobState::Running | AgentJobState::AwaitingInput { .. }
         );
-        let (mode, raw_prompt, bare) = parse_sticky_prompt(&self.follow_up_text, job.mode);
+        let (mut mode, raw_prompt, bare) = parse_sticky_prompt(&self.follow_up_text, job.mode);
         let (prompt, merge_command) = git_centola_types::strip_merge_command(&raw_prompt);
         // A bare `/merge` (no prompt or images) rebases and merges a finished
         // or paused worktree instead of waiting for more work.
@@ -1087,7 +1088,20 @@ impl CoderState {
             if let Some(repo) = repo {
                 super::controls::show_composer_caption(ui, &format!("Repo: {repo}"));
             }
-            show_mode_indicator(ui, mode);
+            if show_mode_combo(ui, ("coding-agent-mode", job.id.as_str()), &mut mode) {
+                let had_command = AgentTaskMode::parse_command(&self.follow_up_text).is_some();
+                self.follow_up_text = rewrite_mode_command(&self.follow_up_text, mode);
+                if !had_command && mode != job.mode {
+                    self.status.set_info(format!("{} mode", mode.label()));
+                    if let Some(existing) = self.jobs.first_mut() {
+                        existing.mode = mode;
+                    }
+                    actions.push(CoderAction::SetMode {
+                        job_id: job.id.clone(),
+                        mode,
+                    });
+                }
+            }
             if job.main_worktree {
                 super::controls::show_composer_caption(ui, "Main worktree");
             } else if !job.live
@@ -1410,6 +1424,76 @@ impl CoderState {
 /// Compact tool-call row height: a single line of small text.
 pub(super) const TOOL_CALL_ROW_HEIGHT: f32 = 16.0;
 
+/// One answer option drawn as a single full-width card: the label sits directly
+/// above its description inside the same border, and the whole card is one
+/// clickable button. A description therefore can never be read as belonging to
+/// the neighbouring option. The card is one accessible button named by its
+/// label, with the description as its accessible description.
+fn show_question_option(ui: &mut egui::Ui, label: &str, description: Option<&str>) -> bool {
+    let palette = crate::theme::active_palette(ui);
+    let padding = egui::vec2(12.0, 9.0);
+    let gap = 3.0;
+    let wrap = (ui.available_width() - padding.x * 2.0).max(80.0);
+    let label_galley = ui.painter().layout(
+        label.to_owned(),
+        crate::theme::control_font(),
+        palette.text,
+        wrap,
+    );
+    let description_galley = description.map(|text| {
+        ui.painter().layout(
+            text.to_owned(),
+            egui::FontId::proportional(12.0),
+            palette.text_muted,
+            wrap,
+        )
+    });
+    let mut text_height = label_galley.size().y;
+    if let Some(galley) = &description_galley {
+        text_height += gap + galley.size().y;
+    }
+    let size = egui::vec2(ui.available_width(), text_height + padding.y * 2.0);
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+    let highlighted = response.hovered() || response.has_focus();
+    let (fill, stroke) = if highlighted {
+        (
+            palette.control_hover(),
+            egui::Stroke::new(1.0, palette.border_strong),
+        )
+    } else {
+        (palette.control(), egui::Stroke::new(1.0, palette.border))
+    };
+    let painter = ui.painter();
+    painter.rect(
+        rect,
+        egui::CornerRadius::same(6),
+        fill,
+        stroke,
+        egui::StrokeKind::Inside,
+    );
+    let text_pos = rect.min + padding;
+    let label_height = label_galley.size().y;
+    painter.galley(text_pos, label_galley, palette.text);
+    if let Some(galley) = description_galley {
+        painter.galley(
+            text_pos + egui::vec2(0.0, label_height + gap),
+            galley,
+            palette.text_muted,
+        );
+    }
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), label));
+    if let Some(description) = description {
+        ui.ctx().accesskit_node_builder(response.id, |node| {
+            if node.description().is_none() {
+                node.set_description(description);
+            }
+        });
+    }
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
+}
+
 /// List a step's tool calls in the conversation, including calls whose
 /// assistant turn had no text and therefore is not part of the transcript. The
 /// call's result stays out of the chat; open the model log to read it.
@@ -1609,17 +1693,51 @@ fn parse_sticky_prompt(text: &str, sticky: AgentTaskMode) -> (AgentTaskMode, Str
     (mode, prompt, bare)
 }
 
-/// Small caption under the composer showing the mode the next prompt uses. It
-/// shares the composer caption layout, so it lines up with the checkbox labels.
-fn show_mode_indicator(ui: &mut egui::Ui, mode: AgentTaskMode) {
-    super::controls::show_composer_caption(
-        ui,
-        &format!("Mode: {}", mode.label().to_ascii_lowercase()),
-    )
-    .on_hover_text(format!(
-        "{} mode. It stays active until you switch with /plan, /ask, or /build.",
-        mode.label()
-    ));
+/// Combo box for the task mode the next prompt uses. Shows the same caption as
+/// the old static indicator (`Mode: build`) but lets the user switch modes
+/// without typing a slash command. Returns true when the selection changed.
+fn show_mode_combo(
+    ui: &mut egui::Ui,
+    id_salt: impl std::hash::Hash + std::fmt::Debug,
+    mode: &mut AgentTaskMode,
+) -> bool {
+    let before = *mode;
+    let selected_label = format!("Mode: {}", mode.label().to_ascii_lowercase());
+    let response = egui::ComboBox::from_id_salt(id_salt)
+        .selected_text(selected_label.clone())
+        .show_ui(ui, |ui| {
+            for candidate in AgentTaskMode::ALL {
+                ui.selectable_value(mode, *candidate, candidate.label());
+            }
+        })
+        .response;
+    let response = response.on_hover_text(
+        "Task mode for the next prompt. It stays active until you switch it here or with /plan, /ask, or /build.",
+    );
+    // Announce the current mode as the combo's label (and keep it readable for
+    // tests), instead of the hover text egui would otherwise attach.
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::ComboBox, true, selected_label.clone())
+    });
+    *mode != before
+}
+
+/// Replace a leading mode command in `text` with `mode`'s command, keeping the
+/// rest of the prompt (and its spacing) intact. Text without a command is
+/// returned unchanged.
+fn rewrite_mode_command(text: &str, mode: AgentTaskMode) -> String {
+    let trimmed = text.trim_start();
+    for existing in AgentTaskMode::ALL {
+        let command = existing.command();
+        let Some(rest) = trimmed.strip_prefix(command) else {
+            continue;
+        };
+        if rest.is_empty() || rest.starts_with(char::is_whitespace) {
+            let leading = &text[..text.len() - trimmed.len()];
+            return format!("{leading}{}{rest}", mode.command());
+        }
+    }
+    text.to_owned()
 }
 
 fn plain_enter_pressed(ui: &egui::Ui) -> bool {
@@ -1847,6 +1965,27 @@ mod tests {
             parse_sticky_prompt("fix it", AgentTaskMode::Ask),
             (AgentTaskMode::Ask, "fix it".to_owned(), false)
         );
+    }
+
+    #[test]
+    fn rewriting_a_mode_command_preserves_spacing_and_prompt() {
+        assert_eq!(
+            rewrite_mode_command("/plan fix it", AgentTaskMode::Ask),
+            "/ask fix it"
+        );
+        assert_eq!(
+            rewrite_mode_command("  /plan", AgentTaskMode::Build),
+            "  /build"
+        );
+        assert_eq!(
+            rewrite_mode_command("fix /plan it", AgentTaskMode::Ask),
+            "fix /plan it"
+        );
+        assert_eq!(
+            rewrite_mode_command("/planning", AgentTaskMode::Ask),
+            "/planning"
+        );
+        assert_eq!(rewrite_mode_command("fix it", AgentTaskMode::Ask), "fix it");
     }
 
     #[test]

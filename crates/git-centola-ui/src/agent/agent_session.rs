@@ -524,7 +524,8 @@ impl AgentSession {
     /// Called from a right-to-left layout so the buttons sit to the left of
     /// the window controls. The coder has one merge control: it rebases the
     /// scratch branch onto HEAD, has the coder resolve conflicts, and
-    /// fast-forward merges, retrying up to five times.
+    /// fast-forward merges, retrying up to five times. Alongside it a rebase
+    /// control moves the scratch branch onto HEAD without merging it.
     pub(super) fn show_coder_actions(
         &mut self,
         ui: &mut egui::Ui,
@@ -549,6 +550,12 @@ impl AgentSession {
                 }
                 if !job.live
                     && !job.merged
+                    && run_control_button(ui, RunControl::Rebase, "the agent worktree", compact)
+                {
+                    actions.push(CoderAction::RebaseWorktree(job.id.clone()));
+                }
+                if !job.live
+                    && !job.merged
                     && !commits.is_empty()
                     && run_control_button(ui, RunControl::RebaseMerge, "the agent result", compact)
                 {
@@ -561,6 +568,12 @@ impl AgentSession {
                 }
                 if run_control_button(ui, RunControl::Resume, "agent", compact) {
                     actions.push(CoderAction::Resume(job.id.clone()));
+                }
+                if !job.live
+                    && !job.merged
+                    && run_control_button(ui, RunControl::Rebase, "the agent worktree", compact)
+                {
+                    actions.push(CoderAction::RebaseWorktree(job.id.clone()));
                 }
                 if !job.live
                     && !job.merged
@@ -668,6 +681,9 @@ impl AgentSession {
         let controls: Vec<RunControl> = match &job.state {
             AgentJobState::Done { commits } => {
                 let mut controls = vec![RunControl::Discard];
+                if !job.live && !job.merged {
+                    controls.push(RunControl::Rebase);
+                }
                 if !job.live && !job.merged && !commits.is_empty() {
                     controls.push(RunControl::RebaseMerge);
                 }
@@ -676,6 +692,7 @@ impl AgentSession {
             AgentJobState::Paused { .. } => {
                 let mut controls = vec![RunControl::Discard, RunControl::Resume];
                 if !job.live && !job.merged {
+                    controls.push(RunControl::Rebase);
                     controls.push(RunControl::RebaseMerge);
                 }
                 controls

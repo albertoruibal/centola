@@ -249,6 +249,20 @@ fn coder_question_card_and_todo_are_interactive() {
     snapshot_tree(&harness, "coder_question");
     assert!(harness.query_by_label("which option?").is_some());
     assert!(harness.query_by_label("TO-DO").is_some());
+    // Each option is one button named by its label, with its description as the
+    // accessible description, so the description belongs to that button alone.
+    let safe = harness.get_by_label("safe");
+    assert_eq!(
+        safe.accesskit_node().description().as_deref(),
+        Some("recommended")
+    );
+    assert_eq!(
+        harness.query_all_by_label("recommended").count(),
+        0,
+        "a description must not stand alone as a label node the user could pair with the wrong button"
+    );
+    let fast = harness.get_by_label("fast");
+    assert_eq!(fast.accesskit_node().description(), None);
     harness.get_by_label("fast").click();
     harness.run();
     let actions = &harness.state().1;
@@ -750,6 +764,90 @@ fn coder_draft_composer_shows_the_sticky_mode() {
 }
 
 #[test]
+fn coder_draft_mode_combo_switches_the_sticky_mode() {
+    let state = CoderState::default();
+    let mut harness = Harness::builder()
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, (state, actions): &mut (CoderState, Vec<CoderAction>)| {
+                actions.extend(state.show_composer(
+                    ui,
+                    true,
+                    &git_centola_types::PublicAiSettings::default(),
+                    &mut RepoId(1),
+                    &[(RepoId(1), "repo".to_owned())],
+                ));
+            },
+            (state, Vec::new()),
+        );
+    harness.run_steps(2);
+
+    harness.get_by_label("Mode: build").click();
+    harness.run_steps(2);
+    harness.get_by_label("Ask").click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().0.mode, AgentTaskMode::Ask);
+    assert!(harness.query_by_label("Mode: ask").is_some());
+
+    // Picking a mode also rewrites a leading mode command in the task text.
+    harness.state_mut().0.task = "/plan investigate".to_owned();
+    harness.run_steps(2);
+    harness.get_by_label("Mode: plan").click();
+    harness.run_steps(2);
+    harness.get_by_label("Build").click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().0.mode, AgentTaskMode::Build);
+    assert_eq!(harness.state().0.task, "/build investigate");
+    assert!(harness.query_by_label("Mode: build").is_some());
+}
+
+#[test]
+fn coder_follow_up_mode_combo_switches_mode_for_the_next_prompt() {
+    let mut state = CoderState::default();
+    state.jobs = vec![agent_job(
+        "agent-combo",
+        AgentJobState::Done {
+            commits: Vec::new(),
+        },
+    )];
+    state.selected = Some("agent-combo".to_owned());
+
+    let mut harness = Harness::builder().allow_missing_glyphs().build_ui_state(
+        |ui, (state, actions): &mut (CoderState, Vec<CoderAction>)| {
+            actions.extend(state.show_follow_up_composer(ui, true, None));
+        },
+        (state, Vec::new()),
+    );
+    harness.run();
+    harness.get_by_label("Mode: build").click();
+    harness.run_steps(2);
+    harness.get_by_label("Plan").click();
+    harness.run_steps(2);
+    assert!(harness.state().1.iter().any(|action| matches!(
+        action,
+        CoderAction::SetMode { job_id, mode }
+            if job_id == "agent-combo" && *mode == AgentTaskMode::Plan
+    )));
+    assert_eq!(harness.state().0.jobs[0].mode, AgentTaskMode::Plan);
+    assert!(harness.query_by_label("Mode: plan").is_some());
+
+    // The next prompt is sent with the mode picked from the combo.
+    harness.state_mut().1.clear();
+    harness.state_mut().0.follow_up_text = "keep going".to_owned();
+    harness.run_steps(2);
+    harness.get_by_label("Send and continue").click();
+    harness.run_steps(2);
+    assert!(harness.state().1.iter().any(|action| matches!(
+        action,
+        CoderAction::SendPrompt { job_id, text, mode, .. }
+            if job_id == "agent-combo"
+                && text == "keep going"
+                && *mode == Some(AgentTaskMode::Plan)
+    )));
+}
+
+#[test]
 fn coder_draft_main_worktree_hides_merge_on_finish() {
     let state = CoderState::default();
     let mut harness = Harness::builder()
@@ -1087,7 +1185,7 @@ fn coder_tool_calls_are_interleaved_between_turns() {
 }
 
 #[test]
-fn coder_user_turns_are_right_aligned() {
+fn coder_user_turns_are_left_aligned() {
     let mut job = agent_job(
         "agent-align",
         AgentJobState::Done {
@@ -1108,7 +1206,7 @@ fn coder_user_turns_are_right_aligned() {
         },
         AgentTurn {
             role: AgentTurnRole::Assistant,
-            text: "short reply".to_owned(),
+            text: "short reply that is still long enough to reach across most of the transcript column so its text rect spans the reading width".to_owned(),
             step: 1,
             at: 0,
             images: Vec::new(),
@@ -1128,20 +1226,22 @@ fn coder_user_turns_are_right_aligned() {
     harness.run();
     let user = harness.get_by_label("fix the test").rect();
     let label = harness.get_by_label("You").rect();
-    let reply = harness.get_by_label("short reply").rect();
+    let reply = harness
+        .get_by_label_contains("short reply that is still long enough")
+        .rect();
     assert!(
-        user.right() > reply.right() + 100.0,
-        "user turn should sit right of the agent reply: user={user:?} reply={reply:?}"
+        (user.left() - reply.left()).abs() <= 16.0,
+        "user turn should sit at the left of the agent reply: user={user:?} reply={reply:?}"
     );
     assert!(
-        user.left() > reply.left(),
-        "user turn should be pushed towards the right edge: user={user:?} reply={reply:?}"
+        user.right() < reply.right() - 100.0,
+        "user bubble should stay compact at the left edge: user={user:?} reply={reply:?}"
     );
-    // The label is pushed to the column's right edge; the bubble's frame sits
+    // The label is pushed to the column's left edge; the bubble's frame sits
     // just inside it (its text rect is inset by the frame's margin and stroke).
     assert!(
-        label.right() >= user.right() && label.right() - user.right() <= 16.0,
-        "the user role label should sit over the right-aligned turn: label={label:?} user={user:?}"
+        label.left() <= user.left() && user.left() - label.left() <= 16.0,
+        "the user role label should sit over the left-aligned turn: label={label:?} user={user:?}"
     );
 }
 

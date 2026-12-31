@@ -405,7 +405,6 @@ fn agents(ui: &mut egui::Ui, palette: &Palette) {
     let card_width = (ui.available_width() - gap * 2.0) / 3.0;
     let inner_width = (card_width - 30.0).max(0.0);
     let summary_width = (inner_width - AGENT_LOGO_SIZE - 7.0).max(0.0);
-    let item_width = (inner_width - 10.0 - 7.0).max(0.0);
     let cards = [
         AgentCard {
             name: "Coder",
@@ -463,23 +462,10 @@ fn agents(ui: &mut egui::Ui, palette: &Palette) {
             )
         })
         .fold(0.0, f32::max);
-    let item_count = cards.iter().map(|card| card.items.len()).max().unwrap_or(0);
-    let item_heights: Vec<f32> = (0..item_count)
-        .map(|index| {
-            17.0_f32.max(
-                cards
-                    .iter()
-                    .filter_map(|card| card.items.get(index))
-                    .map(|item| text_height(ui, item, egui::FontId::proportional(12.0), item_width))
-                    .fold(0.0_f32, f32::max),
-            )
-        })
-        .collect();
-
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = gap;
         for card in &cards {
-            agent_card(ui, palette, card_width, card, summary_height, &item_heights);
+            agent_card(ui, palette, card_width, card, summary_height);
         }
     });
 }
@@ -506,7 +492,6 @@ fn agent_card(
     width: f32,
     card: &AgentCard<'_>,
     summary_height: f32,
-    item_heights: &[f32],
 ) {
     egui::Frame::new()
         .fill(palette.panel)
@@ -552,10 +537,8 @@ fn agent_card(
                     });
                 });
                 ui.add_space(3.0);
-                for (index, item) in card.items.iter().enumerate() {
-                    let row_height = item_heights.get(index).copied().unwrap_or(17.0);
+                for item in card.items {
                     ui.horizontal_top(|ui| {
-                        ui.set_min_height(row_height);
                         let (bullet, _) =
                             ui.allocate_exact_size(egui::vec2(10.0, 17.0), egui::Sense::hover());
                         ui.painter().circle_filled(
