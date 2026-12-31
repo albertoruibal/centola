@@ -2591,9 +2591,19 @@ fn sidebar_toggle_glyph_is_smaller_than_the_nav_glyphs() {
         "the sidebar toggle glyph should be painted, got {toggle_width}x{toggle_height}"
     );
     assert!(
-        toggle_height < nav_height && toggle_width <= nav_width,
+        toggle_height < nav_height && toggle_width < nav_width,
         "the sidebar toggle glyph should read smaller than the nav icons: \
          toggle {toggle_width}x{toggle_height} vs Editor {nav_width}x{nav_height}"
+    );
+    assert!(
+        toggle_height <= nav_height * 0.6 && toggle_width <= nav_width * 0.6,
+        "the sidebar toggle glyph should be clearly smaller than the nav icons: \
+         toggle {toggle_width}x{toggle_height} vs Editor {nav_width}x{nav_height}"
+    );
+    assert!(
+        toggle_height <= 6.0 && toggle_width <= 6.0,
+        "the sidebar toggle glyph should stay a small secondary control: \
+         got {toggle_width}x{toggle_height}"
     );
 }
 
