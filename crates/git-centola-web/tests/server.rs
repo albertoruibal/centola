@@ -1113,6 +1113,25 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     assert!(body.contains(".overlay.composer-options-overlay.closing {"));
     assert!(body.contains(".composer-options-sheet {"));
     assert!(
+        body.contains("--sheet-max-width: 560px;"),
+        "the input-options bottom panel must have a capped width"
+    );
+    let sheet_rule = body
+        .split("\n.sessions-sheet {")
+        .nth(1)
+        .and_then(|rest| rest.split('}').next())
+        .expect("sessions sheet rule");
+    assert!(sheet_rule.contains("max-width: var(--sheet-max-width);"));
+    let options_overlay_rule = body
+        .split("\n.overlay.composer-options-overlay {")
+        .nth(1)
+        .and_then(|rest| rest.split('}').next())
+        .expect("composer options overlay rule");
+    assert!(
+        options_overlay_rule.contains("justify-content: center;"),
+        "the capped bottom panel must be centered instead of stretched"
+    );
+    assert!(
         body.contains(".composer-options-sheet .panel-heading { justify-content: flex-start; }"),
         "the input-options heading must place the close chevron at the top left"
     );

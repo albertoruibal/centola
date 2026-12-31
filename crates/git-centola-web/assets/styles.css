@@ -20,6 +20,9 @@
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   /* Matches the desktop app's centered conversation column width. */
   --conversation-max-width: 1040px;
+  /* The input-options bottom sheet stays a compact panel instead of spanning
+     a wide desktop window from edge to edge. */
+  --sheet-max-width: 560px;
   /* The title bar and view tabs overlay the content, so the conversation
      scroll area keeps the same size whether the chrome is shown or hidden.
      The bar height covers its 40px controls, padding and bottom border. */
@@ -400,7 +403,7 @@
 /* Input options bottom sheet opened by the chevron in the composer. */
 .overlay.composer-options-overlay {
   align-items: flex-end;
-  justify-content: stretch;
+  justify-content: center;
   padding: 0;
   animation: scrim-in 140ms ease-out both;
 }
@@ -418,6 +421,7 @@
 }
 .sessions-sheet {
   width: 100%;
+  max-width: var(--sheet-max-width);
   max-height: min(70vh, 100%);
   display: flex;
   flex-direction: column;
