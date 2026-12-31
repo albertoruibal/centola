@@ -207,6 +207,20 @@
     return error.code === "timeout" || /timed out/i.test(error.message || "");
   }
 
+  /* The backend notice is the one place the connection failure is worded, so
+     per-view error lines must not repeat the same sentence in the window. */
+  function isBackendNotice(error) {
+    return state.backendDown && Boolean(error) && error.message === state.backendErrorText;
+  }
+
+  /* Show an error inside a view unless the centred backend notice already says
+     the same thing. */
+  function setViewError(id, error) {
+    const node = $(id);
+    if (!node) return;
+    node.textContent = isBackendNotice(error) ? "" : ((error && error.message) || "");
+  }
+
   /* Returns whether the failure was surfaced. A read that misses its deadline
      while the backend is busy with a long command is retried quietly, so a
      transiently busy backend does not flash "backend request timed out". */
@@ -223,6 +237,12 @@
     const network = !error || error.status === 0;
     setStatus(network ? "Reconnecting…" : "Backend error", "error", message);
     $("repo-error").textContent = message;
+    // Any copy of this failure an action already put in a view would now read
+    // twice, once in the centred notice and once in the view.
+    for (const id of ["session-error", "new-session-error", "restore-error"]) {
+      const node = $(id);
+      if (node && node.textContent === message) node.textContent = "";
+    }
     return true;
   }
 
@@ -783,7 +803,7 @@
       renderSavedSessions();
     } catch (error) {
       if (state.restoreRepoId !== repoId) return;
-      $("restore-error").textContent = error.message;
+      setViewError("restore-error", error);
       state.savedSessions = [];
       renderSavedSessions();
     }
@@ -856,7 +876,7 @@
       await loadSavedSessions();
       await loadSessions();
     } catch (error) {
-      $("restore-error").textContent = error.message;
+      setViewError("restore-error", error);
     }
   }
 
@@ -1053,7 +1073,7 @@
     } catch (error) {
       if (state.selectedJobId === jobId && state.selectedJobRepoId === repoId) {
         if (reportBackendFailure(error)) {
-          $("session-error").textContent = error.message;
+          setViewError("session-error", error);
         }
       }
     }
@@ -1073,7 +1093,7 @@
     } catch (error) {
       if (state.selectedJobId !== jobId || state.selectedJobRepoId !== repoId) return;
       if (reportBackendFailure(error)) {
-        $("session-error").textContent = error.message;
+        setViewError("session-error", error);
       }
     }
   }
@@ -1806,7 +1826,10 @@
       state.diffPatch = null;
       state.diffFiles = [];
       $("diff-summary").textContent = "Diff unavailable";
-      content.replaceChildren(el("p", "muted", error.message));
+      const message = isBackendNotice(error)
+        ? "The diff could not be loaded while the backend is unreachable."
+        : error.message;
+      content.replaceChildren(el("p", "muted", message));
     }
   }
 
@@ -2456,7 +2479,7 @@
         await loadSessions();
       }
     } catch (error) {
-      errorNode.textContent = error.message;
+      setViewError("new-session-error", error);
     } finally {
       if (submit) submit.disabled = false;
     }
@@ -2484,7 +2507,7 @@
       await refreshJob(true);
       await loadSessions();
     } catch (error) {
-      $("session-error").textContent = error.message;
+      setViewError("session-error", error);
     }
   }
 
@@ -2500,7 +2523,7 @@
       });
       await refreshJob(true);
     } catch (error) {
-      $("session-error").textContent = error.message;
+      setViewError("session-error", error);
     }
   }
 
@@ -2556,7 +2579,7 @@
       }
       await refreshJob(true);
     } catch (error) {
-      $("session-error").textContent = error.message;
+      setViewError("session-error", error);
     } finally {
       if (submit) submit.disabled = false;
     }
@@ -2577,7 +2600,7 @@
         renderJob(data.job);
       }
     } catch (error) {
-      $("session-error").textContent = error.message;
+      setViewError("session-error", error);
     }
   }
 
@@ -2596,7 +2619,7 @@
         renderJob(data.job);
       }
     } catch (error) {
-      $("session-error").textContent = error.message;
+      setViewError("session-error", error);
     }
   }
 

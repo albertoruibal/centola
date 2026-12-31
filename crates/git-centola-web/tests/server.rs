@@ -1171,6 +1171,18 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     assert!(!css_before_desktop.contains(".sessions-drawer.hidden,"));
     assert!(!css_before_desktop.contains(".top-bar-button.floating-control { display: none; }"));
     assert!(js_body.contains("document.body.classList.toggle(\"has-actions-panel\", hasSession)"));
+    // The backend failure notice is one centred banner over the window.
+    let notice_rule = css_body
+        .split("\n.top-bar-error {")
+        .nth(1)
+        .and_then(|rest| rest.split('}').next())
+        .expect("top-bar-error rule");
+    assert!(
+        notice_rule.contains("top: 50%;")
+            && notice_rule.contains("margin: 0 auto;")
+            && notice_rule.contains("transform: translateY(-50%);"),
+        "the backend notice must be centred in the window, got {notice_rule}"
+    );
     assert!(js_body.contains("for (const target of [menu, panel])"));
     assert!(js_body.contains("matchMedia(\"(min-width: 1660px)\")"));
     assert!(body.contains(".overlay.composer-options-overlay {"));

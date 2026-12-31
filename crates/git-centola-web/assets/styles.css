@@ -198,19 +198,26 @@
 }
 .sessions-connection-status.ok { color: var(--ok); }
 .sessions-connection-status.error { color: var(--danger); }
-/* The error line belongs to the bar: it sits directly below it instead of
-   floating over the conversation. */
+/* The backend failure notice is one centred banner over the window rather
+   than a strip under the bar, so it reads once wherever the user is looking. */
 .top-bar-error {
   position: fixed;
-  top: var(--top-bar-height);
+  top: 50%;
   left: 0;
   right: 0;
   z-index: 16;
-  flex: 0 0 auto;
-  margin: 0;
-  padding: 0 12px;
+  width: fit-content;
+  max-width: min(520px, calc(100vw - 48px));
+  margin: 0 auto;
+  padding: 10px 16px;
   min-height: 0;
   text-align: center;
+  background: var(--panel-2);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  transform: translateY(-50%);
+  pointer-events: none;
 }
 .top-bar-error:empty { display: none; }
 
