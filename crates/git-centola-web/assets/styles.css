@@ -680,6 +680,27 @@ button.secondary {
   box-shadow: 0 0 0 3px rgba(74, 222, 128, 0.18);
 }
 
+/* Session tab status mark, mirroring the desktop tab icon: a green dot while
+   running, a muted hollow ring when there is nothing to merge, and an amber
+   ringed dot when paused/finished with changes to merge. */
+.session-status-mark {
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1.5px solid var(--muted);
+}
+.session-status-mark.running {
+  border: 0;
+  background: var(--ok);
+  box-shadow: 0 0 0 3px rgba(74, 222, 128, 0.18);
+}
+.session-status-mark.changes {
+  border-color: var(--warn);
+  background: radial-gradient(circle, var(--warn) 0 32%, transparent 34%);
+}
+
 /* Conversation */
 #conversation-view {
   flex: 1 1 auto;

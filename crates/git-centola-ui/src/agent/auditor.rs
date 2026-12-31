@@ -179,6 +179,13 @@ impl AuditorState {
             .unwrap_or_else(|| "New audit".to_owned())
     }
 
+    /// Whether the audit recorded findings that are still worth acting on.
+    pub fn has_changes_to_merge(&self) -> bool {
+        self.job
+            .as_ref()
+            .is_some_and(|job| !job.findings.is_empty())
+    }
+
     pub fn job_id(&self) -> Option<&str> {
         self.job.as_ref().map(|job| job.id.as_str())
     }

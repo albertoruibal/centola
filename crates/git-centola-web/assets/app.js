@@ -314,6 +314,39 @@
     return kind === "running" || kind === "awaitingInput";
   }
 
+  /* Session tab status, mirroring the desktop app: "running" while the agent
+     is working, "changes" when a paused or finished session still has changes
+     to merge, and "idle" otherwise. */
+  function sessionTabStatus(job) {
+    if (!job) return "idle";
+    const parsed = parseState(job.state);
+    if (isActiveState(parsed.kind)) return "running";
+    if (job.merged || job.live || job.mainWorktree) return "idle";
+    const stateCommits = parsed.body && Array.isArray(parsed.body.commits) ? parsed.body.commits : [];
+    const jobCommits = Array.isArray(job.commits) ? job.commits : [];
+    const hasCommits = stateCommits.length > 0 || jobCommits.length > 0;
+    const hasChanges = Boolean(hasCommits || (job.diffBytes || 0) > 0);
+    return hasChanges ? "changes" : "idle";
+  }
+
+  function sessionStatusLabel(status) {
+    if (status === "running") return "Running";
+    if (status === "changes") return "Changes to merge";
+    return "No changes to merge";
+  }
+
+  /* The session status mark shown at the left of session tabs and drawer
+     rows: a green dot while running, a hollow ring when there is nothing to
+     merge, and an amber ringed dot when changes are waiting to merge. */
+  function sessionStatusMark(status, title) {
+    const mark = el("span", "session-status-mark " + status);
+    const label = `${title} · ${sessionStatusLabel(status)}`;
+    mark.title = sessionStatusLabel(status);
+    mark.setAttribute("role", "img");
+    mark.setAttribute("aria-label", label);
+    return mark;
+  }
+
   /* Mode slash commands offered by the composer hint, mirroring
      AgentTaskMode::parse_command in the desktop app. */
   const MODE_COMMANDS = [
@@ -667,11 +700,8 @@
       main.type = "button";
       main.setAttribute("aria-current", entry.selected ? "true" : "false");
       const title = job ? job.title || job.id : entry.jobId;
-      if (job && isActiveState(parseState(job.state).kind)) {
-        const dot = el("span", "session-dot");
-        dot.title = "Active session";
-        nameRowDot(dot, title);
-        main.appendChild(dot);
+      if (job) {
+        main.appendChild(sessionStatusMark(sessionTabStatus(job), title));
       }
       const info = el("span", "sessions-row-info");
       info.appendChild(el("span", "sessions-row-title", title));
@@ -750,10 +780,6 @@
     state.composerOptionsTrigger = null;
     if (trigger) trigger.setAttribute("aria-expanded", "false");
     if (returnFocus && trigger) trigger.focus();
-  }
-
-  function nameRowDot(dot, title) {
-    dot.setAttribute("aria-label", `${title} is active`);
   }
 
   /* ---------- Restore previous session dialog (shared saved-sessions list) ---------- */

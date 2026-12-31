@@ -43,6 +43,8 @@ pub(crate) fn tab_font() -> egui::FontId {
 pub(crate) enum TabIcon {
     Icon(Icon),
     Paint(fn(&egui::Painter, egui::Rect)),
+    /// Session status mark: running, idle, or changes to merge.
+    SessionStatus(crate::agent::SessionTabStatus),
 }
 
 impl TabIcon {
@@ -50,6 +52,9 @@ impl TabIcon {
         match self {
             Self::Icon(icon) => crate::icons::paint(painter, rect, icon, color),
             Self::Paint(paint) => paint(painter, rect),
+            Self::SessionStatus(status) => {
+                crate::icons::paint_session_status(painter, rect, status)
+            }
         }
     }
 }

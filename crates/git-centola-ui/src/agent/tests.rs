@@ -186,6 +186,82 @@ fn merge_request_tab_label_omits_the_id() {
 }
 
 #[test]
+fn session_tab_status_marks_running_idle_and_changes_to_merge() {
+    use crate::agent::SessionTabStatus;
+    use git_centola_types::{AgentJob, AgentJobState, AgentTaskMode};
+
+    fn coder_session(state: AgentJobState, commits: Vec<String>, diff_bytes: u64) -> AgentSession {
+        let job = AgentJob {
+            id: "agent-1".to_owned(),
+            title: "Fix the flaky test".to_owned(),
+            mode: AgentTaskMode::Build,
+            state,
+            todos: Vec::new(),
+            commits,
+            resumable: false,
+            prompt_count: 0,
+            history_count: 0,
+            llm_duration_ms: 0,
+            trace: Vec::new(),
+            diff_bytes,
+            diff_preview: String::new(),
+            error: None,
+            context_usage: None,
+            merged: false,
+            live: false,
+            main_worktree: false,
+            merge_on_finish: false,
+            merge_in_progress: false,
+            vnc_port: None,
+        };
+        AgentSession::new_coder_with_job(RepoId(1), job)
+    }
+
+    let running = coder_session(AgentJobState::Running, vec![], 0);
+    assert_eq!(running.tab_status(), SessionTabStatus::Running);
+
+    let idle_done = coder_session(AgentJobState::Done { commits: vec![] }, vec![], 0);
+    assert_eq!(idle_done.tab_status(), SessionTabStatus::Idle);
+
+    let paused_with_diff = coder_session(
+        AgentJobState::Paused {
+            reason: String::new(),
+            commits: vec![],
+        },
+        vec![],
+        128,
+    );
+    assert_eq!(paused_with_diff.tab_status(), SessionTabStatus::Changes);
+
+    let done_with_commit = coder_session(
+        AgentJobState::Done {
+            commits: vec!["abc".to_owned()],
+        },
+        vec!["abc".to_owned()],
+        0,
+    );
+    assert_eq!(done_with_commit.tab_status(), SessionTabStatus::Changes);
+
+    let mut merged = coder_session(
+        AgentJobState::Done {
+            commits: vec!["abc".to_owned()],
+        },
+        vec!["abc".to_owned()],
+        0,
+    );
+    merged.coder.as_mut().expect("coder").jobs[0].merged = true;
+    assert_eq!(merged.tab_status(), SessionTabStatus::Idle);
+
+    // A review session is idle once its changes have nothing left to merge
+    // (no files changed) and marked with changes while files wait.
+    let mut review = AgentSession::with_job(RepoId(1), changes(7), job("session-1"));
+    review.job.as_mut().expect("job").state = ReviewJobState::Done;
+    assert_eq!(review.tab_status(), SessionTabStatus::Changes);
+    review.changes.files.clear();
+    assert_eq!(review.tab_status(), SessionTabStatus::Idle);
+}
+
+#[test]
 fn commit_tab_label_omits_the_hash() {
     let mut changes = changes(0);
     changes.commit = Some(ReviewCommitInfo {

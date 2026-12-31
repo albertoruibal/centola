@@ -966,7 +966,12 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     assert!(body.contains("\"TO-DO\""));
     assert!(!body.contains("el(\"strong\", null, \"Todo\")"));
     assert!(body.contains("lastTodosJson"));
-    assert!(body.contains("session-dot"));
+    // Session drawer rows carry a status mark in place of the old active-only
+    // dot: green dot while running, hollow ring idle, amber ring when changes
+    // wait to merge, matching the desktop session tab icons.
+    assert!(body.contains("sessionStatusMark"));
+    assert!(body.contains("sessionTabStatus"));
+    assert!(body.contains("session-status-mark"));
     assert!(body.contains("\"turn \" + role + (userTurn ? \" left\" : \"\")"));
     // The web app shows the desktop title-bar coder session tabs in the same
     // order (and across every open repo), and restores saved sessions through

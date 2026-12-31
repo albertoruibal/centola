@@ -514,6 +514,27 @@ impl CoderState {
         }
     }
 
+    /// Whether a paused or finished run still has changes waiting for a merge.
+    /// Merged results, live checkouts and main-worktree sessions have nothing
+    /// left to merge.
+    pub fn has_changes_to_merge(&self) -> bool {
+        let Some(job) = self.selected_job().or_else(|| self.jobs.last()) else {
+            return false;
+        };
+        if job.merged || job.live || job.main_worktree {
+            return false;
+        }
+        match &job.state {
+            AgentJobState::Running | AgentJobState::AwaitingInput { .. } => false,
+            AgentJobState::Done { commits }
+            | AgentJobState::Paused { commits, .. }
+            | AgentJobState::Cancelled { commits } => {
+                !commits.is_empty() || !job.commits.is_empty() || job.diff_bytes > 0
+            }
+            AgentJobState::Failed { .. } => !job.commits.is_empty() || job.diff_bytes > 0,
+        }
+    }
+
     /// The pending question is actionable, so it is pinned at the bottom of the
     /// body, right above the follow-up composer: with `stick_to_bottom(true)` a
     /// card at the top of the transcript scrolls out of view as soon as there

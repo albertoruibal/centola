@@ -1,5 +1,14 @@
 use super::*;
 
+/// Status mark shown as a session tab icon: running, paused or finished with
+/// nothing left to merge, or paused or finished with changes to merge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SessionTabStatus {
+    Running,
+    Idle,
+    Changes,
+}
+
 pub(crate) enum SessionLogAction {
     Reviewer(ReviewerAction),
     Coder(AgentKey, CoderAction),
@@ -264,6 +273,33 @@ impl AgentSession {
             || self.running_job_id().is_some()
             || self.coder.as_ref().is_some_and(CoderState::is_busy)
             || self.auditor.as_ref().is_some_and(AuditorState::is_busy)
+    }
+
+    /// Status mark for this session's tab icon. Running wins; otherwise a
+    /// paused or finished session with changes to merge gets the changes mark,
+    /// and everything else is idle.
+    pub fn tab_status(&self) -> SessionTabStatus {
+        if self.is_busy() {
+            return SessionTabStatus::Running;
+        }
+        if self.has_changes_to_merge() {
+            SessionTabStatus::Changes
+        } else {
+            SessionTabStatus::Idle
+        }
+    }
+
+    /// Whether a paused or finished session still has changes to merge.
+    pub fn has_changes_to_merge(&self) -> bool {
+        if let Some(agent) = &self.coder {
+            return agent.has_changes_to_merge();
+        }
+        if let Some(auditor) = &self.auditor {
+            return auditor.has_changes_to_merge();
+        }
+        self.job.as_ref().is_some_and(|job| {
+            job.state != ReviewJobState::Running && !self.changes.files.is_empty()
+        })
     }
 
     pub fn is_implementation(&self) -> bool {

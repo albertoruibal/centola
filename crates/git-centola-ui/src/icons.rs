@@ -61,6 +61,7 @@ mod buttons;
 mod icon_paint;
 mod logo;
 mod refs;
+mod session_status;
 mod svg;
 #[cfg(test)]
 mod tests;
@@ -81,3 +82,4 @@ pub use logo::{
 pub use refs::{
     is_current_branch, paint_ref, ref_chip_label, ref_icon, ref_icon_widget, ref_label,
 };
+pub use session_status::paint_session_status;

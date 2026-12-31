@@ -393,11 +393,6 @@ impl CentolaApp {
             AgentWindowKind::Reviewer => &self.reviewer,
             AgentWindowKind::Auditor => &self.auditor,
         };
-        let icon = match kind {
-            AgentWindowKind::Coder => TabIcon::Paint(icons::paint_coder_logo),
-            AgentWindowKind::Reviewer => TabIcon::Paint(icons::paint_reviewer_logo),
-            AgentWindowKind::Auditor => TabIcon::Paint(icons::paint_auditor_logo),
-        };
         window
             .session_order()
             .into_iter()
@@ -406,7 +401,7 @@ impl CentolaApp {
                 let session = window.sessions.get(index)?;
                 Some(TitleTab {
                     key: TitleTabKey::Agent(kind, key),
-                    icon,
+                    icon: TabIcon::SessionStatus(session.tab_status()),
                     label: session.tab_label(),
                     selected: window.active == Some(index),
                     busy: session.is_busy(),
