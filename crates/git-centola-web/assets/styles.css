@@ -23,6 +23,10 @@
   /* The input-options bottom sheet stays a compact panel instead of spanning
      a wide desktop window from edge to edge. */
   --sheet-max-width: 560px;
+  /* Desktop mode: the fixed sessions panel on the left and the session
+     actions panel on the right dock as side columns instead of overlays. */
+  --sidebar-width: 320px;
+  --actions-panel-width: 260px;
   /* The title bar and view tabs overlay the content, so the conversation
      scroll area keeps the same size whether the chrome is shown or hidden.
      The bar height covers its 40px controls, padding and bottom border. */
@@ -399,6 +403,12 @@
   font-weight: 500;
 }
 .actions-menu button:hover { background: var(--panel-3); filter: none; }
+
+/* Session actions panel: on desktop the top-right session menu becomes a
+   fixed right-hand panel listing the same available actions. It stays hidden
+   on small screens, which keep the top-right dropdown. */
+.actions-panel { display: none; }
+.actions-panel-list { display: flex; flex-direction: column; gap: 6px; }
 
 /* Input options bottom sheet opened by the chevron in the composer. */
 .overlay.composer-options-overlay {
@@ -1414,4 +1424,70 @@ button.secondary {
   .diff-files { flex-basis: 300px; }
   .diff-scroll { font-size: 13px; }
   .content { max-width: none; }
+}
+
+/* Desktop mode: the left sessions drawer and the right session-actions menu
+   become fixed, always-visible side panels listing the available sessions and
+   actions. The floating hamburger and three-dot toggles, the drawer scrim and
+   the dropdown stay for small screens only. */
+@media (min-width: 820px) {
+  .sessions-drawer,
+  .sessions-drawer.hidden,
+  .sessions-drawer.closing {
+    display: flex !important;
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: var(--sidebar-width);
+    max-width: var(--sidebar-width);
+    z-index: 19;
+    animation: none;
+    pointer-events: auto;
+    box-shadow: none;
+  }
+  .sessions-drawer .sheet-close,
+  .drawer-brand .sheet-close { display: none; }
+  .actions-panel {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 19;
+    width: var(--actions-panel-width);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 14px 12px max(14px, env(safe-area-inset-bottom));
+    padding-top: max(18px, env(safe-area-inset-top));
+    background: var(--panel);
+    border-left: 1px solid var(--border-strong);
+    overflow-y: auto;
+  }
+  .actions-panel-list button {
+    width: 100%;
+    min-height: 44px;
+    text-align: left;
+    background: var(--panel-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 10px 12px;
+    font-weight: 500;
+  }
+  .actions-panel-list button:hover { background: var(--panel-3); filter: none; }
+  .top-bar-button.floating-control { display: none; }
+  .top-bar {
+    left: var(--sidebar-width);
+    right: 0;
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+  body.has-actions-panel .top-bar { right: var(--actions-panel-width); }
+  .top-bar-error { left: var(--sidebar-width); right: 0; }
+  body.has-actions-panel .top-bar-error { right: var(--actions-panel-width); }
+  .app-shell { margin-left: var(--sidebar-width); }
+  body.has-actions-panel .app-shell { margin-right: var(--actions-panel-width); }
+  .session-view-tabs { left: var(--sidebar-width); right: 0; }
+  body.has-actions-panel .session-view-tabs { right: var(--actions-panel-width); }
 }

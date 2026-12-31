@@ -1142,6 +1142,27 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     // rather than a Done text button.
     assert!(body.contains(".panel-heading .sheet-close,\n.drawer-brand .sheet-close {"));
     assert!(body.contains(".actions-menu {"));
+    // Desktop mode: on wide screens the left sessions drawer docks as a fixed
+    // sidebar and the top-right session actions become a fixed right-hand
+    // panel listing the same available actions.
+    let (_, _, css_body) = raw_request(addr, "GET", "/styles.css", &host, &[], None).await;
+    let (_, _, js_body) = raw_request(addr, "GET", "/app.js", &host, &[], None).await;
+    let (_, _, index_body) =
+        raw_request(addr, "GET", &format!("/?token={_token}"), &host, &[], None).await;
+    assert!(index_body.contains("id=\"session-actions-panel\""));
+    assert!(index_body.contains("id=\"session-actions-panel-list\""));
+    assert!(css_body.contains("--sidebar-width: 320px;"));
+    assert!(css_body.contains("--actions-panel-width: 260px;"));
+    assert!(css_body.contains(".sessions-drawer.hidden,"));
+    assert!(
+        css_body.contains("body.has-actions-panel .top-bar { right: var(--actions-panel-width); }")
+    );
+    assert!(css_body.contains(
+        "body.has-actions-panel .app-shell { margin-right: var(--actions-panel-width); }"
+    ));
+    assert!(css_body.contains(".top-bar-button.floating-control { display: none; }"));
+    assert!(js_body.contains("document.body.classList.toggle(\"has-actions-panel\", hasSession)"));
+    assert!(js_body.contains("for (const target of [menu, panel])"));
     assert!(body.contains(".overlay.composer-options-overlay {"));
     assert!(body.contains(".composer-options-list {"));
     // In the input-options sheet, checkbox labels stay on the left and the
@@ -1796,7 +1817,9 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
         "stale welcome text"
     );
     assert!(!body.contains("appear in the tab strip"));
-    assert!(body.contains("appear in the sessions drawer"));
+    // Desktop mode docks the sessions drawer as a fixed left panel, so the
+    // welcome copy points to that panel (and the small-screen top-left button).
+    assert!(body.contains("appear in the sessions panel on the left"));
     // The follow-up composer keeps only the input-options chevron and the
     // Send icon button; the mode select, merge-on-finish, attach and help
     // live in the sheet.
