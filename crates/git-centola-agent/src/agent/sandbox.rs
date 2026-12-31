@@ -256,7 +256,7 @@ async fn ensure_image_with_tag(
     if !dockerfile_has_entrypoint(dockerfile) {
         return Err(BackendError::InvalidInput(
             "the sandbox Dockerfile must define an ENTRYPOINT that keeps the container alive; \
-             the default entrypoint starts Xvfb on :99, openbox, and (when CENTOLA_VNC=1) \
+             the default entrypoint starts Xvfb on :99, openbox, and (when START_VNC=1) \
              x11vnc before running `sleep infinity`"
                 .to_owned(),
         ));
@@ -2563,7 +2563,7 @@ impl Sandbox {
             "-e".to_owned(),
             "DISPLAY=:99".to_owned(),
             "-e".to_owned(),
-            format!("CENTOLA_VNC={}", u8::from(self.vnc_port.is_some())),
+            format!("START_VNC={}", u8::from(self.vnc_port.is_some())),
         ]);
         if let Some(cache) = &self.build_cache {
             args.extend([
@@ -3687,7 +3687,7 @@ mod tests {
         );
         assert!(
             args.windows(2)
-                .any(|pair| pair[0] == "-e" && pair[1] == "CENTOLA_VNC=0"),
+                .any(|pair| pair[0] == "-e" && pair[1] == "START_VNC=0"),
             "{args:?}"
         );
         assert!(
@@ -3698,7 +3698,7 @@ mod tests {
         let vnc = sandbox.run_args(Some((1000, 1000))).expect("vnc args");
         assert!(
             vnc.windows(2)
-                .any(|pair| pair[0] == "-e" && pair[1] == "CENTOLA_VNC=1"),
+                .any(|pair| pair[0] == "-e" && pair[1] == "START_VNC=1"),
             "{vnc:?}"
         );
     }

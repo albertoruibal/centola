@@ -124,7 +124,7 @@ impl Default for AuditRule {
 /// `git-secrets`, `gitleaks`, `graudit`, `lua-check`, `shellcheck`,
 /// `yamllint`), and the X11 display, light window manager, and VNC server
 /// (`xvfb`, `openbox`, `x11vnc`). Its `ENTRYPOINT` starts Xvfb on `:99`,
-/// openbox, and (when `CENTOLA_VNC=1`) x11vnc, then keeps the container alive.
+/// openbox, and (when `START_VNC=1`) x11vnc, then keeps the container alive.
 /// Commented examples install Chromium (for the browser tool plugin), and the
 /// Rust, Java, and Node toolchains for customizing the image. Dependency/CVE
 /// databases are not baked in; use an explicit network-enabled run or a custom
@@ -174,19 +174,19 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 #  && rm -rf /var/lib/apt/lists/*
 
 # Sandbox entrypoint: starts X11 (Xvfb on :99), the openbox window manager,
-# and x11vnc on port 5900 when CENTOLA_VNC=1, then keeps the container alive.
+# and x11vnc on port 5900 when START_VNC=1, then keeps the container alive.
 RUN printf '%s\n' \
     '#!/bin/sh' \
     'Xvfb :99 -screen 0 1920x1080x24 -ac -nolisten tcp &' \
     'export DISPLAY=:99' \
     'sleep 0.5' \
     'openbox &' \
-    'if [ "$CENTOLA_VNC" = 1 ]; then x11vnc -display :99 -forever -shared -nopw -rfbport 5900 -listen 0.0.0.0 -quiet & fi' \
+    'if [ "$START_VNC" = 1 ]; then x11vnc -display :99 -forever -shared -nopw -rfbport 5900 -listen 0.0.0.0 -quiet & fi' \
     'exec sleep infinity' \
-    > /usr/local/bin/centola-sandbox-start \
- && chmod 0755 /usr/local/bin/centola-sandbox-start
+    > /usr/local/bin/start-sandbox \
+ && chmod 0755 /usr/local/bin/start-sandbox
 
-ENTRYPOINT ["/usr/local/bin/centola-sandbox-start"]
+ENTRYPOINT ["/usr/local/bin/start-sandbox"]
 "#;
 
 pub const AUDIT_DOCKERFILE: &str = DEFAULT_DOCKERFILE;
@@ -962,9 +962,7 @@ mod tests {
         assert!(DEFAULT_DOCKERFILE.contains("# Node.js (uncomment to install)"));
         assert!(DEFAULT_DOCKERFILE.contains("# Chromium for the browser tool plugin"));
         assert!(DEFAULT_DOCKERFILE.contains("#       chromium fonts-liberation"));
-        assert!(
-            DEFAULT_DOCKERFILE.contains("ENTRYPOINT [\"/usr/local/bin/centola-sandbox-start\"]")
-        );
+        assert!(DEFAULT_DOCKERFILE.contains("ENTRYPOINT [\"/usr/local/bin/start-sandbox\"]"));
         assert_eq!(DEFAULT_SANDBOX_TMPFS_MB, 5120);
     }
 
@@ -1057,12 +1055,10 @@ mod tests {
         }
         // The configured Dockerfile's own entrypoint starts the display, the
         // window manager, and the optional VNC server, then sleeps.
-        assert!(
-            DEFAULT_DOCKERFILE.contains("ENTRYPOINT [\"/usr/local/bin/centola-sandbox-start\"]")
-        );
+        assert!(DEFAULT_DOCKERFILE.contains("ENTRYPOINT [\"/usr/local/bin/start-sandbox\"]"));
         assert!(DEFAULT_DOCKERFILE.contains("Xvfb :99 -screen 0 1920x1080x24"));
         assert!(DEFAULT_DOCKERFILE.contains("openbox &"));
-        assert!(DEFAULT_DOCKERFILE.contains("CENTOLA_VNC"));
+        assert!(DEFAULT_DOCKERFILE.contains("START_VNC"));
         assert!(DEFAULT_DOCKERFILE.contains("x11vnc -display :99"));
         assert!(DEFAULT_DOCKERFILE.contains("exec sleep infinity"));
     }
