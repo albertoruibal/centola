@@ -25,7 +25,7 @@ impl CentolaApp {
     pub(in crate::app) fn stop_watcher(&mut self) {
         self.watcher_repo = None;
         self.watcher_stop_deadline = None;
-        self.watcher.take();
+        let _ = self.watcher.take();
     }
 
     /// Keep the file watcher running only while the repository's git tab is

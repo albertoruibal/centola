@@ -426,11 +426,22 @@ impl CentolaApp {
         );
         if let Err(error) = self
             .commands
-            .try_send(CommandEnvelope::new(request_id, command))
+            .try_send(CommandEnvelope::new(request_id, command.clone()))
         {
-            self.pending.remove(&request_id);
-            self.state
-                .set_error(format!("backend unavailable: {error}"));
+            // Background housekeeping (status polls and refreshes) is issued
+            // every half second; if the command queue is momentarily full,
+            // drop the poll instead of surfacing an error dialog or leaking a
+            // pending entry. User actions still report the failure.
+            if kind.is_user_initiated() {
+                self.pending.remove(&request_id);
+                self.state
+                    .set_error(format!("backend unavailable: {error}"));
+            } else {
+                self.pending.remove(&request_id);
+                if matches!(command, Command::LogPage { .. }) {
+                    self.state.history_loading = false;
+                }
+            }
         }
     }
 

@@ -37,6 +37,9 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 const INSPECT_TIMEOUT: Duration = Duration::from_secs(30);
 const LIST_TIMEOUT: Duration = Duration::from_secs(10);
 const PORT_TIMEOUT: Duration = Duration::from_secs(5);
+/// Bound container start/stop/remove/preflight operations so a hung container
+/// runtime cannot stall the dispatcher forever.
+const CONTAINER_COMMAND_TIMEOUT: Duration = Duration::from_secs(120);
 const BUILT_IMAGE_PREFIX: &str = "centola-coder-build";
 const BUILT_IMAGE_HASH_BYTES: usize = 16;
 
@@ -2869,7 +2872,18 @@ async fn run_container(
     args: &[String],
     cancel: &CancellationToken,
 ) -> Result<GitOutput, BackendError> {
-    run_program(&runtime.program(), args, Path::new("."), cancel).await
+    match tokio::time::timeout(
+        CONTAINER_COMMAND_TIMEOUT,
+        run_program(&runtime.program(), args, Path::new("."), cancel),
+    )
+    .await
+    {
+        Ok(result) => result,
+        Err(_) => Err(BackendError::Upstream(format!(
+            "sandbox container command timed out after {} seconds",
+            CONTAINER_COMMAND_TIMEOUT.as_secs()
+        ))),
+    }
 }
 
 fn first_line(output: &GitOutput) -> String {

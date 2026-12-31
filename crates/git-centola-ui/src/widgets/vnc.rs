@@ -15,6 +15,11 @@ use tokio::net::TcpStream;
 use tokio::sync::mpsc::{self, UnboundedSender};
 use vnc::{PixelFormat, Rect as VncRect, VncConnector, VncEncoding, VncEvent, X11Event};
 
+/// Bound connection setup and idle reads on the VNC thread so a vanished
+/// sandbox cannot leave the viewer "connecting" forever.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+const READ_TIMEOUT: Duration = Duration::from_secs(15);
+
 /// One command sent from the UI to the VNC connection thread.
 enum VncCommand {
     Input(X11Event),
@@ -34,6 +39,7 @@ struct Frame {
     /// Pixels in `0x00RRGGBB` order after conversion from the server's BGRA.
     pixels: Vec<u32>,
     dirty: bool,
+    generation: u64,
 }
 
 impl Shared {
@@ -50,6 +56,7 @@ pub struct VncViewer {
     thread: Option<JoinHandle<()>>,
     texture: Option<egui::TextureHandle>,
     texture_size: [usize; 2],
+    uploaded_generation: Option<u64>,
     /// Last pointer position sent, so repeated moves are not re-sent.
     last_pointer: Option<(u16, u16, u8)>,
     /// Buttons currently held, as the RFB button mask.
@@ -96,6 +103,7 @@ impl VncViewer {
             thread: None,
             texture: None,
             texture_size: [0, 0],
+            uploaded_generation: None,
             last_pointer: None,
             buttons: 0,
             keys_down: HashMap::new(),
@@ -154,6 +162,7 @@ impl VncViewer {
         self.thread = None;
         self.texture = None;
         self.texture_size = [0, 0];
+        self.uploaded_generation = None;
         self.last_pointer = None;
         self.focused = false;
     }
@@ -177,6 +186,15 @@ impl VncViewer {
             self.connect();
         }
         self.pump(ui);
+        if self.commands.is_some() {
+            // Keep polling for frames while the connection is live, at the
+            // desktop cadence when focused and a slower beat when idle.
+            ui.ctx().request_repaint_after(if self.focused {
+                Duration::from_millis(16)
+            } else {
+                Duration::from_millis(50)
+            });
+        }
         ui.horizontal(|ui| {
             if ui
                 .button(if self.commands.is_some() {
@@ -235,8 +253,10 @@ impl VncViewer {
         if response.contains_pointer() && ui.input(|input| input.pointer.any_pressed()) {
             response.request_focus();
         }
+        // Repaint at the remote desktop's cadence only while focused; when idle
+        // a slow poll is enough to notice a changed frame without burning CPU.
         if response.has_focus() {
-            ui.ctx().request_repaint();
+            ui.ctx().request_repaint_after(Duration::from_millis(16));
         } else {
             ui.ctx().request_repaint_after(Duration::from_millis(100));
         }
@@ -520,7 +540,16 @@ impl VncViewer {
             match &mut *shared {
                 Shared::Frame(frame) if frame.dirty => {
                     frame.dirty = false;
-                    Some(Ok((frame.width, frame.height, frame.pixels.clone())))
+                    if self.uploaded_generation == Some(frame.generation) {
+                        None
+                    } else {
+                        Some(Ok((
+                            frame.width,
+                            frame.height,
+                            frame.pixels.clone(),
+                            frame.generation,
+                        )))
+                    }
                 }
                 Shared::Error(message) => {
                     let message = message.clone();
@@ -531,9 +560,11 @@ impl VncViewer {
             }
         };
         match update {
-            Some(Ok((width, height, pixels))) => {
+            Some(Ok((width, height, pixels, generation))) => {
                 self.status = None;
+                self.uploaded_generation = Some(generation);
                 self.upload(ui, width, height, &pixels);
+                ui.ctx().request_repaint();
             }
             Some(Err(error)) => {
                 self.release_all();
@@ -542,9 +573,6 @@ impl VncViewer {
                 self.commands = None;
             }
             None => {}
-        }
-        if self.commands.is_some() {
-            ui.ctx().request_repaint_after(Duration::from_millis(16));
         }
     }
 
@@ -588,10 +616,13 @@ fn set_error(shared: &Arc<Mutex<Shared>>, message: String) {
 }
 
 async fn connect(host: &str, port: u16) -> Result<vnc::VncClient, String> {
-    let stream = TcpStream::connect((host, port)).await.map_err(|error| {
-        format!("cannot connect to the sandbox VNC server on {host}:{port}: {error}")
-    })?;
-    let client = VncConnector::new(stream)
+    let stream = tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect((host, port)))
+        .await
+        .map_err(|_| format!("timed out connecting to the sandbox VNC server on {host}:{port}"))?
+        .map_err(|error| {
+            format!("cannot connect to the sandbox VNC server on {host}:{port}: {error}")
+        })?;
+    let handshaken = VncConnector::new(stream)
         .set_auth_method(async move { Ok(String::new()) })
         .add_encoding(VncEncoding::Tight)
         .add_encoding(VncEncoding::Zrle)
@@ -600,12 +631,12 @@ async fn connect(host: &str, port: u16) -> Result<vnc::VncClient, String> {
         .allow_shared(true)
         .set_pixel_format(PixelFormat::bgra())
         .build()
-        .map_err(|error| error.to_string())?
-        .try_start()
-        .await
-        .map_err(|error| error.to_string())?
-        .finish()
         .map_err(|error| error.to_string())?;
+    let connected = tokio::time::timeout(CONNECT_TIMEOUT, handshaken.try_start())
+        .await
+        .map_err(|_| format!("timed out completing the VNC handshake with {host}:{port}"))?
+        .map_err(|error| error.to_string())?;
+    let client = connected.finish().map_err(|error| error.to_string())?;
     Ok(client)
 }
 
@@ -640,9 +671,22 @@ async fn run_client(
                     // commands cannot starve framebuffer updates.
                     _ = tokio::time::sleep_until(next_refresh) => {
                         next_refresh = tokio::time::Instant::now() + FRAME_INTERVAL;
-                        if let Err(error) = client.input(X11Event::Refresh).await {
-                            set_error(shared, format!("VNC refresh failed: {error}"));
-                            return;
+                        match tokio::time::timeout(READ_TIMEOUT, client.input(X11Event::Refresh)).await {
+                            Ok(Ok(())) => {}
+                            Ok(Err(error)) => {
+                                set_error(shared, format!("VNC refresh failed: {error}"));
+                                return;
+                            }
+                            Err(_) => {
+                                set_error(
+                                    shared,
+                                    format!(
+                                        "VNC server stopped responding for {} seconds",
+                                        READ_TIMEOUT.as_secs()
+                                    ),
+                                );
+                                return;
+                            }
                         }
                     }
                     command = commands.recv() => {
@@ -693,11 +737,16 @@ fn apply_event(shared: &Arc<Mutex<Shared>>, event: VncEvent) {
     };
     match event {
         VncEvent::SetResolution(screen) => {
+            let generation = match &*guard {
+                Shared::Frame(frame) => frame.generation.wrapping_add(1),
+                _ => 1,
+            };
             *guard = Shared::Frame(Frame {
                 width: screen.width as usize,
                 height: screen.height as usize,
                 pixels: vec![0x00ff_ffff; screen.width as usize * screen.height as usize],
                 dirty: true,
+                generation,
             });
         }
         VncEvent::RawImage(rect, data) => draw_rect(&mut guard, rect, &data),
@@ -736,6 +785,7 @@ fn draw_rect(shared: &mut Shared, rect: VncRect, data: &[u8]) {
         }
     }
     frame.dirty = true;
+    frame.generation = frame.generation.wrapping_add(1);
 }
 
 fn copy_rect(shared: &mut Shared, dst: VncRect, src: VncRect) {
@@ -759,6 +809,7 @@ fn copy_rect(shared: &mut Shared, dst: VncRect, src: VncRect) {
             .copy_from_slice(&buffer[y * src.width as usize..(y + 1) * src.width as usize]);
     }
     frame.dirty = true;
+    frame.generation = frame.generation.wrapping_add(1);
 }
 
 /// RFB keysyms for printable characters: ASCII and Latin-1 map to the same
@@ -974,6 +1025,7 @@ mod tests {
             height,
             pixels: vec![0; width * height],
             dirty: false,
+            generation: 0,
         })
     }
 

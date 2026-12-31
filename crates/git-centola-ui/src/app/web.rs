@@ -2,6 +2,14 @@ use super::*;
 use git_centola_web::{CommandBridge, WebBindConfig, WebNotice, WebServer, generate_token};
 use std::path::Path;
 
+const MAX_WEB_NOTICES_PER_FRAME: usize = 128;
+/// Upper bound on how many command completions may sit in the forwarder's
+/// backlog at once. Background status/log/change events are coalesced above
+/// this cap; command completions are preserved unless the user has stopped
+/// draining the UI for far longer than any frame.
+const MAX_UI_BACKLOG: usize = 1024;
+const MAX_CRITICAL_BACKLOG: usize = 4096;
+
 /// Forward dispatcher events to the desktop UI while resolving web requests.
 ///
 /// Browser requests go through the same serial dispatcher as desktop commands,
@@ -11,6 +19,55 @@ use std::path::Path;
 /// requests even while the UI channel has no room. Waiting for a UI slot and
 /// draining the dispatcher channel are multiplexed below; otherwise the
 /// dispatcher blocks sending events, and the browser stops getting answers.
+/// Coalesce idempotent background events once the UI backlog is over its cap.
+/// Command completions/failures are never dropped because the desktop UI needs
+/// them to clear pending requests and settle loading states.
+fn push_backlog_event(backlog: &mut std::collections::VecDeque<Event>, event: Event) {
+    use git_centola_types::Event;
+    let coalescible = matches!(
+        &event,
+        Event::RepoChanged { .. }
+            | Event::ActivityChanged { .. }
+            | Event::Progress { .. }
+            | Event::Log { .. }
+    );
+    if coalescible && backlog.len() >= MAX_UI_BACKLOG {
+        match event {
+            Event::RepoChanged { repo } => {
+                if !backlog.iter().any(
+                    |queued| matches!(queued, Event::RepoChanged { repo: queued_repo } if *queued_repo == repo),
+                ) {
+                    backlog.push_back(Event::RepoChanged { repo });
+                }
+            }
+            // The latest activity snapshot supersedes older queued snapshots.
+            Event::ActivityChanged { activity } => {
+                backlog.retain(|queued| !matches!(queued, Event::ActivityChanged { .. }));
+                backlog.push_back(Event::ActivityChanged { activity });
+            }
+            Event::Progress { .. } | Event::Log { .. } => {}
+            _ => backlog.push_back(event),
+        }
+        return;
+    }
+    if !coalescible && backlog.len() >= MAX_CRITICAL_BACKLOG {
+        // The UI has not drained a single frame's worth of critical events in
+        // minutes. Drop the oldest completion rather than grow memory forever;
+        // the UI reconciles pending requests when their commands report again.
+        if let Some(index) = backlog.iter().position(|queued| {
+            !matches!(
+                queued,
+                Event::CommandCompleted { .. } | Event::CommandFailed { .. }
+            )
+        }) {
+            backlog.remove(index);
+        } else {
+            backlog.pop_front();
+        }
+    }
+    backlog.push_back(event);
+}
+
 pub(super) async fn forward_dispatch_events(
     mut dispatch_rx: mpsc::Receiver<Event>,
     bridge: CommandBridge,
@@ -26,7 +83,7 @@ pub(super) async fn forward_dispatch_events(
             match dispatch_rx.recv().await {
                 Some(event) => {
                     bridge.publish(&event);
-                    backlog.push_back(event);
+                    push_backlog_event(&mut backlog, event);
                     continue;
                 }
                 None => break,
@@ -44,7 +101,7 @@ pub(super) async fn forward_dispatch_events(
             event = dispatch_rx.recv(), if !source_closed => match event {
                 Some(event) => {
                     bridge.publish(&event);
-                    backlog.push_back(event);
+                    push_backlog_event(&mut backlog, event);
                 }
                 None => source_closed = true,
             },
@@ -57,6 +114,20 @@ pub(super) struct WebInterfaceStatus {
     pub running: bool,
     pub url: String,
     pub error: Option<String>,
+    pub pending: Option<String>,
+}
+
+/// An in-flight web server start or background listener shutdown, polled from
+/// the UI frame so neither can block the egui thread.
+enum WebPending {
+    Starting {
+        config: WebBindConfig,
+        token: String,
+        receiver: tokio::sync::oneshot::Receiver<Result<WebServer, String>>,
+    },
+    Stopping {
+        receiver: tokio::sync::oneshot::Receiver<()>,
+    },
 }
 
 #[derive(Default)]
@@ -64,6 +135,10 @@ pub(super) struct WebInterface {
     bridge: Option<CommandBridge>,
     server: Option<WebServer>,
     status: WebInterfaceStatus,
+    /// Start/stop operation waiting for the runtime, polled non-blockingly.
+    pending: Option<WebPending>,
+    /// Last failed start target, so a reconcile pass does not retry in a loop.
+    failed_start: Option<(WebBindConfig, String)>,
     /// The coder agent settings last seen, so a token change can restart the
     /// web interface without waiting for a settings round trip.
     settings: git_centola_types::PublicAgentSettings,
@@ -108,6 +183,8 @@ impl WebInterface {
             bridge: Some(bridge),
             server: None,
             status: WebInterfaceStatus::default(),
+            pending: None,
+            failed_start: None,
             settings: git_centola_types::PublicAgentSettings::default(),
             token: String::new(),
             notices_tx: Some(notices_tx),
@@ -134,27 +211,172 @@ impl CentolaApp {
         if desired.is_some() && self.web.token.is_empty() {
             self.generate_web_token();
         }
-        let token = self.web.token.clone();
-        let running = self
+        if self
             .web
-            .server
+            .failed_start
             .as_ref()
-            .is_some_and(|server| server.token() == token);
-        if running && self.web.server.as_ref().map(WebServer::config) == desired {
+            .is_some_and(|(config, token)| desired != Some(*config) || *token != self.web.token)
+        {
+            self.web.failed_start = None;
+        }
+        self.reconcile_web_interface();
+    }
+
+    /// Advance the non-blocking web server lifecycle. Returns `true` while a
+    /// start or stop is still in flight so the frame loop can schedule a wake.
+    pub(in crate::app) fn pump_web_interface(&mut self) -> bool {
+        self.reconcile_web_interface();
+        self.web.pending.is_some()
+    }
+
+    /// Whether a running listener satisfies the requested bind config. A
+    /// requested ephemeral port (`0`) is satisfied by whichever port the server
+    /// actually bound.
+    fn web_config_matches(active: WebBindConfig, desired: Option<WebBindConfig>) -> bool {
+        let Some(desired) = desired else {
+            return false;
+        };
+        active.bind_ip == desired.bind_ip && (active.port == desired.port || desired.port == 0)
+    }
+
+    fn reconcile_web_interface(&mut self) {
+        let mut start_result: Option<(WebBindConfig, String, Result<WebServer, String>)> = None;
+        let mut stop_finished = false;
+        if let Some(pending) = self.web.pending.as_mut() {
+            match pending {
+                WebPending::Starting {
+                    config,
+                    token,
+                    receiver,
+                } => match receiver.try_recv() {
+                    Ok(result) => {
+                        start_result = Some((*config, token.clone(), result));
+                    }
+                    Err(tokio::sync::oneshot::error::TryRecvError::Closed) => {
+                        start_result = Some((
+                            *config,
+                            token.clone(),
+                            Err("web interface start task ended".to_owned()),
+                        ));
+                    }
+                    Err(tokio::sync::oneshot::error::TryRecvError::Empty) => {}
+                },
+                WebPending::Stopping { receiver } => match receiver.try_recv() {
+                    Ok(()) | Err(tokio::sync::oneshot::error::TryRecvError::Closed) => {
+                        stop_finished = true;
+                    }
+                    Err(tokio::sync::oneshot::error::TryRecvError::Empty) => {}
+                },
+            }
+        }
+        if start_result.is_some() || stop_finished {
+            self.web.pending = None;
+        }
+        if let Some((config, token, result)) = start_result {
+            match result {
+                Ok(server) => {
+                    self.web.status = WebInterfaceStatus {
+                        running: true,
+                        url: server.url().to_owned(),
+                        error: None,
+                        pending: None,
+                    };
+                    self.web.server = Some(server);
+                    self.web.failed_start = None;
+                    // Push the open desktop tabs to the fresh server.
+                    self.web.active_coder_sessions.clear();
+                    self.web.active_coder_order.clear();
+                    self.web.active_coder_tab = None;
+                }
+                Err(error) => {
+                    self.web.failed_start = Some((config, token));
+                    self.web.status = WebInterfaceStatus {
+                        running: false,
+                        url: String::new(),
+                        error: Some(error),
+                        pending: None,
+                    };
+                }
+            }
+        }
+
+        let token = self.web.token.clone();
+        let desired = self.web.settings.web_enabled.then_some(WebBindConfig {
+            bind_ip: self.web.settings.web_bind_ip,
+            port: self.web.settings.web_port,
+        });
+        if self.web.pending.is_some() {
+            if self.web.status.pending.is_none() {
+                self.web.status.pending = Some(match self.web.pending {
+                    Some(WebPending::Stopping { .. }) => "Stopping web interface…".to_owned(),
+                    _ => "Starting web interface…".to_owned(),
+                });
+            }
+            self.web.status.running = false;
+            self.web.status.url.clear();
+            self.web.status.error = None;
             self.sync_web_status_to_dialog();
             return;
         }
-        self.stop_web_server();
-        self.web.status = WebInterfaceStatus::default();
+
+        if let Some(server) = self.web.server.as_ref() {
+            if Self::web_config_matches(server.config(), desired) && server.token() == token {
+                self.web.status = WebInterfaceStatus {
+                    running: true,
+                    url: server.url().to_owned(),
+                    error: None,
+                    pending: None,
+                };
+                self.web.failed_start = None;
+                self.sync_web_status_to_dialog();
+                return;
+            }
+            let Some(mut server) = self.web.server.take() else {
+                return;
+            };
+            if let Some(runtime) = self.runtime.as_ref() {
+                let (sender, receiver) = tokio::sync::oneshot::channel();
+                runtime.spawn(async move {
+                    server.wait_shutdown().await;
+                    let _ = sender.send(());
+                });
+                self.web.pending = Some(WebPending::Stopping { receiver });
+                self.web.status = WebInterfaceStatus {
+                    running: false,
+                    url: String::new(),
+                    error: None,
+                    pending: Some("Stopping web interface…".to_owned()),
+                };
+                self.sync_web_status_to_dialog();
+                return;
+            }
+            server.shutdown();
+        }
+
         let Some(config) = desired else {
+            self.web.status = WebInterfaceStatus::default();
+            self.web.failed_start = None;
             self.sync_web_status_to_dialog();
             return;
         };
+        if self
+            .web
+            .failed_start
+            .as_ref()
+            .is_some_and(|(failed, failed_token)| {
+                *failed == config && *failed_token == self.web.token
+            })
+        {
+            // Keep showing the last start failure instead of retrying every frame.
+            self.sync_web_status_to_dialog();
+            return;
+        }
         if token.is_empty() {
             self.web.status = WebInterfaceStatus {
                 running: false,
                 url: String::new(),
                 error: Some("no access token could be generated".to_owned()),
+                pending: None,
             };
             self.sync_web_status_to_dialog();
             return;
@@ -169,47 +391,29 @@ impl CentolaApp {
             self.sync_web_status_to_dialog();
             return;
         };
-        match runtime.block_on(WebServer::start(
-            config,
+        let (sender, receiver) = tokio::sync::oneshot::channel();
+        let start_config = config;
+        let start_token = token.clone();
+        let notices = self.web.notices_tx.clone();
+        let cert_dir = self.web.cert_dir.clone();
+        runtime.spawn(async move {
+            let result = WebServer::start(start_config, start_token, bridge, notices, &cert_dir)
+                .await
+                .map_err(|error| error.to_string());
+            let _ = sender.send(result);
+        });
+        self.web.pending = Some(WebPending::Starting {
+            config: start_config,
             token,
-            bridge,
-            self.web.notices_tx.clone(),
-            &self.web.cert_dir,
-        )) {
-            Ok(server) => {
-                self.web.status = WebInterfaceStatus {
-                    running: true,
-                    url: server.url().to_owned(),
-                    error: None,
-                };
-                self.web.server = Some(server);
-                // Push the open desktop coder tabs to the fresh server.
-                self.web.active_coder_sessions.clear();
-                self.web.active_coder_order.clear();
-                self.web.active_coder_tab = None;
-            }
-            Err(error) => {
-                self.web.status = WebInterfaceStatus {
-                    running: false,
-                    url: String::new(),
-                    error: Some(error.to_string()),
-                };
-            }
-        }
-        self.sync_web_status_to_dialog();
-    }
-
-    /// Stop the running web interface and wait for the listener to close, so a
-    /// restart (a new token, port, or bind address) can reuse the same address.
-    fn stop_web_server(&mut self) {
-        let Some(mut server) = self.web.server.take() else {
-            return;
+            receiver,
+        });
+        self.web.status = WebInterfaceStatus {
+            running: false,
+            url: String::new(),
+            error: None,
+            pending: Some("Starting web interface…".to_owned()),
         };
-        if let Some(runtime) = self.runtime.as_ref() {
-            runtime.block_on(server.wait_shutdown());
-        } else {
-            server.shutdown();
-        }
+        self.sync_web_status_to_dialog();
     }
 
     /// Generate a fresh coder web access token and save it. The web interface
@@ -282,6 +486,8 @@ impl CentolaApp {
             )
         } else if let Some(error) = &status.error {
             format!("Web interface failed to start: {error}")
+        } else if let Some(pending) = &status.pending {
+            pending.clone()
         } else {
             "Web interface is off.".to_owned()
         };
@@ -361,12 +567,24 @@ impl CentolaApp {
         }
     }
 
-    pub(in crate::app) fn drain_web_notices(&mut self) {
+    /// Drain browser notices for this frame, returning whether more notices
+    /// were left for the next frame.
+    pub(in crate::app) fn drain_web_notices(&mut self) -> bool {
         let mut repos = Vec::new();
         let mut tab_changes = Vec::new();
         let mut closes = Vec::new();
+        let mut more = false;
         if let Some(receiver) = self.web.notices_rx.as_mut() {
-            while let Ok(notice) = receiver.try_recv() {
+            let mut drained = 0usize;
+            loop {
+                if drained >= MAX_WEB_NOTICES_PER_FRAME {
+                    more = true;
+                    break;
+                }
+                let Ok(notice) = receiver.try_recv() else {
+                    break;
+                };
+                drained += 1;
                 match notice {
                     WebNotice::CoderSessionsChanged { repo } => {
                         if !repos.contains(&repo) {
@@ -405,6 +623,7 @@ impl CentolaApp {
                 Some(PendingTarget::CoderJobList { repo }),
             );
         }
+        more
     }
 
     /// Acquire or release the sandbox hold for a coder session open in the

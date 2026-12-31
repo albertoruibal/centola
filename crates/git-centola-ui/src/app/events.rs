@@ -1,5 +1,10 @@
 use super::*;
 
+const MAX_EVENTS_PER_FRAME: usize = 128;
+
+#[cfg_attr(not(test), allow(dead_code))]
+pub(in crate::app) const EVENT_BUDGET_PER_FRAME: usize = MAX_EVENTS_PER_FRAME;
+
 impl CentolaApp {
     pub(in crate::app) fn window(&self, kind: AgentWindowKind) -> &AgentWindowState {
         match kind {
@@ -43,10 +48,27 @@ impl CentolaApp {
     }
 
     pub(in crate::app) fn drain_events(&mut self, context: &egui::Context) {
-        self.drain_web_notices();
+        let mut more_notices = self.drain_web_notices();
+        if self.pump_web_interface() {
+            more_notices = true;
+        }
+        if more_notices {
+            context.request_repaint();
+        }
         let mut opened = None;
         let mut agent_finished = false;
-        while let Ok(event) = self.event_rx.try_recv() {
+        let mut drained = 0usize;
+        loop {
+            if drained >= MAX_EVENTS_PER_FRAME {
+                // Leave the rest for the next frame so one event storm cannot
+                // starve rendering and input handling.
+                context.request_repaint();
+                break;
+            }
+            let Ok(event) = self.event_rx.try_recv() else {
+                break;
+            };
+            drained += 1;
             if let Event::CommandCompleted { request_id, .. }
             | Event::CommandFailed { request_id, .. } = &event
                 && git_centola_web::is_web_request_id(*request_id)

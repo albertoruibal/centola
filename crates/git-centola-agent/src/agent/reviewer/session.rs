@@ -13,7 +13,7 @@ pub(super) fn lean_job_ref(job: &ReviewJob) -> ReviewJob {
         batch_index: job.batch_index,
         batch_total: job.batch_total,
         batch_step: job.batch_step,
-        trace: job.trace.clone(),
+        trace: crate::agent::engine::run::bounded_trace_tail(job.trace.clone()),
         prompts: lean_prompt_steps(&job.prompts),
         llm_duration_ms: job.llm_duration_ms,
         comments: job.comments.clone(),

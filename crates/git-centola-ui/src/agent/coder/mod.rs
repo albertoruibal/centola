@@ -588,9 +588,25 @@ impl CoderState {
                 ui.weak("No prompts yet.");
             }
         }
+        // Render a bounded window of a long transcript and skip the older
+        // turns instead of laying out every message on every frame. The full
+        // transcript remains in the session log and on disk.
+        const MAX_RENDERED_TURNS: usize = 400;
+        let history = std::mem::take(&mut self.history);
+        let total_turns = history.len();
+        let start_turn = total_turns.saturating_sub(MAX_RENDERED_TURNS);
+        if start_turn > 0 {
+            ui.weak(format!(
+                "Showing the latest {MAX_RENDERED_TURNS} of {total_turns} turns."
+            ));
+        }
         let mut trace_index = 0;
-        let history = self.history.clone();
-        for (index, turn) in history.iter().enumerate() {
+        if let Some(first) = history.get(start_turn) {
+            while trace_index < job.trace.len() && job.trace[trace_index].step < first.step {
+                trace_index += 1;
+            }
+        }
+        for (index, turn) in history.iter().enumerate().skip(start_turn) {
             // Tool calls from steps before this turn belong between the previous
             // turn and this one.
             let before = trace_index;
@@ -632,6 +648,7 @@ impl CoderState {
                 }
             }
         }
+        self.history = history;
         if trace_index < job.trace.len() {
             show_tool_calls(ui, &job.trace[trace_index..]);
         }

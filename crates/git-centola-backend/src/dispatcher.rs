@@ -349,10 +349,25 @@ impl Backend {
         let guard = (!matches!(&envelope.command, Command::Activity))
             .then(|| self.activity.begin(kind.as_str(), kind.is_user_initiated()));
 
-        match self
-            .execute_with_progress(envelope.command, cancel, progress.as_ref())
+        let result = if status_command(kind) {
+            match tokio::time::timeout(
+                STATUS_COMMAND_TIMEOUT,
+                self.execute_with_progress(envelope.command, cancel, progress.as_ref()),
+            )
             .await
-        {
+            {
+                Ok(result) => result,
+                Err(_) => Err(BackendError::Upstream(format!(
+                    "{} timed out after {} seconds",
+                    kind.as_str(),
+                    STATUS_COMMAND_TIMEOUT.as_secs()
+                ))),
+            }
+        } else {
+            self.execute_with_progress(envelope.command, cancel, progress.as_ref())
+                .await
+        };
+        match result {
             Ok(result) => {
                 if let Some(guard) = guard {
                     guard.complete(true);
@@ -371,6 +386,21 @@ impl Backend {
             }
         }
     }
+}
+
+/// Status polls run every second while an agent or review is live. A wedged
+/// poll path must not hold the serial dispatcher forever, or every desktop
+/// click and browser request queues behind it.
+const STATUS_COMMAND_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
+fn status_command(kind: CommandKind) -> bool {
+    matches!(
+        kind,
+        CommandKind::AgentStatus
+            | CommandKind::ReviewStatus
+            | CommandKind::AuditStatus
+            | CommandKind::Activity
+    )
 }
 
 /// Use the caller's explicit review rules when supplied, but keep the comment

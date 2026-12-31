@@ -381,6 +381,18 @@ pub(crate) fn refreshed_context_usage(
     Some(usage)
 }
 
+/// Cap the tool-call trace sent in every live status poll. Old steps remain in
+/// the prompt journal and export, while a long-running session no longer grows
+/// each poll's payload and UI rendering without bound.
+pub(crate) const MAX_STATUS_TRACE_STEPS: usize = 400;
+
+pub(crate) fn bounded_trace_tail(trace: Vec<ReviewTraceStep>) -> Vec<ReviewTraceStep> {
+    if trace.len() <= MAX_STATUS_TRACE_STEPS {
+        return trace;
+    }
+    trace[trace.len() - MAX_STATUS_TRACE_STEPS..].to_vec()
+}
+
 pub(crate) fn lean_prompt_steps(prompts: &[ReviewPromptStep]) -> Vec<ReviewPromptStep> {
     let last = prompts.len().saturating_sub(1);
     prompts

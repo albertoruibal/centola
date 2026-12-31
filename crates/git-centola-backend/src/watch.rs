@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
-use std::thread::{self, JoinHandle};
+use std::thread::JoinHandle;
 use std::time::Duration;
 
 use notify::{Config, RecommendedWatcher, RecursiveMode, Watcher};
@@ -60,7 +60,7 @@ impl RepoWatcher {
         let (ready_tx, _ready_rx) = mpsc::channel();
         let stop = Arc::new(AtomicBool::new(false));
         let thread_stop = Arc::clone(&stop);
-        let handle = thread::Builder::new()
+        let handle = std::thread::Builder::new()
             .name("gitcentola-watcher".to_owned())
             .spawn(move || {
                 WatchTask {
@@ -128,7 +128,7 @@ impl WatchTask {
             match watcher.watch(&target, RecursiveMode::Recursive) {
                 Ok(()) => watched = true,
                 Err(error) => {
-                    let _ = events.blocking_send(Event::Log {
+                    let _ = events.try_send(Event::Log {
                         level: LogLevel::Warn,
                         message: format!(
                             "file watcher could not watch {}: {error}",
@@ -163,18 +163,19 @@ impl WatchTask {
                     if stop.load(Ordering::Relaxed) {
                         return;
                     }
-                    if events.blocking_send(Event::RepoChanged { repo }).is_err() {
+                    if !send_until_stopped(&events, Event::RepoChanged { repo }, &stop) {
                         return;
                     }
                 }
                 Ok(Err(error)) => {
-                    if events
-                        .blocking_send(Event::Log {
+                    if !send_until_stopped(
+                        &events,
+                        Event::Log {
                             level: LogLevel::Warn,
                             message: format!("file watcher error: {error}"),
-                        })
-                        .is_err()
-                    {
+                        },
+                        &stop,
+                    ) {
                         return;
                     }
                 }
@@ -183,6 +184,13 @@ impl WatchTask {
             }
         }
     }
+}
+
+/// Send an event without ever blocking shutdown: a full UI channel is retried
+/// while the watcher is still wanted, and a closed channel or stop request
+/// simply ends the watcher.
+fn send_until_stopped(events: &EventChannel, event: Event, stop: &AtomicBool) -> bool {
+    events.send_until(|| event.clone(), || !stop.load(Ordering::Relaxed))
 }
 
 /// True when the event cannot signal a change inside the repository: events
@@ -231,9 +239,10 @@ fn watch_targets(git_dir: &Path, worktree: &Path) -> Vec<PathBuf> {
 impl Drop for RepoWatcher {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
-        if let Some(handle) = self.handle.take() {
-            let _ = handle.join();
-        }
+        // Never join from the UI thread: the watcher may be waiting on a full
+        // event channel or in the debounce window. Setting `stop` makes it exit
+        // promptly and the detached thread owns and drops the notify watcher.
+        let _ = self.handle.take();
     }
 }
 

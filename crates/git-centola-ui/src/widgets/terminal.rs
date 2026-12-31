@@ -2,7 +2,8 @@ use std::env;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::mpsc::{self, Receiver};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
 use std::thread::{self, JoinHandle};
 
 use alacritty_terminal::event::VoidListener;
@@ -20,6 +21,9 @@ use crate::theme;
 const DEFAULT_BACKGROUND: Color32 = Color32::from_rgb(16, 18, 24);
 const DEFAULT_FOREGROUND: Color32 = Color32::from_rgb(220, 222, 228);
 const MAX_OUTPUT_CHUNKS_PER_FRAME: usize = 64;
+/// Bound queued PTY output in bytes so a noisy long-running shell applies
+/// backpressure to the child instead of growing host memory without bound.
+const MAX_QUEUED_OUTPUT_BYTES: usize = 4 * 1024 * 1024;
 
 struct TerminalSize {
     rows: usize,
@@ -46,7 +50,9 @@ pub struct TerminalSession {
     writer: Box<dyn Write + Send>,
     child: Option<Box<dyn Child + Send + Sync>>,
     master: Box<dyn MasterPty + Send>,
-    output: Receiver<Vec<u8>>,
+    output: mpsc::Receiver<Vec<u8>>,
+    queued_output: Arc<std::sync::atomic::AtomicUsize>,
+    reader_stop: Arc<AtomicBool>,
     reader_thread: Option<JoinHandle<()>>,
     rows: usize,
     cols: usize,
@@ -95,15 +101,31 @@ impl TerminalSession {
             .map_err(|error| error.to_string())?;
 
         let (tx, output) = mpsc::channel();
+        let queued_output = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let reader_queued = Arc::clone(&queued_output);
+        let reader_stop = Arc::new(AtomicBool::new(false));
+        let thread_stop = Arc::clone(&reader_stop);
         let reader_thread = thread::spawn(move || {
             let mut buffer = [0_u8; 8192];
             loop {
+                if thread_stop.load(Ordering::Relaxed) {
+                    break;
+                }
                 match reader.read(&mut buffer) {
                     Ok(0) => break,
                     Ok(count) => {
-                        if tx.send(buffer[..count].to_vec()).is_err() {
+                        let chunk = buffer[..count].to_vec();
+                        let length = chunk.len();
+                        while reader_queued.load(Ordering::Relaxed) >= MAX_QUEUED_OUTPUT_BYTES {
+                            if thread_stop.load(Ordering::Relaxed) {
+                                return;
+                            }
+                            thread::sleep(std::time::Duration::from_millis(5));
+                        }
+                        if tx.send(chunk).is_err() {
                             break;
                         }
+                        reader_queued.fetch_add(length, Ordering::Relaxed);
                         wake();
                     }
                     Err(_) => break,
@@ -129,6 +151,8 @@ impl TerminalSession {
             child: Some(child),
             master: pair.master,
             output,
+            queued_output,
+            reader_stop,
             reader_thread: Some(reader_thread),
             rows,
             cols,
@@ -375,7 +399,10 @@ impl TerminalSession {
     pub fn poll(&mut self) -> bool {
         for _ in 0..MAX_OUTPUT_CHUNKS_PER_FRAME {
             match self.output.try_recv() {
-                Ok(bytes) => self.parser.advance(&mut self.term, &bytes),
+                Ok(bytes) => {
+                    self.queued_output.fetch_sub(bytes.len(), Ordering::Relaxed);
+                    self.parser.advance(&mut self.term, &bytes);
+                }
                 Err(_) => return false,
             }
         }
@@ -450,6 +477,7 @@ impl TerminalSession {
 
 impl Drop for TerminalSession {
     fn drop(&mut self) {
+        self.reader_stop.store(true, Ordering::Relaxed);
         if let Some(mut child) = self.child.take() {
             let _ = child.kill();
             // Reap the child on a detached thread so it cannot become a zombie

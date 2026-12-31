@@ -76,6 +76,7 @@ impl AgentHandle {
         let mut job = record.job.clone();
         job.prompt_count = record.prompts.len() as u32;
         job.history_count = record.history.len() as u32;
+        job.trace = crate::agent::engine::run::bounded_trace_tail(job.trace);
         job.context_usage =
             crate::agent::engine::run::refreshed_context_usage(job.context_usage, &record.prompts);
         job

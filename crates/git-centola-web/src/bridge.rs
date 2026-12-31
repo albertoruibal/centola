@@ -125,10 +125,12 @@ impl CommandBridge {
             .insert(id, sender);
         // Drop the pending entry however this future ends, including when the
         // caller drops it because its HTTP request timed out; otherwise the map
-        // keeps growing while the backend is unresponsive.
+        // keeps growing while the backend is unresponsive. A queued dispatcher
+        // entry is also cancelled so the browser's abandoned poll is not run.
         let _pending = PendingGuard {
             pending: &self.pending,
             id,
+            commands: &self.commands,
         };
         let envelope = CommandEnvelope::new(RequestId(id), command);
         match tokio::time::timeout(SEND_TIMEOUT, self.commands.send(envelope)).await {
@@ -157,14 +159,27 @@ impl CommandBridge {
 struct PendingGuard<'a> {
     pending: &'a PendingMap,
     id: u64,
+    commands: &'a mpsc::Sender<CommandEnvelope>,
 }
 
 impl Drop for PendingGuard<'_> {
     fn drop(&mut self) {
-        self.pending
+        let removed = self
+            .pending
             .lock()
             .unwrap_or_else(|error| error.into_inner())
             .remove(&self.id);
+        if removed.is_some() {
+            // If the caller timed out while the command was still queued,
+            // tell the dispatcher to drop it instead of spending time on a
+            // browser request that has already been answered.
+            let _ = self.commands.try_send(CommandEnvelope::new(
+                RequestId(self.id),
+                Command::Cancel {
+                    request_id: RequestId(self.id),
+                },
+            ));
+        }
     }
 }
 
@@ -202,13 +217,19 @@ mod tests {
             let bridge = bridge.clone();
             tokio::spawn(async move { bridge.execute(Command::ListRepos).await })
         };
-        let _envelope = rx.recv().await.expect("command");
+        let envelope = rx.recv().await.expect("command");
         assert_eq!(bridge.pending.lock().expect("pending").len(), 1);
         spawned.abort();
         assert!(spawned.await.is_err(), "request task is aborted");
         assert!(
             bridge.pending.lock().expect("pending").is_empty(),
             "aborted request releases its pending entry"
+        );
+        let cancel = rx.recv().await.expect("cancel notice");
+        assert!(
+            matches!(cancel.command, Command::Cancel { request_id } if request_id == envelope.request_id),
+            "abandoned queued request is cancelled: {:?}",
+            cancel.command
         );
     }
 

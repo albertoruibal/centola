@@ -184,6 +184,9 @@ impl eframe::App for CentolaApp {
         self.drain_events(ui.ctx());
         self.sync_open_session_repos();
         self.sync_web_active_coder_sessions();
+        if self.pump_web_interface() {
+            ui.ctx().request_repaint_after(Duration::from_millis(50));
+        }
         self.poll_terminals(ui.ctx());
         self.poll_activity(ui);
         self.poll_reviewer_jobs(ui);

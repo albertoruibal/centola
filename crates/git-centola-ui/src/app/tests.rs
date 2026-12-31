@@ -8783,6 +8783,16 @@ fn closing_a_repo_closes_its_editor_tabs_and_agent_sessions() {
     );
 }
 
+fn settle_web_interface(app: &mut CentolaApp) {
+    for _ in 0..2000 {
+        if !app.pump_web_interface() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    panic!("web interface did not settle");
+}
+
 #[test]
 fn web_interface_lifecycle_follows_coder_settings() {
     let (mut app, _commands) = app_with_workspace(Workspace::default());
@@ -8802,6 +8812,7 @@ fn web_interface_lifecycle_follows_coder_settings() {
     // Enabling the web interface without a token generates and saves one
     // instead of opening a prompt.
     app.configure_web_interface(&settings);
+    settle_web_interface(&mut app);
     assert!(
         !app.dialogs.prompt.open,
         "no popup asks for the token: {:?}",
@@ -8842,6 +8853,7 @@ fn web_interface_lifecycle_follows_coder_settings() {
 
     app.web.set_token("manual-token");
     app.configure_web_interface(&settings);
+    settle_web_interface(&mut app);
     assert!(
         app.dialogs
             .settings
@@ -8864,10 +8876,12 @@ fn web_interface_lifecycle_follows_coder_settings() {
         .expect("ephemeral port");
     settings.web_port = port;
     app.configure_web_interface(&settings);
+    settle_web_interface(&mut app);
     assert_eq!(app.dialogs.settings.coder_web_url, url);
 
     // Regenerating the token restarts the server with the new token.
     app.regenerate_web_token();
+    settle_web_interface(&mut app);
     let regenerated = app.dialogs.settings.coder_web_url.clone();
     assert_ne!(regenerated, url);
     assert!(regenerated.contains("?token="), "{regenerated}");
@@ -8892,12 +8906,15 @@ fn web_interface_lifecycle_follows_coder_settings() {
     // A token saved explicitly is used and starts the server.
     settings.web_enabled = false;
     app.configure_web_interface(&settings);
+    settle_web_interface(&mut app);
     assert!(app.dialogs.settings.coder_web_url.is_empty());
     settings.web_enabled = true;
     app.web.set_token("");
     app.configure_web_interface(&settings);
+    settle_web_interface(&mut app);
     assert!(!app.dialogs.prompt.open, "no popup asks for the token");
     app.save_web_token("typed-token".to_owned());
+    settle_web_interface(&mut app);
     assert!(!app.dialogs.prompt.open, "no popup asks for the token");
     assert!(
         app.dialogs
@@ -8908,6 +8925,7 @@ fn web_interface_lifecycle_follows_coder_settings() {
 
     settings.web_enabled = false;
     app.configure_web_interface(&settings);
+    settle_web_interface(&mut app);
     assert!(app.dialogs.settings.coder_web_url.is_empty());
     assert!(
         app.dialogs
@@ -9047,6 +9065,34 @@ fn web_origin_command_results_are_ignored_by_the_desktop_ui() {
         .expect("event");
     app.drain_events(&egui::Context::default());
     assert!(app.state.repo.is_none());
+}
+
+#[test]
+fn event_draining_is_bounded_per_frame_and_resumes() {
+    let (mut app, _commands) = app_with_workspace(Workspace::default());
+    let total = crate::app::events::EVENT_BUDGET_PER_FRAME + 5;
+    let (tx, rx) = mpsc::channel(total);
+    app.event_tx = EventChannel::new(tx);
+    app.event_rx = rx;
+    for index in 0..total {
+        app.event_tx
+            .try_send(Event::RepoChanged {
+                repo: RepoId(index as u64 + 1),
+            })
+            .expect("queue event");
+    }
+    let context = egui::Context::default();
+    app.drain_events(&context);
+    let remaining = app.event_rx.try_recv();
+    assert!(
+        remaining.is_ok(),
+        "events beyond the per-frame budget stay queued for the next frame"
+    );
+    app.drain_events(&context);
+    assert!(
+        app.event_rx.try_recv().is_err(),
+        "the next frame drains the remaining events"
+    );
 }
 
 /// While the desktop UI stops draining its event channel (busy rendering a
