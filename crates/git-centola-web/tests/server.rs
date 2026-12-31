@@ -922,16 +922,28 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     assert!(!body.contains("continue-rebase"));
     // A merged session has no scratch worktree left, so the merge and rebase
     // actions are hidden once `job.merged` is set (including after a conflict
-    // resolution that ended in a merge).
+    // resolution that ended in a merge). "Rebase & merge" is also hidden when
+    // the session has no changes to merge (empty branch, live checkout, main
+    // worktree), the same predicate that drives the tab status mark.
     assert!(body.contains("!job.merged"));
+    assert!(body.contains("function hasChangesToMerge(job)"));
     let rebase_block = body
         .split("Rebase & merge")
         .next()
         .and_then(|before| before.rsplit("if (").next())
         .expect("rebase merge button guard");
     assert!(
-        rebase_block.contains("!job.merged"),
-        "the Rebase & merge button must be hidden for merged sessions: {rebase_block}"
+        rebase_block.contains("hasChangesToMerge(job)"),
+        "the Rebase & merge button must be hidden when there is nothing to merge: {rebase_block}"
+    );
+    let rebase_actions_guard = body
+        .split("add(\"Rebase & merge\"")
+        .next()
+        .and_then(|before| before.rsplit("\n    if (").next())
+        .expect("rebase actions guard");
+    assert!(
+        rebase_actions_guard.contains("!job.merged"),
+        "merged sessions must not offer rebase actions: {rebase_actions_guard}"
     );
     // Finished sessions offer both Close (keep the saved session and worktree)
     // and Discard (remove the session, its worktree and branch); a running

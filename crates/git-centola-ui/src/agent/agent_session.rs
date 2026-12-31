@@ -580,7 +580,7 @@ impl AgentSession {
         };
 
         match &job.state {
-            AgentJobState::Done { commits } => {
+            AgentJobState::Done { .. } => {
                 if run_control_button(ui, RunControl::Discard, "the agent worktree", compact) {
                     actions.push(CoderAction::Discard(job.id.clone()));
                 }
@@ -590,9 +590,7 @@ impl AgentSession {
                 {
                     actions.push(CoderAction::RebaseWorktree(job.id.clone()));
                 }
-                if !job.live
-                    && !job.merged
-                    && !commits.is_empty()
+                if job.has_changes_to_merge()
                     && run_control_button(ui, RunControl::RebaseMerge, "the agent result", compact)
                 {
                     actions.push(CoderAction::RebaseMerge(job.id.clone()));
@@ -611,8 +609,7 @@ impl AgentSession {
                 {
                     actions.push(CoderAction::RebaseWorktree(job.id.clone()));
                 }
-                if !job.live
-                    && !job.merged
+                if job.has_changes_to_merge()
                     && run_control_button(ui, RunControl::RebaseMerge, "the agent result", compact)
                 {
                     actions.push(CoderAction::RebaseMerge(job.id.clone()));
@@ -715,12 +712,12 @@ impl AgentSession {
             return 0.0;
         };
         let controls: Vec<RunControl> = match &job.state {
-            AgentJobState::Done { commits } => {
+            AgentJobState::Done { .. } => {
                 let mut controls = vec![RunControl::Discard];
                 if !job.live && !job.merged {
                     controls.push(RunControl::Rebase);
                 }
-                if !job.live && !job.merged && !commits.is_empty() {
+                if job.has_changes_to_merge() {
                     controls.push(RunControl::RebaseMerge);
                 }
                 controls
@@ -729,6 +726,8 @@ impl AgentSession {
                 let mut controls = vec![RunControl::Discard, RunControl::Resume];
                 if !job.live && !job.merged {
                     controls.push(RunControl::Rebase);
+                }
+                if job.has_changes_to_merge() {
                     controls.push(RunControl::RebaseMerge);
                 }
                 controls

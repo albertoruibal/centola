@@ -2740,6 +2740,47 @@ fn implementation_top_bar_hides_merge_without_commits() {
 }
 
 #[test]
+fn implementation_top_bar_hides_merge_for_unchanged_paused_session() {
+    // A paused session with neither commits nor a diff has nothing to merge,
+    // so the top bar must not offer the merge action (only the standalone
+    // rebase, which still applies to an unchanged worktree).
+    let job = agent_job(
+        "agent-1",
+        AgentJobState::Paused {
+            reason: String::new(),
+            commits: Vec::new(),
+        },
+    );
+    let mut window = AgentWindowState::default();
+    window.open = true;
+    window.add_coder_session(RepoId(1), Some(job));
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, state: &mut (AgentWindowState, DiffViewer)| {
+                let _ = show_with_top_bar(
+                    ui,
+                    &mut state.0,
+                    &mut state.1,
+                    &git_centola_types::PublicAiSettings::default(),
+                );
+            },
+            (window, DiffViewer::default()),
+        );
+    harness.run_steps(2);
+    assert!(
+        harness.query_by_label("Rebase & merge").is_none(),
+        "merge must not be offered for a paused session without changes"
+    );
+    assert!(
+        harness.query_by_label("Rebase").is_some(),
+        "the standalone rebase still applies to an unchanged worktree"
+    );
+}
+
+#[test]
 fn implementation_conversation_lists_tool_calls_without_results() {
     let mut job = agent_job("agent-1", AgentJobState::Running);
     job.trace = vec![

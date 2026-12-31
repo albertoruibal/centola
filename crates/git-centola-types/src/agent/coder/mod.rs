@@ -300,6 +300,27 @@ pub struct AgentJob {
     pub vnc_port: Option<u16>,
 }
 
+impl AgentJob {
+    /// Whether a paused or finished run still has changes waiting for a merge.
+    /// Merged results, live checkouts, main-worktree sessions, a merge loop
+    /// that is already running, and terminal states with neither commits nor a
+    /// diff have nothing left to merge.
+    pub fn has_changes_to_merge(&self) -> bool {
+        if self.merged || self.live || self.main_worktree || self.merge_in_progress {
+            return false;
+        }
+        match &self.state {
+            AgentJobState::Running | AgentJobState::AwaitingInput { .. } => false,
+            AgentJobState::Done { commits }
+            | AgentJobState::Paused { commits, .. }
+            | AgentJobState::Cancelled { commits } => {
+                !commits.is_empty() || !self.commits.is_empty() || self.diff_bytes > 0
+            }
+            AgentJobState::Failed { .. } => !self.commits.is_empty() || self.diff_bytes > 0,
+        }
+    }
+}
+
 /// Mirrors `ReviewPromptStep` so the existing prompt journal and model-log
 /// widget can be reused for agent sessions.
 pub type AgentPromptStep = crate::agent::reviewer::ReviewPromptStep;

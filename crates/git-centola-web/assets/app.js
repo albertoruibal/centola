@@ -321,12 +321,22 @@
     if (!job) return "idle";
     const parsed = parseState(job.state);
     if (isActiveState(parsed.kind)) return "running";
-    if (job.merged || job.live || job.mainWorktree) return "idle";
+    return hasChangesToMerge(job) ? "changes" : "idle";
+  }
+
+  /* Whether a paused or finished session still has changes waiting for a
+     merge, mirroring AgentJob::has_changes_to_merge on the desktop app:
+     merged results, live checkouts, main-worktree sessions and a running
+     merge loop have nothing left to merge. */
+  function hasChangesToMerge(job) {
+    if (!job) return false;
+    if (job.merged || job.live || job.mainWorktree || job.mergeInProgress) return false;
+    const parsed = parseState(job.state);
+    if (isActiveState(parsed.kind)) return false;
     const stateCommits = parsed.body && Array.isArray(parsed.body.commits) ? parsed.body.commits : [];
     const jobCommits = Array.isArray(job.commits) ? job.commits : [];
     const hasCommits = stateCommits.length > 0 || jobCommits.length > 0;
-    const hasChanges = Boolean(hasCommits || (job.diffBytes || 0) > 0);
-    return hasChanges ? "changes" : "idle";
+    return Boolean(hasCommits || (job.diffBytes || 0) > 0);
   }
 
   function sessionStatusLabel(status) {
@@ -1160,13 +1170,20 @@
     }
     // Once the result has been rebased and merged the scratch worktree is gone,
     // so neither the merge nor the standalone rebase action applies anymore.
+    // Merging is also pointless when the session has no changes to merge
+    // (empty branch, live checkout, main worktree), so hide it like the desktop
+    // app does. A standalone rebase still applies to an unchanged worktree.
     if (
       (kind === "done" || kind === "cancelled" || kind === "paused") &&
       !job.live &&
       !job.merged
     ) {
-      add("Rebase & merge", () => postAction("rebase-and-merge"));
-      add("Rebase worktree", () => postAction("rebase-worktree"));
+      if (hasChangesToMerge(job)) {
+        add("Rebase & merge", () => postAction("rebase-and-merge"));
+      }
+      if (!job.mainWorktree) {
+        add("Rebase worktree", () => postAction("rebase-worktree"));
+      }
     }
     // Closing keeps the saved session and its worktree; discarding removes the
     // session, its scratch worktree and branch as well. A running agent must be

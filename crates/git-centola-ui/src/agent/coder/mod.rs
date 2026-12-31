@@ -521,18 +521,7 @@ impl CoderState {
         let Some(job) = self.selected_job().or_else(|| self.jobs.last()) else {
             return false;
         };
-        if job.merged || job.live || job.main_worktree {
-            return false;
-        }
-        match &job.state {
-            AgentJobState::Running | AgentJobState::AwaitingInput { .. } => false,
-            AgentJobState::Done { commits }
-            | AgentJobState::Paused { commits, .. }
-            | AgentJobState::Cancelled { commits } => {
-                !commits.is_empty() || !job.commits.is_empty() || job.diff_bytes > 0
-            }
-            AgentJobState::Failed { .. } => !job.commits.is_empty() || job.diff_bytes > 0,
-        }
+        job.has_changes_to_merge()
     }
 
     /// The pending question is actionable, so it is pinned at the bottom of the
@@ -1093,15 +1082,12 @@ impl CoderState {
         // or paused worktree instead of waiting for more work.
         let merge_only = prompt.is_empty()
             && merge_command
-            && !job.live
-            && !job.main_worktree
-            && !job.merged
             && self.follow_up_images.is_empty()
-            && match &job.state {
-                AgentJobState::Done { commits } => !commits.is_empty(),
-                AgentJobState::Paused { .. } => true,
-                _ => false,
-            };
+            && job.has_changes_to_merge()
+            && matches!(
+                job.state,
+                AgentJobState::Done { .. } | AgentJobState::Paused { .. }
+            );
         Self::show_edit_attachment_shelf(ui, &mut self.follow_up_images, "follow-up-images");
         let can_submit = !self.starting
             && (!prompt.is_empty() || bare || merge_only || !self.follow_up_images.is_empty());

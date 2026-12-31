@@ -252,6 +252,30 @@ fn session_tab_status_marks_running_idle_and_changes_to_merge() {
     merged.coder.as_mut().expect("coder").jobs[0].merged = true;
     assert_eq!(merged.tab_status(), SessionTabStatus::Idle);
 
+    // A merge loop that is already running has nothing left for the user to
+    // merge, so the tab stays idle instead of offering the changes mark.
+    let mut merging = coder_session(
+        AgentJobState::Done {
+            commits: vec!["abc".to_owned()],
+        },
+        vec!["abc".to_owned()],
+        0,
+    );
+    merging.coder.as_mut().expect("coder").jobs[0].merge_in_progress = true;
+    assert!(!merging.has_changes_to_merge());
+
+    // A paused or done session with no commits and no diff (for example a
+    // read-only plan run) has nothing to merge.
+    let unchanged_paused = coder_session(
+        AgentJobState::Paused {
+            reason: String::new(),
+            commits: vec![],
+        },
+        vec![],
+        0,
+    );
+    assert!(!unchanged_paused.has_changes_to_merge());
+
     // A review session is idle once its changes have nothing left to merge
     // (no files changed) and marked with changes while files wait.
     let mut review = AgentSession::with_job(RepoId(1), changes(7), job("session-1"));
