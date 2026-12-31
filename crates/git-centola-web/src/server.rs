@@ -1052,10 +1052,6 @@ async fn api_session_action(
             repo,
             job_id: job_id.to_owned(),
         },
-        ("continue-rebase", "POST") => Command::ContinueAgentRebase {
-            repo,
-            job_id: job_id.to_owned(),
-        },
         _ => return Err(method_not_allowed()),
     };
     let mutates = method != "GET";

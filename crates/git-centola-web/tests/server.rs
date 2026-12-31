@@ -203,11 +203,6 @@ async fn fake_bridge() -> (CommandBridge, tokio::task::JoinHandle<()>) {
                 Command::RebaseAgentWorktree { job_id, .. } => CommandResult::AgentRebased {
                     job: sample_job(&job_id),
                 },
-                Command::ContinueAgentRebase { job_id, .. } => {
-                    CommandResult::AgentRebaseFixStarted {
-                        job: sample_job(&job_id),
-                    }
-                }
                 _ => CommandResult::Activity {
                     activity: ActivitySnapshot::default(),
                 },
@@ -918,6 +913,10 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     // The web session has no plain "Merge" action; merging goes through
     // "Rebase & merge" and the merge-on-finish toggle.
     assert!(!body.contains("add(\"Merge\""));
+    // The web app never offers a "Continue rebase" action; rebase conflict
+    // resolution is driven by the backend's rebase & merge loop.
+    assert!(!body.contains("Continue rebase"));
+    assert!(!body.contains("continue-rebase"));
     // A merged session has no scratch worktree left, so the merge and rebase
     // actions are hidden once `job.merged` is set (including after a conflict
     // resolution that ended in a merge).

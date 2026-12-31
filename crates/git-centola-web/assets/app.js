@@ -1142,9 +1142,6 @@
       add("Rebase & merge", () => postAction("rebase-and-merge"));
       add("Rebase worktree", () => postAction("rebase-worktree"));
     }
-    if (job.mergeInProgress) {
-      add("Continue rebase", () => postAction("continue-rebase"));
-    }
     // Closing keeps the saved session and its worktree; discarding removes the
     // session, its scratch worktree and branch as well. A running agent must be
     // paused or cancelled before it can be discarded.
