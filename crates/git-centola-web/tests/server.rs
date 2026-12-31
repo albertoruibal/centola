@@ -1171,6 +1171,14 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
         .and_then(|rest| rest.split('}').next())
         .expect("transcript rule");
     assert!(transcript_rule.contains("padding-top: var(--chrome-height);"));
+    // Each todo row carries its own status mark, so the native list bullet is
+    // dropped instead of duplicating the dot.
+    let todos_ul_rule = body
+        .split(".todos ul {")
+        .nth(1)
+        .and_then(|rest| rest.split('}').next())
+        .expect("todos list rule");
+    assert!(todos_ul_rule.contains("list-style: none;"));
     let top_bar_overlay = body
         .split("\n.top-bar {")
         .nth(1)
@@ -1449,6 +1457,21 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     );
     assert!(!body.contains("id=\"sessions-sheet-close\" type=\"button\" class=\"secondary\">Done"));
     assert!(body.contains("id=\"sessions-sheet-list\""));
+    // The todo list and the pending question sit at the bottom of the
+    // conversation, below the transcript and above the follow-up composer,
+    // like the desktop app.
+    let transcript_index = body.find("id=\"transcript\"").expect("transcript");
+    let todos_index = body.find("id=\"todos\"").expect("todo list");
+    let question_index = body.find("id=\"question-panel\"").expect("question panel");
+    let composer_index = body.find("id=\"follow-up-form\"").expect("follow-up form");
+    assert!(
+        transcript_index < todos_index && todos_index < question_index,
+        "todos and the pending question must follow the transcript"
+    );
+    assert!(
+        question_index < composer_index,
+        "the pending question must sit right above the follow-up composer"
+    );
     // The close X lives on the drawer's brand row (top-right corner), above the
     // "Open sessions" heading instead of at the heading's level.
     let drawer_close_index = body

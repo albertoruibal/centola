@@ -703,8 +703,9 @@ button.secondary {
 }
 /* The transcript scroll box extends under the overlay chrome, so hiding the
    title bar and view tabs never changes its size. Its top padding keeps the
-   messages below the chrome with a margin; when a question or todo list is
-   shown above the transcript, that block carries the top margin instead. */
+   messages below the chrome with a margin. The todo list and the pending
+   question sit at the bottom of the conversation, like the desktop app, right
+   above the follow-up composer. */
 .transcript {
   display: flex;
   flex-direction: column;
@@ -715,14 +716,6 @@ button.secondary {
   padding-right: 2px;
   padding-top: var(--chrome-height);
   -webkit-overflow-scrolling: touch;
-}
-#conversation-view:has(> .question:not(.hidden)) > .question,
-#conversation-view:has(> .question.hidden) > .todos:not(.hidden) {
-  margin-top: var(--chrome-height);
-}
-#conversation-view:has(> .question:not(.hidden)) > .transcript,
-#conversation-view:has(> .todos:not(.hidden)) > .transcript {
-  padding-top: 0;
 }
 .turn {
   border: 0;
@@ -877,7 +870,9 @@ button.secondary {
   border: 1px solid var(--border);
   font-size: 13px;
 }
-.todos ul { margin: 6px 0 0; padding-left: 18px; }
+/* The todo rows carry their own status mark, so the native list marker would
+   duplicate it: keep a single dot (the status mark) per item. */
+.todos ul { margin: 6px 0 0; padding-left: 0; list-style: none; }
 .question {
   flex: 0 0 auto;
   margin-bottom: 10px;
