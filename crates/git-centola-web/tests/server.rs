@@ -968,6 +968,17 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     assert!(!body.contains("closeSessionTab"));
     assert!(!body.contains("\"Close tab\""));
     assert!(body.contains("add(job.merged ? \"Close session\" : \"Discard\", () => postAction(\"discard\", Boolean(job.merged)))"));
+    // The top-right session actions menu is seeded when a session is selected,
+    // so Discard is offered from the top-right menu right away instead of only
+    // after the first job status poll succeeds.
+    let select_block = body
+        .split("async function selectJob(")
+        .nth(1)
+        .and_then(|rest| rest.split("async function refreshJob(").next())
+        .expect("selectJob body");
+    assert!(select_block.contains("renderSessionActionsMenu(summaryActions)"));
+    assert!(select_block.contains("label: summary.merged ? \"Close session\" : \"Discard\""));
+    assert!(select_block.contains("updateSessionActionsFab()"));
     assert!(body.contains("loadDesktopActiveOrder"));
     // A session started or restored from the browser must show up in the tab
     // strip right away, before the desktop mirror lists it, and must not

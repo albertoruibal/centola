@@ -998,6 +998,24 @@
       session: true,
     });
     if (repoId !== null) openWebTab(repoId, jobId);
+    // The top-right session actions menu is populated as soon as a session is
+    // selected, from the session summary, so Discard is always offered even
+    // while the job details are still loading (or when the status read fails);
+    // renderJob replaces this list with the full state-derived actions.
+    const summary = selected || { id: jobId };
+    const summaryKind = parseState(summary.state).kind;
+    const summaryActions = [];
+    if (summaryKind === "running" || summaryKind === "awaitingInput") {
+      summaryActions.push({ label: "Pause", handler: () => postAction("pause"), kind: "secondary" });
+      summaryActions.push({ label: "Cancel", handler: () => postAction("cancel"), kind: "secondary" });
+    }
+    summaryActions.push({
+      label: summary.merged ? "Close session" : "Discard",
+      handler: () => postAction("discard", Boolean(summary.merged)),
+      kind: "secondary",
+    });
+    state.jobActions = summaryActions;
+    renderSessionActionsMenu(summaryActions);
     updateSessionActionsFab();
     await refreshJob(true);
   }
