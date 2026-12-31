@@ -1097,7 +1097,7 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     assert!(body.contains(".top-bar {"));
     assert!(body.contains(".top-bar-button {"));
     assert!(body.contains(".top-bar-title {"));
-    // The top bar is always at least as tall as its 40px round controls plus
+    // The top bar is always at least as tall as its 44px round controls plus
     // safe-area inset, padding and border; in full-screen display mode the
     // in-flow full-screen toggle is hidden, so a fixed min-height or the
     // title height would leave the bar shorter than the floating controls.
@@ -1109,17 +1109,17 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     assert!(top_bar_rule.contains("min-height: var(--top-bar-height);"));
     assert!(!top_bar_rule.contains("min-height: 52px;"));
     assert!(body.contains(
-        "--top-bar-height: calc(40px + max(6px, env(safe-area-inset-top)) + 6px + 1px);"
+        "--top-bar-height: calc(44px + max(6px, env(safe-area-inset-top)) + 6px + 1px);"
     ));
     // Every round button — the top bar controls and the composer chevron and
-    // submit buttons — shares the same 40px size.
+    // submit buttons — shares the same 44px touch-target size.
     let top_bar_button_rule = body
         .split("\n.top-bar-button {")
         .nth(1)
         .and_then(|rest| rest.split('}').next())
         .expect("top bar button rule");
-    assert!(top_bar_button_rule.contains("width: 40px;"));
-    assert!(top_bar_button_rule.contains("height: 40px;"));
+    assert!(top_bar_button_rule.contains("width: 44px;"));
+    assert!(top_bar_button_rule.contains("height: 44px;"));
     assert!(!body.contains(".fab {"));
     assert!(!body.contains(".fab-left"));
     assert!(!body.contains(".fab-right"));
@@ -1295,9 +1295,9 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     assert!(body.contains(".drawer-brand .sheet-close { margin-left: auto; }"));
     // The composer chevron (input options) sits at the left of the input and
     // the submit button stays at its right; every round button in the app
-    // shares the same 40px size (top bar and composer alike).
+    // shares the same 44px size (top bar and composer alike).
     assert!(body.contains(".composer-options .composer-options-button,\n.composer-options button[type=\"submit\"],\n.composer-input-row > .composer-options-button {"));
-    assert!(body.contains("width: 40px;\n  height: 40px;"));
+    assert!(body.contains("width: 44px;\n  height: 44px;"));
     assert!(!body.contains(".new-session-body #task-options-button { margin-left: auto; }"));
     // The composer submit buttons (Start session and Send) are icon-only
     // round buttons like the input-options chevron.
