@@ -510,29 +510,9 @@
 }
 .new-session-body .composer-options { flex-wrap: nowrap; gap: 6px; }
 .new-session-body .composer-options button { flex: 0 0 auto; white-space: nowrap; }
-/* The new-session composer stacks vertically: the task input spans the full
-   width on top, with the input-options chevron and the send button on the row
-   below it. */
-.new-session-body .composer-input-row {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  gap: 8px;
-}
-.new-session-body .composer-input-row textarea {
-  grid-column: 1 / -1;
-  grid-row: 1;
-  width: 100%;
-}
-.new-session-body .composer-input-row > .composer-options-button {
-  grid-column: 1;
-  grid-row: 2;
-}
-.new-session-body .composer-input-row .composer-options {
-  grid-column: 2;
-  grid-row: 2;
-  justify-content: flex-end;
-}
+/* The new-session composer shares the follow-up composer's single row: the
+   input-options chevron sits left of the input text and the send button stays
+   at its right. */
 /* The input-options chevron is an icon button, not a flex child stretched by
    the options row. */
 .composer-input-row > .composer-options-button { flex: 0 0 auto; }

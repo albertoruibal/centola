@@ -1371,21 +1371,10 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     assert!(composer_textarea_rule.contains("resize: none"));
     assert!(!composer_textarea_rule.contains("resize: vertical"));
     assert!(!composer_textarea_rule.contains("min-height: 72px"));
-    // The new-session composer stacks vertically: the task input spans the
-    // full width on top, with the chevron and send button on the row below.
-    let new_input_row_rule = body
-        .split(".new-session-body .composer-input-row {")
-        .nth(1)
-        .and_then(|rest| rest.split('}').next())
-        .expect("new-session input row rule");
-    assert!(new_input_row_rule.contains("display: grid"));
-    assert!(new_input_row_rule.contains("grid-template-columns: auto minmax(0, 1fr)"));
-    assert!(body.contains(
-        ".new-session-body .composer-input-row textarea {\n  grid-column: 1 / -1;\n  grid-row: 1;"
-    ));
-    assert!(body.contains(
-        ".new-session-body .composer-input-row .composer-options {\n  grid-column: 2;\n  grid-row: 2;"
-    ));
+    // The new-session composer uses the same single row as the follow-up
+    // composer: the chevron at the left of the input text and the send button
+    // at its right, with no grid override stacking them below the input.
+    assert!(!body.contains(".new-session-body .composer-input-row"));
     // The composer chevron sits left of the input text and the submit button
     // right of it, so the textarea keeps the middle of the flex row. The
     // single-line textarea sits at the bottom of the row instead of stretching
@@ -1511,6 +1500,13 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     assert!(
         new_dots < start_button,
         "the input-options chevron must precede Start session"
+    );
+    let new_submit = new_form
+        .find("id=\"new-session-submit\"")
+        .expect("new-session submit button");
+    assert!(
+        new_submit > task_input_index,
+        "the send button must sit at the right of the input text"
     );
     // The Start session submit button is an icon-only button, not text, and
     // both submit buttons (new session and follow-up) render the same
