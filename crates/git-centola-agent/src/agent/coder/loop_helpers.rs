@@ -323,6 +323,21 @@ pub(super) fn answer_text(answer: AgentAnswer) -> String {
     }
 }
 
+/// Resolve once a prompt has been queued for the session, so an in-flight
+/// model request can be dropped and the loop can add the prompt and continue.
+pub(super) async fn wait_for_prompt(handle: &AgentHandle) {
+    loop {
+        if handle.has_pending_prompts() {
+            return;
+        }
+        let notified = handle.prompt_notify.notified();
+        if handle.has_pending_prompts() {
+            return;
+        }
+        notified.await;
+    }
+}
+
 pub(super) async fn wait_paused(handle: &AgentHandle) {
     loop {
         if handle.is_paused() {

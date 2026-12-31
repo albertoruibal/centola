@@ -28,6 +28,9 @@ pub struct AgentHandle {
     pub(super) record: Mutex<AgentRecord>,
     pub(super) control: crate::agent::engine::RunControl,
     pub(super) answer: Mutex<Option<oneshot::Sender<AgentAnswer>>>,
+    /// Woken whenever a prompt is queued, so an in-flight model request can be
+    /// dropped and the loop can add the prompt and continue.
+    pub(super) prompt_notify: tokio::sync::Notify,
 }
 
 impl AgentHandle {
@@ -56,6 +59,7 @@ impl AgentHandle {
             }),
             control: crate::agent::engine::RunControl::new(),
             answer: Mutex::new(None),
+            prompt_notify: tokio::sync::Notify::new(),
         }
     }
 
@@ -198,6 +202,7 @@ impl AgentHandle {
 
     pub fn enqueue_prompt(&self, prompt: AgentPrompt) {
         self.lock_record().pending_prompts.push_back(prompt);
+        self.prompt_notify.notify_waiters();
     }
 
     /// Prefix every queued prompt's text with `prefix`, so a prompt queued for a

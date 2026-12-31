@@ -191,6 +191,48 @@ async fn read_request(socket: &mut tokio::net::TcpStream) -> String {
     String::from_utf8_lossy(&data).to_string()
 }
 
+/// Serve every connection concurrently, delaying the first response so a
+/// prompt queued mid-request can interrupt it.
+async fn delayed_first_server(
+    responses: Vec<Value>,
+    delay: Duration,
+) -> (String, Arc<Mutex<Vec<String>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let address = listener.local_addr().expect("addr");
+    let requests: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let recorded = requests.clone();
+    tokio::spawn(async move {
+        let mut index = 0usize;
+        loop {
+            let Ok((mut socket, _)) = listener.accept().await else {
+                break;
+            };
+            let request = read_request(&mut socket).await;
+            recorded.lock().unwrap().push(request);
+            let position = index;
+            index += 1;
+            let body = responses
+                .get(position)
+                .or_else(|| responses.last())
+                .cloned()
+                .unwrap_or_else(|| finish_response("done"))
+                .to_string();
+            tokio::spawn(async move {
+                if position == 0 {
+                    tokio::time::sleep(delay).await;
+                }
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = socket.write_all(response.as_bytes()).await;
+            });
+        }
+    });
+    (format!("http://{address}"), requests)
+}
+
 async fn status_server(responses: Vec<(u16, Value)>) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let address = listener.local_addr().expect("addr");
@@ -3914,6 +3956,70 @@ async fn queued_prompt_can_switch_mode_mid_run() {
     assert!(
         second.contains("\"name\":\"write_file\""),
         "Build must offer write_file: {second}"
+    );
+}
+
+#[tokio::test]
+async fn prompt_sent_to_a_running_session_pauses_the_turn_and_continues_with_it() {
+    let (base_url, requests) = delayed_first_server(
+        vec![
+            finish_response("interrupted"),
+            finish_response_with_content("second", "second reply"),
+        ],
+        Duration::from_secs(5),
+    )
+    .await;
+    let provider = StoredProvider {
+        base_url,
+        model: "test".to_owned(),
+        context_window: 65_536,
+        max_tokens: 1024,
+        tool_result_chars: 4096,
+        ..StoredProvider::default()
+    };
+    let (fixture, task) = fixture_with(
+        provider,
+        "first task",
+        AgentTaskMode::Build,
+        Vec::new(),
+        |_| {},
+    )
+    .await;
+
+    // Wait until the loop is parked on the first model request, then send a
+    // follow-up while that request is still in flight.
+    timeout(Duration::from_secs(5), async {
+        loop {
+            if !requests.lock().unwrap().is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("first request");
+    fixture.handle.append_user_turn("follow up".to_owned(), 1);
+    fixture
+        .handle
+        .enqueue_prompt(AgentPrompt::text("follow up"));
+
+    let state = wait_done(task).await;
+    assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
+    let requests = requests.lock().unwrap();
+    let second = requests
+        .get(1)
+        .expect("the interrupted turn must be retried with the new prompt");
+    assert!(
+        second.contains("follow up"),
+        "the new prompt must reach the next request: {second}"
+    );
+    assert!(
+        !fixture
+            .handle
+            .history()
+            .iter()
+            .any(|turn| turn.text == "interrupted"),
+        "the in-flight turn must be dropped rather than finishing first"
     );
 }
 

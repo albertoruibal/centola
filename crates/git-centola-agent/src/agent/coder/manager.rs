@@ -353,9 +353,10 @@ impl AgentManager {
         Ok(handle.status())
     }
 
-    /// Add a prompt to a live job or continue a paused/finished one. Running
-    /// and awaiting-input jobs queue the prompt for their next safe point;
-    /// paused and done jobs re-enter the loop with their checkpoint.
+    /// Add a prompt to a live job or continue a paused/finished one. A running
+    /// job pauses its current turn, adds the prompt and continues from it;
+    /// awaiting-input jobs queue the prompt for their next safe point; paused
+    /// and done jobs re-enter the loop with their checkpoint.
     #[allow(clippy::too_many_arguments)]
     pub async fn send_prompt(
         &self,
@@ -813,6 +814,7 @@ impl AgentManager {
             record: Mutex::new(handle.snapshot_record()),
             control: crate::agent::engine::RunControl::new(),
             answer: Mutex::new(None),
+            prompt_notify: tokio::sync::Notify::new(),
         });
         *handle = replacement;
         Ok(())

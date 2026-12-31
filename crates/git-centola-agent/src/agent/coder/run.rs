@@ -426,11 +426,24 @@ pub(super) async fn run_agent_loop(
         let mut streaming = true;
         let mut stream_retries = 0u32;
         let (request, result, segments, duration_ms, started_at_ms) = loop {
+            // A prompt sent while the session is running pauses the current
+            // turn: drop the request in flight and let the top of the loop add
+            // the prompt and continue from a clean boundary.
+            if handle.has_pending_prompts() {
+                step = step.saturating_sub(1);
+                continue 'run;
+            }
             let request =
                 build_request_with_tools(provider, &messages, limit_ask, streaming, &current.tools);
             let started_at_ms = crate::agent::sessions::now_ms();
             let started = Instant::now();
-            let response = complete_once(provider, api_key, &request, &cancel).await;
+            let response = tokio::select! {
+                response = complete_once(provider, api_key, &request, &cancel) => response,
+                _ = wait_for_prompt(handle) => {
+                    step = step.saturating_sub(1);
+                    continue 'run;
+                }
+            };
             let duration_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
             llm_ms = llm_ms.saturating_add(duration_ms);
             match response {
