@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use git_centola_types::Event;
-use tokio::sync::mpsc::Sender;
+use tokio::sync::mpsc::{Permit, Sender};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EventSendError;
@@ -36,6 +36,21 @@ impl EventChannel {
             self.wake();
         }
         result.map_err(|_| EventSendError)
+    }
+
+    /// Reserve a slot in the channel without sending yet, waiting for the
+    /// receiver to catch up. Callers can multiplex this with other work so a
+    /// slow receiver never blocks the producer's critical path. Returns the
+    /// send error when the receiver is gone.
+    pub async fn reserve(&self) -> Result<Permit<'_, Event>, EventSendError> {
+        self.sender.reserve().await.map_err(|_| EventSendError)
+    }
+
+    /// Deliver an event through a slot reserved with [`Self::reserve`], waking
+    /// the receiver once it is queued.
+    pub fn deliver(&self, permit: Permit<'_, Event>, event: Event) {
+        permit.send(event);
+        self.wake();
     }
 
     pub fn try_send(&self, event: Event) -> Result<(), EventSendError> {

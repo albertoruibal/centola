@@ -777,7 +777,10 @@ impl CentolaApp {
                     if let Some(index) = self.coder.index_of_key(*key) {
                         let repo = self.coder.sessions[index].repo;
                         let _ = self.coder.sync_coder_jobs(repo, &sessions, Some(*key));
-                        if let Some(agent) = self.coder.sessions[index].coder.as_mut() {
+                        // The session's job may have been removed by the sync.
+                        if let Some(index) = self.coder.index_of_key(*key)
+                            && let Some(agent) = self.coder.sessions[index].coder.as_mut()
+                        {
                             agent.loaded = true;
                         }
                     }

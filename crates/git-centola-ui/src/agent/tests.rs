@@ -324,6 +324,29 @@ fn syncing_agent_jobs_is_idempotent_and_reuses_the_draft_sponsor() {
 }
 
 #[test]
+fn syncing_agent_jobs_closes_tabs_for_sessions_missing_from_the_list() {
+    let mut window = AgentWindowState::coder();
+    let jobs = vec![agent_job("agent-1"), agent_job("agent-2")];
+    assert!(window.sync_coder_jobs(RepoId(1), &jobs, None));
+    let draft = window.add_coder_session(RepoId(1), None);
+    window.add_coder_session(RepoId(2), Some(agent_job("agent-other")));
+
+    // The web interface discarded agent-1, so the backend no longer lists it.
+    assert!(window.sync_coder_jobs(RepoId(1), &jobs[1..], None));
+    let ids: Vec<&str> = window
+        .sessions
+        .iter()
+        .filter_map(|session| session.coder.as_ref()?.jobs.first())
+        .map(|job| job.id.as_str())
+        .collect();
+    assert!(!ids.contains(&"agent-1"));
+    assert!(ids.contains(&"agent-2"));
+    assert!(ids.contains(&"agent-other"));
+    assert!(window.index_of_key(draft).is_some());
+    assert!(!window.sync_coder_jobs(RepoId(1), &jobs[1..], None));
+}
+
+#[test]
 fn closing_the_agent_window_keeps_running_reviews() {
     let mut window = AgentWindowState::default();
     let mut running = job("session-1");

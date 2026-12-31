@@ -34,6 +34,12 @@ pub enum WebNotice {
         job_id: String,
         open: bool,
     },
+    /// The user clicked the close X on a web session tab, so the desktop app
+    /// closes that coder session tab like its own title-bar close button does.
+    CloseCoderSession {
+        repo: RepoId,
+        job_id: String,
+    },
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -117,17 +123,22 @@ impl CommandBridge {
             .lock()
             .unwrap_or_else(|error| error.into_inner())
             .insert(id, sender);
+        // Drop the pending entry however this future ends, including when the
+        // caller drops it because its HTTP request timed out; otherwise the map
+        // keeps growing while the backend is unresponsive.
+        let _pending = PendingGuard {
+            pending: &self.pending,
+            id,
+        };
         let envelope = CommandEnvelope::new(RequestId(id), command);
         match tokio::time::timeout(SEND_TIMEOUT, self.commands.send(envelope)).await {
             Ok(Ok(())) => {}
             Ok(Err(_)) => {
-                self.remove_pending(id);
                 return Err(WebError::Unavailable(
                     "the backend command channel is closed".to_owned(),
                 ));
             }
             Err(_) => {
-                self.remove_pending(id);
                 return Err(WebError::Unavailable(
                     "the backend did not accept the command".to_owned(),
                 ));
@@ -138,18 +149,22 @@ impl CommandBridge {
             Ok(Err(_)) => Err(WebError::Unavailable(
                 "the backend did not reply".to_owned(),
             )),
-            Err(_) => {
-                self.remove_pending(id);
-                Err(WebError::Timeout)
-            }
+            Err(_) => Err(WebError::Timeout),
         }
     }
+}
 
-    fn remove_pending(&self, id: u64) {
+struct PendingGuard<'a> {
+    pending: &'a PendingMap,
+    id: u64,
+}
+
+impl Drop for PendingGuard<'_> {
+    fn drop(&mut self) {
         self.pending
             .lock()
             .unwrap_or_else(|error| error.into_inner())
-            .remove(&id);
+            .remove(&self.id);
     }
 }
 
@@ -177,6 +192,24 @@ mod tests {
         let result = request.await.expect("result");
         responder.await.expect("responder");
         assert!(matches!(result, CommandResult::RepoList { repos } if repos.is_empty()));
+    }
+
+    #[tokio::test]
+    async fn dropping_a_request_clears_its_pending_entry() {
+        let (tx, mut rx) = mpsc::channel(4);
+        let bridge = CommandBridge::new(tx);
+        let spawned = {
+            let bridge = bridge.clone();
+            tokio::spawn(async move { bridge.execute(Command::ListRepos).await })
+        };
+        let _envelope = rx.recv().await.expect("command");
+        assert_eq!(bridge.pending.lock().expect("pending").len(), 1);
+        spawned.abort();
+        assert!(spawned.await.is_err(), "request task is aborted");
+        assert!(
+            bridge.pending.lock().expect("pending").is_empty(),
+            "aborted request releases its pending entry"
+        );
     }
 
     #[tokio::test]

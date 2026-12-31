@@ -109,6 +109,20 @@ async fn plain_http_request(addr: std::net::SocketAddr) -> String {
     String::from_utf8_lossy(&response).into_owned()
 }
 
+fn sample_coder_summary(id: &str) -> git_centola_types::SessionSummary {
+    let job = sample_job(id);
+    git_centola_types::SessionSummary {
+        id: job.id.clone(),
+        kind: git_centola_types::SessionKind::Coder,
+        title: job.title.clone(),
+        state: git_centola_types::SessionState::Running,
+        updated_at: 1,
+        review: None,
+        coder: Some(job),
+        auditor: None,
+    }
+}
+
 fn sample_job(id: &str) -> AgentJob {
     serde_json::from_value(serde_json::json!({
         "id": id,
@@ -143,6 +157,12 @@ async fn fake_bridge() -> (CommandBridge, tokio::task::JoinHandle<()>) {
                 Command::ListAgentSessions { .. } => CommandResult::AgentSessions {
                     sessions: vec![sample_job("agent-1")],
                 },
+                Command::ListSavedSessions { .. } => CommandResult::SavedSessions {
+                    sessions: vec![sample_coder_summary("agent-1")],
+                },
+                Command::DeleteSavedSession { id, .. } => {
+                    CommandResult::SavedSessionDeleted { id, deleted: true }
+                }
                 Command::StartAgentJob { .. } => CommandResult::AgentStarted {
                     job: sample_job("agent-new"),
                 },
@@ -158,6 +178,10 @@ async fn fake_bridge() -> (CommandBridge, tokio::task::JoinHandle<()>) {
                         at: 0,
                         images: Vec::new(),
                     }],
+                },
+                Command::AgentDiff { .. } => CommandResult::AgentDiff {
+                    patch: "diff --git a/foo.rs b/foo.rs\n--- a/foo.rs\n+++ b/foo.rs\n@@ -1 +1 @@\n-old\n+new\n"
+                        .to_owned(),
                 },
                 Command::SendAgentPrompt { .. } => CommandResult::AgentPromptQueued {
                     job: sample_job("agent-1"),
@@ -240,6 +264,88 @@ async fn server_requires_a_non_empty_access_token() {
     .err()
     .expect("empty token is rejected");
     assert!(error.to_string().contains("access token"), "{error}");
+}
+
+struct SilentBridge {
+    _responder: tokio::task::JoinHandle<()>,
+}
+
+/// A bridge whose commands are accepted but never answered, like a backend
+/// that stopped responding while the browser keeps polling.
+async fn silent_bridge() -> (CommandBridge, SilentBridge) {
+    let (tx, mut rx) = mpsc::channel(32);
+    let bridge = CommandBridge::new(tx);
+    let responder = tokio::spawn(async move { while rx.recv().await.is_some() {} });
+    (
+        bridge,
+        SilentBridge {
+            _responder: responder,
+        },
+    )
+}
+
+#[tokio::test]
+async fn a_stalled_backend_returns_an_error_instead_of_hanging_the_page() {
+    let (bridge, _silent) = silent_bridge().await;
+    let server = WebServer::start(
+        WebBindConfig {
+            bind_ip: IpAddr::V4(Ipv4Addr::LOCALHOST),
+            port: 0,
+        },
+        git_centola_web::generate_token().expect("token"),
+        bridge,
+        None,
+        cert_dir(),
+    )
+    .await
+    .expect("server starts");
+    server.set_api_read_timeout(Duration::from_millis(150));
+    let addr = server.local_addr();
+    let token = server.token().to_owned();
+    let host = format!("127.0.0.1:{}", addr.port());
+    let headers = [("Authorization", format!("Bearer {token}"))];
+    let headers_refs: Vec<(&str, &str)> = headers
+        .iter()
+        .map(|(name, value)| (*name, value.as_str()))
+        .collect();
+
+    // A polling read against an unresponsive backend answers within the read
+    // deadline with an error the browser can display, instead of holding the
+    // request open for minutes.
+    let timeout = Duration::from_secs(3);
+    let (status, _, body) = tokio::time::timeout(
+        timeout,
+        raw_request(
+            addr,
+            "GET",
+            "/api/repos/1/coder/sessions/agent-1",
+            &host,
+            &headers_refs,
+            None,
+        ),
+    )
+    .await
+    .expect("the read answers instead of hanging");
+    assert_eq!(status, 503, "{body}");
+    assert!(body.contains("timed out"), "{body}");
+    // The timeout is tagged so the browser can retry it quietly instead of
+    // flashing "backend request timed out" while the backend is merely busy.
+    assert!(body.contains("\"code\":\"timeout\""), "{body}");
+
+    let (status, _, body) = tokio::time::timeout(
+        timeout,
+        raw_request(
+            addr,
+            "GET",
+            "/api/repos/1/coder/sessions",
+            &host,
+            &headers_refs,
+            None,
+        ),
+    )
+    .await
+    .expect("the session list answers instead of hanging");
+    assert_eq!(status, 503, "{body}");
 }
 
 #[tokio::test]
@@ -370,7 +476,7 @@ async fn authentication_and_host_checks_protect_the_api() {
 
 #[tokio::test]
 async fn coder_routes_bridge_commands_and_notify_the_desktop_ui() {
-    let (_server, addr, token, mut notices) = start_server().await;
+    let (server, addr, token, mut notices) = start_server().await;
     let host = format!("127.0.0.1:{}", addr.port());
     let auth = format!("Bearer {token}");
     let headers = [("Authorization", auth.as_str())];
@@ -413,6 +519,98 @@ async fn coder_routes_bridge_commands_and_notify_the_desktop_ui() {
     let (status, _, body) = raw_request(
         addr,
         "GET",
+        "/api/repos/1/coder/active-sessions",
+        &host,
+        &headers,
+        None,
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert!(body.contains("\"sessions\""), "{body}");
+    assert!(body.contains("\"active\""), "{body}");
+
+    server.set_active_coder_sessions(
+        RepoId(1),
+        vec!["agent-1".to_owned(), "agent-2".to_owned()],
+        Some("agent-2".to_owned()),
+    );
+    let (status, _, body) = raw_request(
+        addr,
+        "GET",
+        "/api/repos/1/coder/active-sessions",
+        &host,
+        &headers,
+        None,
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert!(body.contains("\"agent-1\""), "{body}");
+    assert!(body.contains("\"agent-2\""), "{body}");
+
+    // The global active-sessions route mirrors the desktop title-bar order,
+    // including tabs from different repositories.
+    server.set_active_coder_order(
+        vec![
+            (RepoId(2), "agent-b".to_owned()),
+            (RepoId(1), "agent-2".to_owned()),
+            (RepoId(1), "agent-1".to_owned()),
+        ],
+        Some((RepoId(2), "agent-b".to_owned())),
+    );
+    let (status, _, body) = raw_request(
+        addr,
+        "GET",
+        "/api/coder/active-sessions",
+        &host,
+        &headers,
+        None,
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert!(body.contains("\"tabs\""), "{body}");
+    assert!(body.contains("\"agent-b\""), "{body}");
+    assert!(body.contains("\"active\":{"), "{body}");
+    let first = body.find("agent-b").expect("first tab");
+    let second = body.find("agent-2").expect("second tab");
+    let third = body.find("agent-1").expect("third tab");
+    assert!(
+        first < second && second < third,
+        "desktop tab order preserved: {body}"
+    );
+
+    let (status, _, body) = raw_request(
+        addr,
+        "GET",
+        "/api/repos/1/coder/saved-sessions",
+        &host,
+        &headers,
+        None,
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert!(body.contains("saved_sessions"), "{body}");
+    assert!(body.contains("agent-1"));
+
+    let (status, _, body) = raw_request(
+        addr,
+        "DELETE",
+        "/api/repos/1/coder/saved-sessions/agent-1",
+        &host,
+        &headers,
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    assert!(body.contains("saved_session_deleted"), "{body}");
+    let notice = tokio::time::timeout(Duration::from_secs(2), notices.recv())
+        .await
+        .expect("delete notice timeout")
+        .expect("delete notice");
+    assert_eq!(notice, WebNotice::CoderSessionsChanged { repo: RepoId(1) });
+
+    let (status, _, body) = raw_request(
+        addr,
+        "GET",
         "/api/repos/1/coder/sessions/agent-1",
         &host,
         &headers,
@@ -433,6 +631,19 @@ async fn coder_routes_bridge_commands_and_notify_the_desktop_ui() {
     .await;
     assert_eq!(status, 200);
     assert!(body.contains("hello"));
+
+    let (status, _, body) = raw_request(
+        addr,
+        "GET",
+        "/api/repos/1/coder/sessions/agent-1/diff",
+        &host,
+        &headers,
+        None,
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert!(body.contains("agent_diff"), "{body}");
+    assert!(body.contains("foo.rs"), "{body}");
 
     let (status, _, body) = raw_request(
         addr,
@@ -494,6 +705,29 @@ async fn coder_routes_bridge_commands_and_notify_the_desktop_ui() {
     let (status, _, body) = raw_request(
         addr,
         "POST",
+        "/api/repos/1/coder/sessions/agent-1/close",
+        &host,
+        &headers,
+        Some("{}"),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    assert!(body.contains("\"ok\":true"), "{body}");
+    let notice = tokio::time::timeout(Duration::from_secs(2), notices.recv())
+        .await
+        .expect("close session notice timeout")
+        .expect("close session notice");
+    assert_eq!(
+        notice,
+        WebNotice::CloseCoderSession {
+            repo: RepoId(1),
+            job_id: "agent-1".to_owned(),
+        }
+    );
+
+    let (status, _, body) = raw_request(
+        addr,
+        "POST",
         "/api/repos/1/coder/sessions/agent-1/prompt",
         &host,
         &headers,
@@ -540,6 +774,96 @@ async fn coder_routes_bridge_commands_and_notify_the_desktop_ui() {
 }
 
 #[tokio::test]
+async fn multiple_browser_clients_share_a_coder_session_hold() {
+    let (_server, addr, token, mut notices) = start_server().await;
+    let host = format!("127.0.0.1:{}", addr.port());
+    let auth = format!("Bearer {token}");
+    let headers = [("Authorization", auth.as_str())];
+
+    async fn tab(addr: std::net::SocketAddr, host: &str, headers: &[(&str, &str)], body: &str) {
+        let (status, _, response) = raw_request(
+            addr,
+            "POST",
+            "/api/repos/1/coder/sessions/agent-1/tab",
+            host,
+            headers,
+            Some(body),
+        )
+        .await;
+        assert_eq!(status, 200, "{response}");
+    }
+
+    // Two browser clients watch the same session: opening it in the second one
+    // does not announce another hold to the desktop app.
+    tab(addr, &host, &headers, r#"{"tabId":"client-a","open":true}"#).await;
+    let notice = tokio::time::timeout(Duration::from_secs(2), notices.recv())
+        .await
+        .expect("open notice timeout")
+        .expect("open notice");
+    assert_eq!(
+        notice,
+        WebNotice::CoderSessionTab {
+            repo: RepoId(1),
+            job_id: "agent-1".to_owned(),
+            open: true,
+        }
+    );
+    tab(addr, &host, &headers, r#"{"tabId":"client-b","open":true}"#).await;
+    tab(
+        addr,
+        &host,
+        &headers,
+        r#"{"tabId":"client-a","heartbeat":true}"#,
+    )
+    .await;
+    tab(
+        addr,
+        &host,
+        &headers,
+        r#"{"tabId":"client-b","heartbeat":true}"#,
+    )
+    .await;
+    assert!(
+        notices.try_recv().is_err(),
+        "watching the same session from another client must not notify again"
+    );
+
+    // Closing it in one client keeps it held for the other: no release notice.
+    tab(
+        addr,
+        &host,
+        &headers,
+        r#"{"tabId":"client-a","open":false}"#,
+    )
+    .await;
+    assert!(
+        notices.try_recv().is_err(),
+        "the session is still open in another browser client"
+    );
+
+    // Only the last client closing releases the sandbox hold.
+    tab(
+        addr,
+        &host,
+        &headers,
+        r#"{"tabId":"client-b","open":false}"#,
+    )
+    .await;
+    let notice = tokio::time::timeout(Duration::from_secs(2), notices.recv())
+        .await
+        .expect("release notice timeout")
+        .expect("release notice");
+    assert_eq!(
+        notice,
+        WebNotice::CoderSessionTab {
+            repo: RepoId(1),
+            job_id: "agent-1".to_owned(),
+            open: false,
+        }
+    );
+}
+
+#[tokio::test]
 async fn static_assets_are_served_and_shutdown_stops_listening() {
     let (mut server, addr, _token, _notices) = start_server().await;
     let host = format!("127.0.0.1:{}", addr.port());
@@ -547,8 +871,50 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     assert_eq!(status, 200);
     assert!(headers.contains("text/javascript"));
     assert!(body.contains("/api/state"));
+    // The web app never sends or reads a base ref for new sessions.
+    assert!(!body.contains("base-ref-input"));
+    assert!(!body.contains("baseRef"));
+    // Sessions from every open repository are listed together, so a session is
+    // tracked by repository and job id.
+    assert!(body.contains("selectedJobRepoId"));
+    assert!(body.contains("sessionKey"));
+    assert!(body.contains("renderRestoreRepos"));
+    assert!(body.contains("restore-repo-select"));
     // Chat features: markdown rendering, inline tool calls, active-session dots.
     assert!(body.contains("renderMarkdown"));
+    // A dropped connection used to surface the browser's raw "Failed to fetch"
+    // TypeError in the app bar and never cleared it when the backend came back.
+    assert!(
+        !body.contains("could not reach the backend"),
+        "api() must not pass the browser's fetch TypeError through as the status text"
+    );
+    assert!(body.contains("cannot reach the coder backend"));
+    assert!(body.contains("Reconnecting"));
+    // A recovered poll clears the failure notice and retries a state load that
+    // never succeeded, so the page recovers by itself after a backend restart.
+    assert!(body.contains("reportBackendOk"));
+    assert!(body.contains("backendDown"));
+    // A transient read timeout is retried quietly a few times before it is
+    // surfaced, so a busy backend does not flash "backend request timed out".
+    assert!(body.contains("MAX_TRANSIENT_TIMEOUTS"));
+    assert!(body.contains("backendTimeouts"));
+    assert!(body.contains("isTimeoutError"));
+    // Our own client read deadline (an aborted fetch) is a timeout, not a lost
+    // connection: it must not flash "Reconnecting…" on a slow poll.
+    assert!(body.contains("error.name === \"AbortError\" ? \"timeout\" : \"\""));
+    // Mutating commands (merge, discard, start) may run for minutes, so they
+    // get a longer client deadline than the polling reads.
+    assert!(body.contains("MUTATION_TIMEOUT_MS"));
+    // ENTER sends the prompt and SHIFT+ENTER inserts a newline in both
+    // composers.
+    assert!(body.contains("bindComposerKeys"));
+    assert!(body.contains("event.shiftKey"));
+    assert!(body.contains("requestSubmit"));
+    // The repo combo shows the bare repository name, never the full workspace
+    // path.
+    assert!(body.contains("repoLabel"));
+    assert!(!body.contains("repo.name} — ${repo.path}"));
+    assert!(!body.contains("repo.name || repo.path"));
     // The web session has no plain "Merge" action; merging goes through
     // "Rebase & merge" and the merge-on-finish toggle.
     assert!(!body.contains("add(\"Merge\""));
@@ -565,6 +931,14 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
         rebase_block.contains("!job.merged"),
         "the Rebase & merge button must be hidden for merged sessions: {rebase_block}"
     );
+    // A merged session keeps its saved session, so it can still be closed from
+    // the session actions instead of being left with no action at all.
+    assert!(
+        !body.contains("if (!job.merged)"),
+        "the discard/close action must not be hidden for merged sessions"
+    );
+    assert!(body.contains("\"Close session\""));
+    assert!(body.contains("Close this merged coder session?"));
     // Composer slash commands mirror the desktop sticky mode commands.
     assert!(body.contains("parsePromptCommands"));
     assert!(body.contains("/plan"));
@@ -578,15 +952,396 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     assert!(!body.contains("el(\"strong\", null, \"Todo\")"));
     assert!(body.contains("lastTodosJson"));
     assert!(body.contains("session-dot"));
-    assert!(body.contains("\"turn \" + role + (userTurn ? \" right\" : \"\")"));
+    assert!(body.contains("\"turn \" + role + (userTurn ? \" left\" : \"\")"));
+    // The web app shows the desktop title-bar coder session tabs in the same
+    // order (and across every open repo), and restores saved sessions through
+    // the same unified saved-sessions list as the desktop app.
+    assert!(body.contains("renderSessionTabs"));
+    // Several browser tabs and browsers may watch the same session at once, so
+    // every tab report carries this page's own id and heartbeats keep the hold.
+    assert!(body.contains("clientTabId"));
+    assert!(body.contains("newClientTabId"));
+    assert!(body.contains("tabId: state.clientTabId"));
+    // The sessions drawer rows carry no close X, and there is no separate
+    // "Close tab" action: "Close session"/"Discard" also closes the tab.
+    assert!(!body.contains("sessions-row-close"));
+    assert!(!body.contains("closeSessionTab"));
+    assert!(!body.contains("\"Close tab\""));
+    assert!(body.contains("add(job.merged ? \"Close session\" : \"Discard\", () => postAction(\"discard\", Boolean(job.merged)))"));
+    assert!(body.contains("loadDesktopActiveOrder"));
+    // A session started or restored from the browser must show up in the tab
+    // strip right away, before the desktop mirror lists it, and must not
+    // disappear on the next poll.
+    assert!(body.contains("rememberWebTab"));
+    assert!(body.contains("webTabs"));
+    assert!(body.contains("/api/coder/active-sessions"));
+    assert!(body.contains("/coder/saved-sessions"));
+    assert!(body.contains("openRestoreDialog"));
+    // Session views: the Conversation/Diff second-level tabs mirror the desktop
+    // coder session tabs and are fed by the session diff route. The old
+    // right-panel Diff/Info split is gone.
+    assert!(body.contains("setSessionTab"));
+    assert!(body.contains("renderDiffViewer"));
+    assert!(body.contains("parsePatchFiles"));
+    assert!(body.contains("/diff`"));
+    assert!(!body.contains("setPanelTab"));
+    assert!(!body.contains("renderInfo"));
+    assert!(!body.contains("data-panel-tab"));
+    assert!(!body.contains("right-panel"));
+    assert!(!body.contains("id=\"info-panel\""));
+    // The left sidebar (and its duplicate active-session list) is gone; the
+    // repository chooser lives in the top bar and session tabs are the only
+    // session switcher.
+    assert!(!body.contains("renderSessions"));
+    assert!(!body.contains("openSidebar"));
+    assert!(body.contains("renderSessionTabs"));
+    // Top-bar layout: the hamburger, session actions, and connection status
+    // sit inside the top bar; the menu and actions buttons also carry the
+    // floating-control classes so they remain fixed when the bar hides on
+    // scroll down. The sessions drawer and input options sheet remain.
+    assert!(body.contains("chrome-hidden"));
+    assert!(body.contains("renderSessionSheet"));
+    assert!(body.contains("openSessionSheet"));
+    assert!(body.contains("closeSessionSheet"));
+    assert!(body.contains("renderSessionActionsMenu"));
+    assert!(body.contains("openSessionActions"));
+    assert!(body.contains("closeSessionActions"));
+    assert!(body.contains("openComposerOptions"));
+    assert!(body.contains("closeComposerOptions"));
+    assert!(!body.contains("openComposerHelp"));
+    assert!(!body.contains("closeComposerHelp"));
+    // The sessions drawer and input-options bottom sheet animate in and out
+    // fast: removing hidden plays the slide-in keyframes, closing adds
+    // .closing for the brief slide-out before hidden is restored.
+    assert!(body.contains("revealOverlay"));
+    assert!(body.contains("concealOverlay"));
+    assert!(body.contains("OVERLAY_CLOSE_MS"));
+    assert!(body.contains("prefers-reduced-motion: reduce"));
+    assert!(!body.contains("renderSessionActionsSheet"));
+    assert!(!body.contains("tab-close"));
+    assert!(!body.contains("app-bar"));
+    assert!(!body.contains("floating-status"));
+    assert!(!body.contains("floating-error"));
+    assert!(body.contains("updateTopBar"));
+    assert!(body.contains("setChromeHidden"));
+    assert!(body.contains("resetSessionChrome"));
+    assert!(body.contains("state.scrollTops"));
+    assert!(body.contains("ignoreScrollUntil"));
+    // The title bar meta lists repo, state, and mode; the prompt count stays
+    // out of the top bar.
+    assert!(
+        body.contains("const parts = [repoName(state.selectedJobRepoId), info.label, job.mode];")
+    );
+    assert!(!body.contains("${job.promptCount || 0} prompt(s)"));
+    // Each question option button carries its own description, so the text
+    // cannot be read as belonging to the next option's button.
+    assert!(body.contains("question-option-description"));
+    assert!(body.contains("question-option-label"));
 
     let (status, _, body) = raw_request(addr, "GET", "/styles.css", &host, &[], None).await;
     assert_eq!(status, 200);
     assert!(body.contains("--bg"));
-    // Mobile-first: the narrow layout is the default and the sidebar grid is a
+    // Mobile-first: the narrow layout is the default and the wide layout is a
     // min-width media query.
     assert!(body.contains("@media (min-width: 820px)"));
-    assert!(body.contains(".turn.right"));
+    // Mobile-first defaults keep the session in full-screen views; wide screens
+    // add a roomier diff file list.
+    assert!(body.contains("@media (min-width: 1100px)"));
+    // The inline image-button selector must stay its own rule block for the
+    // compact square icon button shared by the composer attach and help buttons.
+    assert!(body.contains(".composer-submit .help-button,"));
+    assert!(body.contains(".composer-submit .image-button {"));
+    // The new-session composer sits in the vertical middle of its pane, with
+    // auto margins so it still scrolls when the viewport is short.
+    let new_session_body_rule = body
+        .split(".new-session-body {")
+        .nth(1)
+        .and_then(|rest| rest.split('}').next())
+        .expect("new session body rule");
+    assert!(new_session_body_rule.contains("display: flex;"));
+    assert!(new_session_body_rule.contains("flex-direction: column;"));
+    let new_session_composer_rule = body
+        .split(".new-session-body .composer {")
+        .nth(1)
+        .and_then(|rest| rest.split('}').next())
+        .expect("new session composer rule");
+    assert!(new_session_composer_rule.contains("margin-top: auto;"));
+    assert!(new_session_composer_rule.contains("margin-bottom: auto;"));
+    // Top bar, the sessions drawer, and the input options sheet.
+    assert!(body.contains(".top-bar {"));
+    assert!(body.contains(".top-bar-button {"));
+    assert!(body.contains(".top-bar-title {"));
+    // The top bar is a bit taller than its 40px round buttons so the title gets
+    // vertical breathing room.
+    let top_bar_rule = body
+        .split("\n.top-bar {")
+        .nth(1)
+        .and_then(|rest| rest.split('}').next())
+        .expect("top bar rule");
+    assert!(top_bar_rule.contains("min-height: 52px;"));
+    // Every round button — the top bar controls and the composer chevron and
+    // submit buttons — shares the same 40px size.
+    let top_bar_button_rule = body
+        .split("\n.top-bar-button {")
+        .nth(1)
+        .and_then(|rest| rest.split('}').next())
+        .expect("top bar button rule");
+    assert!(top_bar_button_rule.contains("width: 40px;"));
+    assert!(top_bar_button_rule.contains("height: 40px;"));
+    assert!(!body.contains(".fab {"));
+    assert!(!body.contains(".fab-left"));
+    assert!(!body.contains(".fab-right"));
+    assert!(body.contains("position: fixed;"));
+    assert!(body.contains(".sessions-drawer {"));
+    // The drawer and bottom sheet slide and fade in and out fast.
+    assert!(body.contains("@keyframes drawer-in {"));
+    assert!(body.contains("@keyframes drawer-out {"));
+    assert!(body.contains("@keyframes sheet-in {"));
+    assert!(body.contains("@keyframes sheet-out {"));
+    assert!(body.contains(".sessions-drawer.closing {"));
+    assert!(body.contains(".overlay.composer-options-overlay.closing {"));
+    assert!(body.contains(".composer-options-sheet {"));
+    assert!(
+        body.contains(".composer-options-sheet .panel-heading { justify-content: flex-start; }"),
+        "the input-options heading must place the close chevron at the top left"
+    );
+    assert!(body.contains(".sessions-drawer-actions {"));
+    assert!(body.contains(".sessions-row-main {"));
+    assert!(!body.contains(".sessions-row-close {"));
+    // The drawer and bottom sheet headings dismiss with an X icon button
+    // rather than a Done text button.
+    assert!(body.contains(".panel-heading .sheet-close,\n.drawer-brand .sheet-close {"));
+    assert!(body.contains(".actions-menu {"));
+    assert!(body.contains(".overlay.composer-options-overlay {"));
+    assert!(body.contains(".composer-options-list {"));
+    // In the input-options sheet, checkbox labels stay on the left and the
+    // checkbox itself is aligned to the right edge.
+    assert!(body.contains(".composer-options-list .checkbox-row {"));
+    let checkbox_row = body
+        .split(".composer-options-list .checkbox-row {")
+        .nth(1)
+        .expect("sheet checkbox row rule");
+    let checkbox_row = checkbox_row.split('}').next().expect("rule end");
+    assert!(checkbox_row.contains("flex-direction: row-reverse;"));
+    assert!(checkbox_row.contains("justify-content: space-between;"));
+    // The repository rows keep "Repo" on the left; under the input the
+    // repository name follows it on the left ("Repo centola"), while inside
+    // the bottom sheet it is pushed to the right edge like the other rows.
+    let repo_row_rule = body
+        .split(".repo-label-row {")
+        .nth(1)
+        .and_then(|rest| rest.split('}').next())
+        .expect("repo label row rule");
+    assert!(repo_row_rule.contains("justify-content: flex-start;"));
+    let repo_name_rule = body
+        .split(".repo-label-row .repo-label-name {")
+        .nth(1)
+        .and_then(|rest| rest.split('}').next())
+        .expect("repo label name rule");
+    assert!(repo_name_rule.contains("text-align: left;"));
+    let sheet_repo_row = body
+        .split(".composer-options-list .repo-label-row {")
+        .nth(1)
+        .and_then(|rest| rest.split('}').next())
+        .expect("sheet repo label row rule");
+    assert!(sheet_repo_row.contains("justify-content: space-between;"));
+    let sheet_repo_name = body
+        .split(".composer-options-list .repo-label-row .repo-label-name {")
+        .nth(1)
+        .and_then(|rest| rest.split('}').next())
+        .expect("sheet repo label name rule");
+    assert!(sheet_repo_name.contains("text-align: right;"));
+    // The transcript scroll box keeps its size when the title bar hides: the
+    // bar and tabs overlay the content and the transcript carries the top
+    // padding so its messages stay clear of the chrome.
+    let transcript_rule = body
+        .split("\n.transcript {")
+        .nth(1)
+        .and_then(|rest| rest.split('}').next())
+        .expect("transcript rule");
+    assert!(transcript_rule.contains("padding-top: var(--chrome-height);"));
+    let top_bar_overlay = body
+        .split("\n.top-bar {")
+        .nth(1)
+        .and_then(|rest| rest.split('}').next())
+        .expect("top bar rule");
+    assert!(top_bar_overlay.contains("position: fixed;"));
+    assert!(body.contains(".panel-heading .sheet-close svg,\n.drawer-brand .sheet-close svg { display: block; }"));
+    // The drawer's close X sits on the brand row at the top-right corner,
+    // not down at the "Open sessions" heading level.
+    assert!(body.contains(".drawer-brand .sheet-close { margin-left: auto; }"));
+    // The composer chevron (input options) sits at the left of the input and
+    // the submit button stays at its right; every round button in the app
+    // shares the same 40px size (top bar and composer alike).
+    assert!(body.contains(".composer-options .composer-options-button,\n.composer-options button[type=\"submit\"],\n.composer-input-row > .composer-options-button {"));
+    assert!(body.contains("width: 40px;\n  height: 40px;"));
+    assert!(!body.contains(".new-session-body #task-options-button { margin-left: auto; }"));
+    // The composer submit buttons (Start session and Send) are icon-only
+    // round buttons like the input-options chevron.
+    assert!(body.contains(".composer-options button[type=\"submit\"] svg { display: block; }"));
+    assert!(body.contains(".question .question-option {"));
+    assert!(body.contains(".question .question-option-description {"));
+    assert!(!body.contains(".tab-strip"));
+    assert!(!body.contains(".app-bar"));
+    assert!(!body.contains(".sessions-toggle {"));
+    assert!(!body.contains(".action-row {"));
+    // The floating-button layout applies at every width; the >=820px query
+    // only widens spacing, it does not restore a title bar or tab strip.
+    assert!(!body.contains(".tab-strip { display: flex; }"));
+    assert!(!body.contains(".action-row { display: flex; }"));
+    assert!(!body.contains(".composer > .composer-hint { display: block; }"));
+    // The sidebar drawer, its session list, and the app-bar repository chooser
+    // styling are gone; the repository chooser lives in the new-session
+    // composer under the task input and the restore dialog has its own combo.
+    assert!(!body.contains(".sidebar"));
+    assert!(!body.contains(".session-list"));
+    assert!(!body.contains(".repo-chooser"));
+    assert!(body.contains(".repo-bar {"));
+    let repo_bar_rule = body
+        .split(".repo-bar {")
+        .nth(1)
+        .and_then(|rest| rest.split('}').next())
+        .expect("repo bar rule");
+    // The restore dialog repository combo shares one wrapping row with the
+    // repository caption.
+    assert!(repo_bar_rule.contains("flex-wrap: wrap"));
+    assert!(body.contains(".diff-line.add"));
+    assert!(body.contains(".diff-files"));
+    assert!(body.contains(".diff-split-row"));
+    assert!(body.contains(".diff-word-add"));
+    assert!(body.contains(".session-view-tabs"));
+    // The Conversation/Diff tabs are a compact underline tab strip right under
+    // the title bar, mirroring the desktop coder session tabs: no box, and a
+    // line under the selected tab.
+    let tabs_rule = body
+        .split("\n.session-view-tabs {")
+        .nth(1)
+        .and_then(|rest| rest.split('}').next())
+        .expect("session view tabs rule");
+    assert!(tabs_rule.contains("border-bottom: 1px solid var(--border)"));
+    assert!(!tabs_rule.contains("border-radius"));
+    assert!(tabs_rule.contains("align-self: center;"));
+    assert!(!body.contains("#follow-up-form { padding-bottom: 0; }"));
+    let composer_rule = body
+        .split("\n.composer {")
+        .nth(1)
+        .and_then(|rest| rest.split('}').next())
+        .expect("composer rule");
+    assert!(composer_rule.contains("padding-bottom: max(12px, env(safe-area-inset-bottom));"));
+    // Top bar buttons sit on the bar's vertical middle and keep that spot
+    // when the bar scrolls away (the floating controls share the bar's top
+    // padding). The bar is a 3-column grid so the title keeps the exact middle
+    // column, between the left menu and the right-hand controls.
+    assert!(body.contains(".top-bar-button.floating-control {"));
+    let floating_rule = body
+        .split(".top-bar-button.floating-control {")
+        .nth(1)
+        .and_then(|rest| rest.split('}').next())
+        .expect("floating control rule");
+    assert!(floating_rule.contains("top: max(6px, env(safe-area-inset-top));"));
+    let top_bar_grid = body
+        .split("\n.top-bar {")
+        .nth(1)
+        .and_then(|rest| rest.split('}').next())
+        .expect("top bar rule");
+    assert!(top_bar_grid.contains("display: grid;"));
+    assert!(
+        top_bar_grid.contains(
+            "grid-template-columns: minmax(0, 1fr) minmax(0, max-content) minmax(0, 1fr);"
+        )
+    );
+    let title_rule = body
+        .split(".top-bar-title {")
+        .nth(1)
+        .and_then(|rest| rest.split('}').next())
+        .expect("top bar title rule");
+    assert!(title_rule.contains("grid-column: 2;"));
+    assert!(title_rule.contains("justify-content: center;"));
+    let actions_rule = body
+        .split(".top-bar-actions {")
+        .nth(1)
+        .and_then(|rest| rest.split('}').next())
+        .expect("top bar actions rule");
+    assert!(actions_rule.contains("grid-column: 3;"));
+    assert!(!body.contains("actions-hidden"));
+    // Scrolling down in a session collapses the title bar and the view tabs
+    // with the same short ease as the drawer and bottom sheet, while the menu
+    // and session actions buttons float; scrolling up restores them.
+    assert!(body.contains(".chrome-hidden .top-bar {"));
+    assert!(body.contains(".chrome-hidden .top-bar > :not(.floating-control) {"));
+    assert!(!body.contains(".chrome-hidden .top-bar > :not(.floating-control) { display: none; }"));
+    assert!(body.contains(".chrome-hidden .session-view-tabs {"));
+    assert!(!body.contains(".chrome-hidden .session-view-tabs { display: none; }"));
+    let top_bar_transition = body
+        .split("\n.top-bar {")
+        .nth(1)
+        .and_then(|rest| rest.split('}').next())
+        .expect("top bar rule");
+    assert!(top_bar_transition.contains("max-height 140ms"));
+    let tabs_transition = body
+        .split("\n.session-view-tabs {")
+        .nth(1)
+        .and_then(|rest| rest.split('}').next())
+        .expect("session view tabs rule");
+    assert!(tabs_transition.contains("max-height 140ms"));
+    // Hidden chrome stops taking focus while it is collapsed away.
+    assert!(body.contains("visibility: hidden;"));
+    // Reduced-motion users get the same collapse without the transition.
+    assert!(body.contains("  .top-bar,\n  .top-bar > :not(.floating-control),\n  .session-view-tabs {\n    transition: none;\n  }"));
+    let tab_rule = body
+        .split("\n.session-view-tab {")
+        .nth(1)
+        .and_then(|rest| rest.split('}').next())
+        .expect("session view tab rule");
+    assert!(tab_rule.contains("min-height: 28px"));
+    assert!(tab_rule.contains("font-size: 12px"));
+    let active_tab_rule = body
+        .split("\n.session-view-tab.active {")
+        .nth(1)
+        .and_then(|rest| rest.split('}').next())
+        .expect("session view active tab rule");
+    assert!(active_tab_rule.contains("border-bottom-color: var(--accent)"));
+    // The session title and metadata live in the top bar and truncate to one
+    // line; there is no separate thread header left above the conversation.
+    let top_bar_title = body
+        .split(".top-bar-title h2 {")
+        .nth(1)
+        .and_then(|rest| rest.split('}').next())
+        .expect("top bar title rule");
+    assert!(top_bar_title.contains("white-space: nowrap"));
+    assert!(top_bar_title.contains("text-overflow: ellipsis"));
+    let top_bar_meta = body
+        .split(".top-bar-title .muted {")
+        .nth(1)
+        .and_then(|rest| rest.split('}').next())
+        .expect("top bar meta rule");
+    assert!(top_bar_meta.contains("white-space: nowrap"));
+    assert!(top_bar_meta.contains("text-overflow: ellipsis"));
+    assert!(!body.contains(".thread-header {"));
+    assert!(!body.contains(".thread-title-row"));
+    // User bubbles sit at the left edge of the transcript with their text
+    // left-aligned inside.
+    let user_turn_rule = body
+        .split("\n.turn.left {")
+        .nth(1)
+        .and_then(|rest| rest.split('}').next())
+        .expect("user turn rule");
+    assert!(user_turn_rule.contains("align-self: flex-start"));
+    assert!(user_turn_rule.contains("margin-right: auto"));
+    assert!(user_turn_rule.contains("text-align: left"));
+    assert!(!user_turn_rule.contains("align-self: flex-end"));
+    let user_role_rule = body
+        .split("\n.turn.left .role {")
+        .nth(1)
+        .and_then(|rest| rest.split('}').next())
+        .expect("user role rule");
+    assert!(user_role_rule.contains("text-align: left"));
+    assert!(!body.contains(".turn.right"));
+    // The floating hamburger and session actions buttons sit inside a real
+    // top bar instead of floating over the content.
+    assert!(body.contains("position: fixed;"));
+    assert!(body.contains(".composer .model-field select { max-width: min(260px, 100%); }"));
+    assert!(body.contains(".restore-row"));
     // Tool calls stay on a single ellipsized line like the desktop conversation.
     let tool_call_rule = body
         .split(".tool-call {")
@@ -603,8 +1358,8 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     assert!(tool_arg_rule.contains("text-overflow: ellipsis"));
     assert!(tool_arg_rule.contains("white-space: nowrap"));
     assert!(tool_arg_rule.contains("min-width: 0"));
-    // A long pasted prompt must scroll inside the composer instead of growing
-    // the field and pushing the Start/Send buttons out of view.
+    // A pasted long prompt still scrolls inside the composer, while the composer
+    // inputs start as a single line by default.
     let composer_textarea_rule = body
         .split(".composer textarea {")
         .nth(1)
@@ -612,6 +1367,58 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
         .expect("composer textarea rule");
     assert!(composer_textarea_rule.contains("max-height"));
     assert!(composer_textarea_rule.contains("overflow-y: auto"));
+    assert!(composer_textarea_rule.contains("field-sizing: content"));
+    assert!(composer_textarea_rule.contains("resize: none"));
+    assert!(!composer_textarea_rule.contains("resize: vertical"));
+    assert!(!composer_textarea_rule.contains("min-height: 72px"));
+    // The new-session composer stacks vertically: the task input spans the
+    // full width on top, with the chevron and send button on the row below.
+    let new_input_row_rule = body
+        .split(".new-session-body .composer-input-row {")
+        .nth(1)
+        .and_then(|rest| rest.split('}').next())
+        .expect("new-session input row rule");
+    assert!(new_input_row_rule.contains("display: grid"));
+    assert!(new_input_row_rule.contains("grid-template-columns: auto minmax(0, 1fr)"));
+    assert!(body.contains(
+        ".new-session-body .composer-input-row textarea {\n  grid-column: 1 / -1;\n  grid-row: 1;"
+    ));
+    assert!(body.contains(
+        ".new-session-body .composer-input-row .composer-options {\n  grid-column: 2;\n  grid-row: 2;"
+    ));
+    // The composer chevron sits left of the input text and the submit button
+    // right of it, so the textarea keeps the middle of the flex row. The
+    // single-line textarea sits at the bottom of the row instead of stretching
+    // to the buttons' height.
+    let input_row_rule = body
+        .split(".composer-input-row {")
+        .nth(1)
+        .and_then(|rest| rest.split('}').next())
+        .expect("composer input row rule");
+    assert!(input_row_rule.contains("display: flex"));
+    assert!(input_row_rule.contains("align-items: flex-end"));
+    let input_row_options_rule = body
+        .split(".composer-input-row .composer-options {")
+        .nth(1)
+        .and_then(|rest| rest.split('}').next())
+        .expect("composer input row options rule");
+    assert!(input_row_options_rule.contains("flex-direction: row"));
+    assert!(body.contains(".composer-input-row textarea {"));
+    // The attach-image button is a compact square icon button, like the desktop
+    // composer, instead of a native file input.
+    assert!(body.contains(".composer-submit .image-button {"));
+    // On desktop web the transcript and composer center in a limited column,
+    // mirroring the desktop app's 1040px conversation column.
+    assert!(body.contains("--conversation-max-width: 1040px;"));
+    let column_rule = body
+        .split("#conversation-view > *,")
+        .nth(1)
+        .and_then(|rest| rest.split('}').next())
+        .expect("centered conversation column rule");
+    assert!(column_rule.contains(".composer > :not(.sr-only)"));
+    assert!(column_rule.contains("max-width: var(--conversation-max-width)"));
+    assert!(column_rule.contains("margin-left: auto"));
+    assert!(column_rule.contains("margin-right: auto"));
 
     let (status, _, body) =
         raw_request(addr, "GET", "/", &host, &[("Authorization", "x")], None).await;
@@ -626,31 +1433,426 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     // opened from the web interface.
     assert!(body.contains("composer-options"));
     assert!(!body.contains("open-repo-form"));
-    assert!(body.contains("session-active-dot"));
-    // The follow-up file picker and Send live in the composer-options row with
-    // the mode select, so they share one line on wide screens.
-    let options_index = body.find("composer-options").expect("composer options");
-    let file_index = body
-        .find("id=\"follow-up-images\"")
-        .expect("follow-up file input");
+    assert!(body.contains("id=\"session-active-dot\""));
+    assert!(body.contains("id=\"sessions-toggle\""));
+    // The new-session composer has no back button in the title bar; the
+    // hamburger opens the drawer instead.
+    assert!(!body.contains("id=\"new-session-back\""));
+    assert!(!body.contains("Back to sessions"));
+    assert!(body.contains("id=\"sessions-drawer\""));
+    assert!(body.contains("id=\"sessions-sheet-overlay\""));
+    // The sessions drawer closes with an X icon button in the heading.
     assert!(
-        file_index > options_index,
-        "file picker must follow the options row"
+        body.contains(
+            "id=\"sessions-sheet-close\" type=\"button\" class=\"icon-button sheet-close\""
+        )
     );
-    let send_index = body[file_index..]
-        .find("Send")
-        .map(|offset| file_index + offset)
-        .expect("send button");
-    let form_end = body[file_index..]
+    assert!(!body.contains("id=\"sessions-sheet-close\" type=\"button\" class=\"secondary\">Done"));
+    assert!(body.contains("id=\"sessions-sheet-list\""));
+    // The close X lives on the drawer's brand row (top-right corner), above the
+    // "Open sessions" heading instead of at the heading's level.
+    let drawer_close_index = body
+        .find("id=\"sessions-sheet-close\"")
+        .expect("drawer close button");
+    let drawer_title_index = body
+        .find("id=\"sessions-sheet-title\"")
+        .expect("drawer heading title");
+    assert!(
+        drawer_close_index < drawer_title_index,
+        "the drawer close X must sit at the top of the drawer, above the heading"
+    );
+    // The centola.coder logo sits at the top of the sessions drawer, above the
+    // heading and the session list.
+    let drawer_index = body
+        .find("id=\"sessions-drawer\"")
+        .expect("sessions drawer");
+    let brand_index = body.find("class=\"drawer-brand\"").expect("sidebar brand");
+    let heading_index = body[drawer_index..]
+        .find("class=\"panel-heading\"")
+        .map(|offset| drawer_index + offset)
+        .expect("drawer heading");
+    let brand_end = body[brand_index..]
+        .find("</div>")
+        .map(|offset| brand_index + offset)
+        .expect("sidebar brand end");
+    let brand_html = &body[brand_index..brand_end];
+    assert!(
+        brand_index > drawer_index && brand_index < heading_index,
+        "the Centola Coder logo must sit at the top of the sessions drawer"
+    );
+    assert!(brand_html.contains("<svg"));
+    assert!(
+        brand_html.contains("Centola <span class=\"drawer-brand-suffix\">Coder</span>"),
+        "the sidebar brand must read Centola Coder"
+    );
+    assert!(!brand_html.contains(".coder"));
+    assert!(body.contains("id=\"task-options-button\""));
+    let new_form_index = body
+        .find("id=\"new-session-form\"")
+        .expect("new-session form");
+    let new_form_end = body[new_form_index..]
         .find("</form>")
-        .map(|offset| file_index + offset)
-        .expect("follow-up form end");
+        .map(|offset| new_form_index + offset)
+        .expect("new-session form end");
+    let new_form = &body[new_form_index..new_form_end];
+    // The cancel button is hidden in the new-session composer; the chevron
+    // menu sits at the left of the input, before the Start session icon
+    // button.
+    assert!(!body.contains("id=\"cancel-new-session\""));
+    let task_input_index = new_form.find("id=\"task-input\"").expect("task input");
+    let new_dots = new_form
+        .find("id=\"task-options-button\"")
+        .expect("new-session options button");
+    let start_button = new_form.find("Start session").expect("start session");
     assert!(
-        send_index < form_end,
-        "Send must follow the file picker in the same row"
+        new_dots < task_input_index,
+        "the input-options chevron must sit at the left of the input"
     );
-    // Each composer explains the mode slash commands.
-    assert!(body.matches("/plan").count() >= 3);
+    assert!(
+        new_dots < start_button,
+        "the input-options chevron must precede Start session"
+    );
+    // The Start session submit button is an icon-only button, not text, and
+    // both submit buttons (new session and follow-up) render the same
+    // paper-plane send icon instead of a play triangle.
+    assert!(new_form.contains("id=\"new-session-submit\" type=\"submit\""));
+    assert!(!new_form.contains(">Start session</button>"));
+    assert!(
+        !body.contains("M8 5.5v13l11-6.5z"),
+        "the start button must not use the play icon"
+    );
+    let paper_plane_start = "<svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M21 3L10.5 13.5\"";
+    assert!(
+        new_form.contains(paper_plane_start),
+        "the Start session button must use the paper-plane send icon"
+    );
+    let paper_plane = "<path d=\"M21 3l-6.5 18-3.5-8.5L3 9z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>";
+    assert!(
+        new_form.contains(paper_plane),
+        "the Start session button must draw the paper plane icon"
+    );
+    assert!(body.contains(
+        "id=\"follow-up-submit\" type=\"submit\" class=\"composer-submit-button\" title=\"Send\" aria-label=\"Send\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M21 3L10.5 13.5\""
+    ));
+    let follow_up_paper_plane = body
+        .split("id=\"follow-up-submit\"")
+        .nth(1)
+        .expect("follow-up submit");
+    assert!(follow_up_paper_plane.contains(paper_plane));
+    assert!(body.contains("id=\"composer-options-button\""));
+    // The bottom-sheet openers show an up chevron instead of three dots.
+    let sheet_chevron = "<path d=\"M6 15l6-6 6 6\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>";
+    for button_id in ["task-options-button", "composer-options-button"] {
+        let button = body
+            .find(&format!("id=\"{button_id}\""))
+            .expect("input options button");
+        let button_end = body[button..]
+            .find("</button>")
+            .map(|offset| button + offset)
+            .expect("input options button end");
+        let button_html = &body[button..button_end];
+        assert!(
+            button_html.contains(sheet_chevron),
+            "{button_id} must render an up chevron, got {button_html}"
+        );
+        assert!(
+            !button_html.contains("<circle"),
+            "{button_id} must not render the three-dots glyph"
+        );
+    }
+    assert!(!body.contains("id=\"task-help-button\""));
+    assert!(!body.contains("id=\"follow-up-help-button\""));
+    assert!(!body.contains("id=\"composer-help-overlay\""));
+    assert!(body.contains("id=\"composer-options-overlay\""));
+    assert!(body.contains("id=\"composer-options-close\""));
+    // The input-options bottom sheet closes with a down chevron icon button.
+    assert!(body.contains(
+        "id=\"composer-options-close\" type=\"button\" class=\"icon-button sheet-close\""
+    ));
+    assert!(
+        !body.contains("id=\"composer-options-close\" type=\"button\" class=\"secondary\">Done")
+    );
+    assert!(!body.contains("id=\"composer-options-close\" type=\"button\" class=\"icon-button sheet-close\" title=\"Close input options\" aria-label=\"Close input options\">×</button>"));
+    let options_close = body
+        .find("id=\"composer-options-close\"")
+        .expect("input options close");
+    let options_close_end = body[options_close..]
+        .find("</button>")
+        .map(|offset| options_close + offset)
+        .expect("input options close end");
+    let options_close_html = &body[options_close..options_close_end];
+    assert!(
+        options_close_html.contains("<path d=\"M6 9l6 6 6-6\""),
+        "the input-options close button must draw a down chevron, got {options_close_html}"
+    );
+    assert!(
+        !options_close_html.contains("×"),
+        "the input-options close button must not keep the X glyph"
+    );
+    // The input-options close chevron sits at the top left of the bottom
+    // panel, before the "Input options" title.
+    let options_title = body
+        .find("id=\"composer-options-title\"")
+        .expect("input options title");
+    assert!(
+        options_close < options_title,
+        "the input-options close chevron must precede the Input options title"
+    );
+    assert!(body.contains("id=\"session-actions-toggle\""));
+    assert!(body.contains("id=\"session-actions-menu\""));
+    assert!(body.contains("id=\"session-actions-overlay\""));
+    assert!(!body.contains("id=\"app-bar\""));
+    assert!(!body.contains("id=\"session-tabs\""));
+    assert!(!body.contains("id=\"sessions-count\""));
+    assert!(!body.contains("id=\"session-actions-close\""));
+    // The hamburger sits in the top bar, and the connection status and
+    // session actions are part of the same bar.
+    let top_bar_index = body.find("id=\"top-bar\"").expect("top bar");
+    let top_bar_end = body[top_bar_index..]
+        .find("</header>")
+        .map(|offset| top_bar_index + offset)
+        .expect("top bar end");
+    let top_bar = &body[top_bar_index..top_bar_end];
+    assert!(top_bar.contains("id=\"sessions-toggle\""));
+    assert!(top_bar.contains("class=\"top-bar-button floating-control floating-left\""));
+    assert!(top_bar.contains("id=\"session-actions-toggle\""));
+    assert!(top_bar.contains("class=\"top-bar-button floating-control floating-right hidden\""));
+    assert!(top_bar.contains("id=\"connection-status\""));
+    // The status pill and full screen toggle share a cluster at the right of
+    // the bar, leaving the middle column to the title.
+    assert!(top_bar.contains("class=\"top-bar-actions\""));
+    // The connection pill is hidden by default and only shows while the
+    // backend is unhealthy.
+    assert!(top_bar.contains("id=\"connection-status\" class=\"status-pill hidden\""));
+    // The Conversation/Diff tabs moved out of the title bar into the session
+    // panel.
+    assert!(!top_bar.contains("id=\"session-view-tabs\""));
+    assert!(body.contains("id=\"sessions-connection-status\""));
+    let content_index = body.find("<main class=\"content\">").expect("main content");
+    assert!(
+        top_bar_index < top_bar_end && top_bar_end < content_index,
+        "the top bar controls must precede the content"
+    );
+    // New session and Recover sessions live at the bottom of the sessions drawer.
+    let new_index = body.find("id=\"new-session\"").expect("new session");
+    let restore_index = body
+        .find("id=\"restore-sessions\"")
+        .expect("recover sessions");
+    let drawer_end = body[drawer_index..]
+        .find("</aside>")
+        .map(|offset| drawer_index + offset)
+        .expect("drawer end");
+    assert!(
+        new_index > drawer_index && restore_index < drawer_end && new_index < restore_index,
+        "New session and Recover sessions must sit at the bottom of the drawer"
+    );
+    assert!(body.contains("id=\"restore-sessions\""));
+    assert!(body.contains("id=\"restore-overlay\""));
+    // No repository chooser in a top bar and no base ref selection: sessions
+    // are listed for every open repository, and the new-session composer
+    // options (repository, mode, model, worktree) live in the input-options
+    // sheet opened by its chevron button.
+    assert!(!body.contains("id=\"sidebar\""));
+    assert!(!body.contains("class=\"repo-chooser\""));
+    assert!(body.contains("id=\"repo-select\""));
+    // The web composer does not let the user choose a base ref: sessions always
+    // start from the default base.
+    assert!(!body.contains("base-ref-input"));
+    assert!(!body.contains("Base ref"));
+    let task_index = body.find("id=\"task-input\"").expect("task input");
+    let sheet_index = body
+        .find("id=\"new-session-options\"")
+        .expect("new-session options group");
+    let sheet_end = body[sheet_index..]
+        .find("id=\"follow-up-options\"")
+        .map(|offset| sheet_index + offset)
+        .expect("new-session options end");
+    let new_options = &body[sheet_index..sheet_end];
+    // The new-session input options (repository, mode, worktree checkboxes,
+    // model, attach, help) live in the input-options sheet opened from the
+    // composer chevron button, after the text input.
+    let repo_index = body.find("id=\"repo-select\"").expect("repo select");
+    assert!(
+        repo_index > task_index && repo_index > sheet_index && repo_index < sheet_end,
+        "the repository chooser must sit in the input-options sheet"
+    );
+    let mode_index = body.find("id=\"mode-select\"").expect("mode select");
+    let merge_index = body.find("id=\"merge-on-finish\"").expect("merge checkbox");
+    let main_index = body
+        .find("id=\"main-worktree\"")
+        .expect("main worktree checkbox");
+    let model_index = body.find("id=\"model-select\"").expect("model select");
+    assert!(
+        mode_index > repo_index
+            && merge_index > mode_index
+            && main_index > merge_index
+            && model_index > main_index
+            && model_index < sheet_end,
+        "the new-session options must stay in the sheet in order"
+    );
+    assert!(new_options.contains("Merge on finish"));
+    assert!(new_options.contains("Run in the main worktree"));
+    assert!(body.contains("id=\"restore-repo-select\""));
+    // The new-session slash-command description is inlined in the
+    // input-options sheet instead of behind a help button and dialog.
+    let start_index = body.find("Start session").expect("start session button");
+    let hint_index = body
+        .find("class=\"composer-hint muted\"")
+        .expect("new-session hint");
+    assert!(
+        hint_index > sheet_index && hint_index < sheet_end,
+        "the new-session slash-command description must stay in the input-options sheet"
+    );
+    assert!(
+        hint_index > start_index,
+        "the slash-command description must follow the Start session button"
+    );
+    assert!(!body.contains("Active sessions</h2>"));
+    assert!(body.contains("id=\"session-view-tabs\""));
+    // The Conversation/Diff tabs sit at the top of the session panel, directly
+    // under the title bar and above the conversation/diff views, and scrolling
+    // down tucks both the title bar and tabs away.
+    let session_panel_index = body.find("id=\"session-panel\"").expect("session panel");
+    let tabs_index = body
+        .find("id=\"session-view-tabs\"")
+        .expect("session view tabs");
+    let conversation_index = body
+        .find("id=\"conversation-panel\"")
+        .expect("conversation panel");
+    let top_bar_index = body.find("id=\"top-bar\"").expect("top bar");
+    let top_bar_header = &body[top_bar_index..]
+        .split_once("</header>")
+        .map(|(header, _)| header)
+        .expect("top bar end");
+    assert!(
+        !top_bar_header.contains("id=\"session-view-tabs\""),
+        "the Conversation/Diff tabs must moved out of the top bar"
+    );
+    assert!(
+        session_panel_index < tabs_index && tabs_index < conversation_index,
+        "the Conversation/Diff tabs must sit at the top of the session panel"
+    );
+    assert!(body.contains("aria-controls=\"conversation-panel\""));
+    assert!(body.contains("aria-controls=\"diff-panel\""));
+    assert!(body.contains("data-session-tab=\"conversation\""));
+    assert!(body.contains("data-session-tab=\"diff\""));
+    assert!(body.contains("id=\"conversation-panel\""));
+    assert!(body.contains("id=\"diff-content\""));
+    assert!(body.contains("Coder saved sessions"));
+    assert!(body.contains("Recover previous session"));
+    // The welcome copy no longer claims the tab strip lists every session from
+    // every open repository.
+    assert!(
+        !body.contains("Sessions from every open repository are listed in the tab strip"),
+        "stale welcome text"
+    );
+    assert!(!body.contains("appear in the tab strip"));
+    assert!(body.contains("appear in the sessions drawer"));
+    // The follow-up composer keeps only the input-options chevron and the
+    // Send icon button; the mode select, merge-on-finish, attach and help
+    // live in the sheet.
+    let form_index = body.find("id=\"follow-up-form\"").expect("follow-up form");
+    let follow_form_end = body[form_index..]
+        .find("</form>")
+        .map(|offset| form_index + offset)
+        .expect("follow-up form end");
+    let follow_up_form = &body[form_index..follow_form_end];
+    let follow_input_index = follow_up_form
+        .find("id=\"follow-up-input\"")
+        .expect("follow-up input");
+    let options_index = follow_up_form
+        .find("class=\"composer-options\"")
+        .expect("composer options");
+    let dots_index = follow_up_form
+        .find("id=\"composer-options-button\"")
+        .expect("input options button");
+    assert!(
+        dots_index < follow_input_index,
+        "the input-options chevron must sit at the left of the input"
+    );
+    assert!(
+        dots_index < options_index,
+        "the input-options chevron sits before the composer options row"
+    );
+    let send_index = follow_up_form
+        .find("id=\"follow-up-submit\" type=\"submit\"")
+        .expect("send button");
+    assert!(
+        send_index > dots_index,
+        "Send must follow the input-options button"
+    );
+    // The Send submit button is an icon-only button, not text.
+    assert!(!follow_up_form.contains(">Send</button>"));
+    // The options moved into the sheet keep their ids.
+    assert!(body.contains("id=\"follow-up-images\""));
+    assert!(body.contains("id=\"follow-up-repo\""));
+    // Both repository captions render "Repo" on the left and the selected
+    // repository name on the right, instead of one "Repo: name" string.
+    for span_id in ["new-session-repo", "follow-up-repo"] {
+        let span_html = body
+            .split(&format!("id=\"{span_id}\""))
+            .nth(1)
+            .and_then(|rest| rest.split("</span></span>").next())
+            .expect("repo label span");
+        assert!(
+            span_html.contains("class=\"repo-label-caption\">Repo</span>"),
+            "{span_id} must carry the Repo caption on the left"
+        );
+        assert!(
+            span_html.contains("class=\"repo-label-name\">"),
+            "{span_id} must carry the repository name on the right"
+        );
+        let caption_index = span_html.find("repo-label-caption").expect("repo caption");
+        let name_index = span_html.find("repo-label-name").expect("repo name");
+        assert!(
+            caption_index < name_index,
+            "{span_id} must render the Repo caption before the repository name"
+        );
+    }
+    assert!(body.contains("id=\"session-mode\""));
+    assert!(body.contains("id=\"session-merge-on-finish\""));
+    assert!(body.contains("id=\"task-images\""));
+    assert!(body.contains("id=\"mode-select\""));
+    assert!(body.contains("id=\"merge-on-finish\""));
+    assert!(body.contains("id=\"main-worktree\""));
+    assert!(body.contains("id=\"model-select\""));
+    assert!(body.contains("id=\"task-image-button\""));
+    assert!(body.contains("id=\"follow-up-image-button\""));
+    // The slash-command description is inlined, not a help button and dialog.
+    assert!(!body.contains("id=\"task-help-button\""));
+    assert!(!body.contains("id=\"follow-up-help-button\""));
+    // The attach-image controls are sheet rows with a hidden file picker.
+    assert!(body.contains("class=\"secondary composer-option-button\""));
+    assert!(body.contains("<svg viewBox=\"0 0 24 24\""));
+    for (button_id, input_id) in [
+        ("task-image-button", "task-images"),
+        ("follow-up-image-button", "follow-up-images"),
+    ] {
+        let button = body
+            .find(&format!("id=\"{button_id}\""))
+            .expect("image button");
+        let input = body[button..]
+            .find(&format!("id=\"{input_id}\""))
+            .map(|offset| button + offset)
+            .expect("file input");
+        assert!(
+            input > button,
+            "{button_id} must open the hidden {input_id} picker"
+        );
+        let tag_end = body[input..]
+            .find('>')
+            .map(|offset| input + offset)
+            .expect("file input tag");
+        assert!(
+            body[input..tag_end].contains("hidden"),
+            "{input_id} must be hidden behind the icon button"
+        );
+    }
+    // Each composer's input-options group inlines the mode slash-command
+    // description instead of opening a help dialog.
+    assert_eq!(body.matches("class=\"composer-hint muted\"").count(), 2);
+    assert!(!body.contains("openComposerHelp"));
+    assert!(!body.contains("composer-help-overlay"));
     assert!(body.contains("/ask"));
     assert!(body.contains("/build"));
     let task_index = body.find("id=\"task-input\"").expect("task input");
@@ -669,6 +1871,62 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
         session_mode > follow_up,
         "session mode select must follow the follow-up input"
     );
+
+    // Full-screen on phones: the manifest declares display: fullscreen, the pages
+    // carry the standalone/status-bar meta tags, and the top bar has a
+    // full-screen toggle that requests the browser's fullscreen mode.
+    let (status, headers, body) =
+        raw_request(addr, "GET", "/manifest.webmanifest", &host, &[], None).await;
+    assert_eq!(status, 200);
+    assert!(
+        headers.contains("application/manifest+json"),
+        "manifest content type: {headers}"
+    );
+    assert!(body.contains("\"display\": \"fullscreen\""));
+    assert!(body.contains("\"start_url\": \"/\""));
+    let (status, headers, body) = raw_request(addr, "GET", "/icon.svg", &host, &[], None).await;
+    assert_eq!(status, 200);
+    assert!(
+        headers.contains("image/svg+xml"),
+        "icon content type: {headers}"
+    );
+    assert!(body.contains("<svg"));
+    let (status, _, body) =
+        raw_request(addr, "GET", &format!("/?token={_token}"), &host, &[], None).await;
+    assert_eq!(status, 200);
+    for meta in [
+        "name=\"mobile-web-app-capable\" content=\"yes\"",
+        "name=\"apple-mobile-web-app-capable\" content=\"yes\"",
+        "name=\"apple-mobile-web-app-status-bar-style\" content=\"black-translucent\"",
+        "name=\"theme-color\"",
+        "rel=\"manifest\" href=\"/manifest.webmanifest\"",
+    ] {
+        assert!(body.contains(meta), "index.html must carry {meta}");
+    }
+    assert!(body.contains("id=\"fullscreen-toggle\""));
+    assert!(body.contains("fullscreen-enter-icon"));
+    assert!(body.contains("fullscreen-exit-icon"));
+    let (status, _, body) = raw_request(addr, "GET", "/app.js", &host, &[], None).await;
+    assert_eq!(status, 200);
+    assert!(body.contains("requestFullscreen"));
+    assert!(body.contains("exitFullscreen"));
+    assert!(body.contains("fullscreenchange"));
+    assert!(body.contains("display-mode: fullscreen"));
+    assert!(body.contains("syncFullscreenState"));
+    // The login page also installs full screen on phones.
+    let (status, _, body) =
+        raw_request(addr, "GET", "/", &host, &[("Authorization", "x")], None).await;
+    assert_eq!(status, 401);
+    assert!(body.contains("name=\"apple-mobile-web-app-capable\" content=\"yes\""));
+    assert!(body.contains("rel=\"manifest\" href=\"/manifest.webmanifest\""));
+    // The full-screen toggle is styled with the other top-bar buttons and is
+    // hidden once the app already runs full screen.
+    let (status, _, body) = raw_request(addr, "GET", "/styles.css", &host, &[], None).await;
+    assert_eq!(status, 200);
+    assert!(body.contains(".fullscreen-button svg.hidden { display: none; }"));
+    assert!(body.contains("@media (display-mode: fullscreen)"));
+    assert!(body.contains("overscroll-behavior: none;"));
+    assert!(body.contains("@media (min-width: 820px) and (pointer: coarse)"));
 
     server.shutdown();
     tokio::time::sleep(Duration::from_millis(50)).await;
@@ -720,4 +1978,108 @@ async fn https_serves_the_self_signed_certificate_and_rejects_plain_http() {
         plain.is_empty() || !plain.starts_with("HTTP/1.1 200"),
         "{plain}"
     );
+}
+
+/// Read one response from a stream, honouring `Content-Length`, so the same
+/// connection can be used for the next request.
+async fn read_response<S>(stream: &mut S) -> (u16, String, String)
+where
+    S: tokio::io::AsyncRead + Unpin,
+{
+    let mut buffer = Vec::new();
+    let mut chunk = [0u8; 4096];
+    let header_end = loop {
+        if let Some(position) = buffer.windows(4).position(|window| window == b"\r\n\r\n") {
+            break position;
+        }
+        let read = stream.read(&mut chunk).await.expect("read response");
+        assert!(read > 0, "connection closed before the response headers");
+        buffer.extend_from_slice(&chunk[..read]);
+    };
+    let head = String::from_utf8_lossy(&buffer[..header_end]).into_owned();
+    let length = head
+        .lines()
+        .find_map(|line| {
+            let (name, value) = line.split_once(':')?;
+            name.trim()
+                .eq_ignore_ascii_case("content-length")
+                .then(|| value.trim().parse::<usize>().ok())
+                .flatten()
+        })
+        .expect("Content-Length");
+    let mut body = buffer[header_end + 4..].to_vec();
+    while body.len() < length {
+        let read = stream.read(&mut chunk).await.expect("read response body");
+        assert!(read > 0, "connection closed in the middle of the response");
+        body.extend_from_slice(&chunk[..read]);
+    }
+    body.truncate(length);
+    let status = head
+        .lines()
+        .next()
+        .and_then(|line| line.split_whitespace().nth(1))
+        .and_then(|code| code.parse::<u16>().ok())
+        .unwrap_or(0);
+    (status, head, String::from_utf8_lossy(&body).into_owned())
+}
+
+#[tokio::test]
+async fn a_polling_connection_is_reused_for_the_next_request() {
+    let (_server, addr, token, _notices) = start_server().await;
+    let host = format!("127.0.0.1:{}", addr.port());
+    let auth = format!("Bearer {token}");
+    let mut stream = tls_stream(addr).await;
+
+    for path in [
+        "/api/state",
+        "/api/repos/1/coder/sessions/agent-1",
+        "/api/repos/1/coder/sessions/agent-1/history",
+    ] {
+        let request =
+            format!("GET {path} HTTP/1.1\r\nHost: {host}\r\nAuthorization: {auth}\r\n\r\n");
+        stream
+            .write_all(request.as_bytes())
+            .await
+            .expect("write request");
+        let (status, head, body) = read_response(&mut stream).await;
+        assert_eq!(status, 200, "{path}: {body}");
+        assert!(
+            head.to_ascii_lowercase().contains("connection: keep-alive"),
+            "{path} must keep the connection open for the next poll: {head}"
+        );
+    }
+    drop(stream);
+}
+
+#[tokio::test]
+async fn a_client_asking_to_close_still_gets_the_connection_closed() {
+    let (_server, addr, token, _notices) = start_server().await;
+    let host = format!("127.0.0.1:{}", addr.port());
+    let mut stream = tls_stream(addr).await;
+    let request = format!(
+        "GET /api/state HTTP/1.1\r\nHost: {host}\r\nAuthorization: Bearer {token}\r\nConnection: close\r\n\r\n"
+    );
+    stream
+        .write_all(request.as_bytes())
+        .await
+        .expect("write request");
+    let (status, head, body) = read_response(&mut stream).await;
+    assert_eq!(status, 200, "{body}");
+    assert!(
+        head.to_ascii_lowercase().contains("connection: close"),
+        "{head}"
+    );
+    // After the close the server ends the connection instead of waiting for
+    // another request on it.
+    let mut chunk = [0u8; 64];
+    let closed = tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            match stream.read(&mut chunk).await {
+                Ok(0) | Err(_) => break true,
+                Ok(_) => continue,
+            }
+        }
+    })
+    .await;
+    assert!(closed.is_ok(), "the closed connection must end");
 }

@@ -269,6 +269,33 @@ impl AgentWindowState {
         sponsor: Option<AgentKey>,
     ) -> bool {
         let mut changed = false;
+        // A session closed in the coder web interface (discarded or deleted)
+        // disappears from the backend job list, so drop its desktop tab too.
+        // Draft tabs with no job yet are kept, and sessions from other repos
+        // are never touched.
+        let stale: Vec<usize> = self
+            .sessions
+            .iter()
+            .enumerate()
+            .filter_map(|(index, session)| {
+                if session.repo != repo {
+                    return None;
+                }
+                let agent = session.coder.as_ref()?;
+                if agent.jobs.is_empty() {
+                    return None;
+                }
+                let listed = agent
+                    .jobs
+                    .iter()
+                    .any(|job| jobs.iter().any(|candidate| candidate.id == job.id));
+                (!listed).then_some(index)
+            })
+            .collect();
+        for index in stale.into_iter().rev() {
+            self.remove_session(index);
+            changed = true;
+        }
         let mut sponsor = sponsor.filter(|key| {
             self.index_of_key(*key).is_some_and(|index| {
                 self.sessions[index].repo == repo

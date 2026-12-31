@@ -8947,6 +8947,93 @@ fn web_notices_refresh_coder_sessions() {
 }
 
 #[test]
+fn web_session_refresh_closes_tabs_for_sessions_deleted_in_the_browser() {
+    let (mut app, mut commands) = app_with_workspace(Workspace::default());
+    let repo = RepoId(7);
+    app.coder.add_coder_session(
+        repo,
+        Some(sample_agent_job(
+            "agent-1",
+            git_centola_types::AgentJobState::Paused {
+                reason: "stopped".to_owned(),
+                commits: Vec::new(),
+            },
+        )),
+    );
+    let (bridge_tx, _bridge_rx) = mpsc::channel(8);
+    let bridge = git_centola_web::CommandBridge::new(bridge_tx);
+    let (notice_tx, notice_rx) = mpsc::unbounded_channel();
+    let certs = tempfile::tempdir().expect("cert dir");
+    app.web = web::WebInterface::new(
+        bridge,
+        notice_tx.clone(),
+        notice_rx,
+        certs.path().to_path_buf(),
+    );
+
+    notice_tx
+        .send(git_centola_web::WebNotice::CoderSessionsChanged { repo })
+        .expect("notice");
+    app.drain_web_notices();
+    let envelope = commands.try_recv().expect("refresh command");
+    let target = app
+        .pending
+        .get(&envelope.request_id)
+        .and_then(|pending| pending.target.clone());
+    app.route_review_event(
+        &Event::CommandCompleted {
+            request_id: envelope.request_id,
+            result: git_centola_types::CommandResult::AgentSessions {
+                sessions: Vec::new(),
+            },
+        },
+        Some(PendingRequest {
+            target,
+            repo: Some(repo),
+            kind: CommandKind::ListAgentSessions,
+            label: None,
+        }),
+    );
+    assert!(app.coder.sessions.is_empty());
+}
+
+#[test]
+fn web_notices_close_the_clicked_coder_session_tab() {
+    let (mut app, _commands) = app_with_workspace(Workspace::default());
+    let key = app.coder.add_coder_session(
+        RepoId(7),
+        Some(sample_agent_job(
+            "agent-1",
+            git_centola_types::AgentJobState::Paused {
+                reason: "stopped".to_owned(),
+                commits: Vec::new(),
+            },
+        )),
+    );
+    app.coder.set_active_key(key);
+    let (bridge_tx, _bridge_rx) = mpsc::channel(8);
+    let bridge = git_centola_web::CommandBridge::new(bridge_tx);
+    let (notice_tx, notice_rx) = mpsc::unbounded_channel();
+    let certs = tempfile::tempdir().expect("cert dir");
+    app.web = web::WebInterface::new(
+        bridge,
+        notice_tx.clone(),
+        notice_rx,
+        certs.path().to_path_buf(),
+    );
+
+    notice_tx
+        .send(git_centola_web::WebNotice::CloseCoderSession {
+            repo: RepoId(7),
+            job_id: "agent-1".to_owned(),
+        })
+        .expect("notice");
+    app.drain_web_notices();
+    assert!(app.coder.sessions.is_empty());
+    assert!(app.workspace.coder_job_closed("agent-1"));
+}
+
+#[test]
 fn web_origin_command_results_are_ignored_by_the_desktop_ui() {
     let (mut app, _commands) = app_with_workspace(Workspace::default());
     app.state.repo = None;
@@ -8960,4 +9047,85 @@ fn web_origin_command_results_are_ignored_by_the_desktop_ui() {
         .expect("event");
     app.drain_events(&egui::Context::default());
     assert!(app.state.repo.is_none());
+}
+
+/// While the desktop UI stops draining its event channel (busy rendering a
+/// large agent response), the forwarder must keep answering browser requests
+/// instead of blocking on the full UI channel and stalling the serial
+/// dispatcher.
+#[tokio::test]
+async fn web_requests_are_answered_while_the_ui_event_channel_is_full() {
+    let (dispatch_tx, dispatch_rx) = mpsc::channel(8);
+    let (ui_tx, mut ui_rx) = mpsc::channel(1);
+    let ui_events = EventChannel::new(ui_tx);
+    let (commands_tx, mut commands_rx) = mpsc::channel(8);
+    let bridge = git_centola_web::CommandBridge::new(commands_tx);
+    tokio::spawn(web::forward_dispatch_events(
+        dispatch_rx,
+        bridge.clone(),
+        ui_events,
+    ));
+
+    // Two dispatcher events: the first fills the single-slot UI channel, the
+    // second has nowhere to go while the UI is stuck. Neither may block the
+    // forwarder from draining the next web completion.
+    dispatch_tx
+        .send(Event::RepoChanged { repo: RepoId(1) })
+        .await
+        .expect("first event");
+    dispatch_tx
+        .send(Event::RepoChanged { repo: RepoId(2) })
+        .await
+        .expect("second event");
+    let web_request = {
+        let bridge = bridge.clone();
+        tokio::spawn(async move { bridge.execute(Command::ListRepos).await })
+    };
+    let envelope = commands_rx
+        .recv()
+        .await
+        .expect("web command reaches the dispatcher");
+    dispatch_tx
+        .send(Event::CommandCompleted {
+            request_id: envelope.request_id,
+            result: git_centola_types::CommandResult::RepoList { repos: Vec::new() },
+        })
+        .await
+        .expect("web completion");
+
+    let result = tokio::time::timeout(std::time::Duration::from_secs(2), web_request)
+        .await
+        .expect("web request is answered without the UI draining")
+        .expect("join")
+        .expect("result");
+    assert!(
+        matches!(result, git_centola_types::CommandResult::RepoList { repos } if repos.is_empty())
+    );
+
+    // Once the UI drains again, the backlog is delivered in arrival order
+    // without losing any event.
+    assert!(matches!(
+        ui_rx.recv().await.expect("first UI event"),
+        Event::RepoChanged { repo: RepoId(1) }
+    ));
+    let mut saw_second_repo = false;
+    let mut saw_completion = false;
+    for _ in 0..256 {
+        while let Ok(event) = ui_rx.try_recv() {
+            match event {
+                Event::RepoChanged { repo: RepoId(2) } => saw_second_repo = true,
+                Event::CommandCompleted { .. } => saw_completion = true,
+                _ => {}
+            }
+        }
+        if saw_second_repo && saw_completion {
+            break;
+        }
+        tokio::task::yield_now().await;
+    }
+    assert!(
+        saw_second_repo,
+        "the queued repo event must still reach the UI"
+    );
+    assert!(saw_completion, "the web completion must also reach the UI");
 }

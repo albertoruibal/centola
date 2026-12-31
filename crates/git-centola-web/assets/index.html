@@ -2,94 +2,73 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#09090b">
+  <meta name="color-scheme" content="dark">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Centola Coder">
   <title>Centola Coder</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icon.svg">
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-  <header class="topbar">
-    <div class="topbar-title">
-      <h1>Centola Coder</h1>
-      <p class="subtitle">AI coding agent sessions from this Centola instance</p>
+  <header id="top-bar" class="top-bar">
+    <button id="sessions-toggle" class="top-bar-button floating-control floating-left" type="button" aria-haspopup="dialog" aria-controls="sessions-drawer" aria-expanded="false" aria-label="Open sessions">
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path d="M4 6h16M4 12h16M4 18h16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
+    </button>
+    <div class="top-bar-title">
+      <span id="session-active-dot" class="session-dot hidden" title="Active session" aria-label="Active session"></span>
+      <h2 id="session-title">Centola Coder</h2>
+      <p id="session-meta" class="muted"></p>
     </div>
-    <div class="topbar-actions">
-      <span id="connection-status" class="status-pill">Connecting…</span>
-      <button id="refresh-all" class="secondary" type="button">Refresh</button>
+    <div class="top-bar-actions">
+      <span id="connection-status" class="status-pill hidden" role="status" aria-live="polite">Connecting…</span>
+      <button id="fullscreen-toggle" class="top-bar-button fullscreen-button" type="button" aria-label="Full screen" title="Full screen" aria-pressed="false">
+        <svg class="fullscreen-enter-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <svg class="fullscreen-exit-icon hidden" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
     </div>
+    <button id="session-actions-toggle" class="top-bar-button floating-control floating-right hidden" type="button" aria-haspopup="menu" aria-controls="session-actions-menu" aria-expanded="false" aria-label="Session actions">
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><circle cx="12" cy="5" r="1.8" fill="currentColor"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/><circle cx="12" cy="19" r="1.8" fill="currentColor"/></svg>
+    </button>
   </header>
+  <p id="repo-error" class="error top-bar-error" role="alert"></p>
 
-  <div class="layout">
-    <aside class="sidebar">
-      <section class="panel">
-        <h2>Repository</h2>
-        <label for="repo-select" class="sr-only">Repository</label>
-        <select id="repo-select"></select>
-        <p id="repo-error" class="error" role="alert"></p>
-      </section>
-
-      <section class="panel sessions-panel">
-        <div class="panel-heading">
-          <h2>Sessions</h2>
-          <button id="new-session" type="button">New session</button>
-        </div>
-        <div id="session-list" class="session-list"></div>
-        <p id="session-empty" class="muted">No coder sessions for this repository yet.</p>
-      </section>
-    </aside>
-
+  <div id="app-shell" class="app-shell">
     <main class="content">
-      <section id="new-session-panel" class="panel hidden">
-        <div class="panel-heading">
-          <h2>New coder session</h2>
-          <button id="cancel-new-session" type="button" class="secondary">Cancel</button>
-        </div>
-        <form id="new-session-form" class="composer">
-          <label for="task-input" class="sr-only">Task</label>
-          <textarea id="task-input" rows="4" placeholder="Describe the task (fix a bug, add a feature, write tests…). Start with /plan, /ask, or /build to switch modes." required></textarea>
-          <div class="composer-options">
-            <label class="field" for="mode-select">
-              <span class="field-label">Mode</span>
-              <select id="mode-select">
-                <option value="build">Build</option>
-                <option value="plan">Plan (read-only)</option>
-                <option value="ask">Ask (read-only)</option>
-              </select>
-            </label>
-            <label class="checkbox-row"><input id="merge-on-finish" type="checkbox"> Merge on finish</label>
-          </div>
-          <p class="composer-hint muted">Mode slash commands: <code>/plan</code> investigate and write a plan without editing files (read-only) · <code>/ask</code> answer a question about the project (read-only) · <code>/build</code> make changes in the worktree (default). A command on its own switches the mode; add a prompt after it to switch and send in one step. <code>/merge</code> anywhere in a prompt turns on Merge on finish.</p>
-          <div class="form-grid">
-            <div class="form-row">
-              <label for="model-select">Model</label>
-              <select id="model-select"></select>
-            </div>
-            <div class="form-row">
-              <label for="base-ref-input">Base ref</label>
-              <input id="base-ref-input" type="text" placeholder="HEAD" autocomplete="off">
-            </div>
-          </div>
-          <label class="checkbox-row"><input id="main-worktree" type="checkbox"> Run in the main worktree</label>
-          <div class="form-row">
-            <label for="task-images">Images</label>
-            <input id="task-images" type="file" accept="image/png,image/jpeg" multiple>
-          </div>
-          <p id="new-session-error" class="error" role="alert"></p>
-          <div class="actions">
-            <button type="submit">Start session</button>
-          </div>
-        </form>
+      <section id="welcome-panel" class="welcome">
+        <h2>Select or start a coder session</h2>
+        <p class="muted">Sessions open in the Centola desktop app appear in the sessions drawer (top-left button). Start a new task and choose its repository under the prompt; repositories are opened from the Centola desktop app. Sessions are shared with the desktop app — use Recover sessions in the drawer to reopen a saved session.</p>
       </section>
 
-      <section id="session-panel" class="panel hidden">
-        <div class="session-header">
-          <span id="session-active-dot" class="session-dot hidden" title="Active session" aria-label="Active session"></span>
-          <div class="session-heading">
-            <h2 id="session-title">Session</h2>
-            <p id="session-meta" class="muted"></p>
-          </div>
+      <section id="new-session-panel" class="thread hidden">
+        <div class="thread-body new-session-body">
+          <form id="new-session-form" class="composer">
+            <label for="task-input" class="sr-only">Task</label>
+            <div class="composer-input-row">
+              <button id="task-options-button" type="button" class="icon-button composer-options-button" title="Input options" aria-label="Input options" aria-haspopup="dialog" aria-controls="composer-options-overlay" aria-expanded="false"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d="M6 15l6-6 6 6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+              <textarea id="task-input" rows="1" placeholder="Describe the task…" required></textarea>
+              <div class="composer-options">
+                <button id="new-session-submit" type="submit" class="composer-submit-button" title="Start session" aria-label="Start session"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d="M21 3L10.5 13.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M21 3l-6.5 18-3.5-8.5L3 9z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+              </div>
+            </div>
+            <span id="new-session-repo" class="field-label repo-label-row"><span class="repo-label-caption">Repo</span><span class="repo-label-name"></span></span>
+            <p id="new-session-error" class="error" role="alert"></p>
+          </form>
         </div>
-        <div id="session-actions" class="actions action-row"></div>
-        <p id="session-error" class="error" role="alert"></p>
+      </section>
+
+      <section id="session-panel" class="thread hidden">
+        <p id="session-error" class="error thread-error" role="alert"></p>
+        <nav id="session-view-tabs" class="session-view-tabs hidden" role="tablist" aria-label="Session views">
+          <button type="button" class="session-view-tab active" data-session-tab="conversation" role="tab" aria-selected="true" aria-controls="conversation-panel">Conversation</button>
+          <button type="button" class="session-view-tab hidden" data-session-tab="diff" role="tab" aria-selected="false" aria-controls="diff-panel">Diff</button>
+        </nav>
+        <div id="conversation-panel" class="session-view" role="tabpanel">
         <div id="conversation-view">
           <div id="question-panel" class="question hidden"></div>
           <div id="todos" class="todos hidden"></div>
@@ -97,29 +76,145 @@
         </div>
         <form id="follow-up-form" class="composer">
           <label for="follow-up-input" class="sr-only">Follow-up prompt</label>
-          <textarea id="follow-up-input" rows="3" placeholder="Send a follow-up prompt… Start with /plan, /ask, or /build to switch modes."></textarea>
-          <div class="composer-options">
-            <label class="field" for="session-mode">
-              <span class="field-label">Mode</span>
-              <select id="session-mode">
-                <option value="build">Build</option>
-                <option value="plan">Plan</option>
-                <option value="ask">Ask</option>
-              </select>
-            </label>
-            <label class="checkbox-row"><input id="session-merge-on-finish" type="checkbox"> Merge on finish</label>
-            <input id="follow-up-images" type="file" accept="image/png,image/jpeg" multiple>
-            <button type="submit">Send</button>
+          <div class="composer-input-row">
+            <button id="composer-options-button" type="button" class="icon-button composer-options-button" title="Input options" aria-label="Input options" aria-haspopup="dialog" aria-controls="composer-options-overlay" aria-expanded="false"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d="M6 15l6-6 6 6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+            <textarea id="follow-up-input" rows="1" placeholder="Follow-up prompt…"></textarea>
+            <div class="composer-options">
+              <button id="follow-up-submit" type="submit" class="composer-submit-button" title="Send" aria-label="Send"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d="M21 3L10.5 13.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M21 3l-6.5 18-3.5-8.5L3 9z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+            </div>
           </div>
-          <p class="composer-hint muted">Mode slash commands: <code>/plan</code> investigate and write a plan without editing files (read-only) · <code>/ask</code> answer a question about the project (read-only) · <code>/build</code> make changes in the worktree (default). A command on its own switches the mode; add a prompt after it to switch and send in one step. <code>/merge</code> anywhere in a prompt turns on Merge on finish.</p>
         </form>
-      </section>
-
-      <section id="welcome-panel" class="panel welcome">
-        <h2>Select or start a coder session</h2>
-        <p class="muted">Pick a repository, open an existing session, or start a new task. Repositories are opened from the Centola desktop app. Sessions are shared with the desktop app.</p>
+        </div>
+        <section id="diff-panel" class="session-view hidden" role="tabpanel">
+          <div class="diff-toolbar">
+            <span id="diff-summary" class="muted">Changes in this session</span>
+            <button id="diff-refresh" type="button" class="secondary">Refresh</button>
+          </div>
+          <div id="diff-content" class="diff-view"></div>
+        </section>
       </section>
     </main>
+  </div>
+
+  <div id="restore-overlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="restore-title">
+    <section class="dialog">
+      <div class="panel-heading">
+        <div>
+          <h2 id="restore-title">Coder saved sessions</h2>
+          <p id="restore-subtitle" class="muted">0 saved session(s)</p>
+        </div>
+        <div class="heading-actions">
+          <button id="restore-refresh" type="button" class="secondary">Refresh</button>
+          <button id="restore-close" type="button" class="secondary">Close</button>
+        </div>
+      </div>
+      <div class="repo-bar">
+        <label class="field" for="restore-repo-select">
+          <span class="field-label">Repository</span>
+          <select id="restore-repo-select"></select>
+        </label>
+      </div>
+      <p id="restore-error" class="error" role="alert"></p>
+      <div id="restore-list" class="restore-list"></div>
+      <p id="restore-empty" class="muted">No saved sessions for this repository.</p>
+    </section>
+  </div>
+
+  <div id="sessions-sheet-overlay" class="scrim hidden"></div>
+  <aside id="sessions-drawer" class="sessions-drawer hidden" role="dialog" aria-modal="true" aria-labelledby="sessions-sheet-title">
+    <div class="drawer-brand">
+      <svg class="drawer-brand-mark" viewBox="0 0 64 64" width="30" height="30" aria-hidden="true" focusable="false">
+        <rect x="1" y="1" width="62" height="62" rx="14" fill="#181b22"/>
+        <g fill="none" stroke="#4cc38a" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M20 32L13 25 7 22"/>
+          <path d="M19 36L11 31 4 29"/>
+          <path d="M19 40L11 44 5 47"/>
+          <path d="M21 44L14 51 10 56"/>
+          <path d="M44 32L51 25 57 22"/>
+          <path d="M45 36L53 31 60 29"/>
+          <path d="M45 40L53 44 59 47"/>
+          <path d="M43 44L50 51 54 56"/>
+          <path d="M21 31L15 25 11 20 6 18M11 20L9 14"/>
+          <path d="M43 31L49 25 53 20 58 18M53 20L55 14"/>
+        </g>
+        <ellipse cx="32" cy="37" rx="15" ry="10.5" fill="#4cc38a"/>
+        <ellipse cx="29" cy="33" rx="7.5" ry="3.4" fill="#ffffff" opacity="0.22"/>
+        <g fill="none" stroke="#4cc38a" stroke-width="2" stroke-linecap="round">
+          <path d="M27 31L25 25M37 31L39 25"/>
+        </g>
+        <circle cx="25" cy="24" r="3" fill="#ffecec"/>
+        <circle cx="39" cy="24" r="3" fill="#ffecec"/>
+        <circle cx="25" cy="24" r="1.3" fill="#181b22"/>
+        <circle cx="39" cy="24" r="1.3" fill="#181b22"/>
+        <g fill="none" stroke="#181b22" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M32 35L28 36.5 24 36 21 33"/>
+          <path d="M32 35L36 36.5 40 36 43 33"/>
+        </g>
+      </svg>
+      <span class="drawer-brand-name">Centola <span class="drawer-brand-suffix">Coder</span></span>
+      <button id="sessions-sheet-close" type="button" class="icon-button sheet-close" title="Close sessions" aria-label="Close sessions">×</button>
+    </div>
+    <div class="panel-heading">
+      <h2 id="sessions-sheet-title">Open sessions</h2>
+    </div>
+    <div id="sessions-sheet-list" class="sessions-sheet-list"></div>
+    <p id="sessions-connection-status" class="sessions-connection-status muted" role="status" aria-live="polite">Connecting…</p>
+    <div class="sessions-drawer-actions">
+      <button id="new-session" type="button">New session</button>
+      <button id="restore-sessions" type="button" class="secondary" title="Recover previous session">Recover sessions</button>
+    </div>
+  </aside>
+
+  <div id="session-actions-overlay" class="menu-backdrop hidden"></div>
+  <nav id="session-actions-menu" class="actions-menu hidden" role="menu" aria-label="Session actions"></nav>
+
+  <div id="composer-options-overlay" class="overlay composer-options-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="composer-options-title">
+    <section class="sessions-sheet composer-options-sheet">
+      <div class="panel-heading">
+        <button id="composer-options-close" type="button" class="icon-button sheet-close" title="Close input options" aria-label="Close input options"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <h2 id="composer-options-title">Input options</h2>
+      </div>
+      <div id="composer-options-list" class="composer-options-list">
+        <div id="new-session-options" class="composer-options-group">
+          <label class="field" for="repo-select">
+            <span class="field-label">Repo</span>
+            <select id="repo-select"></select>
+          </label>
+          <label class="field" for="mode-select">
+            <span class="field-label">Mode</span>
+            <select id="mode-select">
+              <option value="build">Build</option>
+              <option value="plan">Plan (read-only)</option>
+              <option value="ask">Ask (read-only)</option>
+            </select>
+          </label>
+          <label class="checkbox-row"><input id="merge-on-finish" type="checkbox"> Merge on finish</label>
+          <label class="checkbox-row"><input id="main-worktree" type="checkbox"> Run in the main worktree</label>
+          <label class="field model-field" for="model-select">
+            <span class="field-label">Model</span>
+            <select id="model-select"></select>
+          </label>
+          <button id="task-image-button" type="button" class="secondary composer-option-button" title="Attach images to the prompt"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><rect x="3.5" y="4.5" width="17" height="15" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M4.5 17.5l5-4.5 3.5 3 2.5-2.5 4 4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="8.5" cy="9" r="1.4" fill="currentColor"/></svg><span>Attach images</span></button>
+          <input id="task-images" type="file" accept="image/png,image/jpeg" multiple hidden>
+          <p class="composer-hint muted">Mode slash commands: <code>/plan</code> investigate and write a plan without editing files (read-only) · <code>/ask</code> answer a question about the project (read-only) · <code>/build</code> make changes in the worktree (default). A command on its own switches the mode; add a prompt after it to switch and send in one step. <code>/merge</code> anywhere in a prompt turns on Merge on finish.</p>
+        </div>
+        <div id="follow-up-options" class="composer-options-group">
+          <span id="follow-up-repo" class="field-label repo-label-row"><span class="repo-label-caption">Repo</span><span class="repo-label-name"></span></span>
+          <label class="field" for="session-mode">
+            <span class="field-label">Mode</span>
+            <select id="session-mode">
+              <option value="build">Build</option>
+              <option value="plan">Plan</option>
+              <option value="ask">Ask</option>
+            </select>
+          </label>
+          <label class="checkbox-row"><input id="session-merge-on-finish" type="checkbox"> Merge on finish</label>
+          <button id="follow-up-image-button" type="button" class="secondary composer-option-button" title="Attach images to the prompt"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><rect x="3.5" y="4.5" width="17" height="15" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M4.5 17.5l5-4.5 3.5 3 2.5-2.5 4 4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="8.5" cy="9" r="1.4" fill="currentColor"/></svg><span>Attach images</span></button>
+          <input id="follow-up-images" type="file" accept="image/png,image/jpeg" multiple hidden>
+          <p class="composer-hint muted">Mode slash commands: <code>/plan</code> investigate and write a plan without editing files (read-only) · <code>/ask</code> answer a question about the project (read-only) · <code>/build</code> make changes in the worktree (default). A command on its own switches the mode; add a prompt after it to switch and send in one step. <code>/merge</code> anywhere in a prompt turns on Merge on finish.</p>
+        </div>
+      </div>
+    </section>
   </div>
 
   <script src="/app.js"></script>

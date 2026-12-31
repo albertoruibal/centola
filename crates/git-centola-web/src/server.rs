@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -14,15 +14,21 @@ use tokio::task::JoinHandle;
 use tokio_rustls::TlsAcceptor;
 use tokio_util::sync::CancellationToken;
 
-use crate::assets::{APP_JS, INDEX_HTML, LOGIN_HTML, STYLES_CSS};
+use crate::assets::{APP_JS, ICON_SVG, INDEX_HTML, LOGIN_HTML, MANIFEST, STYLES_CSS};
 use crate::bridge::{CommandBridge, WebError, WebNotice};
 use crate::config::WebBindConfig;
 use crate::http::{Request, Response, read_request, write_response};
 
 const COOKIE_NAME: &str = "centola_web";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+/// Read-only API routes (status, history, diff polls) must answer quickly: the
+/// browser polls them continuously, so a backend that stops responding has to
+/// surface as an error instead of leaving the page waiting on an open socket.
+const API_READ_TIMEOUT: Duration = Duration::from_secs(15);
 /// A browser tab must heartbeat its open coder sessions at least this often.
-const WEB_TAB_TTL: Duration = Duration::from_secs(45);
+/// Browsers throttle timers in hidden tabs to roughly once a minute, so the
+/// TTL leaves room for several throttled beats without dropping the hold.
+const WEB_TAB_TTL: Duration = Duration::from_secs(180);
 const WEB_TAB_SWEEP: Duration = Duration::from_secs(15);
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -31,13 +37,157 @@ struct WebSessionTab {
     job_id: String,
 }
 
+/// The coder session tabs currently open in the desktop app, in display order.
+#[derive(Debug, Clone, Default)]
+struct ActiveCoderSessions {
+    sessions: Vec<String>,
+    active: Option<String>,
+}
+
+/// Ordered desktop coder session tabs across every open repository.
+#[derive(Debug, Clone, Default)]
+struct ActiveCoderOrder {
+    tabs: Vec<(RepoId, String)>,
+    active: Option<(RepoId, String)>,
+}
+
+/// A browser tab connected to the web interface and the coder sessions it
+/// holds open. Several browser tabs and browsers may watch the same session at
+/// the same time, so a session stays held while any one of them reports it.
+struct BrowserTab {
+    /// Open coder sessions in this browser tab, with the last heartbeat.
+    sessions: HashMap<WebSessionTab, Instant>,
+    /// Sessions this tab explicitly reported closed. A late heartbeat for one
+    /// of these must not reopen it, while a session whose heartbeat merely
+    /// expired is restored by the tab's next heartbeat.
+    closed: HashSet<WebSessionTab>,
+    /// Last report from this browser tab.
+    seen: Instant,
+}
+
+/// Open coder sessions tracked per browser tab id.
+#[derive(Default)]
+struct BrowserTabs {
+    tabs: HashMap<String, BrowserTab>,
+}
+
+impl BrowserTabs {
+    /// Whether any browser tab currently holds `key` open.
+    fn holds(&self, key: &WebSessionTab) -> bool {
+        self.tabs.values().any(|tab| tab.sessions.contains_key(key))
+    }
+
+    fn all_sessions(&self) -> Vec<WebSessionTab> {
+        let mut sessions: Vec<WebSessionTab> = Vec::new();
+        for tab in self.tabs.values() {
+            for key in tab.sessions.keys() {
+                if !sessions.contains(key) {
+                    sessions.push(key.clone());
+                }
+            }
+        }
+        sessions
+    }
+
+    /// Record that a browser tab opened or closed one of its sessions. Returns
+    /// the transition to notify the desktop app when the session becomes held
+    /// by the first tab or released by the last one.
+    fn mark(
+        &mut self,
+        tab_id: &str,
+        key: &WebSessionTab,
+        open: bool,
+        now: Instant,
+    ) -> Option<bool> {
+        if open {
+            let held_before = self.holds(key);
+            let tab = self
+                .tabs
+                .entry(tab_id.to_owned())
+                .or_insert_with(|| BrowserTab {
+                    sessions: HashMap::new(),
+                    closed: HashSet::new(),
+                    seen: now,
+                });
+            tab.seen = now;
+            tab.closed.remove(key);
+            tab.sessions.insert(key.clone(), now);
+            (!held_before).then_some(true)
+        } else {
+            // An unknown tab closing a session holds nothing here; a session it
+            // never opened, or one already expired, needs no close notice.
+            let tab = self.tabs.get_mut(tab_id)?;
+            tab.seen = now;
+            let removed = tab.sessions.remove(key).is_some();
+            tab.closed.insert(key.clone());
+            let still_held = self.holds(key);
+            (removed && !still_held).then_some(false)
+        }
+    }
+
+    /// Refresh a session's hold from a browser tab heartbeat. A heartbeat for a
+    /// session the tab explicitly closed is stale and does not reopen it.
+    /// Otherwise the heartbeat restores a hold that expired while the page
+    /// still had the session open (a throttled background tab or a busy
+    /// backend), and also recreates a hold for a tab the server has not seen
+    /// yet (for example after a web server restart).
+    fn heartbeat(&mut self, tab_id: &str, key: &WebSessionTab, now: Instant) -> Option<bool> {
+        if let Some(tab) = self.tabs.get_mut(tab_id) {
+            tab.seen = now;
+            if tab.closed.contains(key) {
+                return None;
+            }
+            if let Some(seen) = tab.sessions.get_mut(key) {
+                *seen = now;
+                return None;
+            }
+        }
+        let held_before = self.holds(key);
+        let tab = self
+            .tabs
+            .entry(tab_id.to_owned())
+            .or_insert_with(|| BrowserTab {
+                sessions: HashMap::new(),
+                closed: HashSet::new(),
+                seen: now,
+            });
+        tab.seen = now;
+        tab.sessions.insert(key.clone(), now);
+        (!held_before).then_some(true)
+    }
+
+    /// Drop heartbeats older than `ttl` and return the sessions that stopped
+    /// being held by any browser tab.
+    fn expire(&mut self, ttl: Duration, now: Instant) -> Vec<WebSessionTab> {
+        let held_before = self.all_sessions();
+        for tab in self.tabs.values_mut() {
+            tab.sessions
+                .retain(|_, seen| now.duration_since(*seen) <= ttl);
+        }
+        self.tabs
+            .retain(|_, tab| !tab.sessions.is_empty() || now.duration_since(tab.seen) <= ttl);
+        held_before
+            .into_iter()
+            .filter(|key| !self.holds(key))
+            .collect()
+    }
+}
+
 struct ServerState {
     config: WebBindConfig,
     token: String,
     bridge: CommandBridge,
     notices: Option<UnboundedSender<WebNotice>>,
-    /// Open coder sessions in browser tabs, with the last heartbeat.
-    tabs: Mutex<HashMap<WebSessionTab, Instant>>,
+    /// Open coder sessions in browser tabs, tracked per browser tab so several
+    /// clients can hold the same session at once.
+    tabs: Mutex<BrowserTabs>,
+    /// Coder sessions open in the desktop app, mirrored so the web UI shows the
+    /// same active sessions.
+    active_coder_sessions: Mutex<HashMap<RepoId, ActiveCoderSessions>>,
+    /// Display order of the desktop coder session tabs across every repo.
+    active_coder_order: Mutex<ActiveCoderOrder>,
+    /// Deadline for read-only API routes, in milliseconds.
+    api_read_timeout_ms: std::sync::atomic::AtomicU64,
 }
 
 impl ServerState {
@@ -51,53 +201,37 @@ impl ServerState {
         }
     }
 
-    fn mark_tab(&self, repo: RepoId, job_id: &str, open: bool) {
+    fn mark_tab(&self, tab_id: &str, repo: RepoId, job_id: &str, open: bool) {
         let key = WebSessionTab {
             repo,
             job_id: job_id.to_owned(),
         };
-        let mut tabs = self.tabs.lock().unwrap_or_else(|error| error.into_inner());
-        if open {
-            let already = tabs.insert(key, Instant::now()).is_some();
-            if !already {
-                drop(tabs);
-                self.notify_tab(repo, job_id, true);
-            }
-        } else {
-            let removed = tabs.remove(&key).is_some();
-            drop(tabs);
-            if removed {
-                self.notify_tab(repo, job_id, false);
-            }
+        let changed = {
+            let mut tabs = self.tabs.lock().unwrap_or_else(|error| error.into_inner());
+            tabs.mark(tab_id, &key, open, Instant::now())
+        };
+        if let Some(open) = changed {
+            self.notify_tab(repo, job_id, open);
         }
     }
 
-    fn touch_tab(&self, repo: RepoId, job_id: &str) {
+    fn touch_tab(&self, tab_id: &str, repo: RepoId, job_id: &str) {
         let key = WebSessionTab {
             repo,
             job_id: job_id.to_owned(),
         };
-        let mut tabs = self.tabs.lock().unwrap_or_else(|error| error.into_inner());
-        let opened = !tabs.contains_key(&key);
-        tabs.insert(key, Instant::now());
-        drop(tabs);
-        if opened {
-            self.notify_tab(repo, job_id, true);
+        let changed = {
+            let mut tabs = self.tabs.lock().unwrap_or_else(|error| error.into_inner());
+            tabs.heartbeat(tab_id, &key, Instant::now())
+        };
+        if let Some(open) = changed {
+            self.notify_tab(repo, job_id, open);
         }
     }
 
     fn expire_tabs(&self) -> Vec<(RepoId, String)> {
         let mut tabs = self.tabs.lock().unwrap_or_else(|error| error.into_inner());
-        let now = Instant::now();
-        let expired: Vec<WebSessionTab> = tabs
-            .iter()
-            .filter(|(_, seen)| now.duration_since(**seen) > WEB_TAB_TTL)
-            .map(|(key, _)| key.clone())
-            .collect();
-        for key in &expired {
-            tabs.remove(key);
-        }
-        expired
+        tabs.expire(WEB_TAB_TTL, Instant::now())
             .into_iter()
             .map(|key| (key.repo, key.job_id))
             .collect()
@@ -110,6 +244,15 @@ impl ServerState {
             let _ = notices.send(WebNotice::CoderSessionsChanged { repo });
         }
     }
+
+    fn notify_close_session(&self, repo: RepoId, job_id: &str) {
+        if let Some(notices) = &self.notices {
+            let _ = notices.send(WebNotice::CloseCoderSession {
+                repo,
+                job_id: job_id.to_owned(),
+            });
+        }
+    }
 }
 
 /// A running coder web interface. Dropping it stops the listener.
@@ -118,6 +261,7 @@ pub struct WebServer {
     token: String,
     url: String,
     local_addr: SocketAddr,
+    state: Arc<ServerState>,
     cancel: CancellationToken,
     join: Option<JoinHandle<()>>,
 }
@@ -162,7 +306,12 @@ impl WebServer {
             token: token.clone(),
             bridge,
             notices,
-            tabs: Mutex::new(HashMap::new()),
+            tabs: Mutex::new(BrowserTabs::default()),
+            active_coder_sessions: Mutex::new(HashMap::new()),
+            active_coder_order: Mutex::new(ActiveCoderOrder::default()),
+            api_read_timeout_ms: std::sync::atomic::AtomicU64::new(
+                API_READ_TIMEOUT.as_millis() as u64
+            ),
         });
         let cancel = CancellationToken::new();
         let task_cancel = cancel.clone();
@@ -179,7 +328,9 @@ impl WebServer {
                 }
             }
         });
+        let state_clone = Arc::clone(&state);
         let join = tokio::spawn(async move {
+            let state = state_clone;
             loop {
                 tokio::select! {
                     _ = task_cancel.cancelled() => break,
@@ -205,9 +356,44 @@ impl WebServer {
             token,
             url,
             local_addr,
+            state,
             cancel,
             join: Some(join),
         })
+    }
+
+    /// Mirror the coder session tabs open in the desktop app for `repo`.
+    pub fn set_active_coder_sessions(
+        &self,
+        repo: RepoId,
+        sessions: Vec<String>,
+        active: Option<String>,
+    ) {
+        let mut active_sessions = self
+            .state
+            .active_coder_sessions
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if sessions.is_empty() && active.is_none() {
+            active_sessions.remove(&repo);
+        } else {
+            active_sessions.insert(repo, ActiveCoderSessions { sessions, active });
+        }
+    }
+
+    /// Mirror the desktop coder session tabs across all repos in display order.
+    pub fn set_active_coder_order(
+        &self,
+        tabs: Vec<(RepoId, String)>,
+        active: Option<(RepoId, String)>,
+    ) {
+        let mut order = self
+            .state
+            .active_coder_order
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        order.tabs = tabs;
+        order.active = active;
     }
 
     pub fn config(&self) -> WebBindConfig {
@@ -220,6 +406,16 @@ impl WebServer {
 
     pub fn token(&self) -> &str {
         &self.token
+    }
+
+    /// Override the read-only API deadline. Tests use a short value so a
+    /// stalled backend is observed without waiting for the production timeout.
+    #[doc(hidden)]
+    pub fn set_api_read_timeout(&self, timeout: Duration) {
+        self.state.api_read_timeout_ms.store(
+            timeout.as_millis().min(u64::MAX as u128) as u64,
+            std::sync::atomic::Ordering::Relaxed,
+        );
     }
 
     pub fn url(&self) -> &str {
@@ -268,36 +464,76 @@ async fn handle_connection(
         // A plain HTTP request or a failed handshake just closes the connection.
         Ok(Err(_)) | Err(_) => return Ok(()),
     };
-    let request = match tokio::time::timeout(REQUEST_TIMEOUT, read_request(&mut stream)).await {
-        Ok(Ok(Some(request))) => request,
-        Ok(Ok(None)) => return Ok(()),
-        Ok(Err(crate::http::HttpError::BadRequest(message))) => {
-            let response = Response::error(400, message);
-            let _ =
-                tokio::time::timeout(REQUEST_TIMEOUT, write_response(&mut stream, response)).await;
+    // The browser polls the API continuously, so its connections are kept open
+    // and reused; a fresh TLS handshake per poll is what made the page drop the
+    // backend whenever a poll queue backed up.
+    let mut pending = Vec::new();
+    let mut served = 0usize;
+    loop {
+        let request =
+            match tokio::time::timeout(REQUEST_TIMEOUT, read_request(&mut stream, &mut pending))
+                .await
+            {
+                Ok(Ok(Some(request))) => request,
+                Ok(Ok(None)) => return Ok(()),
+                Ok(Err(crate::http::HttpError::BadRequest(message))) => {
+                    let response = Response::error(400, message);
+                    let _ = tokio::time::timeout(
+                        REQUEST_TIMEOUT,
+                        write_response(&mut stream, response, false),
+                    )
+                    .await;
+                    let _ = stream.shutdown().await;
+                    return Ok(());
+                }
+                Ok(Err(crate::http::HttpError::TooLarge)) => {
+                    let response = Response::error(413, "request is too large");
+                    let _ = tokio::time::timeout(
+                        REQUEST_TIMEOUT,
+                        write_response(&mut stream, response, false),
+                    )
+                    .await;
+                    let _ = stream.shutdown().await;
+                    return Ok(());
+                }
+                Ok(Err(crate::http::HttpError::Io(error))) => {
+                    // A connection dropped while idle between polls is normal;
+                    // only report errors while a request was actually arriving.
+                    if served > 0 && pending.is_empty() {
+                        return Ok(());
+                    }
+                    return Err(error);
+                }
+                Err(_) => {
+                    // An idle keep-alive connection simply goes away; a request
+                    // that stalled halfway still gets its timeout answer.
+                    if served > 0 && pending.is_empty() {
+                        let _ = stream.shutdown().await;
+                        return Ok(());
+                    }
+                    let response = Response::error(408, "request timed out");
+                    let _ = tokio::time::timeout(
+                        REQUEST_TIMEOUT,
+                        write_response(&mut stream, response, false),
+                    )
+                    .await;
+                    let _ = stream.shutdown().await;
+                    return Ok(());
+                }
+            };
+        let keep_alive = request.wants_keep_alive();
+        let response = route(&state, request).await;
+        tokio::time::timeout(
+            REQUEST_TIMEOUT,
+            write_response(&mut stream, response, keep_alive),
+        )
+        .await??;
+        served += 1;
+        if !keep_alive {
             let _ = stream.shutdown().await;
             return Ok(());
         }
-        Ok(Err(crate::http::HttpError::TooLarge)) => {
-            let response = Response::error(413, "request is too large");
-            let _ =
-                tokio::time::timeout(REQUEST_TIMEOUT, write_response(&mut stream, response)).await;
-            let _ = stream.shutdown().await;
-            return Ok(());
-        }
-        Ok(Err(crate::http::HttpError::Io(error))) => return Err(error),
-        Err(_) => {
-            let response = Response::error(408, "request timed out");
-            let _ =
-                tokio::time::timeout(REQUEST_TIMEOUT, write_response(&mut stream, response)).await;
-            let _ = stream.shutdown().await;
-            return Ok(());
-        }
-    };
-    let response = route(&state, request).await;
-    tokio::time::timeout(REQUEST_TIMEOUT, write_response(&mut stream, response)).await??;
-    let _ = stream.shutdown().await;
-    Ok(())
+    }
 }
 
 async fn route(state: &ServerState, request: Request) -> Response {
@@ -311,6 +547,8 @@ async fn route(state: &ServerState, request: Request) -> Response {
         ("GET", "/") | ("GET", "/index.html") => index_response(state, &request),
         ("GET", "/app.js") => Response::js(APP_JS),
         ("GET", "/styles.css") => Response::css(STYLES_CSS),
+        ("GET", "/manifest.webmanifest") => Response::manifest(MANIFEST),
+        ("GET", "/icon.svg") => Response::svg(ICON_SVG),
         ("GET", "/favicon.ico") => Response::empty(204),
         _ if path.starts_with("/api/") => api_response(state, request).await,
         _ => Response::error(404, "not found"),
@@ -372,6 +610,8 @@ fn error_response(error: WebError) -> Response {
             "code": payload.code,
             "detail": payload.detail,
         });
+    } else if matches!(error, WebError::Timeout) {
+        body["code"] = json!("timeout");
     }
     Response::json(status, &body)
 }
@@ -410,8 +650,6 @@ struct StartSessionRequest {
     mode: Option<AgentTaskMode>,
     #[serde(default)]
     images: Vec<AgentImage>,
-    #[serde(default)]
-    base_ref: Option<String>,
     #[serde(default)]
     provider_id: Option<String>,
     #[serde(default)]
@@ -456,10 +694,29 @@ struct MergeOnFinishRequest {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct TabRequest {
+    /// Stable id of the browser tab reporting. Requests without one (older
+    /// clients) share a single anonymous tab.
+    #[serde(default)]
+    tab_id: Option<String>,
     #[serde(default)]
     open: Option<bool>,
     #[serde(default)]
     heartbeat: bool,
+}
+
+const DEFAULT_TAB_ID: &str = "";
+const MAX_TAB_ID_LEN: usize = 128;
+
+fn tab_id(value: Option<&str>) -> Result<String, WebError> {
+    let Some(value) = value.map(str::trim).filter(|value| !value.is_empty()) else {
+        return Ok(DEFAULT_TAB_ID.to_owned());
+    };
+    if value.len() > MAX_TAB_ID_LEN {
+        return Err(WebError::InvalidInput(
+            "browser tab id is too long".to_owned(),
+        ));
+    }
+    Ok(value.to_owned())
 }
 
 fn non_empty(value: Option<String>) -> Option<String> {
@@ -479,7 +736,43 @@ async fn api_route(state: &ServerState, request: &Request) -> Result<Response, W
         .collect();
     let parts: Vec<&str> = segments.iter().map(String::as_str).collect();
 
-    match parts.as_slice() {
+    // Read-only routes answer from in-memory state or a short git call, and the
+    // browser polls them continuously. Bounding them keeps a stalled backend
+    // from freezing the page on an unanswered request.
+    let bounded = matches!(
+        parts.as_slice(),
+        ["state"]
+            | ["repos"]
+            | ["coder", "active-sessions"]
+            | ["repos", _, "coder", "sessions"]
+            | ["repos", _, "coder", "sessions", _]
+            | ["repos", _, "coder", "sessions", _, "history"]
+            | ["repos", _, "coder", "sessions", _, "diff"]
+            | ["repos", _, "coder", "saved-sessions"]
+    );
+    if method == "GET" && bounded {
+        let timeout = Duration::from_millis(
+            state
+                .api_read_timeout_ms
+                .load(std::sync::atomic::Ordering::Relaxed),
+        );
+        return match tokio::time::timeout(timeout, dispatch_api_route(state, request, &parts)).await
+        {
+            Ok(result) => result,
+            Err(_) => Err(WebError::Timeout),
+        };
+    }
+    dispatch_api_route(state, request, &parts).await
+}
+
+async fn dispatch_api_route(
+    state: &ServerState,
+    request: &Request,
+    parts: &[&str],
+) -> Result<Response, WebError> {
+    let method = request.method.as_str();
+
+    match parts {
         ["state"] if method == "GET" => {
             let settings = match state.bridge.execute(Command::GetSettings).await? {
                 CommandResult::SettingsLoaded { settings }
@@ -513,6 +806,65 @@ async fn api_route(state: &ServerState, request: &Request) -> Result<Response, W
         ["repos"] if method == "GET" => Ok(command_result_response(
             state.bridge.execute(Command::ListRepos).await?,
         )),
+        ["coder", "active-sessions"] if method == "GET" => {
+            let order = state
+                .active_coder_order
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .clone();
+            let tabs: Vec<_> = order
+                .tabs
+                .iter()
+                .map(|(repo, job_id)| json!({ "repoId": repo, "jobId": job_id }))
+                .collect();
+            let active = order
+                .active
+                .as_ref()
+                .map(|(repo, job_id)| json!({ "repoId": repo, "jobId": job_id }));
+            Ok(Response::json(
+                200,
+                &json!({ "tabs": tabs, "active": active }),
+            ))
+        }
+        ["repos", repo, "coder", "active-sessions"] if method == "GET" => {
+            let repo = repo_id(repo)?;
+            let active = state
+                .active_coder_sessions
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .get(&repo)
+                .cloned()
+                .unwrap_or_default();
+            Ok(Response::json(
+                200,
+                &json!({
+                    "sessions": active.sessions,
+                    "active": active.active,
+                }),
+            ))
+        }
+        ["repos", repo, "coder", "saved-sessions"] if method == "GET" => {
+            let repo = repo_id(repo)?;
+            Ok(command_result_response(
+                state
+                    .bridge
+                    .execute(Command::ListSavedSessions { repo })
+                    .await?,
+            ))
+        }
+        ["repos", repo, "coder", "saved-sessions", id] if method == "DELETE" => {
+            let repo = repo_id(repo)?;
+            let id = id.to_string();
+            if id.is_empty() {
+                return Err(WebError::InvalidInput("session id is required".to_owned()));
+            }
+            let result = state
+                .bridge
+                .execute(Command::DeleteSavedSession { repo, id })
+                .await?;
+            state.notify_sessions(repo);
+            Ok(command_result_response(result))
+        }
         ["repos", repo, "coder", "sessions"] => {
             let repo = repo_id(repo)?;
             match method {
@@ -534,7 +886,9 @@ async fn api_route(state: &ServerState, request: &Request) -> Result<Response, W
                             mode: body.mode.unwrap_or_default(),
                             task: body.task,
                             images: body.images,
-                            base_ref: non_empty(body.base_ref),
+                            // The web composer has no base ref field; sessions
+                            // always start from the default base (HEAD).
+                            base_ref: None,
                             provider_id: non_empty(body.provider_id),
                             model: non_empty(body.model),
                             network_allowed: None,
@@ -608,13 +962,25 @@ async fn api_session_action(
             repo,
             job_id: job_id.to_owned(),
         },
+        ("diff", "GET") => Command::AgentDiff {
+            repo,
+            job_id: job_id.to_owned(),
+        },
         ("tab", "POST") => {
             let body: TabRequest = json_body(request)?;
+            let tab_id = tab_id(body.tab_id.as_deref())?;
             if body.heartbeat {
-                state.touch_tab(repo, job_id);
+                state.touch_tab(&tab_id, repo, job_id);
             } else {
-                state.mark_tab(repo, job_id, body.open.unwrap_or(true));
+                state.mark_tab(&tab_id, repo, job_id, body.open.unwrap_or(true));
             }
+            return Ok(Response::json(200, &json!({ "ok": true })));
+        }
+        ("close", "POST") => {
+            // Closing a session tab is a desktop UI action (it keeps the saved
+            // session and worktree), so notify the desktop instead of
+            // discarding the job.
+            state.notify_close_session(repo, job_id);
             return Ok(Response::json(200, &json!({ "ok": true })));
         }
         ("prompt", "POST") => {
@@ -813,6 +1179,103 @@ mod tests {
         assert_eq!(first.len(), 64);
         assert!(first.chars().all(|c| c.is_ascii_hexdigit()));
         assert_ne!(first, second);
+    }
+
+    #[test]
+    fn several_browser_tabs_share_a_session_hold_until_the_last_one_closes() {
+        let repo = RepoId(1);
+        let key = WebSessionTab {
+            repo,
+            job_id: "agent-1".to_owned(),
+        };
+        let mut tabs = BrowserTabs::default();
+        let now = Instant::now();
+
+        // The first browser tab acquires the hold, a second one watching the
+        // same session does not notify again, and the desktop app keeps the
+        // session open while either browser still has it.
+        assert_eq!(tabs.mark("client-a", &key, true, now), Some(true));
+        assert_eq!(tabs.mark("client-b", &key, true, now), None);
+        assert_eq!(tabs.mark("client-a", &key, false, now), None);
+        assert!(
+            tabs.holds(&key),
+            "the second client still holds the session"
+        );
+        // Only closing it in the last browser tab releases the hold.
+        assert_eq!(tabs.mark("client-b", &key, false, now), Some(false));
+        assert!(!tabs.holds(&key));
+    }
+
+    #[test]
+    fn heartbeats_keep_one_client_hold_alive_and_never_resurrect_a_closed_tab() {
+        let repo = RepoId(1);
+        let key = WebSessionTab {
+            repo,
+            job_id: "agent-1".to_owned(),
+        };
+        let mut tabs = BrowserTabs::default();
+        let start = Instant::now();
+        assert_eq!(tabs.mark("client-a", &key, true, start), Some(true));
+        assert_eq!(tabs.mark("client-b", &key, true, start), None);
+
+        // client-a heartbeats past the TTL, so only client-b's hold expires.
+        let later = start + WEB_TAB_TTL + Duration::from_secs(1);
+        assert_eq!(tabs.heartbeat("client-a", &key, later), None);
+        assert!(tabs.expire(WEB_TAB_TTL, later).is_empty());
+        assert!(tabs.holds(&key));
+
+        // Once client-a stops heartbeating too, the session is released even
+        // though client-a closed it earlier and never reported again.
+        let expired = tabs.expire(WEB_TAB_TTL, later + WEB_TAB_TTL + Duration::from_secs(1));
+        assert_eq!(expired, vec![key.clone()]);
+        assert!(!tabs.holds(&key));
+
+        // A late heartbeat from the expired tab rebuilds the hold (it may have
+        // been sent before the tab's close report reached the server), while a
+        // heartbeat from a tab known to have closed the session does not.
+        assert_eq!(
+            tabs.heartbeat("client-c", &key, later + WEB_TAB_TTL),
+            Some(true)
+        );
+        assert_eq!(
+            tabs.mark("client-c", &key, false, later + WEB_TAB_TTL),
+            Some(false)
+        );
+        assert_eq!(tabs.heartbeat("client-c", &key, later + WEB_TAB_TTL), None);
+        assert!(!tabs.holds(&key));
+    }
+
+    #[test]
+    fn a_heartbeat_restores_a_hold_that_expired_while_the_tab_stayed_open() {
+        let repo = RepoId(1);
+        let key = WebSessionTab {
+            repo,
+            job_id: "agent-1".to_owned(),
+        };
+        let other = WebSessionTab {
+            repo,
+            job_id: "agent-2".to_owned(),
+        };
+        let mut tabs = BrowserTabs::default();
+        let start = Instant::now();
+        assert_eq!(tabs.mark("client-a", &key, true, start), Some(true));
+        assert_eq!(tabs.mark("client-a", &other, true, start), Some(true));
+
+        // The session's heartbeat expired while the page still had it open, and
+        // the tab itself stayed known through a heartbeat for another session
+        // (a background-throttled tab or a busy backend).
+        let later = start + WEB_TAB_TTL + Duration::from_secs(1);
+        assert_eq!(tabs.heartbeat("client-a", &other, later), None);
+        assert_eq!(tabs.expire(WEB_TAB_TTL, later), vec![key.clone()]);
+        assert!(!tabs.holds(&key));
+
+        // Once heartbeats resume, the page's open session is held again and the
+        // desktop is told to keep its sandbox alive instead of leaving it dead
+        // for the rest of the page's lifetime.
+        assert_eq!(tabs.heartbeat("client-a", &key, later), Some(true));
+        assert!(tabs.holds(&key));
+        assert_eq!(tabs.heartbeat("client-a", &key, later), None);
+        assert!(tabs.holds(&key));
     }
 
     #[test]

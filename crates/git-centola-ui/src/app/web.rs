@@ -2,6 +2,56 @@ use super::*;
 use git_centola_web::{CommandBridge, WebBindConfig, WebNotice, WebServer, generate_token};
 use std::path::Path;
 
+/// Forward dispatcher events to the desktop UI while resolving web requests.
+///
+/// Browser requests go through the same serial dispatcher as desktop commands,
+/// and the desktop UI drains its bounded event channel only once per frame. If
+/// the UI is busy rendering a large agent response it stops draining, so this
+/// forwarder must keep draining the dispatcher channel and answering web
+/// requests even while the UI channel has no room. Waiting for a UI slot and
+/// draining the dispatcher channel are multiplexed below; otherwise the
+/// dispatcher blocks sending events, and the browser stops getting answers.
+pub(super) async fn forward_dispatch_events(
+    mut dispatch_rx: mpsc::Receiver<Event>,
+    bridge: CommandBridge,
+    ui_events: EventChannel,
+) {
+    let mut backlog: std::collections::VecDeque<Event> = std::collections::VecDeque::new();
+    let mut source_closed = false;
+    loop {
+        if backlog.is_empty() {
+            if source_closed {
+                break;
+            }
+            match dispatch_rx.recv().await {
+                Some(event) => {
+                    bridge.publish(&event);
+                    backlog.push_back(event);
+                    continue;
+                }
+                None => break,
+            }
+        }
+        tokio::select! {
+            permit = ui_events.reserve() => {
+                let Ok(permit) = permit else {
+                    break;
+                };
+                if let Some(event) = backlog.pop_front() {
+                    ui_events.deliver(permit, event);
+                }
+            }
+            event = dispatch_rx.recv(), if !source_closed => match event {
+                Some(event) => {
+                    bridge.publish(&event);
+                    backlog.push_back(event);
+                }
+                None => source_closed = true,
+            },
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 pub(super) struct WebInterfaceStatus {
     pub running: bool,
@@ -27,6 +77,12 @@ pub(super) struct WebInterface {
         (PathBuf, String),
         git_centola_backend::agent::sandbox::OpenSessionHold,
     >,
+    /// Last active coder session tabs pushed to the web server per repo.
+    active_coder_sessions: std::collections::BTreeMap<RepoId, (Vec<String>, Option<String>)>,
+    /// Last ordered desktop coder session tabs pushed across all repos.
+    active_coder_order: Vec<(RepoId, String)>,
+    /// Desktop active coder tab across repos, mirrored to the web server.
+    active_coder_tab: Option<(RepoId, String)>,
     /// Directory holding the self-signed TLS certificate and key.
     cert_dir: PathBuf,
 }
@@ -57,6 +113,9 @@ impl WebInterface {
             notices_tx: Some(notices_tx),
             notices_rx: Some(notices_rx),
             web_tab_holds: std::collections::HashMap::new(),
+            active_coder_sessions: std::collections::BTreeMap::new(),
+            active_coder_order: Vec::new(),
+            active_coder_tab: None,
             cert_dir,
         }
     }
@@ -124,6 +183,10 @@ impl CentolaApp {
                     error: None,
                 };
                 self.web.server = Some(server);
+                // Push the open desktop coder tabs to the fresh server.
+                self.web.active_coder_sessions.clear();
+                self.web.active_coder_order.clear();
+                self.web.active_coder_tab = None;
             }
             Err(error) => {
                 self.web.status = WebInterfaceStatus {
@@ -231,9 +294,77 @@ impl CentolaApp {
         self.dialogs.settings.coder_web_runtime_status = text;
     }
 
+    /// Mirror the coder session tabs open in the desktop app to the web server
+    /// so the browser UI lists the same active sessions.
+    pub(in crate::app) fn sync_web_active_coder_sessions(&mut self) {
+        let mut order: Vec<(RepoId, String)> = Vec::new();
+        let mut active_tab: Option<(RepoId, String)> = None;
+        for key in self.coder.session_order() {
+            let Some(index) = self.coder.index_of_key(key) else {
+                continue;
+            };
+            let Some(session) = self.coder.sessions.get(index) else {
+                continue;
+            };
+            let Some(job_id) = session
+                .coder
+                .as_ref()
+                .and_then(|agent| agent.jobs.first())
+                .map(|job| job.id.clone())
+            else {
+                continue;
+            };
+            let tab = (session.repo, job_id);
+            if self.coder.active == Some(index) {
+                active_tab = Some(tab.clone());
+            }
+            if !order.contains(&tab) {
+                order.push(tab);
+            }
+        }
+        let mut desired: std::collections::BTreeMap<RepoId, (Vec<String>, Option<String>)> =
+            std::collections::BTreeMap::new();
+        for (repo, job_id) in &order {
+            let entry = desired.entry(*repo).or_default();
+            if !entry.0.contains(job_id) {
+                entry.0.push(job_id.clone());
+            }
+        }
+        if let Some((repo, job_id)) = &active_tab
+            && let Some(entry) = desired.get_mut(repo)
+        {
+            entry.1 = Some(job_id.clone());
+        }
+        let repos: Vec<RepoId> = desired
+            .keys()
+            .chain(self.web.active_coder_sessions.keys())
+            .copied()
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        for repo in repos {
+            let next = desired.remove(&repo).unwrap_or_default();
+            if self.web.active_coder_sessions.get(&repo) == Some(&next) {
+                continue;
+            }
+            self.web.active_coder_sessions.insert(repo, next.clone());
+            if let Some(server) = self.web.server.as_ref() {
+                server.set_active_coder_sessions(repo, next.0, next.1);
+            }
+        }
+        if self.web.active_coder_order != order || self.web.active_coder_tab != active_tab {
+            self.web.active_coder_order = order.clone();
+            self.web.active_coder_tab = active_tab.clone();
+            if let Some(server) = self.web.server.as_ref() {
+                server.set_active_coder_order(order, active_tab);
+            }
+        }
+    }
+
     pub(in crate::app) fn drain_web_notices(&mut self) {
         let mut repos = Vec::new();
         let mut tab_changes = Vec::new();
+        let mut closes = Vec::new();
         if let Some(receiver) = self.web.notices_rx.as_mut() {
             while let Ok(notice) = receiver.try_recv() {
                 match notice {
@@ -245,12 +376,27 @@ impl CentolaApp {
                     WebNotice::CoderSessionTab { repo, job_id, open } => {
                         tab_changes.push((repo, job_id, open));
                     }
+                    WebNotice::CloseCoderSession { repo, job_id } => {
+                        closes.push((repo, job_id));
+                    }
                 }
             }
         }
         for (repo, job_id, open) in tab_changes {
             if let Some(path) = self.repo_path_for(repo) {
                 self.set_web_session_tab(&path, &job_id, open);
+            }
+        }
+        for (repo, job_id) in closes {
+            let index = self.coder.sessions.iter().position(|session| {
+                session.repo == repo
+                    && session
+                        .coder
+                        .as_ref()
+                        .is_some_and(|agent| agent.jobs.iter().any(|job| job.id == job_id))
+            });
+            if let Some(index) = index {
+                self.close_coder_session(index);
             }
         }
         for repo in repos {

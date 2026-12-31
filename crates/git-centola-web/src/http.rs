@@ -13,11 +13,17 @@ pub(crate) struct Request {
     pub query: Option<String>,
     pub headers: HashMap<String, String>,
     pub body: Vec<u8>,
+    keep_alive: bool,
 }
 
 impl Request {
     pub fn header(&self, name: &str) -> Option<&str> {
         self.headers.get(name).map(String::as_str)
+    }
+
+    /// Whether the connection should stay open for the next request.
+    pub fn wants_keep_alive(&self) -> bool {
+        self.keep_alive
     }
 
     pub fn query_param(&self, name: &str) -> Option<String> {
@@ -81,6 +87,26 @@ impl Response {
         }
     }
 
+    /// Web app manifest, so an installed instance launches in full screen on
+    /// mobile phones.
+    pub fn manifest(body: &'static str) -> Self {
+        Self {
+            status: 200,
+            content_type: "application/manifest+json; charset=utf-8",
+            body: body.as_bytes().to_vec(),
+            set_cookie: None,
+        }
+    }
+
+    pub fn svg(body: &'static str) -> Self {
+        Self {
+            status: 200,
+            content_type: "image/svg+xml; charset=utf-8",
+            body: body.as_bytes().to_vec(),
+            set_cookie: None,
+        }
+    }
+
     pub fn json<T: serde::Serialize>(status: u16, value: &T) -> Self {
         let body = serde_json::to_vec(value).unwrap_or_else(|_| b"{}".to_vec());
         Self {
@@ -136,30 +162,37 @@ fn find_header_end(bytes: &[u8]) -> Option<usize> {
     bytes.windows(4).position(|window| window == b"\r\n\r\n")
 }
 
-pub(crate) async fn read_request<S>(stream: &mut S) -> Result<Option<Request>, HttpError>
+/// Read one HTTP request from `stream`. Bytes that follow this request are kept
+/// in `pending` so a connection reused for the next request does not lose them.
+pub(crate) async fn read_request<S>(
+    stream: &mut S,
+    pending: &mut Vec<u8>,
+) -> Result<Option<Request>, HttpError>
 where
     S: AsyncRead + Unpin,
 {
-    let mut buffer = Vec::new();
     let mut chunk = [0u8; 4096];
     let header_end = loop {
+        if let Some(position) = find_header_end(pending) {
+            break position;
+        }
+        if pending.len() > MAX_HEADER_BYTES {
+            return Err(HttpError::TooLarge);
+        }
         let read = stream.read(&mut chunk).await?;
         if read == 0 {
-            if buffer.is_empty() {
+            if pending.is_empty() {
                 return Ok(None);
             }
             return Err(HttpError::BadRequest("incomplete request"));
         }
-        buffer.extend_from_slice(&chunk[..read]);
-        if let Some(position) = find_header_end(&buffer) {
-            break position;
-        }
-        if buffer.len() > MAX_HEADER_BYTES {
-            return Err(HttpError::TooLarge);
-        }
+        pending.extend_from_slice(&chunk[..read]);
     };
+    if header_end > MAX_HEADER_BYTES {
+        return Err(HttpError::TooLarge);
+    }
 
-    let head = std::str::from_utf8(&buffer[..header_end])
+    let head = std::str::from_utf8(&pending[..header_end])
         .map_err(|_| HttpError::BadRequest("non-UTF-8 request headers"))?;
     let mut lines = head.split("\r\n");
     let request_line = lines
@@ -173,7 +206,7 @@ where
     let target = parts
         .next()
         .ok_or(HttpError::BadRequest("missing target"))?;
-    let _version = parts
+    let version = parts
         .next()
         .ok_or(HttpError::BadRequest("missing HTTP version"))?;
     let (path, query) = match target.split_once('?') {
@@ -202,11 +235,24 @@ where
         return Err(HttpError::TooLarge);
     }
 
+    // HTTP/1.1 keeps the connection open unless the client asks to close it;
+    // HTTP/1.0 only keeps it open when it asks to.
+    let connection = headers.get("connection").cloned().unwrap_or_default();
+    let has_connection_token = |token: &str| {
+        connection
+            .split(',')
+            .any(|part| part.trim().eq_ignore_ascii_case(token))
+    };
+    let keep_alive = if version.eq_ignore_ascii_case("HTTP/1.0") {
+        has_connection_token("keep-alive")
+    } else {
+        !has_connection_token("close")
+    };
+
     let body_start = header_end + 4;
-    let mut body = buffer[body_start..].to_vec();
-    if body.len() > content_length {
-        body.truncate(content_length);
-    }
+    let buffered = (pending.len() - body_start).min(content_length);
+    let mut body = pending[body_start..body_start + buffered].to_vec();
+    pending.drain(..body_start + buffered);
     while body.len() < content_length {
         let remaining = (content_length - body.len()).min(chunk.len());
         let read = stream.read(&mut chunk[..remaining]).await?;
@@ -222,6 +268,7 @@ where
         query,
         headers,
         body,
+        keep_alive,
     }))
 }
 
@@ -243,16 +290,22 @@ fn status_text(status: u16) -> &'static str {
     }
 }
 
-pub(crate) async fn write_response<S>(stream: &mut S, response: Response) -> io::Result<()>
+pub(crate) async fn write_response<S>(
+    stream: &mut S,
+    response: Response,
+    keep_alive: bool,
+) -> io::Result<()>
 where
     S: AsyncWrite + Unpin,
 {
+    let connection = if keep_alive { "keep-alive" } else { "close" };
     let mut head = format!(
-        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'\r\n",
+        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'\r\n",
         response.status,
         status_text(response.status),
         response.content_type,
-        response.body.len()
+        response.body.len(),
+        connection
     );
     if let Some(cookie) = response.set_cookie {
         head.push_str("Set-Cookie: ");
@@ -307,5 +360,51 @@ mod tests {
         assert_eq!(percent_decode("agent-1%2F2"), "agent-1/2");
         assert_eq!(percent_decode("a+b"), "a b");
         assert_eq!(percent_decode("%zz"), "%zz");
+    }
+
+    #[tokio::test]
+    async fn keep_alive_defaults_follow_the_http_version() {
+        let cases = [
+            ("GET / HTTP/1.1\r\nHost: localhost\r\n\r\n", true),
+            (
+                "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+                false,
+            ),
+            (
+                "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n",
+                true,
+            ),
+            ("GET / HTTP/1.0\r\nHost: localhost\r\n\r\n", false),
+            (
+                "GET / HTTP/1.0\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n",
+                true,
+            ),
+        ];
+        for (raw, expected) in cases {
+            let mut pending = Vec::new();
+            let mut stream = raw.as_bytes();
+            let request = read_request(&mut stream, &mut pending)
+                .await
+                .expect("read")
+                .expect("request");
+            assert_eq!(request.wants_keep_alive(), expected, "{raw}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_following_request_on_the_same_connection_is_kept() {
+        let mut pending = Vec::new();
+        let mut stream = &b"GET /a HTTP/1.1\r\nHost: localhost\r\nContent-Length: 2\r\n\r\nhiGET /b HTTP/1.1\r\nHost: localhost\r\n\r\n"[..];
+        let first = read_request(&mut stream, &mut pending)
+            .await
+            .expect("read")
+            .expect("first request");
+        assert_eq!(first.path, "/a");
+        assert_eq!(first.body, b"hi");
+        let second = read_request(&mut stream, &mut pending)
+            .await
+            .expect("read")
+            .expect("second request");
+        assert_eq!(second.path, "/b");
     }
 }

@@ -64,7 +64,7 @@ impl CentolaApp {
         let backend = Backend::new(paths)?;
         let (commands, command_rx) = mpsc::channel(64);
         let (event_tx, event_rx) = mpsc::channel(256);
-        let (dispatch_tx, mut dispatch_rx) = mpsc::channel(256);
+        let (dispatch_tx, dispatch_rx) = mpsc::channel(256);
         let (web_notice_raw_tx, mut web_notice_raw_rx) =
             mpsc::unbounded_channel::<git_centola_web::WebNotice>();
         let (web_notice_tx, web_notice_rx) =
@@ -90,16 +90,11 @@ impl CentolaApp {
             }
         });
         let web_bridge = git_centola_web::CommandBridge::new(commands.clone());
-        let dispatch_bridge = web_bridge.clone();
-        let ui_event_tx = event_tx.clone();
-        runtime.spawn(async move {
-            while let Some(event) = dispatch_rx.recv().await {
-                dispatch_bridge.publish(&event);
-                if ui_event_tx.send(event).await.is_err() {
-                    break;
-                }
-            }
-        });
+        runtime.spawn(web::forward_dispatch_events(
+            dispatch_rx,
+            web_bridge.clone(),
+            event_tx.clone(),
+        ));
         runtime.block_on(backend.sweep_orphaned_sandboxes());
         runtime.spawn(run_dispatcher(
             backend,
