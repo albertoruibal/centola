@@ -1113,7 +1113,7 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     assert!(body.contains(".overlay.composer-options-overlay.closing {"));
     assert!(body.contains(".composer-options-sheet {"));
     assert!(
-        body.contains("--sheet-max-width: 560px;"),
+        body.contains("--sheet-max-width: 720px;"),
         "the input-options bottom panel must have a capped width"
     );
     let sheet_rule = body

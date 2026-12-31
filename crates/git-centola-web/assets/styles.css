@@ -22,7 +22,7 @@
   --conversation-max-width: 1040px;
   /* The input-options bottom sheet stays a compact panel instead of spanning
      a wide desktop window from edge to edge. */
-  --sheet-max-width: 560px;
+  --sheet-max-width: 720px;
   /* Desktop mode: the fixed sessions panel on the left and the session
      actions panel on the right dock as side columns instead of overlays on
      wide screens (>= 1660px). */
