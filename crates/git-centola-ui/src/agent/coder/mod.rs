@@ -928,17 +928,6 @@ impl CoderState {
                 self.mode = mode;
                 self.task = rewrite_mode_command(&self.task, mode);
             }
-            let main = super::controls::composer_checkbox(
-                ui,
-                &mut self.main_worktree,
-                "Run in main worktree (git write access)",
-            )
-            .on_hover_text(
-                    "Work directly in the repository's checkout with writable git. Edits and commits affect your current branch.",
-                );
-            if main.changed() && self.main_worktree {
-                self.merge_on_finish = false;
-            }
             let main_worktree = self.main_worktree;
             if !main_worktree {
                 super::controls::composer_checkbox(
@@ -947,6 +936,18 @@ impl CoderState {
                     "Merge on finish",
                 );
             }
+            let main = super::controls::composer_checkbox(
+                ui,
+                &mut self.main_worktree,
+                "Run in main worktree",
+            )
+            .on_hover_text(
+                "Work directly in the repository's checkout with writable git. Edits and commits affect your current branch.",
+            );
+            if main.changed() && self.main_worktree {
+                self.merge_on_finish = false;
+            }
+            let main_worktree = self.main_worktree;
             let merge_on_finish = !main_worktree && (self.merge_on_finish || merge_command);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let start_clicked = if bare {

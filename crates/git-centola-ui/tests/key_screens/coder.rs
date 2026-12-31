@@ -867,20 +867,14 @@ fn coder_draft_main_worktree_hides_merge_on_finish() {
         );
     harness.run_steps(2);
     assert!(harness.query_by_label("Merge on finish").is_some());
-    assert!(
-        harness
-            .query_by_label("Run in main worktree (git write access)")
-            .is_some()
-    );
+    assert!(harness.query_by_label("Run in main worktree").is_some());
     let merge = harness.get_by_label("Merge on finish").rect();
     let text = harness
         .get_by_role(egui::accesskit::Role::MultilineTextInput)
         .rect();
     let mode = harness.get_by_label("Mode: build").rect();
     let repo = harness.get_by_label("Repo:").rect();
-    let main_worktree = harness
-        .get_by_label("Run in main worktree (git write access)")
-        .rect();
+    let main_worktree = harness.get_by_label("Run in main worktree").rect();
     assert!(
         merge.top() >= text.bottom(),
         "options belong under the text box"
@@ -888,6 +882,10 @@ fn coder_draft_main_worktree_hides_merge_on_finish() {
     assert!(
         merge.top() < mode.bottom() && merge.bottom() > mode.top(),
         "Merge on finish should share the mode line: merge={merge:?} mode={mode:?}"
+    );
+    assert!(
+        merge.right() <= main_worktree.left(),
+        "Merge on finish should come before Run in main worktree: merge={merge:?} main_worktree={main_worktree:?}"
     );
     // Repo, mode and both checkboxes share one font, so equal font metrics and
     // a shared row axis put their labels on the same baseline.
@@ -905,9 +903,7 @@ fn coder_draft_main_worktree_hides_merge_on_finish() {
 
     harness.state_mut().0.task = "build it".to_owned();
     harness.run_steps(2);
-    harness
-        .get_by_label("Run in main worktree (git write access)")
-        .click();
+    harness.get_by_label("Run in main worktree").click();
     harness.run_steps(2);
     assert!(harness.query_by_label("Merge on finish").is_none());
     harness.get_by_label("Start").click();
