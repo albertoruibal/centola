@@ -1343,7 +1343,14 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
         .expect("session view tabs rule");
     assert!(tabs_rule.contains("border-bottom: 1px solid var(--border)"));
     assert!(!tabs_rule.contains("border-radius"));
-    assert!(tabs_rule.contains("align-self: center;"));
+    // The strip spans the full width flush under the title bar: no own width
+    // and no vertical margin that would leave a gap under the bar; the tabs
+    // are centred inside it by the flex layout.
+    assert!(tabs_rule.contains("justify-content: center;"));
+    assert!(tabs_rule.contains("height: var(--session-tabs-height);"));
+    assert!(!tabs_rule.contains("width: fit-content"));
+    assert!(!tabs_rule.contains("margin:"));
+    assert!(!tabs_rule.contains("align-self: center;"));
     assert!(!body.contains("#follow-up-form { padding-bottom: 0; }"));
     let composer_rule = body
         .split("\n.composer {")
