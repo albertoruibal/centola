@@ -1146,6 +1146,15 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     assert!(body.contains(
         "--top-bar-height: calc(44px + max(6px, env(safe-area-inset-top)) + 6px + 1px);"
     ));
+    // The app body follows the visual viewport height so the docked composer
+    // stays above the on-screen keyboard in full-screen mobile mode.
+    assert!(body.contains("--viewport-height: 100dvh;"));
+    let app_body_rule = body
+        .split("\nbody {")
+        .nth(1)
+        .and_then(|rest| rest.split('}').next())
+        .expect("app body rule");
+    assert!(app_body_rule.contains("height: var(--viewport-height);"));
     // Every round button — the top bar controls and the composer chevron and
     // submit buttons — shares the same 44px touch-target size.
     let top_bar_button_rule = body
@@ -2125,6 +2134,10 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     assert!(body.contains("if (state.busy || state.starting) return;"));
     assert!(body.contains("beginStarting();"));
     assert!(body.contains("endStarting();"));
+    // The web session input must stay above the mobile keyboard.
+    assert!(body.contains("syncViewportHeight"));
+    assert!(body.contains("window.visualViewport"));
+    assert!(body.contains("--viewport-height"));
     // The login page also installs full screen on phones.
     let (status, _, body) =
         raw_request(addr, "GET", "/", &host, &[("Authorization", "x")], None).await;

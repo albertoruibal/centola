@@ -2963,6 +2963,25 @@
   $("follow-up-form").addEventListener("submit", sendFollowUp);
   $("jump-to-bottom").addEventListener("click", scrollTranscriptToBottom);
   window.addEventListener("resize", updateJumpToBottom);
+  /* Phones in full-screen mode (and the iOS standalone web app) keep the
+     layout viewport at the full display height when the on-screen keyboard
+     opens, so the docked composer ends up behind the keyboard. Pin the app
+     body to the visual viewport height instead: it shrinks above the
+     keyboard, keeping the session input visible. */
+  function syncViewportHeight() {
+    const viewport = window.visualViewport;
+    const height = Math.round((viewport && viewport.height) || window.innerHeight || 0);
+    if (height > 0) {
+      document.documentElement.style.setProperty("--viewport-height", `${height}px`);
+    }
+    updateJumpToBottom();
+  }
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", syncViewportHeight);
+  }
+  window.addEventListener("resize", syncViewportHeight);
+  window.addEventListener("orientationchange", syncViewportHeight);
+  syncViewportHeight();
   // Expanding or collapsing a tool-call group changes the transcript height
   // without a scroll or render event; keep the button in sync.
   document.addEventListener("toggle", (event) => {

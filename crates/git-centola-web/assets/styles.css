@@ -34,6 +34,12 @@
   --top-bar-height: calc(44px + max(6px, env(safe-area-inset-top)) + 6px + 1px);
   --session-tabs-height: 32px;
   --chrome-height: calc(var(--top-bar-height) + var(--session-tabs-height));
+  /* Usable window height. app.js pins this to the visual viewport height so an
+     on-screen keyboard shrinks the layout instead of covering the composer. */
+  --viewport-height: 100vh;
+}
+@supports (height: 100dvh) {
+  :root { --viewport-height: 100dvh; }
 }
 
 /* Top bar, sessions drawer, session actions dropdown, and the input-options
@@ -534,8 +540,9 @@ html { -webkit-text-size-adjust: 100%; }
 
 body {
   margin: 0;
-  height: 100vh;
-  height: 100dvh;
+  /* Pinned to the visual viewport by app.js; the dynamic viewport unit is the
+     fallback before the script runs and while no keyboard is open. */
+  height: var(--viewport-height);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -545,8 +552,9 @@ body {
   font: 15px/1.5 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 /* In a full-screen phone launch the app fills the whole display, including
-   behind the status bar and notch; the body already tracks 100dvh, and the
-   safe-area padding on the top bar keeps the controls clear of the notch. */
+   behind the status bar and notch; the body already tracks the visual
+   viewport, and the safe-area padding on the top bar keeps the controls clear
+   of the notch. */
 html.fullscreen body {
   overscroll-behavior: none;
 }
