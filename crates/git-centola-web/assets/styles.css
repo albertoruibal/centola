@@ -48,17 +48,16 @@
   z-index: 17;
   flex: 0 0 auto;
   /* Three columns: the floating menu (left), the centred title, and the
-     status pill / full screen / session actions cluster (right). The title
-     keeps the exact middle of the bar no matter which of them are shown. */
+     status pill / session actions cluster (right). The title keeps the exact
+     middle of the bar no matter which of them are shown. */
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, max-content) minmax(0, 1fr);
   align-items: center;
   gap: 8px;
   min-width: 0;
   /* Always at least as tall as its 44px controls, safe-area inset, padding
-     and border. The in-flow full-screen toggle is hidden in full-screen
-     display mode, so the bar's height must not depend on that button being
-     visible (otherwise the bar collapses under the fixed 44px controls). */
+     and border, so the bar does not collapse under the fixed 44px floating
+     controls. */
   min-height: var(--top-bar-height);
   padding: 6px 8px;
   padding-top: max(6px, env(safe-area-inset-top));
@@ -84,7 +83,7 @@
   transition: opacity 140ms ease, visibility 140ms ease;
 }
 /* The right-hand cluster of bar controls keeps its row: the connection pill
-   (only while the backend is unhealthy) and the full screen toggle. */
+   (only while the backend is unhealthy). */
 .top-bar-actions {
   grid-column: 3;
   justify-self: end;
@@ -146,11 +145,28 @@
   border-bottom-color: transparent;
   pointer-events: none;
 }
-/* Full-screen toggle: on phones this hides the browser chrome, and the
-   installed web app manifest launches it full screen from the home screen. */
+/* Full-screen toggle: the last row of the session actions menu. On phones
+   this hides the browser chrome, and the installed web app manifest launches
+   it full screen from the home screen. */
 .fullscreen-button svg.hidden { display: none; }
+.actions-menu .fullscreen-button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 2px;
+  border-top: 1px solid var(--border);
+  border-radius: 0 0 6px 6px;
+}
+.actions-menu .fullscreen-button:hover { background: var(--panel-3); filter: none; }
+.actions-menu .fullscreen-button .fullscreen-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 @media (display-mode: fullscreen) {
-  .fullscreen-button { display: none; }
+  .actions-menu .fullscreen-button { display: none; }
 }
 .top-bar-title {
   grid-column: 2;
@@ -1476,7 +1492,7 @@ button.secondary {
   .top-bar-button { padding: 0; min-height: 44px; }
   /* Desktop browsers already have a fullscreen shortcut; the toggle is for
      phones, including a phone in landscape wider than this breakpoint. */
-  .fullscreen-button { display: none; }
+  .actions-menu .fullscreen-button { display: none; }
   #conversation-view { padding: 8px 16px; }
   .composer { padding: 10px 16px; }
   .form-grid { flex-direction: row; flex-wrap: wrap; }
@@ -1488,7 +1504,7 @@ button.secondary {
 /* Touch devices keep the full-screen toggle at any width, so a phone in
    landscape still offers it. */
 @media (min-width: 820px) and (pointer: coarse) {
-  .fullscreen-button { display: inline-grid; }
+  .actions-menu .fullscreen-button { display: flex; }
 }
 
 /* Wide screens: the diff file list gets room for long paths beside the

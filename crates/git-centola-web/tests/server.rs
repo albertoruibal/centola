@@ -1800,9 +1800,11 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     assert!(top_bar.contains("id=\"session-actions-toggle\""));
     assert!(top_bar.contains("class=\"top-bar-button floating-control floating-right hidden\""));
     assert!(top_bar.contains("id=\"connection-status\""));
-    // The status pill and full screen toggle share a cluster at the right of
-    // the bar, leaving the middle column to the title.
+    // The status pill sits in a cluster at the right of the bar, leaving the
+    // middle column to the title. The full-screen toggle lives at the bottom
+    // of the session actions menu instead of the bar.
     assert!(top_bar.contains("class=\"top-bar-actions\""));
+    assert!(!top_bar.contains("id=\"fullscreen-toggle\""));
     // The connection pill is hidden by default and only shows while the
     // backend is unhealthy.
     assert!(top_bar.contains("id=\"connection-status\" class=\"status-pill hidden\""));
@@ -2059,8 +2061,8 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     );
 
     // Full-screen on phones: the manifest declares display: fullscreen, the pages
-    // carry the standalone/status-bar meta tags, and the top bar has a
-    // full-screen toggle that requests the browser's fullscreen mode.
+    // carry the standalone/status-bar meta tags, and the session actions menu
+    // has a full-screen toggle that requests the browser's fullscreen mode.
     let (status, headers, body) =
         raw_request(addr, "GET", "/manifest.webmanifest", &host, &[], None).await;
     assert_eq!(status, 200);
@@ -2093,7 +2095,20 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     ] {
         assert!(body.contains(meta), "index.html must carry {meta}");
     }
-    assert!(body.contains("id=\"fullscreen-toggle\""));
+    let toggle_index = body
+        .find("id=\"fullscreen-toggle\"")
+        .expect("fullscreen toggle");
+    let menu_index = body
+        .find("id=\"session-actions-menu\"")
+        .expect("session actions menu");
+    let menu_end = body[menu_index..]
+        .find("</nav>")
+        .map(|offset| menu_index + offset)
+        .expect("session actions menu end");
+    assert!(
+        toggle_index > menu_index && toggle_index < menu_end,
+        "the full-screen toggle must live inside the session actions menu"
+    );
     assert!(body.contains("fullscreen-enter-icon"));
     assert!(body.contains("fullscreen-exit-icon"));
     let (status, _, body) = raw_request(addr, "GET", "/app.js", &host, &[], None).await;
@@ -2116,11 +2131,12 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     assert_eq!(status, 401);
     assert!(body.contains("name=\"apple-mobile-web-app-capable\" content=\"yes\""));
     assert!(body.contains("rel=\"manifest\" href=\"/manifest.webmanifest\""));
-    // The full-screen toggle is styled with the other top-bar buttons and is
+    // The full-screen toggle is the last row of the session actions menu and is
     // hidden once the app already runs full screen.
     let (status, _, body) = raw_request(addr, "GET", "/styles.css", &host, &[], None).await;
     assert_eq!(status, 200);
     assert!(body.contains(".fullscreen-button svg.hidden { display: none; }"));
+    assert!(body.contains(".actions-menu .fullscreen-button {"));
     assert!(body.contains("@media (display-mode: fullscreen)"));
     assert!(body.contains("overscroll-behavior: none;"));
     assert!(body.contains("@media (min-width: 820px) and (pointer: coarse)"));

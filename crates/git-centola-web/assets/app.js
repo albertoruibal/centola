@@ -82,6 +82,11 @@
 
   const $ = (id) => document.getElementById(id);
 
+  /* The full-screen toggle is the last row of the session actions menu.
+     Re-rendering the menu clears its children, so keep a reference to the
+     element itself and re-append it after every render. */
+  const fullscreenButton = $("fullscreen-toggle");
+
   /* Open/close animation support: the drawer and bottom sheet slide and fade
      in via CSS the moment hidden is removed, and closing adds .closing for the
      short exit animation before hidden is put back. */
@@ -1289,6 +1294,9 @@
         target.appendChild(button);
       }
     }
+    // Keep the full-screen toggle pinned at the bottom of the mobile dropdown;
+    // the docked desktop panel never shows it.
+    if (fullscreenButton) menu.appendChild(fullscreenButton);
   }
 
   function renderQuestion(job, info) {
@@ -3003,9 +3011,10 @@
   $("session-mode").addEventListener("change", updateMode);
   $("session-merge-on-finish").addEventListener("change", updateMergeOnFinish);
 
-  /* Full screen on phones: the top-bar button requests the browser's
-     fullscreen mode (hiding the address bar and system chrome), and the page
-     also fills the display when an installed web app starts full screen. */
+  /* Full screen on phones: the session actions menu's bottom row requests the
+     browser's fullscreen mode (hiding the address bar and system chrome), and
+     the page also fills the display when an installed web app starts full
+     screen. */
   function fullscreenElement() {
     return document.fullscreenElement || document.webkitFullscreenElement || null;
   }
@@ -3017,7 +3026,7 @@
   }
 
   function syncFullscreenState() {
-    const button = $("fullscreen-toggle");
+    const button = fullscreenButton;
     if (!button) return;
     const active = Boolean(fullscreenElement()) || isStandaloneFullscreen();
     document.documentElement.classList.toggle("fullscreen", active);
@@ -3025,6 +3034,8 @@
     button.title = label;
     button.setAttribute("aria-label", label);
     button.setAttribute("aria-pressed", active ? "true" : "false");
+    const text = button.querySelector(".fullscreen-label");
+    if (text) text.textContent = label;
     const enter = button.querySelector(".fullscreen-enter-icon");
     const exit = button.querySelector(".fullscreen-exit-icon");
     if (enter) enter.classList.toggle("hidden", active);
@@ -3048,7 +3059,12 @@
     syncFullscreenState();
   }
 
-  $("fullscreen-toggle").addEventListener("click", toggleFullscreen);
+  if (fullscreenButton) {
+    fullscreenButton.addEventListener("click", () => {
+      closeSessionActions({ returnFocus: false });
+      toggleFullscreen();
+    });
+  }
   document.addEventListener("fullscreenchange", syncFullscreenState);
   document.addEventListener("webkitfullscreenchange", syncFullscreenState);
   syncFullscreenState();
