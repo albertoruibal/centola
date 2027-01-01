@@ -70,6 +70,9 @@
     scrollTops: new WeakMap(),
     /** Ignore scroll events caused by our own auto-scroll to the transcript end. */
     ignoreScrollUntil: 0,
+    /** Force the next transcript render to jump to the newest message (after
+        sending a prompt or answering a question). */
+    scrollTranscriptToBottom: false,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -920,16 +923,13 @@
     }
   }
 
-  /* Top bar reflects the current view: its title/meta and the active dot. The
+  /* Top bar reflects the current view: its title and the active dot. The
      session view tabs are shown only while a session is open. The title stays
      centred on the bar's middle, between the two floating controls. */
   function updateTopBar(options = {}) {
     const title = options.title || "Centola Coder";
-    const meta = options.meta || "";
     $("session-title").textContent = title;
     $("session-title").title = title;
-    $("session-meta").textContent = meta;
-    $("session-meta").title = meta;
     $("session-view-tabs").classList.toggle("hidden", !options.session);
     if (!options.session) setChromeHidden(false);
   }
@@ -946,7 +946,9 @@
 
   function resetSessionChrome() {
     state.scrollTops = new WeakMap();
+    state.scrollTranscriptToBottom = false;
     setChromeHidden(false);
+    updateJumpToBottom();
   }
 
   function showWelcome() {
@@ -981,10 +983,7 @@
     $("new-session-error").textContent = "";
     $("session-active-dot").classList.add("hidden");
     resetSessionChrome();
-    updateTopBar({
-      title: "New coder session",
-      meta: "Runs in its own worktree unless the main worktree is selected",
-    });
+    updateTopBar({ title: "New coder session" });
     updateSessionActionsFab();
     $("task-input").focus();
   }
@@ -1042,12 +1041,17 @@
     state.selectedJobRepoId = repoId;
     state.job = null;
     state.turns = [];
+    // Drop the previous session's messages right away so they cannot flash
+    // while the new history loads (and the jump-to-bottom button cannot
+    // anchor itself to a stale transcript).
+    $("transcript").replaceChildren();
     state.lastJobJson = "";
     state.lastTurnsJson = "";
     state.lastTraceJson = "";
     state.lastTodosJson = "";
     resetDiff();
     resetSessionChrome();
+    state.scrollTranscriptToBottom = true;
     state.sessionTab = "conversation";
     renderSessionViewTabs();
     renderSessionTabs();
@@ -1144,14 +1148,9 @@
     const info = parseState(job.state);
     const active = isActiveState(info.kind);
     $("session-active-dot").classList.toggle("hidden", !active);
-    const parts = [repoName(state.selectedJobRepoId), info.label, job.mode];
     const followUpRepoName = $("follow-up-repo").querySelector(".repo-label-name");
     if (followUpRepoName) followUpRepoName.textContent = repoName(state.selectedJobRepoId);
-    if (job.commits && job.commits.length) parts.push(`${job.commits.length} commit(s)`);
-    if (job.merged) parts.push("merged");
-    if (job.live) parts.push("live checkout");
-    if (job.mainWorktree) parts.push("main worktree");
-    updateTopBar({ title: job.title || job.id, meta: parts.join(" · "), session: true });
+    updateTopBar({ title: job.title || job.id, session: true });
     $("session-mode").value = job.mode || "build";
     $("session-merge-on-finish").checked = Boolean(job.mergeOnFinish);
     $("session-merge-on-finish").disabled = Boolean(job.mainWorktree);
@@ -1207,6 +1206,7 @@
     renderQuestion(job, info);
     renderTodos(job.todos || []);
     renderSessionViewTabs();
+    updateJumpToBottom();
   }
 
   /* Session actions: the state-derived actions for the current session are
@@ -1720,13 +1720,57 @@
     return details;
   }
 
+  /* Distance from the transcript's scrollport bottom, within which it counts as
+     being at the newest message. Mirrors the desktop app's 8px slack. */
+  const JUMP_TO_BOTTOM_SLACK = 8;
+
+  function transcriptAtBottom() {
+    const container = $("transcript");
+    return container.scrollHeight - container.scrollTop - container.clientHeight <= JUMP_TO_BOTTOM_SLACK;
+  }
+
+  /* Show the floating jump-to-bottom button only while the conversation is
+     scrolled away from its newest message, and anchor it to the transcript's
+     bottom-right corner above the composer. */
+  function updateJumpToBottom() {
+    const button = $("jump-to-bottom");
+    if (!button) return;
+    const container = $("transcript");
+    const view = $("conversation-view");
+    const visible = !$("session-panel").classList.contains("hidden")
+      && state.sessionTab === "conversation"
+      && container.clientHeight > 0
+      && !transcriptAtBottom();
+    if (visible) {
+      const viewRect = view.getBoundingClientRect();
+      const containerRect = container.getBoundingClientRect();
+      button.style.right = `${Math.max(12, Math.round(viewRect.right - containerRect.right + 12))}px`;
+      button.style.bottom = `${Math.max(12, Math.round(viewRect.bottom - containerRect.bottom + 12))}px`;
+    }
+    button.classList.toggle("hidden", !visible);
+  }
+
+  function scrollTranscriptToBottom() {
+    const container = $("transcript");
+    state.ignoreScrollUntil = Date.now() + 150;
+    container.scrollTop = container.scrollHeight;
+    updateJumpToBottom();
+  }
+
   function renderTranscript() {
     const container = $("transcript");
+    // Preserve the reading position when a poll re-renders the transcript;
+    // only follow the newest message while the reader is already at the bottom
+    // (or just sent a prompt, which forces the jump).
+    const previousTop = container.scrollTop;
+    const follow = state.scrollTranscriptToBottom || transcriptAtBottom();
+    state.scrollTranscriptToBottom = false;
     container.replaceChildren();
     const turns = state.turns || [];
     const trace = (state.job && state.job.trace) || [];
     if (!turns.length && !trace.length) {
       container.appendChild(el("p", "muted", "No messages yet."));
+      updateJumpToBottom();
       return;
     }
     let traceIndex = 0;
@@ -1775,10 +1819,22 @@
       }
     }
     if (traceIndex < trace.length) showToolCalls(trace.slice(traceIndex));
-    // Re-rendering after a poll scrolls to the newest message; do not treat
-    // that programmatic jump as a downward scroll that tucks away the chrome.
-    state.ignoreScrollUntil = Date.now() + 150;
-    container.scrollTop = container.scrollHeight;
+    if (follow) {
+      // Re-rendering after a poll scrolls to the newest message; do not treat
+      // that programmatic jump as a downward scroll that tucks away the chrome.
+      state.ignoreScrollUntil = Date.now() + 150;
+      container.scrollTop = container.scrollHeight;
+    } else {
+      // Keep the reader at the same message when the transcript re-renders
+      // while scrolled back from the bottom: hold the scroll offset from the
+      // top (clamped to the new content) instead of jumping to the newest
+      // message.
+      const maxTop = Math.max(0, container.scrollHeight - container.clientHeight);
+      state.ignoreScrollUntil = Date.now() + 150;
+      container.scrollTop = Math.min(previousTop, maxTop);
+      state.scrollTops.set(container, container.scrollTop);
+    }
+    updateJumpToBottom();
   }
 
   /* ---------- Session views: Conversation / Diff (mirrors desktop) ---------- */
@@ -1820,6 +1876,7 @@
     }
     $("conversation-panel").classList.toggle("hidden", state.sessionTab !== "conversation");
     $("diff-panel").classList.toggle("hidden", state.sessionTab !== "diff");
+    updateJumpToBottom();
   }
 
   function resetDiff() {
@@ -2584,6 +2641,7 @@
         method: "POST",
         body: { questionId, answer },
       });
+      state.scrollTranscriptToBottom = true;
       await refreshJob(true);
     } catch (error) {
       setViewError("session-error", error);
@@ -2640,6 +2698,7 @@
         $("session-mode").value = parsed.mode;
         state.job = state.job ? { ...state.job, mode: parsed.mode } : state.job;
       }
+      state.scrollTranscriptToBottom = true;
       await refreshJob(true);
     } catch (error) {
       setViewError("session-error", error);
@@ -2761,6 +2820,7 @@
       ? state.scrollTops.get(target)
       : target.scrollTop;
     state.scrollTops.set(target, target.scrollTop);
+    if (target.id === "transcript") updateJumpToBottom();
     const atTop = target.scrollTop <= 4;
     if (atTop) {
       // Landing at the top of a freshly rendered transcript is the initial
@@ -2812,6 +2872,14 @@
   });
   $("new-session-form").addEventListener("submit", startSession);
   $("follow-up-form").addEventListener("submit", sendFollowUp);
+  $("jump-to-bottom").addEventListener("click", scrollTranscriptToBottom);
+  window.addEventListener("resize", updateJumpToBottom);
+  // Expanding or collapsing a tool-call group changes the transcript height
+  // without a scroll or render event; keep the button in sync.
+  document.addEventListener("toggle", (event) => {
+    const target = event.target;
+    if (target && target.closest && target.closest("#transcript")) updateJumpToBottom();
+  }, true);
   /* The composer inputs start as one line and grow with their text (the CSS
      field-sizing rule handles it; the height recalculation below covers
      browsers without it). The corner resize handle is disabled in CSS so the

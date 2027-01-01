@@ -1072,12 +1072,19 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     assert!(body.contains("resetSessionChrome"));
     assert!(body.contains("state.scrollTops"));
     assert!(body.contains("ignoreScrollUntil"));
-    // The title bar meta lists repo, state, and mode; the prompt count stays
-    // out of the top bar.
+    // The title bar shows only the session title: the repo/state/mode subtitle
+    // is gone and the prompt count stays out of the top bar.
+    assert!(!body.contains("session-meta"));
     assert!(
-        body.contains("const parts = [repoName(state.selectedJobRepoId), info.label, job.mode];")
+        !body.contains("const parts = [repoName(state.selectedJobRepoId), info.label, job.mode];")
     );
     assert!(!body.contains("${job.promptCount || 0} prompt(s)"));
+    // A floating jump-to-bottom button shows while the conversation is scrolled
+    // away from its newest message, and clicking it returns to the bottom.
+    assert!(body.contains("jump-to-bottom"));
+    assert!(body.contains("updateJumpToBottom"));
+    assert!(body.contains("transcriptAtBottom"));
+    assert!(body.contains("scrollTranscriptToBottom"));
     // Each question option button carries its own description, so the text
     // cannot be read as belonging to the next option's button.
     assert!(body.contains("question-option-description"));
@@ -1451,8 +1458,9 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
         .and_then(|rest| rest.split('}').next())
         .expect("session view active tab rule");
     assert!(active_tab_rule.contains("border-bottom-color: var(--accent)"));
-    // The session title and metadata live in the top bar and truncate to one
-    // line; there is no separate thread header left above the conversation.
+    // The session title lives in the top bar and truncates to one line; there
+    // is no subtitle beside it and no separate thread header above the
+    // conversation.
     let top_bar_title = body
         .split(".top-bar-title h2 {")
         .nth(1)
@@ -1460,13 +1468,15 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
         .expect("top bar title rule");
     assert!(top_bar_title.contains("white-space: nowrap"));
     assert!(top_bar_title.contains("text-overflow: ellipsis"));
-    let top_bar_meta = body
-        .split(".top-bar-title .muted {")
+    assert!(!body.contains(".top-bar-title .muted {"));
+    let jump_rule = body
+        .split("\n#conversation-view > .jump-to-bottom {")
         .nth(1)
         .and_then(|rest| rest.split('}').next())
-        .expect("top bar meta rule");
-    assert!(top_bar_meta.contains("white-space: nowrap"));
-    assert!(top_bar_meta.contains("text-overflow: ellipsis"));
+        .expect("jump to bottom rule");
+    assert!(jump_rule.contains("position: absolute;"));
+    assert!(jump_rule.contains("width: 44px;"));
+    assert!(jump_rule.contains("height: 44px;"));
     assert!(!body.contains(".thread-header {"));
     assert!(!body.contains(".thread-title-row"));
     // User bubbles sit at the left edge of the transcript with their text
@@ -1573,6 +1583,9 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     assert!(body.contains("composer-options"));
     assert!(!body.contains("open-repo-form"));
     assert!(body.contains("id=\"session-active-dot\""));
+    assert!(body.contains("id=\"session-title\""));
+    assert!(!body.contains("id=\"session-meta\""));
+    assert!(body.contains("id=\"jump-to-bottom\""));
     assert!(body.contains("id=\"sessions-toggle\""));
     // The new-session composer has no back button in the title bar; the
     // hamburger opens the drawer instead.
