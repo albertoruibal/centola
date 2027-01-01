@@ -5,14 +5,16 @@ use crate::agent::SessionTabStatus;
 /// is waiting for the user's answer, a green dot while it is running, a muted
 /// hollow ring when it is paused or finished with nothing to merge, and an
 /// amber ringed dot when it is paused or finished with changes still waiting to
-/// merge. Used in place of the crab mark on session tabs.
+/// merge. The question badge uses the same radius as the other marks so every
+/// tab icon keeps the same size. Used in place of the crab mark on session
+/// tabs.
 pub fn paint_session_status(painter: &egui::Painter, rect: Rect, status: SessionTabStatus) {
     let center = rect.center();
     let radius = rect.width().min(rect.height()) * 0.3;
     match status {
         SessionTabStatus::Question => {
             let blue = Color32::from_rgb(59, 130, 246);
-            let badge = radius * 1.75;
+            let badge = radius;
             painter.circle_filled(center, badge, blue);
             painter.text(
                 center,

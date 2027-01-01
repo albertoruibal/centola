@@ -1075,6 +1075,7 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     assert!(!body.contains("app-bar"));
     assert!(!body.contains("floating-status"));
     assert!(!body.contains("floating-error"));
+    assert!(body.contains("setTopBarStatus"));
     assert!(body.contains("updateTopBar"));
     assert!(body.contains("setChromeHidden"));
     assert!(body.contains("resetSessionChrome"));
@@ -1599,8 +1600,11 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     // opened from the web interface.
     assert!(body.contains("composer-options"));
     assert!(!body.contains("open-repo-form"));
-    assert!(body.contains("id=\"session-active-dot\""));
     assert!(body.contains("id=\"session-title\""));
+    // The top bar shows the same session status mark as the drawer rows, in
+    // place of the old active-only dot.
+    assert!(!body.contains("id=\"session-active-dot\""));
+    assert!(!body.contains("class=\"session-dot"));
     assert!(!body.contains("id=\"session-meta\""));
     assert!(body.contains("id=\"jump-to-bottom\""));
     assert!(body.contains("id=\"sessions-toggle\""));

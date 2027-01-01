@@ -186,14 +186,15 @@
   justify-content: center;
   gap: 6px;
 }
-.top-bar-title > :not(.session-dot) {
-  min-width: 0;
-}
+/* The top bar title carries the same session status mark as the drawer row
+   (inserted by setTopBarStatus), so the open session's state reads at a
+   glance; the title truncates to one line beside it. */
 .top-bar-title h2 {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   flex: 0 1 auto;
+  min-width: 0;
   font-size: 13px;
   line-height: 1.25;
   font-weight: 600;
@@ -704,18 +705,10 @@ button.secondary {
   min-width: 0;
 }
 
-.session-dot {
-  flex: 0 0 auto;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--ok);
-  box-shadow: 0 0 0 3px rgba(74, 222, 128, 0.18);
-}
-
-/* Session tab status mark, mirroring the desktop tab icon: a green dot while
-   running, a muted hollow ring when there is nothing to merge, and an amber
-   ringed dot when paused/finished with changes to merge. */
+/* Session tab status mark, mirroring the desktop tab icon: a blue question
+   badge while waiting for an answer, a green dot while running, a muted
+   hollow ring when there is nothing to merge, and an amber ringed dot when
+   paused/finished with changes to merge. Every mark shares one 12px box. */
 .session-status-mark {
   flex: 0 0 auto;
   box-sizing: border-box;

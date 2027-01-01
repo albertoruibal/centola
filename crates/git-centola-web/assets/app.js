@@ -987,13 +987,29 @@
     }
   }
 
-  /* Top bar reflects the current view: its title and the active dot. The
-     session view tabs are shown only while a session is open. The title stays
-     centred on the bar's middle, between the two floating controls. */
+  /* The top bar carries the same session status mark as the session's drawer
+     row, just before the title; it is omitted outside a session. */
+  function setTopBarStatus(status, title) {
+    const bar = document.querySelector(".top-bar-title");
+    const current = bar.querySelector(".session-status-mark");
+    if (!status) {
+      if (current) current.remove();
+      return;
+    }
+    const mark = sessionStatusMark(status, title || "Session");
+    if (current) current.replaceWith(mark);
+    else bar.insertBefore(mark, $("session-title"));
+  }
+
+  /* Top bar reflects the current view: its title, the session status mark and
+     the active dot. The session view tabs are shown only while a session is
+     open. The title stays centred on the bar's middle, between the two
+     floating controls. */
   function updateTopBar(options = {}) {
     const title = options.title || "Centola Coder";
     $("session-title").textContent = title;
     $("session-title").title = title;
+    setTopBarStatus(options.session ? options.status || "idle" : null, title);
     $("session-view-tabs").classList.toggle("hidden", !options.session);
     if (!options.session) setChromeHidden(false);
   }
@@ -1022,7 +1038,6 @@
     $("welcome-panel").classList.remove("hidden");
     $("session-panel").classList.add("hidden");
     $("new-session-panel").classList.add("hidden");
-    $("session-active-dot").classList.add("hidden");
     resetSessionChrome();
     updateTopBar();
     resetDiff();
@@ -1045,7 +1060,6 @@
     $("session-panel").classList.add("hidden");
     $("new-session-panel").classList.remove("hidden");
     $("new-session-error").textContent = "";
-    $("session-active-dot").classList.add("hidden");
     resetSessionChrome();
     updateTopBar({ title: "New coder session" });
     updateSessionActionsFab();
@@ -1129,6 +1143,7 @@
     );
     updateTopBar({
       title: (selected && selected.title) || jobId,
+      status: selected ? sessionTabStatus(selected) : "idle",
       session: true,
     });
     if (repoId !== null) openWebTab(repoId, jobId);
@@ -1211,11 +1226,13 @@
   function renderJob(job) {
     job = job.job || job;
     const info = parseState(job.state);
-    const active = isActiveState(info.kind);
-    $("session-active-dot").classList.toggle("hidden", !active);
     const followUpRepoName = $("follow-up-repo").querySelector(".repo-label-name");
     if (followUpRepoName) followUpRepoName.textContent = repoName(state.selectedJobRepoId);
-    updateTopBar({ title: job.title || job.id, session: true });
+    updateTopBar({
+      title: job.title || job.id,
+      status: sessionTabStatus(job),
+      session: true,
+    });
     $("session-mode").value = job.mode || "build";
     $("session-merge-on-finish").checked = Boolean(job.mergeOnFinish);
     $("session-merge-on-finish").disabled = Boolean(job.mainWorktree);
