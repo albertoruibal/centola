@@ -2053,6 +2053,10 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
         "icon content type: {headers}"
     );
     assert!(body.contains("<svg"));
+    assert!(
+        !body.contains("<rect"),
+        "favicon must stay transparent without a background plate"
+    );
     let (status, _, body) =
         raw_request(addr, "GET", &format!("/?token={_token}"), &host, &[], None).await;
     assert_eq!(status, 200);
