@@ -46,6 +46,9 @@
     /** Restore dialog repository chooser. */
     restoreRepoId: null,
     busy: false,
+    /** True while a new session's start request is in flight (worktree and
+        sandbox provisioning takes seconds on the backend). */
+    starting: false,
     pollTicks: 0,
     /** Whether the initial state load ever succeeded. */
     loaded: false,
@@ -2575,8 +2578,23 @@
     return images;
   }
 
+  /* Provisioning a new session's worktree and sandbox takes a few seconds. Show
+     that immediately and hold the polls: they would queue behind the long
+     backend command and leave the page stuck on an unanswered request. */
+  function beginStarting() {
+    state.starting = true;
+    setStatus("Starting session…", "busy", "");
+    $("new-session-panel").classList.add("starting");
+  }
+
+  function endStarting() {
+    state.starting = false;
+    $("new-session-panel").classList.remove("starting");
+  }
+
   async function startSession(event) {
     event.preventDefault();
+    if (state.starting) return;
     if (state.repoId === null) {
       $("repo-error").textContent = "Choose a repository under the task prompt first.";
       return;
@@ -2602,6 +2620,7 @@
     $("new-session-error").textContent = "";
     const submit = event.submitter || event.target.querySelector("button[type=submit]");
     if (submit) submit.disabled = true;
+    beginStarting();
     try {
       const images = await readImages($("task-images"));
       let model = null;
@@ -2619,6 +2638,9 @@
       };
       const data = await api(`/api/repos/${repoId}/coder/sessions`, { method: "POST", body });
       const job = data.job;
+      // The session exists now, so the normal polls can resume while its tab
+      // and history load.
+      endStarting();
       $("new-session-form").reset();
       clearComposerInput($("task-input"));
       // The task options live in the input-options sheet outside the form, so
@@ -2643,6 +2665,7 @@
     } catch (error) {
       setViewError("new-session-error", error);
     } finally {
+      endStarting();
       if (submit) submit.disabled = false;
     }
   }
@@ -2804,7 +2827,7 @@
   }
 
   async function tick() {
-    if (state.busy) return;
+    if (state.busy || state.starting) return;
     state.busy = true;
     try {
       state.pollTicks += 1;

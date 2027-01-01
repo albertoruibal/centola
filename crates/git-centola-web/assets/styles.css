@@ -189,6 +189,7 @@
   text-overflow: ellipsis;
 }
 .sessions-connection-status.ok { color: var(--ok); }
+.sessions-connection-status.busy { color: var(--ok); }
 .sessions-connection-status.error { color: var(--danger); }
 
 /* The sessions drawer and the input-options bottom sheet slide and fade in fast
@@ -597,6 +598,21 @@ button.secondary {
 .icon-button:hover { background: var(--panel-2); color: var(--text); filter: none; }
 
 .hidden { display: none !important; }
+
+/* While a new session is being provisioned, pulse the submit button so the tap
+   is visibly acknowledged during the wait. */
+#new-session-panel.starting #new-session-submit {
+  animation: session-start-pulse 900ms ease-in-out infinite;
+}
+@keyframes session-start-pulse {
+  50% { opacity: 0.35; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #new-session-panel.starting #new-session-submit {
+    animation: none;
+    opacity: 0.5;
+  }
+}
 .sr-only {
   position: absolute;
   width: 1px;
@@ -619,6 +635,7 @@ button.secondary {
   white-space: nowrap;
 }
 .status-pill.ok { color: var(--ok); }
+.status-pill.busy { color: var(--ok); }
 .status-pill.error { color: var(--danger); }
 
 /* App shell: one column of session views. */

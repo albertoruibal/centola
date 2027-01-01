@@ -2103,6 +2103,13 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     assert!(body.contains("fullscreenchange"));
     assert!(body.contains("display-mode: fullscreen"));
     assert!(body.contains("syncFullscreenState"));
+    // Starting a new session provisions a worktree and sandbox for several
+    // seconds, so the page must show that immediately and hold the polls that
+    // would otherwise queue behind the long backend command.
+    assert!(body.contains("Starting session…"));
+    assert!(body.contains("if (state.busy || state.starting) return;"));
+    assert!(body.contains("beginStarting();"));
+    assert!(body.contains("endStarting();"));
     // The login page also installs full screen on phones.
     let (status, _, body) =
         raw_request(addr, "GET", "/", &host, &[("Authorization", "x")], None).await;
