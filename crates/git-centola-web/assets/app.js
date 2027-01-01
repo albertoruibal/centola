@@ -314,12 +314,14 @@
     return kind === "running" || kind === "awaitingInput";
   }
 
-  /* Session tab status, mirroring the desktop app: "running" while the agent
-     is working, "changes" when a paused or finished session still has changes
-     to merge, and "idle" otherwise. */
+  /* Session tab status, mirroring the desktop app: "question" while the agent
+     waits for the user's answer, "running" while it is working, "changes" when
+     a paused or finished session still has changes to merge, and "idle"
+     otherwise. */
   function sessionTabStatus(job) {
     if (!job) return "idle";
     const parsed = parseState(job.state);
+    if (parsed.kind === "awaitingInput") return "question";
     if (isActiveState(parsed.kind)) return "running";
     return hasChangesToMerge(job) ? "changes" : "idle";
   }
@@ -340,14 +342,16 @@
   }
 
   function sessionStatusLabel(status) {
+    if (status === "question") return "Needs your answer";
     if (status === "running") return "Running";
     if (status === "changes") return "Changes to merge";
     return "No changes to merge";
   }
 
   /* The session status mark shown at the left of session tabs and drawer
-     rows: a green dot while running, a hollow ring when there is nothing to
-     merge, and an amber ringed dot when changes are waiting to merge. */
+     rows: a blue question badge while waiting for an answer, a green dot while
+     running, a hollow ring when there is nothing to merge, and an amber ringed
+     dot when changes are waiting to merge. */
   function sessionStatusMark(status, title) {
     const mark = el("span", "session-status-mark " + status);
     const label = `${title} · ${sessionStatusLabel(status)}`;

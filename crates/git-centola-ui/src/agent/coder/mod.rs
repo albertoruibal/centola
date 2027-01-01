@@ -240,6 +240,13 @@ impl CoderState {
         self.starting || self.running_job_id().is_some()
     }
 
+    /// Whether the session is parked on a question for the user.
+    pub fn is_awaiting_input(&self) -> bool {
+        self.selected_job()
+            .or_else(|| self.jobs.last())
+            .is_some_and(|job| matches!(job.state, AgentJobState::AwaitingInput { .. }))
+    }
+
     /// Whether the session must keep polling for `job`: a live run, a pause in
     /// flight, or a rebase/merge loop that is still resolving conflicts after a
     /// turn reported a terminal state.

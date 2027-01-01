@@ -1,9 +1,11 @@
 use super::*;
 
-/// Status mark shown as a session tab icon: running, paused or finished with
-/// nothing left to merge, or paused or finished with changes to merge.
+/// Status mark shown as a session tab icon: waiting for the user's answer to
+/// a question, running, paused or finished with nothing left to merge, or
+/// paused or finished with changes to merge.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SessionTabStatus {
+    Question,
     Running,
     Idle,
     Changes,
@@ -275,10 +277,20 @@ impl AgentSession {
             || self.auditor.as_ref().is_some_and(AuditorState::is_busy)
     }
 
-    /// Status mark for this session's tab icon. Running wins; otherwise a
-    /// paused or finished session with changes to merge gets the changes mark,
-    /// and everything else is idle.
+    /// Whether a coding-agent session is parked on a question for the user.
+    pub fn is_awaiting_input(&self) -> bool {
+        self.coder
+            .as_ref()
+            .is_some_and(CoderState::is_awaiting_input)
+    }
+
+    /// Status mark for this session's tab icon. Waiting for an answer wins
+    /// over running, then a paused or finished session with changes to merge
+    /// gets the changes mark, and everything else is idle.
     pub fn tab_status(&self) -> SessionTabStatus {
+        if self.is_awaiting_input() {
+            return SessionTabStatus::Question;
+        }
         if self.is_busy() {
             return SessionTabStatus::Running;
         }

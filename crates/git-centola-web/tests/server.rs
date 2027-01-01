@@ -979,10 +979,12 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     assert!(!body.contains("el(\"strong\", null, \"Todo\")"));
     assert!(body.contains("lastTodosJson"));
     // Session drawer rows carry a status mark in place of the old active-only
-    // dot: green dot while running, hollow ring idle, amber ring when changes
-    // wait to merge, matching the desktop session tab icons.
+    // dot: blue question badge while waiting for an answer, green dot while
+    // running, hollow ring idle, amber ring when changes wait to merge,
+    // matching the desktop session tab icons.
     assert!(body.contains("sessionStatusMark"));
     assert!(body.contains("sessionTabStatus"));
+    assert!(body.contains("\"question\""));
     assert!(body.contains("session-status-mark"));
     assert!(body.contains("\"turn \" + role + (userTurn ? \" left\" : \"\")"));
     // The web app shows the desktop title-bar coder session tabs in the same
@@ -1084,6 +1086,7 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     let (status, _, body) = raw_request(addr, "GET", "/styles.css", &host, &[], None).await;
     assert_eq!(status, 200);
     assert!(body.contains("--bg"));
+    assert!(body.contains(".session-status-mark.question {"));
     // Mobile-first: the narrow layout is the default and the wide layout is a
     // min-width media query.
     assert!(body.contains("@media (min-width: 820px)"));

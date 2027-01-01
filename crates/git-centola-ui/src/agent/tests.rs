@@ -220,6 +220,28 @@ fn session_tab_status_marks_running_idle_and_changes_to_merge() {
     let running = coder_session(AgentJobState::Running, vec![], 0);
     assert_eq!(running.tab_status(), SessionTabStatus::Running);
 
+    // A session parked on a question shows the question mark instead of the
+    // running dot, even though the run is still live.
+    let asking = coder_session(
+        AgentJobState::AwaitingInput {
+            question: git_centola_types::AgentQuestion {
+                id: "q1".to_owned(),
+                tool_call_id: "call-1".to_owned(),
+                prompt: "Which branch?".to_owned(),
+                options: Vec::new(),
+                allow_free_text: true,
+            },
+        },
+        vec![],
+        0,
+    );
+    assert_eq!(asking.tab_status(), SessionTabStatus::Question);
+    assert!(asking.is_awaiting_input());
+
+    let mut answering = asking;
+    answering.coder.as_mut().expect("coder").jobs[0].state = AgentJobState::Running;
+    assert_eq!(answering.tab_status(), SessionTabStatus::Running);
+
     let idle_done = coder_session(AgentJobState::Done { commits: vec![] }, vec![], 0);
     assert_eq!(idle_done.tab_status(), SessionTabStatus::Idle);
 
