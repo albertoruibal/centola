@@ -1619,6 +1619,64 @@ pub async fn remove_sandbox_containers(
     }
 }
 
+/// Whether `container` is the sandbox container belonging to `run_id` in
+/// `repo_path`.
+pub fn container_matches_session(container: &str, repo_path: &Path, run_id: &str) -> bool {
+    container_name_has_session(container, &container_session_name(repo_path, run_id))
+}
+
+/// Remove the scratch worktrees and branches belonging to removed sandbox
+/// containers. `removed` holds container names from a cleanup pass; the stored
+/// sessions for `repo_paths` identify each container's worktree. Best-effort.
+pub async fn remove_worktrees_for_containers(
+    sessions_dir: &Path,
+    repo_paths: &[PathBuf],
+    removed: &[String],
+) {
+    if removed.is_empty() {
+        return;
+    }
+    for repo_path in repo_paths {
+        for stored in crate::agent::sessions::list(sessions_dir, repo_path) {
+            let config = stored.content.get("config").and_then(|value| {
+                serde_json::from_value::<crate::agent::coder::AgentRunConfig>(value.clone()).ok()
+            });
+            let matches = removed.iter().any(|name| {
+                container_matches_session(name, repo_path, &stored.id)
+                    || config.as_ref().is_some_and(|config| {
+                        container_matches_session(name, repo_path, &config.job_id)
+                    })
+            });
+            if !matches {
+                continue;
+            }
+            if let Some(worktree) = stored.content.get("worktree").and_then(|value| {
+                serde_json::from_value::<crate::agent::workspace::AgentWorkspace>(value.clone())
+                    .ok()
+            }) {
+                let _ = worktree.discard().await;
+            }
+            if let Some(config) = config
+                && !config.live
+                && !config.main_worktree
+            {
+                let workspace = crate::agent::workspace::AgentWorkspace {
+                    root: crate::agent::workspace::worktree_root_for_restore(
+                        &config.repo,
+                        &config.job_id,
+                        config.worktree_root.as_deref(),
+                    ),
+                    repo: config.repo,
+                    base_ref: config.base_ref,
+                    branch: crate::agent::workspace::branch_name(&config.job_id),
+                    run_id: config.job_id,
+                };
+                let _ = workspace.discard().await;
+            }
+        }
+    }
+}
+
 /// Remove persisted per-repository build caches for the given repositories and
 /// configured worktree roots. Best-effort; missing directories are ignored.
 pub fn clear_sandbox_build_caches(repo_paths: &[PathBuf], configured_roots: &[Option<PathBuf>]) {
@@ -3460,6 +3518,75 @@ mod tests {
             .expect("each command resets to the worktree");
         let command_at = script.find("echo hi").expect("command");
         assert!(cd_at < command_at, "{script}");
+    }
+
+    #[tokio::test]
+    async fn removing_a_sandbox_container_discards_its_worktree() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let repo = dir.path().join("repo");
+        fs::create_dir_all(&repo).expect("repo dir");
+        let cancel = CancellationToken::new();
+        let git = |args: &[&str]| {
+            let cancel = cancel.clone();
+            let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
+            let repo = repo.clone();
+            async move { crate::exec::run_git_checked(&repo, &args, &cancel).await }
+        };
+        git(&["init", "-q"]).await.expect("init");
+        git(&["config", "user.email", "test@example.com"])
+            .await
+            .expect("email");
+        git(&["config", "user.name", "Test"]).await.expect("name");
+        fs::write(repo.join("file.txt"), "one\n").expect("fixture file");
+        git(&["add", "-A"]).await.expect("add");
+        git(&["commit", "-qm", "init"]).await.expect("commit");
+
+        let worktrees = tempfile::tempdir().expect("worktrees");
+        let workspace = AgentWorkspace::provision(&repo, "HEAD", "run1", Some(worktrees.path()))
+            .await
+            .expect("provision");
+        let root = workspace.root.clone();
+        let branch = workspace.branch.clone();
+        assert!(root.is_dir());
+
+        let sessions = dir.path().join("sessions");
+        let mut content = serde_json::Map::new();
+        content.insert(
+            "worktree".to_owned(),
+            serde_json::to_value(&workspace).expect("worktree json"),
+        );
+        crate::agent::sessions::write(
+            &sessions,
+            &git_centola_types::StoredSession {
+                id: "run1".to_owned(),
+                repo_path: repo.clone(),
+                created_at: 1,
+                updated_at: 1,
+                content,
+            },
+        )
+        .expect("write session");
+
+        // A different container must leave the worktree alone.
+        remove_worktrees_for_containers(
+            &sessions,
+            std::slice::from_ref(&repo),
+            &[sandbox_container_name(&repo, "other")],
+        )
+        .await;
+        assert!(root.is_dir(), "unrelated container must keep the worktree");
+
+        let container = sandbox_container_name(&repo, "run1");
+        remove_worktrees_for_containers(&sessions, std::slice::from_ref(&repo), &[container]).await;
+        assert!(!root.exists(), "removed sandbox must discard its worktree");
+        let branches = crate::exec::run_git(
+            &repo,
+            &["branch".to_owned(), "--list".to_owned(), branch.clone()],
+            &cancel,
+        )
+        .await
+        .expect("branch list");
+        assert!(branches.stdout.trim().is_empty(), "branch must be removed");
     }
 
     #[test]

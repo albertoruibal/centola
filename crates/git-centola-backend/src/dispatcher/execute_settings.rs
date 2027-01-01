@@ -196,6 +196,20 @@ impl Backend {
                 let runtime =
                     crate::agent::sandbox::resolve_runtime(self.settings.sandbox_backend).await;
                 let outcome = crate::agent::sandbox::stop_sandbox_containers(runtime, remove).await;
+                if remove {
+                    let repo_paths: Vec<std::path::PathBuf> = self
+                        .registry
+                        .list()
+                        .into_iter()
+                        .map(|repo| repo.path)
+                        .collect();
+                    crate::agent::sandbox::remove_worktrees_for_containers(
+                        &self.paths.sessions_dir(),
+                        &repo_paths,
+                        &outcome.removed,
+                    )
+                    .await;
+                }
                 Ok(CommandResult::SandboxContainersStopped {
                     stopped: outcome.stopped,
                     removed: outcome.removed,
