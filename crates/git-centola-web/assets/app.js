@@ -37,6 +37,8 @@
     /** Session tabs opened from the web UI (new or restored), kept in the
         strip until the desktop mirror also lists them or they disappear. */
     webTabs: [],
+    /** Session selected before a page refresh, restored once sessions load. */
+    restoredSelection: null,
     desktopActiveJobId: null,
     /** Repository owning the desktop active tab, so ids stay unique across repos. */
     desktopActiveRepoId: null,
@@ -437,11 +439,50 @@
     const key = sessionKey(repoId, jobId);
     if (state.webTabs.some((tab) => sessionKey(tab.repoId, tab.jobId) === key)) return;
     state.webTabs.push({ repoId, jobId });
+    saveWebTabs();
   }
 
   function forgetWebTab(repoId, jobId) {
     const key = sessionKey(repoId, jobId);
     state.webTabs = state.webTabs.filter((tab) => sessionKey(tab.repoId, tab.jobId) !== key);
+    saveWebTabs();
+  }
+
+  /* Open sessions and the selected session survive a page refresh, so the
+     tab strip comes back as it was and is merged with the desktop mirror. */
+  const WEB_TABS_STORAGE_KEY = "centola.coder.openTabs";
+
+  function normalizeStoredTab(tab) {
+    if (!tab || tab.repoId === null || tab.repoId === undefined) return null;
+    if (typeof tab.jobId !== "string" || !tab.jobId) return null;
+    const repoId = Number(tab.repoId);
+    if (!Number.isFinite(repoId)) return null;
+    return { repoId, jobId: tab.jobId };
+  }
+
+  function readStoredWebTabs() {
+    try {
+      const raw = window.sessionStorage.getItem(WEB_TABS_STORAGE_KEY);
+      if (!raw) return null;
+      const data = JSON.parse(raw);
+      if (!data || typeof data !== "object") return null;
+      const tabs = Array.isArray(data.tabs) ? data.tabs.map(normalizeStoredTab).filter(Boolean) : [];
+      return { tabs, selected: normalizeStoredTab(data.selected) };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function saveWebTabs() {
+    try {
+      const selected = state.selectedJobRepoId !== null && state.selectedJobId !== null
+        ? { repoId: state.selectedJobRepoId, jobId: state.selectedJobId }
+        : null;
+      window.sessionStorage.setItem(
+        WEB_TABS_STORAGE_KEY,
+        JSON.stringify({ tabs: state.webTabs, selected }),
+      );
+    } catch (_) { /* storage may be unavailable */ }
   }
 
   function renderRepos() {
@@ -565,7 +606,6 @@
     if (state.repos.length === 0) {
       state.sessions = [];
       state.openTabIds = [];
-      state.webTabs = [];
       state.desktopActiveJobId = null;
       state.desktopActiveRepoId = null;
       renderSessionTabs();
@@ -599,7 +639,11 @@
       }
       // Keep the tabs opened from the web UI that the desktop mirror does not
       // list yet, dropping any whose session no longer exists.
-      state.webTabs = state.webTabs.filter((tab) => byKey.has(sessionKey(tab.repoId, tab.jobId)));
+      const keptWebTabs = state.webTabs.filter((tab) => byKey.has(sessionKey(tab.repoId, tab.jobId)));
+      if (keptWebTabs.length !== state.webTabs.length) {
+        state.webTabs = keptWebTabs;
+        saveWebTabs();
+      }
       const tabKeys = new Set(tabs.map((tab) => sessionKey(tab.repoId, tab.jobId)));
       for (const tab of state.webTabs) {
         const key = sessionKey(tab.repoId, tab.jobId);
@@ -633,13 +677,24 @@
           resetDiff();
           renderSessionTabs();
           showWelcome();
+          saveWebTabs();
         }
       }
       if (state.selectedJobId === null && state.openTabIds.length > 0 && $("new-session-panel").classList.contains("hidden")) {
-        const preferred = state.openTabIds.find(
-          (tab) => tab.jobId === state.desktopActiveJobId && tab.repoId === state.desktopActiveRepoId
-        ) || state.openTabIds[0];
+        // After a refresh, reopen the session that was selected before it.
+        const restored = state.restoredSelection;
+        state.restoredSelection = null;
+        const hasTab = (tab) => Boolean(tab) && state.openTabIds.some(
+          (open) => open.repoId === tab.repoId && open.jobId === tab.jobId
+        );
+        const preferred = (hasTab(restored) && restored)
+          || state.openTabIds.find(
+            (tab) => tab.jobId === state.desktopActiveJobId && tab.repoId === state.desktopActiveRepoId
+          )
+          || state.openTabIds[0];
         await selectJob(preferred.repoId, preferred.jobId);
+      } else if (state.selectedJobId === null) {
+        state.restoredSelection = null;
       }
       reportBackendOk();
     } catch (error) {
@@ -901,6 +956,7 @@
     rememberWebTab(repoId, session.id);
     if (!state.openTabIds.some((tab) => tab.repoId === repoId && tab.jobId === session.id)) {
       state.openTabIds.push({ repoId, jobId: session.id });
+      saveWebTabs();
     }
     renderSessionTabs();
     await selectJob(repoId, session.id);
@@ -1039,6 +1095,7 @@
     closeSessionActions({ returnFocus: false });
     state.selectedJobId = jobId;
     state.selectedJobRepoId = repoId;
+    saveWebTabs();
     state.job = null;
     state.turns = [];
     // Drop the previous session's messages right away so they cannot flash
@@ -2611,6 +2668,7 @@
         closeWebTab();
         state.selectedJobId = null;
         state.selectedJobRepoId = null;
+        saveWebTabs();
         state.job = null;
         state.turns = [];
         resetDiff();
@@ -2992,6 +3050,11 @@
     }
   }
 
+  const storedTabs = readStoredWebTabs();
+  if (storedTabs) {
+    state.webTabs = storedTabs.tabs;
+    state.restoredSelection = storedTabs.selected;
+  }
   loadState();
   window.setInterval(tick, 1200);
   window.addEventListener("pagehide", closeWebTab);

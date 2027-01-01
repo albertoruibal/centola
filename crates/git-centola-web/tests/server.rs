@@ -1019,6 +1019,14 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     // disappear on the next poll.
     assert!(body.contains("rememberWebTab"));
     assert!(body.contains("webTabs"));
+    // Open sessions and the selected session survive a page refresh in the
+    // browser, so a reload shows the same session list instead of losing the
+    // web-opened tabs.
+    assert!(body.contains("WEB_TABS_STORAGE_KEY"));
+    assert!(body.contains("sessionStorage"));
+    assert!(body.contains("readStoredWebTabs"));
+    assert!(body.contains("saveWebTabs"));
+    assert!(body.contains("restoredSelection"));
     assert!(body.contains("/api/coder/active-sessions"));
     assert!(body.contains("/coder/saved-sessions"));
     assert!(body.contains("openRestoreDialog"));
