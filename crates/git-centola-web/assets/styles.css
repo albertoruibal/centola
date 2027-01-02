@@ -396,6 +396,9 @@
 .actions-menu button {
   width: 100%;
   min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
   text-align: left;
   background: transparent;
   color: var(--text);
@@ -405,6 +408,27 @@
   font-weight: 500;
 }
 .actions-menu button:hover { background: var(--panel-3); filter: none; }
+/* Each session action row carries the same icon + label pair as the desktop
+   top-bar button (icons/icon_paint.rs), so the menu and the docked panel read
+   alike. */
+.session-action-icon {
+  flex: 0 0 auto;
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  color: var(--text-muted);
+}
+.session-action-icon svg { display: block; }
+.session-action-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.actions-menu button:hover .session-action-icon,
+.actions-panel-list button:hover .session-action-icon { color: var(--text); }
 
 /* Session actions panel: on wide desktop screens the top-right session menu
    becomes a fixed right-hand panel listing the same available actions. It
@@ -1559,6 +1583,9 @@ button.secondary {
   .actions-panel-list button {
     width: 100%;
     min-height: 44px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
     text-align: left;
     background: var(--panel-2);
     color: var(--text);

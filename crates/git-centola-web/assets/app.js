@@ -374,8 +374,39 @@
     return mark;
   }
 
-  /* Mode slash commands offered by the composer hint, mirroring
-     AgentTaskMode::parse_command in the desktop app. */
+  /* Session action icons, mirroring the desktop top-bar RunControl icons
+     (icons/icon_paint.rs) so a web menu row reads as icon + label like the
+     desktop toolbar button. The markup uses no style attributes (CSP allows
+     only stylesheet and script-src 'self' resources). */
+  const ACTION_ICON_PATHS = {
+    pause: '<path d="M9 5v14M15 5v14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>',
+    play: '<path d="M7 4.5l12 7.5-12 7.5z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/>',
+    cancel: '<path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>',
+    discard: '<path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>',
+    close: '<path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>',
+    rebase: '<circle cx="11.5" cy="5.5" r="2.1" fill="none" stroke="currentColor" stroke-width="1.9"/><circle cx="5.5" cy="18.5" r="2.1" fill="none" stroke="currentColor" stroke-width="1.9"/><circle cx="18.5" cy="18.5" r="2.1" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M11.5 7.6v3.9H5.5v4.9M11.5 11.5h7v4.9" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>',
+  };
+
+  function actionIconSvg(icon) {
+    const body = ACTION_ICON_PATHS[icon] || ACTION_ICON_PATHS.close;
+    const wrap = document.createElement("span");
+    wrap.className = "session-action-icon";
+    wrap.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false" fill="none">${body}</svg>`;
+    return wrap;
+  }
+
+  /** Map an action to the desktop RunControl icon it mirrors. */
+  function actionIconFor(label) {
+    if (label === "Pause") return "pause";
+    if (label === "Resume") return "play";
+    if (label === "Cancel") return "cancel";
+    if (label === "Discard") return "discard";
+    if (label === "Close") return "close";
+    // Both rebase rows share the desktop branch icon.
+    if (label.indexOf("Rebase") === 0) return "rebase";
+    return "close";
+  }
+
   const MODE_COMMANDS = [
     { mode: "plan", command: "/plan" },
     { mode: "ask", command: "/ask" },
@@ -1238,8 +1269,8 @@
     $("session-merge-on-finish").disabled = Boolean(job.mainWorktree);
 
     const actions = [];
-    const add = (label, handler, kind) => {
-      actions.push({ label, handler, kind: kind || "secondary" });
+    const add = (label, handler, kind, icon) => {
+      actions.push({ label, handler, kind: kind || "secondary", icon: icon || actionIconFor(label) });
     };
 
     const kind = info.kind;
@@ -1300,10 +1331,14 @@
     menu.replaceChildren();
     panel.replaceChildren();
     for (const action of actions) {
+      // The desktop top bar shows each session action as icon + label, so the
+      // web menu rows carry the same icon beside the text.
       for (const target of [menu, panel]) {
-        const button = el("button", action.kind, action.label);
+        const button = el("button", action.kind + " session-action-row");
         button.type = "button";
         button.setAttribute("role", "menuitem");
+        button.appendChild(actionIconSvg(action.icon || actionIconFor(action.label)));
+        button.appendChild(el("span", "session-action-label", action.label));
         button.addEventListener("click", () => {
           closeSessionActions({ returnFocus: false });
           action.handler();

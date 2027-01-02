@@ -954,6 +954,40 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     );
     assert!(body.contains("add(\"Close\", () => postAction(\"close\"));"));
     assert!(body.contains("add(\"Discard\", () => postAction(\"discard\"));"));
+    // The session actions menu and docked panel show each action as icon +
+    // label like the desktop top-bar button, using the same icons as the
+    // desktop RunControl controls (pause, play, close, branch).
+    assert!(body.contains("ACTION_ICON_PATHS"));
+    assert!(body.contains("function actionIconSvg(icon)"));
+    assert!(body.contains("function actionIconFor(label)"));
+    assert!(body.contains("button.appendChild(actionIconSvg(action.icon || actionIconFor(action.label)))"));
+    assert!(body.contains("button.appendChild(el(\"span\", \"session-action-label\", action.label))"));
+    assert!(body.contains("if (label === \"Resume\") return \"play\";"));
+    assert!(body.contains("if (label.indexOf(\"Rebase\") === 0) return \"rebase\";"));
+    let (_, _, css_body_actions) =
+        raw_request(addr, "GET", "/styles.css", &host, &[], None).await;
+    assert!(css_body_actions.contains(".session-action-icon {"));
+    assert!(css_body_actions.contains(".session-action-label {"));
+    let menu_button_rule = css_body_actions
+        .split("\n.actions-menu button {")
+        .nth(1)
+        .and_then(|rest| rest.split('}').next())
+        .expect("actions menu button rule");
+    assert!(
+        menu_button_rule.contains("display: flex;")
+            && menu_button_rule.contains("align-items: center;")
+            && menu_button_rule.contains("gap: 10px;"),
+        "the action rows must lay the icon beside the label: {menu_button_rule}"
+    );
+    let panel_button_rule = css_body_actions
+        .split(".actions-panel-list button {")
+        .nth(1)
+        .and_then(|rest| rest.split('}').next())
+        .expect("actions panel button rule");
+    assert!(
+        panel_button_rule.contains("display: flex;") && panel_button_rule.contains("gap: 10px;"),
+        "the docked action rows must lay the icon beside the label: {panel_button_rule}"
+    );
     let discard_guard = body
         .split("add(\"Discard\", () => postAction(\"discard\"))")
         .next()
