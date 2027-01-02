@@ -1507,6 +1507,15 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     assert!(body.contains(".diff-line.add"));
     assert!(body.contains(".diff-file-picker"));
     assert!(body.contains(".diff-file-select"));
+    // The file picker combo matches the diff text size instead of the big
+    // 16px input size used elsewhere for mobile browser zoom prevention.
+    let file_select_rule = body
+        .split("\n.diff-file-select {")
+        .nth(1)
+        .and_then(|rest| rest.split('}').next())
+        .expect("diff file select rule");
+    assert!(file_select_rule.contains("font-size: 12px;"));
+    assert!(!file_select_rule.contains("font-size: 16px;"));
     assert!(body.contains(".diff-word-add"));
     // The web diff viewer is unified-only: no split layout or layout toggle.
     assert!(!body.contains(".diff-split-row"));
