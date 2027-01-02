@@ -1153,6 +1153,12 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     assert!(body.contains("renderDiffViewer"));
     assert!(body.contains("parsePatchFiles"));
     assert!(body.contains("/diff`"));
+    // Unified-only diff: split rendering and the Split/Unified toggle are gone.
+    assert!(body.contains("diff-file-select"));
+    assert!(!body.contains("renderSplitViewer"));
+    assert!(!body.contains("splitRowsForFile"));
+    assert!(!body.contains("diffLayout"));
+    assert!(!body.contains("diff-file-row"));
     assert!(!body.contains("setPanelTab"));
     assert!(!body.contains("renderInfo"));
     assert!(!body.contains("data-panel-tab"));
@@ -1241,7 +1247,7 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     // min-width media query.
     assert!(body.contains("@media (min-width: 820px)"));
     // Mobile-first defaults keep the session in full-screen views; wide screens
-    // add a roomier diff file list.
+    // add slightly larger diff text without capping the content width.
     assert!(body.contains("@media (min-width: 1100px)"));
     // The inline image-button selector must stay its own rule block for the
     // compact square icon button shared by the composer attach and help buttons.
@@ -1508,9 +1514,16 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     // repository caption.
     assert!(repo_bar_rule.contains("flex-wrap: wrap"));
     assert!(body.contains(".diff-line.add"));
-    assert!(body.contains(".diff-files"));
-    assert!(body.contains(".diff-split-row"));
+    assert!(body.contains(".diff-file-picker"));
+    assert!(body.contains(".diff-file-select"));
     assert!(body.contains(".diff-word-add"));
+    // The web diff viewer is unified-only: no split layout or layout toggle.
+    assert!(!body.contains(".diff-split-row"));
+    assert!(!body.contains(".diff-split-cell"));
+    assert!(!body.contains(".diff-split-scroll"));
+    assert!(!body.contains(".diff-layout-button"));
+    assert!(!body.contains(".diff-viewer-controls"));
+    assert!(!body.contains(".diff-files"));
     assert!(body.contains(".session-view-tabs"));
     // The Conversation/Diff tabs are a compact underline tab strip right under
     // the title bar, mirroring the desktop coder session tabs: no box, and a

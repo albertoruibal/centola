@@ -73,11 +73,10 @@
     sessionTab: "conversation",
     lastDiffKey: "",
     lastDiffJobId: null,
-    /** Loaded patch plus the selected file, layout and change navigation. */
+    /** Loaded patch plus the selected file and change navigation. */
     diffPatch: null,
     diffFiles: [],
     diffSelected: 0,
-    diffLayout: "unified",
     diffChangeIndex: 0,
     /** True while scrolling down in a session has tucked away the title bar
         and Conversation/Diff tabs. */
@@ -2340,48 +2339,6 @@
     return files;
   }
 
-  /* Pair each hunk's removed and added lines into split rows, matching the
-     desktop viewer's split layout. */
-  function splitRowsForFile(file) {
-    const rows = [];
-    for (const section of file.sections) {
-      for (const hunk of section.hunks) {
-        const lines = hunk.lines;
-        let index = 0;
-        while (index < lines.length) {
-          const kind = lines[index].kind;
-          if (kind === "context") {
-            rows.push({ old: lines[index], new: lines[index], kind: "context" });
-            index += 1;
-          } else if (kind === "nonewline") {
-            index += 1;
-          } else {
-            const deleted = [];
-            const added = [];
-            while (index < lines.length) {
-              const current = lines[index];
-              if (current.kind === "nonewline") { index += 1; continue; }
-              if (current.kind !== "add" && current.kind !== "del") break;
-              if (current.kind === "del") deleted.push(current);
-              else added.push(current);
-              index += 1;
-            }
-            const count = Math.max(deleted.length, added.length);
-            for (let offset = 0; offset < count; offset += 1) {
-              rows.push({
-                old: deleted[offset] || null,
-                new: added[offset] || null,
-                kind: deleted[offset] || added[offset] ? "change" : "context",
-                change: true,
-              });
-            }
-          }
-        }
-      }
-    }
-    return rows;
-  }
-
   /* Unified rows plus the row index of every change block, for navigation. */
   function unifiedRowsForFile(file) {
     const rows = [];
@@ -2472,7 +2429,7 @@
     return { oldParts, newParts };
   }
 
-  /* ---------- Diff viewer rendering (mirrors desktop show_file_changes + DiffViewer) ---------- */
+  /* ---------- Diff viewer rendering (unified-only web viewer) ---------- */
 
   function applyDiffPatch(patch) {
     const text = String(patch || "");
@@ -2497,16 +2454,9 @@
     return files[state.diffSelected];
   }
 
-  function appendCounts(parent, file) {
-    if (file.binary) {
-      parent.appendChild(el("span", "diff-counts", "binary"));
-      return;
-    }
-    const counts = el("span", "diff-counts");
-    counts.appendChild(el("span", "diff-count-add", `+${file.additions}`));
-    counts.appendChild(document.createTextNode(" "));
-    counts.appendChild(el("span", "diff-count-del", `-${file.deletions}`));
-    parent.appendChild(counts);
+  function diffFileCountsText(file) {
+    if (file.binary) return "binary";
+    return `+${file.additions} -${file.deletions}`;
   }
 
   function diffStatusLetter(file) {
@@ -2576,34 +2526,6 @@
     return node;
   }
 
-  function splitSideCell(line, paired, side) {
-    const cell = el("div", "diff-split-cell");
-    if (!line) {
-      cell.classList.add("diff-split-filler");
-      cell.appendChild(el("span", "diff-gutter", ""));
-      cell.appendChild(el("span", "diff-code", ""));
-      return cell;
-    }
-    const kind = line.kind;
-    cell.classList.add(kind === "add" ? "add" : kind === "del" ? "del" : "context");
-    if (line.oldNo == null && line.newNo == null) cell.classList.add("diff-split-filler");
-    const number = side === "old" ? (line.oldNo != null ? line.oldNo : "") : (line.newNo != null ? line.newNo : "");
-    if (number !== "") cell.appendChild(el("span", "diff-gutter", number));
-    else cell.appendChild(el("span", "diff-gutter", ""));
-    const code = el("span", "diff-code");
-    if (paired && line && (line.kind === "add" || line.kind === "del")) {
-      const tokens = wordDiffTokens(paired.oldText, paired.newText);
-      if (tokens) {
-        appendWordTokens(code, side === "old" ? tokens.oldParts : tokens.newParts, side === "old" ? "del" : "add");
-        cell.appendChild(code);
-        return cell;
-      }
-    }
-    code.textContent = line.text;
-    cell.appendChild(code);
-    return cell;
-  }
-
   function renderUnifiedViewer(container, file) {
     const { rows, changeRows } = unifiedRowsForFile(file);
     const changeSet = new Set(changeRows);
@@ -2620,35 +2542,6 @@
     return { changeRows, scroll: wrap, body };
   }
 
-  function renderSplitViewer(container, file) {
-    const rows = splitRowsForFile(file);
-    const wrap = el("div", "diff-scroll diff-split-scroll");
-    const body = el("div", "diff-rows");
-    const changeRows = [];
-    let rowIndex = 0;
-    let previousChange = false;
-    for (const entry of rows) {
-      const oldLine = entry.old;
-      const newLine = entry.new;
-      const paired = (oldLine && newLine && (oldLine.kind === "del" || newLine.kind === "add"))
-        ? { oldText: oldLine.text, newText: newLine.text }
-        : null;
-      const row = el("div", "diff-row diff-split-row");
-      if (entry.change && !previousChange) {
-        changeRows.push(rowIndex);
-        row.classList.add("diff-change-row");
-      }
-      previousChange = Boolean(entry.change);
-      row.appendChild(splitSideCell(oldLine, paired, "old"));
-      row.appendChild(splitSideCell(newLine, paired, "new"));
-      body.appendChild(row);
-      rowIndex += 1;
-    }
-    wrap.appendChild(body);
-    container.appendChild(wrap);
-    return { changeRows, scroll: wrap, body };
-  }
-
   function renderDiffViewer() {
     const content = $("diff-content");
     content.replaceChildren();
@@ -2659,43 +2552,30 @@
       return;
     }
     $("diff-summary").textContent = `${files.length} file(s) changed`;
-    const layout = el("div", "diff-layout");
-    const list = el("div", "diff-files");
-    list.appendChild(el("div", "diff-files-head", `Changes (${files.length})`));
-    for (let index = 0; index < files.length; index += 1) {
-      const file = files[index];
-      const button = el("button", "diff-file-row" + (index === state.diffSelected ? " selected" : ""));
-      button.type = "button";
-      button.title = file.newPath;
-      button.appendChild(el("span", "diff-status", diffStatusLetter(file)));
-      button.appendChild(el("span", "diff-file-path", file.newPath));
-      appendCounts(button, file);
-      button.addEventListener("click", () => {
-        if (state.diffSelected === index) return;
-        state.diffSelected = index;
-        state.diffChangeIndex = 0;
-        renderDiffViewer();
-      });
-      list.appendChild(button);
-    }
-    const main = el("div", "diff-main");
     const file = selectedDiffFile();
+    const picker = el("div", "diff-file-picker");
+    const select = el("select", "diff-file-select");
+    select.id = "diff-file-select";
+    select.setAttribute("aria-label", "Changed files");
+    for (let index = 0; index < files.length; index += 1) {
+      const entry = files[index];
+      const label = `${diffStatusLetter(entry)} · ${entry.newPath} · (${diffFileCountsText(entry)})`;
+      const option = el("option", "", label);
+      option.value = String(index);
+      if (index === state.diffSelected) option.selected = true;
+      select.appendChild(option);
+    }
+    select.addEventListener("change", () => {
+      const index = Number.parseInt(select.value, 10);
+      if (!Number.isFinite(index) || index === state.diffSelected) return;
+      state.diffSelected = index;
+      state.diffChangeIndex = 0;
+      renderDiffViewer();
+    });
+    picker.appendChild(select);
+    const main = el("div", "diff-main");
     const toolbar = el("div", "diff-viewer-toolbar");
     toolbar.appendChild(el("span", "diff-viewer-path", file.newPath));
-    const controls = el("div", "diff-viewer-controls");
-    const makeLayoutButton = (value, label) => {
-      const button = el("button", "secondary diff-layout-button" + (state.diffLayout === value ? " active" : ""), label);
-      button.type = "button";
-      button.addEventListener("click", () => {
-        if (state.diffLayout === value) return;
-        state.diffLayout = value;
-        renderDiffViewer();
-      });
-      return button;
-    };
-    controls.appendChild(makeLayoutButton("split", "Split"));
-    controls.appendChild(makeLayoutButton("unified", "Unified"));
-    toolbar.appendChild(controls);
     main.appendChild(toolbar);
 
     const body = el("div", "diff-file-body");
@@ -2704,9 +2584,7 @@
     } else if (!file.sections.some((section) => section.hunks.length)) {
       body.appendChild(el("p", "muted", "No diff available."));
     } else {
-      const view = state.diffLayout === "split"
-        ? renderSplitViewer(body, file)
-        : renderUnifiedViewer(body, file);
+      const view = renderUnifiedViewer(body, file);
       const nav = el("div", "diff-nav");
       const total = view.changeRows.length;
       if (state.diffChangeIndex >= total) state.diffChangeIndex = total ? total - 1 : 0;
@@ -2737,9 +2615,8 @@
       toolbar.appendChild(nav);
     }
     main.appendChild(body);
-    layout.appendChild(list);
-    layout.appendChild(main);
-    content.appendChild(layout);
+    content.appendChild(picker);
+    content.appendChild(main);
   }
 
 
