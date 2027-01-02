@@ -550,9 +550,9 @@
   flex-direction: row-reverse;
   justify-content: space-between;
 }
-/* Under the composer input the repository caption reads left-aligned as one
-   run ("Repo centola"); inside the input-options bottom sheet the value stays
-   flush right, matching the other sheet rows. */
+/* Repository rows pair a "Repo" caption with the selected repository name;
+   inside the input-options bottom sheet the value stays flush right,
+   matching the other sheet rows. */
 .repo-label-row {
   display: flex;
   align-items: baseline;
@@ -567,6 +567,15 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   text-align: left;
+}
+/* Under the new-session input the chosen repository is captioned by its name
+   alone, centred and larger than a sheet label. */
+.new-session-body .repo-label-row { justify-content: center; }
+.new-session-body .repo-label-row .repo-label-name {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text);
+  text-align: center;
 }
 .composer-options-list .repo-label-row {
   justify-content: space-between;

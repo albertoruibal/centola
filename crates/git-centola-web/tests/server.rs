@@ -1413,9 +1413,9 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     let checkbox_row = checkbox_row.split('}').next().expect("rule end");
     assert!(checkbox_row.contains("flex-direction: row-reverse;"));
     assert!(checkbox_row.contains("justify-content: space-between;"));
-    // The repository rows keep "Repo" on the left; under the input the
-    // repository name follows it on the left ("Repo centola"), while inside
-    // the bottom sheet it is pushed to the right edge like the other rows.
+    // Inside the bottom sheet the repository row keeps "Repo" on the left and
+    // pushes the value to the right edge like the other rows; under the
+    // new-session input the repository name stands alone, centred and larger.
     let repo_row_rule = body
         .split(".repo-label-row {")
         .nth(1)
@@ -1428,6 +1428,19 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
         .and_then(|rest| rest.split('}').next())
         .expect("repo label name rule");
     assert!(repo_name_rule.contains("text-align: left;"));
+    let new_session_repo_row = body
+        .split(".new-session-body .repo-label-row {")
+        .nth(1)
+        .and_then(|rest| rest.split('}').next())
+        .expect("new-session repo label row rule");
+    assert!(new_session_repo_row.contains("justify-content: center;"));
+    let new_session_repo_name = body
+        .split(".new-session-body .repo-label-row .repo-label-name {")
+        .nth(1)
+        .and_then(|rest| rest.split('}').next())
+        .expect("new-session repo label name rule");
+    assert!(new_session_repo_name.contains("text-align: center;"));
+    assert!(new_session_repo_name.contains("font-size: 16px;"));
     let sheet_repo_row = body
         .split(".composer-options-list .repo-label-row {")
         .nth(1)
@@ -2178,29 +2191,40 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     // The options moved into the sheet keep their ids.
     assert!(body.contains("id=\"follow-up-images\""));
     assert!(body.contains("id=\"follow-up-repo\""));
-    // Both repository captions render "Repo" on the left and the selected
-    // repository name on the right, instead of one "Repo: name" string.
-    for span_id in ["new-session-repo", "follow-up-repo"] {
-        let span_html = body
-            .split(&format!("id=\"{span_id}\""))
-            .nth(1)
-            .and_then(|rest| rest.split("</span></span>").next())
-            .expect("repo label span");
-        assert!(
-            span_html.contains("class=\"repo-label-caption\">Repo</span>"),
-            "{span_id} must carry the Repo caption on the left"
-        );
-        assert!(
-            span_html.contains("class=\"repo-label-name\">"),
-            "{span_id} must carry the repository name on the right"
-        );
-        let caption_index = span_html.find("repo-label-caption").expect("repo caption");
-        let name_index = span_html.find("repo-label-name").expect("repo name");
-        assert!(
-            caption_index < name_index,
-            "{span_id} must render the Repo caption before the repository name"
-        );
-    }
+    // The new-session repository label shows the repository name alone, with
+    // no "Repo" caption; the sheet row keeps the caption before the name.
+    let new_session_span = body
+        .split("id=\"new-session-repo\"")
+        .nth(1)
+        .and_then(|rest| rest.split("</span></span>").next())
+        .expect("new-session repo label span");
+    assert!(
+        new_session_span.contains("class=\"repo-label-name\">"),
+        "new-session-repo must carry the repository name"
+    );
+    assert!(
+        !new_session_span.contains("repo-label-caption"),
+        "new-session-repo must not carry the Repo caption"
+    );
+    let follow_up_span = body
+        .split("id=\"follow-up-repo\"")
+        .nth(1)
+        .and_then(|rest| rest.split("</span></span>").next())
+        .expect("follow-up repo label span");
+    assert!(
+        follow_up_span.contains("class=\"repo-label-caption\">Repo</span>"),
+        "follow-up-repo must carry the Repo caption on the left"
+    );
+    assert!(
+        follow_up_span.contains("class=\"repo-label-name\">"),
+        "follow-up-repo must carry the repository name on the right"
+    );
+    let caption_index = follow_up_span.find("repo-label-caption").expect("repo caption");
+    let name_index = follow_up_span.find("repo-label-name").expect("repo name");
+    assert!(
+        caption_index < name_index,
+        "follow-up-repo must render the Repo caption before the repository name"
+    );
     assert!(body.contains("id=\"session-mode\""));
     assert!(body.contains("id=\"session-merge-on-finish\""));
     assert!(body.contains("id=\"task-images\""));

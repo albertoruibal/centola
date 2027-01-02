@@ -638,8 +638,9 @@
     renderNewSessionRepoLabel();
   }
 
-  /* The new-session composer shows the chosen repository under its input row
-     (the repository combo itself lives in the input-options sheet). */
+  /* The new-session composer shows the chosen repository name alone, centred
+     under its input row (the repository combo lives in the input-options
+     sheet). */
   function renderNewSessionRepoLabel() {
     const name = $("new-session-repo").querySelector(".repo-label-name");
     if (name) name.textContent = state.repoId !== null ? repoName(state.repoId) : "—";
