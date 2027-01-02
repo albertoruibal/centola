@@ -296,6 +296,37 @@ async fn wait_done(manager: &ReviewManager, id: &str) -> ReviewJob {
     panic!("review did not finish");
 }
 
+/// Whether the full output of the job's most recent tool call matching `tool`
+/// (or any tool when `tool` is `None`) contains `needle`.
+fn trace_output_contains(
+    manager: &ReviewManager,
+    job: &ReviewJob,
+    tool: Option<&str>,
+    needle: &str,
+) -> bool {
+    job.trace.iter().any(|step| {
+        tool.is_none_or(|tool| step.tool == tool)
+            && manager
+                .trace(&job.id, step.index as usize)
+                .is_some_and(|full| full.result.contains(needle))
+    })
+}
+
+fn trace_output_count(
+    manager: &ReviewManager,
+    job: &ReviewJob,
+    predicate: impl Fn(&str) -> bool,
+) -> usize {
+    job.trace
+        .iter()
+        .filter(|step| {
+            manager
+                .trace(&job.id, step.index as usize)
+                .is_some_and(|full| predicate(&full.result))
+        })
+        .count()
+}
+
 #[tokio::test]
 async fn retries_when_the_stream_is_cut_off() {
     let (_directory, root, changes) = fixture();
@@ -777,9 +808,12 @@ async fn capped_prose_round_ends_with_banked_findings() {
         "the banked comment must survive the capped ending"
     );
     assert!(
-        done.trace
-            .iter()
-            .all(|step| step.tool != "read_file" || !step.result.contains("refused")),
+        done.trace.iter().all(|step| {
+            step.tool != "read_file"
+                || !manager
+                    .trace(&id, step.index as usize)
+                    .is_some_and(|full| full.result.contains("refused"))
+        }),
         "no read_file was called here at all"
     );
 }
@@ -832,10 +866,13 @@ async fn capped_round_refuses_exploration_without_running_it() {
         .rev()
         .find(|step| step.tool == "search_code")
         .expect("capped search");
+    let capped_result = manager
+        .trace(&id, capped.index as usize)
+        .expect("capped search step");
     assert!(
-        capped.result.contains("round limit"),
+        capped_result.result.contains("round limit"),
         "the capped search must be refused in-process, got: {}",
-        capped.result
+        capped_result.result
     );
 }
 
@@ -904,23 +941,17 @@ async fn refuses_searches_after_the_no_match_budget() {
     assert_eq!(done.comments.len(), 1);
     // Exactly MAX_EMPTY_SEARCHES miss results ever entered the trace; the
     // two post-budget searches were refused (budget text, sub-ms).
-    let misses = done
-        .trace
-        .iter()
-        .filter(|step| step.result.starts_with("(no matches for "))
-        .count();
+    let misses = trace_output_count(&manager, &done, |result| {
+        result.starts_with("(no matches for ")
+    });
     assert_eq!(misses, MAX_EMPTY_SEARCHES);
-    let refusals = done
-        .trace
-        .iter()
-        .filter(|step| step.result.contains("search budget"))
-        .count();
+    let refusals = trace_output_count(&manager, &done, |result| result.contains("search budget"));
     assert_eq!(refusals, 2, "post-budget searches must be refused");
-    for step in done
-        .trace
-        .iter()
-        .filter(|step| step.result.contains("search budget"))
-    {
+    for step in done.trace.iter().filter(|step| {
+        manager
+            .trace(&id, step.index as usize)
+            .is_some_and(|full| full.result.contains("search budget"))
+    }) {
         // The wall clock is only millisecond-granular, so a refused call can
         // straddle a tick, and busy test runners can add scheduler delay.
         // Real git searches take far longer.
@@ -968,10 +999,7 @@ async fn still_searches_when_the_results_are_hits() {
     );
     assert_eq!(done.stalled_batch, Some(1));
     assert!(
-        !done
-            .trace
-            .iter()
-            .any(|step| step.result.contains("search budget")),
+        !trace_output_contains(&manager, &done, None, "search budget"),
         "hit results never trip the no-match budget"
     );
 }
@@ -1018,11 +1046,7 @@ async fn refuses_typo_reads_after_the_budget() {
     let done = wait_done(&manager, &id).await;
 
     assert_eq!(done.state, ReviewJobState::Done);
-    let refusals = done
-        .trace
-        .iter()
-        .filter(|step| step.result.contains("read budget"))
-        .count();
+    let refusals = trace_output_count(&manager, &done, |result| result.contains("read budget"));
     assert_eq!(
         refusals, 2,
         "free read + 4 budget burns, then 2 in-process refusals"
@@ -1030,7 +1054,12 @@ async fn refuses_typo_reads_after_the_budget() {
     let executed = done
         .trace
         .iter()
-        .filter(|step| step.tool == "read_file" && !step.result.contains("read budget"))
+        .filter(|step| {
+            step.tool == "read_file"
+                && manager
+                    .trace(&id, step.index as usize)
+                    .is_some_and(|full| !full.result.contains("read budget"))
+        })
         .count();
     assert_eq!(
         executed, 5,
@@ -1337,8 +1366,11 @@ async fn trace_keeps_the_full_tool_result() {
         .iter()
         .find(|trace| trace.tool == "read_file")
         .expect("read_file trace");
-    assert_eq!(trace.result, "1: alpha\n2: beta\n3: gamma\n4: ");
-    assert_eq!(trace.result_summary, "1: alpha");
+    let full = manager
+        .trace(&id, trace.index as usize)
+        .expect("read_file step");
+    assert_eq!(full.result, "1: alpha\n2: beta\n3: gamma\n4: ");
+    assert_eq!(full.result_summary, "1: alpha");
 }
 
 #[test]
@@ -1385,6 +1417,7 @@ fn snapshots_the_stored_review_session() {
         checkpoint: None,
         worktree: None,
         sandbox: None,
+        trace: Vec::new(),
         job: ReviewJob {
             id: "revtest".to_owned(),
             instructions: String::new(),
@@ -1658,9 +1691,10 @@ async fn export_keeps_the_model_input_that_status_strips() {
     assert!(lean.prompts.iter().all(|prompt| prompt.text.is_empty()));
 
     let exported = manager.export(&id).expect("export");
-    assert!(!exported.prompts.is_empty());
+    assert!(!exported.job.prompts.is_empty());
     assert!(
         exported
+            .job
             .prompts
             .iter()
             .any(|prompt| !prompt.text.is_empty()),

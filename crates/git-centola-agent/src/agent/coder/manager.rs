@@ -132,6 +132,13 @@ impl AgentManager {
                 .get("history")
                 .and_then(|value| serde_json::from_value::<Vec<AgentTurn>>(value.clone()).ok())
                 .unwrap_or_else(|| reconstruct_history(&config.task, checkpoint.as_ref()));
+            let trace = session
+                .content
+                .get("trace")
+                .and_then(|value| {
+                    serde_json::from_value::<Vec<ReviewTraceStep>>(value.clone()).ok()
+                })
+                .unwrap_or_default();
             let pending_prompts = session
                 .content
                 .get("pendingPrompts")
@@ -139,6 +146,7 @@ impl AgentManager {
                 .unwrap_or_default();
             let handle =
                 AgentHandle::new(job, config.clone(), workspace, self.sessions_dir.clone());
+            handle.set_trace(trace);
             if let Some(checkpoint) = checkpoint {
                 handle.set_checkpoint(Some(checkpoint));
             }
@@ -578,6 +586,10 @@ impl AgentManager {
 
     pub fn status(&self, id: &str) -> Option<AgentJob> {
         self.handle(id).map(|handle| handle.status())
+    }
+
+    pub fn trace(&self, id: &str, index: usize) -> Option<ReviewTraceStep> {
+        self.handle(id).and_then(|handle| handle.trace_step(index))
     }
 
     pub fn log(&self, id: &str, index: usize) -> Option<AgentPromptStep> {

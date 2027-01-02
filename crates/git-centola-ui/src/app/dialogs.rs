@@ -437,6 +437,36 @@ impl CentolaApp {
                         });
                     }
                 }
+                DialogAction::ReviewTrace { job_id, index } => {
+                    let repo = self.dialogs.review_log.repo().or(repo);
+                    if let Some(repo) = repo {
+                        self.send(Command::ReviewTrace {
+                            repo,
+                            job_id,
+                            index,
+                        });
+                    }
+                }
+                DialogAction::AgentTrace { job_id, index } => {
+                    let repo = self.dialogs.review_log.repo().or(repo);
+                    if let Some(repo) = repo {
+                        self.send(Command::AgentTrace {
+                            repo,
+                            job_id,
+                            index,
+                        });
+                    }
+                }
+                DialogAction::AuditTrace { job_id, index } => {
+                    let repo = self.dialogs.review_log.repo().or(repo);
+                    if let Some(repo) = repo {
+                        self.send(Command::AuditTrace {
+                            repo,
+                            job_id,
+                            index,
+                        });
+                    }
+                }
                 DialogAction::ExportReviewLog {
                     job_id,
                     suggested_name,

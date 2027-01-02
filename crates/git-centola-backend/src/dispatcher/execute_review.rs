@@ -405,6 +405,18 @@ impl Backend {
                     .ok_or_else(|| BackendError::InvalidInput("Unknown review step".to_owned()))?;
                 Ok(CommandResult::ReviewLog { prompt })
             }
+            Command::ReviewTrace {
+                repo,
+                job_id,
+                index,
+            } => {
+                let info = self.registry.get(repo)?.clone();
+                self.ensure_review_job(&info.path, &job_id)?;
+                let trace = self.reviews.trace(&job_id, index as usize).ok_or_else(|| {
+                    BackendError::InvalidInput("Unknown review tool call".to_owned())
+                })?;
+                Ok(CommandResult::ReviewTrace { job_id, trace })
+            }
             Command::ExportReviewLog { repo, job_id, path } => {
                 let info = self.registry.get(repo)?.clone();
                 self.ensure_review_job(&info.path, &job_id)?;
@@ -536,6 +548,18 @@ impl Backend {
                     .log(&job_id, index as usize)
                     .ok_or_else(|| BackendError::InvalidInput("Unknown agent log".to_owned()))?;
                 Ok(CommandResult::AgentLog { prompt })
+            }
+            Command::AgentTrace {
+                repo,
+                job_id,
+                index,
+            } => {
+                let info = self.registry.get(repo)?.clone();
+                self.ensure_agent_job(&info.path, &job_id)?;
+                let trace = self.agents.trace(&job_id, index as usize).ok_or_else(|| {
+                    BackendError::InvalidInput("Unknown agent tool call".to_owned())
+                })?;
+                Ok(CommandResult::AgentTrace { job_id, trace })
             }
             Command::ExportAgentLog { repo, job_id, path } => {
                 let info = self.registry.get(repo)?.clone();
@@ -862,6 +886,18 @@ impl Backend {
                     .log(&job_id, index as usize)
                     .ok_or_else(|| BackendError::InvalidInput("Unknown audit log".to_owned()))?;
                 Ok(CommandResult::AuditLog { prompt })
+            }
+            Command::AuditTrace {
+                repo,
+                job_id,
+                index,
+            } => {
+                let info = self.registry.get(repo)?.clone();
+                self.ensure_audit_job(&info.path, &job_id)?;
+                let trace = self.audits.trace(&job_id, index as usize).ok_or_else(|| {
+                    BackendError::InvalidInput("Unknown audit tool call".to_owned())
+                })?;
+                Ok(CommandResult::AuditTrace { job_id, trace })
             }
             Command::ExportAuditLog { repo, job_id, path } => {
                 let info = self.registry.get(repo)?.clone();

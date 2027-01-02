@@ -139,7 +139,7 @@ pub(super) fn prepare_batch_checkpoint(handle: &JobHandle, index: usize) -> bool
     }
     let finished = {
         let record = handle.record.lock_or_recover();
-        batch_has_finished(&record.job, index + 1)
+        batch_has_finished(&record.trace, index + 1)
     };
     if finished {
         let mut record = handle.record.lock_or_recover();
@@ -155,7 +155,7 @@ pub(super) fn prepare_batch_checkpoint(handle: &JobHandle, index: usize) -> bool
             record.job.prompts.retain(|prompt| {
                 !(prompt.batch_index as usize == index + 1 && prompt.step as usize >= cp.step)
             });
-            record.job.trace.retain(|trace| {
+            record.trace.retain(|trace| {
                 !(trace.batch_index as usize == index + 1 && trace.step as usize >= cp.step)
             });
         }
@@ -168,8 +168,8 @@ pub(super) fn prepare_batch_checkpoint(handle: &JobHandle, index: usize) -> bool
     false
 }
 
-pub(super) fn batch_has_finished(job: &ReviewJob, batch_index: usize) -> bool {
-    job.trace
+pub(super) fn batch_has_finished(trace: &[ReviewTraceStep], batch_index: usize) -> bool {
+    trace
         .iter()
         .any(|trace| trace.batch_index as usize == batch_index && trace.tool == "finish_batch")
 }

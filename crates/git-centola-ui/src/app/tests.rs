@@ -4243,15 +4243,15 @@ fn agent_status_updates_an_open_model_log_with_function_calls() {
         .start_coder_for_repo(repo, &started, Vec::new());
 
     let mut job = sample_agent_job("agent-1", git_centola_types::AgentJobState::Running);
-    job.trace.push(git_centola_types::ReviewTraceStep {
+    job.trace.push(git_centola_types::LeanTraceStep {
+        index: 0,
         batch_index: 0,
         step: 1,
         tool: "read_file".to_owned(),
-        args: serde_json::json!({ "path": "src/lib.rs" }),
-        result_summary: "fn main() {}".to_owned(),
-        result: "fn main() {}".to_owned(),
+        arg: Some("src/lib.rs".to_owned()),
         duration_ms: 1,
         started_at_ms: 0,
+        has_output: true,
     });
 
     app.route_review_event(

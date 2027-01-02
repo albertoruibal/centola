@@ -4,6 +4,9 @@ use crate::LockExt;
 #[derive(Debug)]
 pub(super) struct AgentRecord {
     job: AgentJob,
+    /// Full tool-call trace with every input and output. The job itself only
+    /// carries lean rows so the UI never holds them.
+    trace: Vec<ReviewTraceStep>,
     config: AgentRunConfig,
     checkpoint: Option<AgentCheckpoint>,
     prompts: Vec<AgentPromptStep>,
@@ -48,6 +51,7 @@ impl AgentHandle {
             workspace,
             record: Mutex::new(AgentRecord {
                 job,
+                trace: Vec::new(),
                 config,
                 checkpoint: None,
                 prompts: Vec::new(),
@@ -80,7 +84,7 @@ impl AgentHandle {
         let mut job = record.job.clone();
         job.prompt_count = record.prompts.len() as u32;
         job.history_count = record.history.len() as u32;
-        job.trace = crate::agent::engine::run::bounded_trace_tail(job.trace);
+        job.trace = crate::agent::engine::run::lean_trace_tail(&record.trace);
         job.context_usage =
             crate::agent::engine::run::refreshed_context_usage(job.context_usage, &record.prompts);
         job
@@ -98,21 +102,34 @@ impl AgentHandle {
         self.lock_record().prompts.clone()
     }
 
-    /// Full model log for export, including prompts and the conversation
-    /// transcript kept out of lean status updates.
+    /// Full model log for export, including prompts, the conversation
+    /// transcript, and every tool-call input and output kept out of lean status
+    /// updates.
     pub(super) fn export(&self) -> AgentLogExport {
         let record = self.lock_record();
         let mut job = record.job.clone();
         job.prompt_count = record.prompts.len() as u32;
         job.history_count = record.history.len() as u32;
+        job.trace = crate::agent::engine::run::lean_trace_tail(&record.trace);
         job.context_usage =
             crate::agent::engine::run::refreshed_context_usage(job.context_usage, &record.prompts);
         AgentLogExport {
             job,
             prompts: record.prompts.clone(),
             history: record.history.clone(),
+            trace: record.trace.clone(),
             exec_timeout_ms: record.config.exec_timeout_ms,
         }
+    }
+
+    /// The full input and output of one tool call, by its position in the
+    /// trace.
+    pub fn trace_step(&self, index: usize) -> Option<ReviewTraceStep> {
+        self.lock_record().trace.get(index).cloned()
+    }
+
+    pub(super) fn set_trace(&self, trace: Vec<ReviewTraceStep>) {
+        self.lock_record().trace = trace;
     }
 
     pub fn history(&self) -> Vec<AgentTurn> {
@@ -349,6 +366,7 @@ impl AgentHandle {
         let prompts = std::mem::take(&mut record.prompts);
         let snapshot = AgentRecord {
             job: record.job.clone(),
+            trace: record.trace.clone(),
             config: record.config.clone(),
             checkpoint: record.checkpoint.clone(),
             prompts: prompts.clone(),
@@ -554,7 +572,7 @@ impl AgentHandle {
     }
 
     pub(super) fn push_trace(&self, trace: ReviewTraceStep) {
-        self.lock_record().job.trace.push(trace);
+        self.lock_record().trace.push(trace);
     }
 
     pub(super) fn persist(&self) {
@@ -579,6 +597,10 @@ impl AgentHandle {
         content.insert(
             "history".to_owned(),
             serde_json::to_value(&record.history).unwrap_or_default(),
+        );
+        content.insert(
+            "trace".to_owned(),
+            serde_json::to_value(&record.trace).unwrap_or_default(),
         );
         content.insert(
             "pendingPrompts".to_owned(),

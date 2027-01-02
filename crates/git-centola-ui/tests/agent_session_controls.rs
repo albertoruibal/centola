@@ -2061,15 +2061,15 @@ fn implementation_session_model_log_carries_function_calls() {
     let mut window = AgentWindowState::default();
     window.open = true;
     let mut job = agent_job("agent-1", AgentJobState::Running);
-    job.trace.push(git_centola_types::ReviewTraceStep {
+    job.trace.push(git_centola_types::LeanTraceStep {
+        index: 0,
         batch_index: 0,
         step: 1,
         tool: "read_file".to_owned(),
-        args: serde_json::json!({ "path": "src/lib.rs" }),
-        result_summary: "fn main() {}".to_owned(),
-        result: "fn main() {}".to_owned(),
+        arg: Some("src/lib.rs".to_owned()),
         duration_ms: 3,
         started_at_ms: 0,
+        has_output: true,
     });
     window.add_coder_session(RepoId(1), Some(job));
 
@@ -2461,15 +2461,15 @@ fn implementation_renders_assistant_markdown_and_keeps_finish_summary_out_of_too
         },
     );
     job.mode = AgentTaskMode::Plan;
-    job.trace = vec![git_centola_types::ReviewTraceStep {
+    job.trace = vec![git_centola_types::LeanTraceStep {
+        index: 0,
         batch_index: 0,
         step: 2,
         tool: "finish".to_owned(),
-        args: serde_json::json!({ "summary": plan }),
-        result_summary: "# Plan - update coder - fn main() {}".to_owned(),
-        result: plan.to_owned(),
+        arg: None,
         duration_ms: 1,
         started_at_ms: 0,
+        has_output: true,
     }];
     let mut harness = implementation_harness(job);
     harness.state_mut().0.sessions[0]
@@ -2783,72 +2783,65 @@ fn implementation_top_bar_hides_merge_for_unchanged_paused_session() {
 fn implementation_conversation_lists_tool_calls_without_results() {
     let mut job = agent_job("agent-1", AgentJobState::Running);
     job.trace = vec![
-        git_centola_types::ReviewTraceStep {
+        git_centola_types::LeanTraceStep {
+            index: 0,
             batch_index: 0,
             step: 1,
             tool: "read_file".to_owned(),
-            args: serde_json::json!({ "path": "src/lib.rs" }),
-            result_summary: "fn main() {}".to_owned(),
-            result: "fn main() {}".to_owned(),
+            arg: Some("src/lib.rs".to_owned()),
             duration_ms: 3,
             started_at_ms: 0,
+            has_output: true,
         },
-        git_centola_types::ReviewTraceStep {
+        git_centola_types::LeanTraceStep {
+            index: 1,
             batch_index: 0,
             step: 2,
             tool: "search_code".to_owned(),
-            args: serde_json::json!({ "query": "fn main" }),
-            result_summary: "1 match".to_owned(),
-            result: "src/lib.rs:1".to_owned(),
+            arg: Some("fn main".to_owned()),
             duration_ms: 4,
             started_at_ms: 0,
+            has_output: true,
         },
-        git_centola_types::ReviewTraceStep {
+        git_centola_types::LeanTraceStep {
+            index: 2,
             batch_index: 0,
             step: 3,
             tool: "firecrawl_search".to_owned(),
-            args: serde_json::json!({ "limit": 5, "query": "rust egui docs" }),
-            result_summary: "2 results".to_owned(),
-            result: "[...]".to_owned(),
+            arg: Some("rust egui docs".to_owned()),
             duration_ms: 10,
             started_at_ms: 0,
+            has_output: true,
         },
-        git_centola_types::ReviewTraceStep {
+        git_centola_types::LeanTraceStep {
+            index: 3,
             batch_index: 0,
             step: 4,
             tool: "firecrawl_scrape".to_owned(),
-            args: serde_json::json!({
-                "url": "https://example.com/guide",
-                "formats": ["markdown"],
-                "onlyMainContent": true
-            }),
-            result_summary: "# Guide".to_owned(),
-            result: "# Guide".to_owned(),
+            arg: Some("https://example.com/guide".to_owned()),
             duration_ms: 12,
             started_at_ms: 0,
+            has_output: true,
         },
-        git_centola_types::ReviewTraceStep {
+        git_centola_types::LeanTraceStep {
+            index: 4,
             batch_index: 0,
             step: 5,
             tool: "firecrawl_extract".to_owned(),
-            args: serde_json::json!({
-                "url": "https://example.com/pricing",
-                "prompt": "extract pricing table"
-            }),
-            result_summary: "pricing".to_owned(),
-            result: "pricing".to_owned(),
+            arg: Some("https://example.com/pricing".to_owned()),
             duration_ms: 8,
             started_at_ms: 0,
+            has_output: true,
         },
-        git_centola_types::ReviewTraceStep {
+        git_centola_types::LeanTraceStep {
+            index: 5,
             batch_index: 0,
             step: 6,
             tool: "finish".to_owned(),
-            args: serde_json::json!({ "summary": "truncated finish plan text" }),
-            result_summary: "truncated finish plan text".to_owned(),
-            result: "truncated finish plan text".to_owned(),
+            arg: None,
             duration_ms: 1,
             started_at_ms: 0,
+            has_output: true,
         },
     ];
     let harness = implementation_harness(job);
@@ -3057,5 +3050,66 @@ fn saved_sessions_dialog_can_be_resized() {
     assert!(
         after.width() > before.width(),
         "dialog did not grow: {before:?} -> {after:?}"
+    );
+}
+
+#[test]
+fn tool_call_row_opens_the_full_call_dialog() {
+    let mut job = agent_job("agent-1", AgentJobState::Running);
+    job.trace = vec![git_centola_types::LeanTraceStep {
+        index: 3,
+        batch_index: 0,
+        step: 2,
+        tool: "read_file".to_owned(),
+        arg: Some("src/lib.rs".to_owned()),
+        duration_ms: 3,
+        started_at_ms: 0,
+        has_output: true,
+    }];
+    let mut window = AgentWindowState::default();
+    window.open = true;
+    window.add_coder_session(RepoId(1), Some(job));
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 700.0])
+        .allow_missing_glyphs()
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui,
+             state: &mut (
+                AgentWindowState,
+                DiffViewer,
+                Vec<(AgentKey, CoderAction)>,
+                git_centola_ui::dialogs::ReviewLogDialog,
+            )| {
+                let response = state.0.show(
+                    ui.ctx(),
+                    &mut state.1,
+                    Some(RepoId(1)),
+                    &git_centola_types::PublicAiSettings::default(),
+                );
+                state.2.extend(response.coding_actions);
+                state.3.show(ui.ctx());
+            },
+            (
+                window,
+                DiffViewer::default(),
+                Vec::new(),
+                git_centola_ui::dialogs::ReviewLogDialog::default(),
+            ),
+        );
+    harness.run_steps(2);
+
+    harness
+        .get_by_label_contains("Show tool call input and output")
+        .click();
+    harness.run_steps(2);
+
+    assert!(
+        harness.state().2.iter().any(|(_, action)| matches!(
+            action,
+            CoderAction::OpenTrace { job_id, trace }
+                if job_id == "agent-1" && trace.index == 3
+        )),
+        "the right-side button must open the tool call"
     );
 }

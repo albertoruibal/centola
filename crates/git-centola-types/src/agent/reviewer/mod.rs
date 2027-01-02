@@ -199,6 +199,96 @@ pub struct ReviewTraceStep {
     pub started_at_ms: u64,
 }
 
+/// One tool call as kept in memory by the UI and in status polls: only the
+/// identifying argument, never the full tool input/output. The full
+/// [`ReviewTraceStep`] stays on the backend and is loaded on demand when the
+/// user opens the call.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LeanTraceStep {
+    /// Index into the backend's full trace for the same job.
+    pub index: u32,
+    pub batch_index: u32,
+    pub step: u32,
+    pub tool: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arg: Option<String>,
+    pub duration_ms: u64,
+    #[serde(default)]
+    pub started_at_ms: u64,
+    /// Whether the backend captured any output for this call, so the model log
+    /// can offer the output dialog without loading the full step.
+    #[serde(default, skip_serializing_if = "crate::is_false")]
+    pub has_output: bool,
+}
+
+impl LeanTraceStep {
+    pub fn from_step(index: usize, step: &ReviewTraceStep) -> Self {
+        Self {
+            index: u32::try_from(index).unwrap_or(u32::MAX),
+            batch_index: step.batch_index,
+            step: step.step,
+            tool: step.tool.clone(),
+            arg: trace_argument_value(&step.tool, &step.args),
+            duration_ms: step.duration_ms,
+            started_at_ms: step.started_at_ms,
+            has_output: !step.result.is_empty() || !step.result_summary.is_empty(),
+        }
+    }
+}
+
+/// The arguments that identify each tool call, in the order they should be
+/// tried. It comes from the tool schema rather than serde's field order, so a
+/// `read_file` call always shows `path` even when other fields serialize first.
+pub fn preferred_arguments(tool: &str) -> &'static [&'static str] {
+    match tool {
+        "read_file" | "write_file" | "edit_file" => &["path"],
+        "list_files" => &["pattern", "ref"],
+        "search_code" => &["pattern", "glob", "ref"],
+        "git_log" => &["path", "ref"],
+        "show_commit" => &["sha"],
+        "bash" => &["command", "cmd"],
+        "scratch_commit" => &["message"],
+        "todo_write" => &["items"],
+        "firecrawl_search" => &["query"],
+        "firecrawl_scrape" => &["url"],
+        "firecrawl_extract" => &["url", "urls", "prompt"],
+        "browser_run" => &["url"],
+        "add_comment" => &["filePath", "body"],
+        "finish" | "finish_batch" => &[],
+        _ => &[],
+    }
+}
+
+/// Render the value that identifies a tool call on one line. Unknown tools and
+/// known tools missing their preferred fields fall back to the first usable
+/// argument so unexpected input still shows something.
+pub fn trace_argument_value(tool: &str, args: &serde_json::Value) -> Option<String> {
+    if let serde_json::Value::Object(args) = args {
+        for key in preferred_arguments(tool) {
+            if let Some(text) = argument_text(args.get(*key)) {
+                return Some(text);
+            }
+        }
+        if matches!(tool, "finish" | "finish_batch") {
+            return None;
+        }
+        args.values().find_map(|value| argument_text(Some(value)))
+    } else {
+        argument_text(Some(args))
+    }
+}
+
+fn argument_text(value: Option<&serde_json::Value>) -> Option<String> {
+    let text = match value? {
+        serde_json::Value::String(text) => text.clone(),
+        serde_json::Value::Null => return None,
+        value => value.to_string(),
+    };
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if text.is_empty() { None } else { Some(text) }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ReviewOutputKind {
@@ -237,6 +327,17 @@ pub struct ReviewPromptStep {
 
 pub type ReviewJobState = crate::agent::RunJobState;
 
+/// Complete review model log exported for outside diagnosis, including the
+/// full tool-call input and output that status updates strip.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewLogExport {
+    #[serde(flatten)]
+    pub job: ReviewJob,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trace: Vec<ReviewTraceStep>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReviewJob {
@@ -248,7 +349,8 @@ pub struct ReviewJob {
     pub batch_index: u32,
     pub batch_total: u32,
     pub batch_step: u32,
-    pub trace: Vec<ReviewTraceStep>,
+    #[serde(default)]
+    pub trace: Vec<LeanTraceStep>,
     #[serde(default)]
     pub prompts: Vec<ReviewPromptStep>,
     pub llm_duration_ms: u64,

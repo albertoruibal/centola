@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::agent::reviewer::{ReviewPromptStep, ReviewTraceStep};
+use crate::agent::reviewer::ReviewPromptStep;
 use crate::settings::ForgeKind;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -146,7 +146,7 @@ pub struct AuditJob {
     pub batch_total: u32,
     pub batch_step: u32,
     #[serde(default)]
-    pub trace: Vec<ReviewTraceStep>,
+    pub trace: Vec<crate::agent::reviewer::LeanTraceStep>,
     #[serde(default)]
     pub prompts: Vec<ReviewPromptStep>,
     #[serde(default)]

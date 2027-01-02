@@ -240,7 +240,7 @@ pub fn export_report(
     session: &StoredAuditSession,
     format: AuditReportFormat,
 ) -> Result<String, BackendError> {
-    let job = lean_job(&session.job);
+    let job = lean_job(session);
     match format {
         AuditReportFormat::Json => {
             let mut value = serde_json::to_value(&job)?;

@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use git_centola_types::{
     ReviewChanges, ReviewComment, ReviewCommentStage, ReviewCommentStatus, ReviewFile, ReviewJob,
     ReviewJobState, ReviewPromptStep, ReviewRule, ReviewSession, ReviewSessionView,
+    ReviewTraceStep,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -55,6 +56,8 @@ pub struct StoredReviewSession {
     pub worktree: Option<AgentWorkspace>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sandbox: Option<ReviewSandboxConfig>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trace: Vec<ReviewTraceStep>,
     pub job: ReviewJob,
 }
 

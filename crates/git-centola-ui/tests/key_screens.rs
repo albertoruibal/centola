@@ -5,9 +5,9 @@ use egui_kittest::{
 use git_centola_backend::Theme;
 use git_centola_types::{
     AgentJob, AgentJobState, AgentOption, AgentQuestion, AgentTaskMode, AgentTodo, AgentTodoStatus,
-    CompareMode, ConflictSides, DiffRefs, ForgeKind, ReviewChanges, ReviewCompareInfo, ReviewFile,
-    ReviewJob, ReviewJobState, ReviewOutputKind, ReviewOutputSegment, ReviewPromptStep,
-    ReviewRequest, ReviewSession, ReviewTraceStep, StatusEntry, StatusFile,
+    CompareMode, ConflictSides, DiffRefs, ForgeKind, LeanTraceStep, ReviewChanges,
+    ReviewCompareInfo, ReviewFile, ReviewJob, ReviewJobState, ReviewOutputKind,
+    ReviewOutputSegment, ReviewPromptStep, ReviewRequest, ReviewSession, StatusEntry, StatusFile,
 };
 use git_centola_ui::agent::coder::{CoderAction, CoderState};
 use git_centola_ui::agent::{MergeRequestAction, MergeRequestsState};

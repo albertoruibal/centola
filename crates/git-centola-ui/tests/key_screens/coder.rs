@@ -1097,25 +1097,25 @@ fn coder_tool_calls_are_interleaved_between_turns() {
     );
     job.history_count = 3;
     job.trace = vec![
-        git_centola_types::ReviewTraceStep {
+        git_centola_types::LeanTraceStep {
+            index: 0,
             batch_index: 0,
             step: 1,
             tool: "read_file".to_owned(),
-            args: serde_json::json!({ "path": "src/a.rs" }),
-            result_summary: String::new(),
-            result: String::new(),
+            arg: Some("src/a.rs".to_owned()),
             duration_ms: 1,
             started_at_ms: 0,
+            has_output: true,
         },
-        git_centola_types::ReviewTraceStep {
+        git_centola_types::LeanTraceStep {
+            index: 1,
             batch_index: 0,
             step: 2,
             tool: "search_code".to_owned(),
-            args: serde_json::json!({ "pattern": "fn x" }),
-            result_summary: String::new(),
-            result: String::new(),
+            arg: Some("fn x".to_owned()),
             duration_ms: 1,
             started_at_ms: 0,
+            has_output: true,
         },
     ];
     let mut state = CoderState::default();

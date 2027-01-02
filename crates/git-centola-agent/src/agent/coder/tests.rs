@@ -762,10 +762,9 @@ async fn writes_edit_and_finishes() {
     assert_eq!(fixture.handle.prompts().len(), 4);
     assert_eq!(status.trace.len(), 4);
     assert!(
-        status
-            .trace
-            .iter()
-            .any(|trace| { trace.tool == "write_file" && trace.args["path"] == "src/a.rs" })
+        status.trace.iter().any(|trace| {
+            trace.tool == "write_file" && trace.arg.as_deref() == Some("src/a.rs")
+        })
     );
     assert!(status.trace.iter().any(|trace| trace.tool == "finish"));
 }
@@ -1012,11 +1011,18 @@ async fn rebase_conflict_fix_resumes_the_same_session_and_finishes() {
             .any(|turn| turn.text == REBASE_CONFLICT_PROMPT)
     );
     let trace = manager.status("job").expect("status").trace;
+    let full_trace = manager.export("job").expect("export").trace;
+    let full_result = |index: u32| {
+        full_trace
+            .get(index as usize)
+            .map(|step| step.result.clone())
+            .unwrap_or_default()
+    };
     assert!(trace.iter().any(|step| {
-        step.tool == "finish" && step.result.contains("rebase is still in progress")
+        step.tool == "finish" && full_result(step.index).contains("rebase is still in progress")
     }));
     assert!(trace.iter().any(|step| {
-        step.tool == "scratch_commit" && step.result.contains("rebase is in progress")
+        step.tool == "scratch_commit" && full_result(step.index).contains("rebase is in progress")
     }));
     let diff = manager.diff("job").await.expect("diff");
     assert!(diff.contains("+merged"), "{diff}");
@@ -1765,15 +1771,28 @@ async fn plan_mode_refuses_writes_and_finishes() {
         .iter()
         .find(|step| step.tool == "write_file")
         .expect("write_file trace");
+    let write_result = fixture
+        .handle
+        .trace_step(write.index as usize)
+        .expect("write_file step");
     assert!(
-        write.result_summary.contains("does not allow file writes"),
+        write_result
+            .result_summary
+            .contains("does not allow file writes"),
         "{trace:?}"
     );
     let bash = trace
         .iter()
         .find(|step| step.tool == "bash")
         .expect("bash trace");
-    assert!(!bash.result_summary.contains("does not allow"), "{trace:?}");
+    let bash_result = fixture
+        .handle
+        .trace_step(bash.index as usize)
+        .expect("bash step");
+    assert!(
+        !bash_result.result_summary.contains("does not allow"),
+        "{trace:?}"
+    );
     let diff = fixture.workspace.diff().await.expect("diff");
     assert!(diff.is_empty(), "{diff}");
 }
@@ -1866,17 +1885,32 @@ async fn ask_mode_refuses_writes_and_answers() {
         .iter()
         .find(|step| step.tool == "write_file")
         .expect("write_file trace");
+    let write_result = fixture
+        .handle
+        .trace_step(write.index as usize)
+        .expect("write_file step");
     assert!(
-        write.result_summary.contains("call finish with the answer"),
+        write_result
+            .result_summary
+            .contains("call finish with the answer"),
         "{trace:?}"
     );
     let heavy = trace
         .iter()
-        .find(|step| step.result.contains("ask mode is inspection-only"))
+        .find(|step| {
+            fixture
+                .handle
+                .trace_step(step.index as usize)
+                .is_some_and(|full| full.result.contains("ask mode is inspection-only"))
+        })
         .expect("heavy bash refusal");
+    let heavy_result = fixture
+        .handle
+        .trace_step(heavy.index as usize)
+        .expect("heavy step");
     assert!(
-        heavy.result.contains("call finish with the answer"),
-        "{heavy:?}"
+        heavy_result.result.contains("call finish with the answer"),
+        "{heavy_result:?}"
     );
     let diff = fixture.workspace.diff().await.expect("diff");
     assert!(diff.is_empty(), "{diff}");
@@ -2655,9 +2689,25 @@ async fn parallel_read_only_tools_return_ordered_results() {
     assert!(matches!(state, AgentJobState::Done { .. }), "{state:?}");
     let trace = fixture.handle.status().trace;
     assert_eq!(trace[0].tool, "read_file");
-    assert!(trace[0].result.contains("1: tracked"), "{trace:?}");
+    assert!(
+        fixture
+            .handle
+            .trace_step(trace[0].index as usize)
+            .expect("read_file step")
+            .result
+            .contains("1: tracked"),
+        "{trace:?}"
+    );
     assert_eq!(trace[1].tool, "list_files");
-    assert!(trace[1].result.contains("tracked.txt"), "{trace:?}");
+    assert!(
+        fixture
+            .handle
+            .trace_step(trace[1].index as usize)
+            .expect("list_files step")
+            .result
+            .contains("tracked.txt"),
+        "{trace:?}"
+    );
 }
 
 #[test]
@@ -3465,7 +3515,12 @@ async fn build_mode_blocks_background_polling_after_repeated_timeouts() {
     );
     let trace = fixture.handle.status().trace;
     assert!(
-        trace.iter().any(|step| step.result.contains("build guard")),
+        trace.iter().any(|step| {
+            fixture
+                .handle
+                .trace_step(step.index as usize)
+                .is_some_and(|full| full.result.contains("build guard"))
+        }),
         "the poll command after the guard must be refused: {trace:?}"
     );
 }
@@ -3657,9 +3712,13 @@ async fn build_mode_escalates_to_a_mutation_phase_after_second_nudge() {
     );
     let trace = fixture.handle.status().trace;
     assert!(
-        trace
-            .iter()
-            .any(|step| step.tool == "read_file" && step.result.contains("mutation phase")),
+        trace.iter().any(|step| {
+            step.tool == "read_file"
+                && fixture
+                    .handle
+                    .trace_step(step.index as usize)
+                    .is_some_and(|full| full.result.contains("mutation phase"))
+        }),
         "read-only tools must be refused in the mutation phase: {trace:?}"
     );
 }
@@ -3858,8 +3917,14 @@ async fn switching_mode_mid_run_applies_to_the_next_request() {
         .iter()
         .find(|step| step.tool == "write_file")
         .expect("write_file trace");
+    let write_result = fixture
+        .handle
+        .trace_step(write.index as usize)
+        .expect("write_file step");
     assert!(
-        write.result_summary.contains("does not allow file writes"),
+        write_result
+            .result_summary
+            .contains("does not allow file writes"),
         "{trace:?}"
     );
     let messages = fixture.handle.messages();
@@ -4281,13 +4346,19 @@ async fn a_live_session_resolves_every_conflicted_file_and_continues_the_cherry_
 
     let trace = finished.trace;
     assert!(trace.iter().any(|step| {
-        step.tool == "finish" && step.result.contains("cherry-pick is still in progress")
+        step.tool == "finish"
+            && manager
+                .trace(&job.id, step.index as usize)
+                .is_some_and(|full| full.result.contains("cherry-pick is still in progress"))
     }));
     assert!(trace.iter().any(|step| {
         step.tool == "scratch_commit"
-            && step
-                .result
-                .contains("scratch_commit is unavailable in the main worktree")
+            && manager
+                .trace(&job.id, step.index as usize)
+                .is_some_and(|full| {
+                    full.result
+                        .contains("scratch_commit is unavailable in the main worktree")
+                })
     }));
 
     // Discarding the live session must leave the user's checkout intact.
@@ -4405,9 +4476,12 @@ async fn a_main_worktree_session_writes_in_the_checkout_without_scratch_commit()
     );
     assert!(finished.trace.iter().any(|step| {
         step.tool == "scratch_commit"
-            && step
-                .result
-                .contains("scratch_commit is unavailable in the main worktree")
+            && manager
+                .trace(&job.id, step.index as usize)
+                .is_some_and(|full| {
+                    full.result
+                        .contains("scratch_commit is unavailable in the main worktree")
+                })
     }));
     // Edits stay in the checkout as uncommitted changes rather than becoming
     // an automatic snapshot commit.

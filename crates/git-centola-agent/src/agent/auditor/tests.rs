@@ -152,6 +152,7 @@ fn session_with(
         checkpoint: None,
         worktree: None,
         sandbox: None,
+        trace: Vec::new(),
         job: AuditJob {
             id: "aud1".to_owned(),
             instructions: String::new(),
@@ -352,6 +353,7 @@ fn restores_interrupted_audit_sessions_as_paused() {
         checkpoint: None,
         worktree: None,
         sandbox: None,
+        trace: Vec::new(),
         job: AuditJob {
             id: "aud1".to_owned(),
             instructions: String::new(),

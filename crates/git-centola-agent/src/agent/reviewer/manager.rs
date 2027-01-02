@@ -88,6 +88,7 @@ impl ReviewManager {
             checkpoint: None,
             worktree: Some(worktree.clone()),
             sandbox: Some(sandbox_config.clone()),
+            trace: Vec::new(),
             job: ReviewJob {
                 id: id.clone(),
                 instructions,
@@ -146,11 +147,27 @@ impl ReviewManager {
         handle.prompt(index)
     }
 
-    /// The complete job, including the model input text that status updates
-    /// strip to keep polling cheap. Used to export a log for outside diagnosis.
-    pub fn export(&self, id: &str) -> Option<ReviewJob> {
-        self.handle_for(id)
-            .map(|handle| handle.with_record(|record| record.job.clone()))
+    /// The full input and output of one tool call, loaded on demand when the
+    /// user opens it from the model log.
+    pub fn trace(&self, id: &str, index: usize) -> Option<ReviewTraceStep> {
+        let handle = self.handle_for(id)?;
+        handle.trace_step(index)
+    }
+
+    /// The complete job, including the model input text and tool-call output
+    /// that status updates strip to keep polling cheap. Used to export a log
+    /// for outside diagnosis.
+    pub fn export(&self, id: &str) -> Option<git_centola_types::ReviewLogExport> {
+        self.handle_for(id).map(|handle| {
+            handle.with_record(|record| {
+                let mut job = lean_job(record);
+                job.prompts = record.job.prompts.clone();
+                git_centola_types::ReviewLogExport {
+                    job,
+                    trace: record.trace.clone(),
+                }
+            })
+        })
     }
 
     pub fn pause(&self, id: &str) -> bool {
@@ -323,7 +340,6 @@ impl ReviewManager {
                 .prompts
                 .retain(|item| !(item.batch_index as usize == batch && item.step as usize >= step));
             record
-                .job
                 .trace
                 .retain(|item| !(item.batch_index as usize == batch && item.step as usize >= step));
             record.checkpoint = Some(BatchCheckpoint::new(
@@ -374,7 +390,7 @@ impl ReviewManager {
         Some(ReviewSessionView {
             session: public_session(&session),
             changes: session.changes.clone(),
-            job: lean_job(session.job),
+            job: lean_job(&session),
         })
     }
 
@@ -426,7 +442,7 @@ impl ReviewManager {
 
     fn lean_job(&self, handle: &Arc<JobHandle>) -> ReviewJob {
         let record = handle.record.lock_or_recover();
-        lean_job_ref(&record.job)
+        lean_job(&record)
     }
 
     fn new_session_id(&self) -> String {

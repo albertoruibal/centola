@@ -474,6 +474,11 @@ fn sample_commands() -> Vec<Command> {
             job_id: "rev1".to_owned(),
             index: 0,
         },
+        Command::ReviewTrace {
+            repo: RepoId(1),
+            job_id: "rev1".to_owned(),
+            index: 0,
+        },
         Command::ExportReviewLog {
             repo: RepoId(1),
             job_id: "rev1".to_owned(),
@@ -552,6 +557,11 @@ fn sample_commands() -> Vec<Command> {
             job_id: "agent".to_owned(),
         },
         Command::AgentLog {
+            repo: RepoId(1),
+            job_id: "agent".to_owned(),
+            index: 0,
+        },
+        Command::AgentTrace {
             repo: RepoId(1),
             job_id: "agent".to_owned(),
             index: 0,
@@ -640,6 +650,11 @@ fn sample_commands() -> Vec<Command> {
             job_id: "aud".to_owned(),
         },
         Command::AuditLog {
+            repo: RepoId(1),
+            job_id: "aud".to_owned(),
+            index: 0,
+        },
+        Command::AuditTrace {
             repo: RepoId(1),
             job_id: "aud".to_owned(),
             index: 0,
@@ -829,6 +844,7 @@ fn expected_result_kind(command: &Command) -> ResultKind {
         Command::StartCompareReview { .. } => ResultKind::ReviewStartedWithChanges,
         Command::ReviewStatus { .. } => ResultKind::ReviewStatus,
         Command::ReviewLog { .. } => ResultKind::ReviewLog,
+        Command::ReviewTrace { .. } => ResultKind::ReviewTrace,
         Command::ExportReviewLog { .. } => ResultKind::ReviewLogExported,
         Command::PauseReview { .. } => ResultKind::ReviewPaused,
         Command::ResumeReview { .. } => ResultKind::ReviewResumed,
@@ -845,6 +861,7 @@ fn expected_result_kind(command: &Command) -> ResultKind {
         Command::StartAgentJob { .. } => ResultKind::AgentStarted,
         Command::AgentStatus { .. } => ResultKind::AgentStatus,
         Command::AgentLog { .. } => ResultKind::AgentLog,
+        Command::AgentTrace { .. } => ResultKind::AgentTrace,
         Command::ExportAgentLog { .. } => ResultKind::AgentLogExported,
         Command::AgentDiff { .. } => ResultKind::AgentDiff,
         Command::AgentHistory { .. } => ResultKind::AgentHistory,
@@ -865,6 +882,7 @@ fn expected_result_kind(command: &Command) -> ResultKind {
         Command::StartAudit { .. } => ResultKind::AuditStarted,
         Command::AuditStatus { .. } => ResultKind::AuditStatus,
         Command::AuditLog { .. } => ResultKind::AuditLog,
+        Command::AuditTrace { .. } => ResultKind::AuditTrace,
         Command::ExportAuditLog { .. } => ResultKind::AuditLogExported,
         Command::ExportAuditReport { .. } => ResultKind::AuditReportExported,
         Command::PauseAudit { .. } => ResultKind::AuditPaused,

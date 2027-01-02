@@ -1,7 +1,7 @@
 use eframe::egui;
 use git_centola_types::{
-    AgentJob, AgentJobState, AuditJob, AuditJobState, RepoId, ReviewJob, ReviewJobState,
-    ReviewPromptStep, ReviewTraceStep,
+    AgentJob, AgentJobState, AuditJob, AuditJobState, LeanTraceStep, RepoId, ReviewJob,
+    ReviewJobState, ReviewPromptStep,
 };
 
 use super::review_step::{ReviewStepContent, ReviewStepDialog};
@@ -157,6 +157,13 @@ impl ReviewLogDialog {
         current.context_usage = updated.context_usage;
     }
 
+    /// Store the fetched tool call when it belongs to the open viewer.
+    pub fn load_trace(&mut self, job_id: &str, trace: git_centola_types::ReviewTraceStep) {
+        if self.viewer.load_trace(job_id, trace) {
+            self.status.clear();
+        }
+    }
+
     pub fn load(&mut self, prompt: ReviewPromptStep) {
         let loaded = self
             .job
@@ -180,14 +187,30 @@ impl ReviewLogDialog {
     }
 
     pub fn show(&mut self, ctx: &egui::Context) -> Vec<DialogAction> {
-        if !self.open {
-            return Vec::new();
-        }
-        if self.source == LogSource::Review {
-            self.show_modal(ctx)
+        let actions = if self.open {
+            if self.source == LogSource::Review {
+                self.show_modal(ctx)
+            } else {
+                self.show_agent_window(ctx)
+            }
         } else {
-            self.show_agent_window(ctx)
-        }
+            Vec::new()
+        };
+        // A tool call opened from the conversation shows its own modal even
+        // when the model log itself is closed.
+        self.viewer.show(ctx);
+        actions
+    }
+
+    /// Open a tool-call dialog from a conversation row, before the full call
+    /// has been fetched.
+    pub fn open_trace(&mut self, job_id: &str, trace: &LeanTraceStep) {
+        self.viewer
+            .open_trace_stub(job_id, trace, ReviewStepContent::ToolCall);
+    }
+
+    pub fn viewer_open(&self) -> bool {
+        self.viewer.is_open()
     }
 
     fn show_modal(&mut self, ctx: &egui::Context) -> Vec<DialogAction> {
@@ -243,7 +266,6 @@ impl ReviewLogDialog {
             self.open = false;
             self.viewer.close();
         }
-        self.viewer.show(ctx);
         actions
     }
 
@@ -308,7 +330,6 @@ impl ReviewLogDialog {
             self.open = false;
             self.viewer.close();
         }
-        self.viewer.show(ctx);
         actions
     }
 }
@@ -410,14 +431,18 @@ fn show_log(
                 ui, job, index, viewer, actions, &columns, row_height, striped, source,
             );
         } else {
+            let has_output = job.trace[index].has_output;
             show_trace(
                 ui,
                 job,
                 &job.trace[index],
                 viewer,
+                actions,
                 &columns,
                 row_height,
                 striped,
+                source,
+                has_output,
             );
         }
     }
@@ -768,7 +793,7 @@ fn agent_review_state(state: &AgentJobState) -> ReviewJobState {
 }
 
 /// Agent traces carry batch 0; the model log renders them in its single batch.
-fn agent_trace(trace: &[ReviewTraceStep]) -> Vec<ReviewTraceStep> {
+fn agent_trace(trace: &[LeanTraceStep]) -> Vec<LeanTraceStep> {
     trace
         .iter()
         .cloned()
@@ -817,7 +842,7 @@ fn total_duration_ms(job: &ReviewJob) -> u64 {
 
 /// Draw the function name with the argument that identifies the call beside it,
 /// so a tool call is recognizable without opening its input.
-fn show_trace_kind(row: &mut egui::Ui, width: f32, height: f32, trace: &ReviewTraceStep) {
+fn show_trace_kind(row: &mut egui::Ui, width: f32, height: f32, trace: &LeanTraceStep) {
     row.allocate_ui_with_layout(
         egui::vec2(width, height),
         egui::Layout::left_to_right(egui::Align::Center),
@@ -829,7 +854,7 @@ fn show_trace_kind(row: &mut egui::Ui, width: f32, height: f32, trace: &ReviewTr
                     .truncate()
                     .selectable(false),
             );
-            if let Some(argument) = trace_argument_value(&trace.tool, &trace.args) {
+            if let Some(argument) = trace.arg.as_deref() {
                 ui.add(
                     egui::Label::new(egui::RichText::new(argument).weak())
                         .truncate()
@@ -840,68 +865,57 @@ fn show_trace_kind(row: &mut egui::Ui, width: f32, height: f32, trace: &ReviewTr
     );
 }
 
+/// Ask the app to fetch the full input and output of one tool call.
+fn push_trace_action(
+    actions: &mut Vec<DialogAction>,
+    source: LogSource,
+    job: &ReviewJob,
+    trace: &LeanTraceStep,
+) {
+    let index = trace.index;
+    match source {
+        LogSource::Review => actions.push(DialogAction::ReviewTrace {
+            job_id: job.id.clone(),
+            index,
+        }),
+        LogSource::Audit => actions.push(DialogAction::AuditTrace {
+            job_id: job.id.clone(),
+            index,
+        }),
+        LogSource::Coder => actions.push(DialogAction::AgentTrace {
+            job_id: job.id.clone(),
+            index,
+        }),
+    }
+}
+
 /// The arguments that identify each tool call, in the order they should be
 /// tried. This comes from the tool schema rather than serde's field order, so a
 /// `read_file` call always shows `path` even when other fields serialize first.
-fn preferred_arguments(tool: &str) -> &'static [&'static str] {
-    match tool {
-        "read_file" => &["path"],
-        "list_files" => &["pattern", "ref"],
-        "search_code" => &["pattern", "glob", "ref"],
-        "git_log" => &["path", "ref"],
-        "show_commit" => &["sha"],
-        "firecrawl_search" => &["query"],
-        "firecrawl_scrape" => &["url"],
-        "firecrawl_extract" => &["url", "urls", "prompt"],
-        "browser_run" => &["url"],
-        "add_comment" => &["filePath", "body"],
-        "finish" | "finish_batch" => &[],
-        _ => &[],
-    }
-}
-
-/// Render the value that identifies a tool call on one line. Unknown tools and
-/// known tools missing their preferred fields fall back to the first usable
-/// argument so unexpected input still shows something.
+///
+/// Kept for tests that exercise the caption rules; the caption itself is now
+/// computed by the agent and carried on the lean trace step.
+#[cfg(test)]
 pub(crate) fn trace_argument_value(tool: &str, args: &serde_json::Value) -> Option<String> {
-    if let serde_json::Value::Object(args) = args {
-        for key in preferred_arguments(tool) {
-            if let Some(text) = argument_text(args.get(*key)) {
-                return Some(text);
-            }
-        }
-        if matches!(tool, "finish" | "finish_batch") {
-            return None;
-        }
-        args.values().find_map(|value| argument_text(Some(value)))
-    } else {
-        argument_text(Some(args))
-    }
+    git_centola_types::trace_argument_value(tool, args)
 }
 
-fn argument_text(value: Option<&serde_json::Value>) -> Option<String> {
-    let text = match value? {
-        serde_json::Value::String(text) => text.clone(),
-        serde_json::Value::Null => return None,
-        value => value.to_string(),
-    };
-    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    if text.is_empty() { None } else { Some(text) }
-}
-
+#[allow(clippy::too_many_arguments)]
 fn show_trace(
     ui: &mut egui::Ui,
     job: &ReviewJob,
-    trace: &ReviewTraceStep,
+    trace: &LeanTraceStep,
     viewer: &mut ReviewStepDialog,
+    actions: &mut Vec<DialogAction>,
     columns: &ReviewLogColumns,
     row_height: f32,
     striped: bool,
+    source: LogSource,
+    has_output: bool,
 ) {
     let time = format_duration_ms(trace.duration_ms);
     let start = format_clock(trace.started_at_ms);
     let start_tooltip = format_timestamp(trace.started_at_ms);
-    let has_output = !trace.result.is_empty() || !trace.result_summary.is_empty();
     crate::agent::table_row(
         ui,
         row_height,
@@ -947,7 +961,8 @@ fn show_trace(
                     .on_hover_text("Show function call input")
                     .clicked()
                 {
-                    viewer.open_trace(&job.id, trace, ReviewStepContent::Input);
+                    viewer.open_trace_stub(&job.id, trace, ReviewStepContent::Input);
+                    push_trace_action(actions, source, job, trace);
                 }
                 if has_output
                     && ui
@@ -955,7 +970,8 @@ fn show_trace(
                         .on_hover_text("Show function call output")
                         .clicked()
                 {
-                    viewer.open_trace(&job.id, trace, ReviewStepContent::Output);
+                    viewer.open_trace_stub(&job.id, trace, ReviewStepContent::Output);
+                    push_trace_action(actions, source, job, trace);
                 }
             });
             crate::agent::table_cell(row, columns.resume, row_height, egui::RichText::new(""));
@@ -1029,15 +1045,15 @@ mod tests {
 
         job.state = AuditJobState::Done;
         job.batch_index = 2;
-        job.trace.push(ReviewTraceStep {
+        job.trace.push(LeanTraceStep {
+            index: 0,
             batch_index: 2,
             step: 1,
             tool: "read_file".to_owned(),
-            args: serde_json::json!({ "path": "src/lib.rs" }),
-            result_summary: "fn main() {}".to_owned(),
-            result: "fn main() {}".to_owned(),
+            arg: Some("src/lib.rs".to_owned()),
             duration_ms: 2,
             started_at_ms: 0,
+            has_output: true,
         });
         job.prompts.push(ReviewPromptStep {
             batch_index: 2,
@@ -1143,15 +1159,15 @@ mod tests {
         dialog.start_coder_for_repo(RepoId(1), &job, Vec::new());
 
         let mut updated = job.clone();
-        updated.trace.push(ReviewTraceStep {
+        updated.trace.push(LeanTraceStep {
+            index: 0,
             batch_index: 0,
             step: 1,
             tool: "read_file".to_owned(),
-            args: serde_json::json!({ "path": "src/lib.rs" }),
-            result_summary: "fn main() {}".to_owned(),
-            result: "fn main() {}".to_owned(),
+            arg: Some("src/lib.rs".to_owned()),
             duration_ms: 2,
             started_at_ms: 0,
+            has_output: true,
         });
         dialog.sync_agent_job(&updated);
         let logged = dialog.job.as_ref().expect("open log");
@@ -1455,15 +1471,15 @@ mod tests {
             segments: Vec::new(),
             error: None,
         });
-        job.trace.push(ReviewTraceStep {
+        job.trace.push(LeanTraceStep {
+            index: 0,
             batch_index: 1,
             step: 3,
             tool: "read_file".to_owned(),
-            args: serde_json::json!({}),
-            result_summary: String::new(),
-            result: String::new(),
+            arg: None,
             duration_ms: 500,
             started_at_ms: 0,
+            has_output: false,
         });
         assert_eq!(total_duration_ms(&job), 4500);
     }

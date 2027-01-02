@@ -518,6 +518,12 @@ pub enum Command {
         job_id: String,
         index: u32,
     },
+    /// Fetch one tool call's full input and output for the review model log.
+    ReviewTrace {
+        repo: RepoId,
+        job_id: String,
+        index: u32,
+    },
     ExportReviewLog {
         repo: RepoId,
         job_id: String,
@@ -545,6 +551,12 @@ pub enum Command {
         job_id: String,
     },
     AgentLog {
+        repo: RepoId,
+        job_id: String,
+        index: u32,
+    },
+    /// Fetch one tool call's full input and output for a coder session.
+    AgentTrace {
         repo: RepoId,
         job_id: String,
         index: u32,
@@ -642,6 +654,12 @@ pub enum Command {
         job_id: String,
     },
     AuditLog {
+        repo: RepoId,
+        job_id: String,
+        index: u32,
+    },
+    /// Fetch one tool call's full input and output for an audit model log.
+    AuditTrace {
         repo: RepoId,
         job_id: String,
         index: u32,
@@ -847,6 +865,7 @@ impl Command {
             Self::StartAgentJob { .. } => CommandKind::StartAgentJob,
             Self::ReviewStatus { .. } => CommandKind::ReviewStatus,
             Self::ReviewLog { .. } => CommandKind::ReviewLog,
+            Self::ReviewTrace { .. } => CommandKind::ReviewTrace,
             Self::ExportReviewLog { .. } => CommandKind::ExportReviewLog,
             Self::PauseReview { .. } => CommandKind::PauseReview,
             Self::ResumeReview { .. } => CommandKind::ResumeReview,
@@ -854,6 +873,7 @@ impl Command {
             Self::CancelReview { .. } => CommandKind::CancelReview,
             Self::AgentStatus { .. } => CommandKind::AgentStatus,
             Self::AgentLog { .. } => CommandKind::AgentLog,
+            Self::AgentTrace { .. } => CommandKind::AgentTrace,
             Self::ExportAgentLog { .. } => CommandKind::ExportAgentLog,
             Self::AgentDiff { .. } => CommandKind::AgentDiff,
             Self::AgentHistory { .. } => CommandKind::AgentHistory,
@@ -872,6 +892,7 @@ impl Command {
             Self::StartAudit { .. } => CommandKind::StartAudit,
             Self::AuditStatus { .. } => CommandKind::AuditStatus,
             Self::AuditLog { .. } => CommandKind::AuditLog,
+            Self::AuditTrace { .. } => CommandKind::AuditTrace,
             Self::ExportAuditLog { .. } => CommandKind::ExportAuditLog,
             Self::ExportAuditReport { .. } => CommandKind::ExportAuditReport,
             Self::PauseAudit { .. } => CommandKind::PauseAudit,

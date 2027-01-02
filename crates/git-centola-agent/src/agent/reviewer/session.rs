@@ -1,11 +1,12 @@
 use super::*;
 use crate::LockExt;
 
-pub(super) fn lean_job(job: ReviewJob) -> ReviewJob {
-    lean_job_ref(&job)
+pub(super) fn lean_job(session: &StoredReviewSession) -> ReviewJob {
+    lean_job_with(session, &session.trace)
 }
 
-pub(super) fn lean_job_ref(job: &ReviewJob) -> ReviewJob {
+fn lean_job_with(session: &StoredReviewSession, trace: &[ReviewTraceStep]) -> ReviewJob {
+    let job = &session.job;
     ReviewJob {
         id: job.id.clone(),
         instructions: job.instructions.clone(),
@@ -13,7 +14,7 @@ pub(super) fn lean_job_ref(job: &ReviewJob) -> ReviewJob {
         batch_index: job.batch_index,
         batch_total: job.batch_total,
         batch_step: job.batch_step,
-        trace: crate::agent::engine::run::bounded_trace_tail(job.trace.clone()),
+        trace: crate::agent::engine::run::lean_trace_tail(trace),
         prompts: lean_prompt_steps(&job.prompts),
         llm_duration_ms: job.llm_duration_ms,
         comments: job.comments.clone(),

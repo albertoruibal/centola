@@ -123,6 +123,7 @@ command cannot land without an entry here.
 | `start agent job` | StartAgentJob |
 | `agent status` | AgentStatus |
 | `agent log` | AgentLog |
+| `agent trace` | AgentTrace |
 | `export agent log` | ExportAgentLog |
 | `agent diff` | AgentDiff |
 | `agent history` | AgentHistory |
@@ -141,6 +142,7 @@ command cannot land without an entry here.
 | `list agent sessions` | ListAgentSessions |
 | `review status` | ReviewStatus |
 | `review log` | ReviewLog |
+| `review trace` | ReviewTrace |
 | `export review log` | ExportReviewLog |
 | `pause review` | PauseReview |
 | `resume review` | ResumeReview |
@@ -150,6 +152,7 @@ command cannot land without an entry here.
 | `start audit` | StartAudit |
 | `audit status` | AuditStatus |
 | `audit log` | AuditLog |
+| `audit trace` | AuditTrace |
 | `export audit log` | ExportAuditLog |
 | `export audit report` | ExportAuditReport |
 | `pause audit` | PauseAudit |

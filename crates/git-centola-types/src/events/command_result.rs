@@ -348,6 +348,10 @@ pub enum CommandResult {
     ReviewLog {
         prompt: crate::agent::reviewer::ReviewPromptStep,
     },
+    ReviewTrace {
+        job_id: String,
+        trace: crate::agent::reviewer::ReviewTraceStep,
+    },
     ReviewLogExported {
         path: PathBuf,
         bytes: u64,
@@ -388,6 +392,10 @@ pub enum CommandResult {
     AuditLog {
         prompt: crate::agent::auditor::AuditPromptStep,
     },
+    AuditTrace {
+        job_id: String,
+        trace: crate::agent::reviewer::ReviewTraceStep,
+    },
     AuditLogExported {
         path: PathBuf,
         bytes: u64,
@@ -422,6 +430,10 @@ pub enum CommandResult {
     },
     AgentLog {
         prompt: AgentPromptStep,
+    },
+    AgentTrace {
+        job_id: String,
+        trace: crate::agent::reviewer::ReviewTraceStep,
     },
     AgentLogExported {
         path: PathBuf,
@@ -587,6 +599,7 @@ impl CommandResult {
             Self::ReviewStartedWithChanges { .. } => ResultKind::ReviewStartedWithChanges,
             Self::ReviewStatus { .. } => ResultKind::ReviewStatus,
             Self::ReviewLog { .. } => ResultKind::ReviewLog,
+            Self::ReviewTrace { .. } => ResultKind::ReviewTrace,
             Self::ReviewLogExported { .. } => ResultKind::ReviewLogExported,
             Self::ReviewPaused { .. } => ResultKind::ReviewPaused,
             Self::ReviewResumed { .. } => ResultKind::ReviewResumed,
@@ -600,6 +613,7 @@ impl CommandResult {
             Self::AuditStarted { .. } => ResultKind::AuditStarted,
             Self::AuditStatus { .. } => ResultKind::AuditStatus,
             Self::AuditLog { .. } => ResultKind::AuditLog,
+            Self::AuditTrace { .. } => ResultKind::AuditTrace,
             Self::AuditLogExported { .. } => ResultKind::AuditLogExported,
             Self::AuditReportExported { .. } => ResultKind::AuditReportExported,
             Self::AuditPaused { .. } => ResultKind::AuditPaused,
@@ -611,6 +625,7 @@ impl CommandResult {
             Self::AgentStarted { .. } => ResultKind::AgentStarted,
             Self::AgentStatus { .. } => ResultKind::AgentStatus,
             Self::AgentLog { .. } => ResultKind::AgentLog,
+            Self::AgentTrace { .. } => ResultKind::AgentTrace,
             Self::AgentLogExported { .. } => ResultKind::AgentLogExported,
             Self::AgentDiff { .. } => ResultKind::AgentDiff,
             Self::AgentHistory { .. } => ResultKind::AgentHistory,

@@ -109,6 +109,7 @@ impl AuditManager {
             checkpoint: None,
             worktree: Some(worktree.clone()),
             sandbox: Some(sandbox_config.clone()),
+            trace: Vec::new(),
             job: AuditJob {
                 id: id.clone(),
                 instructions,
@@ -147,7 +148,7 @@ impl AuditManager {
             sandbox,
             plugins,
         );
-        Ok(lean_job(&handle.snapshot().job))
+        Ok(lean_job(&handle.snapshot()))
     }
 
     fn insert(&self, handle: Arc<JobHandle>) {
@@ -156,7 +157,7 @@ impl AuditManager {
 
     pub fn status(&self, id: &str) -> Option<AuditJob> {
         self.handle_for(id)
-            .map(|handle| lean_job(&handle.snapshot().job))
+            .map(|handle| lean_job(&handle.snapshot()))
     }
 
     pub fn provider_id(&self, id: &str) -> Option<Option<String>> {
@@ -171,6 +172,12 @@ impl AuditManager {
 
     pub fn log(&self, id: &str, index: usize) -> Option<ReviewPromptStep> {
         self.handle_for(id)?.prompt(index)
+    }
+
+    /// The full input and output of one tool call, loaded on demand.
+    pub fn trace(&self, id: &str, index: usize) -> Option<git_centola_types::ReviewTraceStep> {
+        let handle = self.handle_for(id)?;
+        handle.trace_step(index)
     }
 
     pub fn export(&self, id: &str) -> Option<StoredAuditSession> {
@@ -237,7 +244,7 @@ impl AuditManager {
             sandbox,
             plugins,
         );
-        Ok(lean_job(&handle.snapshot().job))
+        Ok(lean_job(&handle.snapshot()))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -298,7 +305,6 @@ impl AuditManager {
                 .prompts
                 .retain(|item| !(item.batch_index as usize == batch && item.step as usize >= step));
             record
-                .job
                 .trace
                 .retain(|item| !(item.batch_index as usize == batch && item.step as usize >= step));
             record.checkpoint = Some(AuditCheckpoint::new(
@@ -320,7 +326,7 @@ impl AuditManager {
             sandbox,
             plugins,
         );
-        Ok(lean_job(&handle.snapshot().job))
+        Ok(lean_job(&handle.snapshot()))
     }
 
     pub fn list_sessions(&self, repo_path: &Path) -> Vec<AuditSession> {
@@ -342,7 +348,7 @@ impl AuditManager {
         }
         Some(AuditSessionView {
             session: public_session(&session),
-            job: lean_job(&session.job),
+            job: lean_job(&session),
         })
     }
 

@@ -266,7 +266,7 @@ pub struct AgentJob {
     #[serde(default)]
     pub llm_duration_ms: u64,
     #[serde(default)]
-    pub trace: Vec<crate::agent::reviewer::ReviewTraceStep>,
+    pub trace: Vec<crate::agent::reviewer::LeanTraceStep>,
     pub diff_bytes: u64,
     pub diff_preview: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -334,6 +334,9 @@ pub struct AgentLogExport {
     pub prompts: Vec<AgentPromptStep>,
     #[serde(default)]
     pub history: Vec<AgentTurn>,
+    /// Full tool-call trace with every input and output.
+    #[serde(default)]
+    pub trace: Vec<crate::agent::reviewer::ReviewTraceStep>,
     /// Effective sandbox shell timeout when the job started.
     #[serde(default)]
     pub exec_timeout_ms: u64,

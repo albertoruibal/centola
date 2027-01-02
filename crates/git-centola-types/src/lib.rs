@@ -12,10 +12,11 @@ pub use agent::auditor::{
 };
 pub use agent::coder::{MERGE_ON_FINISH_COMMAND, strip_merge_command};
 pub use agent::reviewer::{
-    CompareMode, DiffRefs, ReviewChanges, ReviewComment, ReviewCommentStage, ReviewCommentStatus,
-    ReviewCommitInfo, ReviewCompareInfo, ReviewFile, ReviewJob, ReviewJobState, ReviewOutputKind,
-    ReviewOutputSegment, ReviewPostResult, ReviewPromptStep, ReviewRequest, ReviewSession,
-    ReviewSessionView, ReviewTraceStep,
+    CompareMode, DiffRefs, LeanTraceStep, ReviewChanges, ReviewComment, ReviewCommentStage,
+    ReviewCommentStatus, ReviewCommitInfo, ReviewCompareInfo, ReviewFile, ReviewJob,
+    ReviewJobState, ReviewLogExport, ReviewOutputKind, ReviewOutputSegment, ReviewPostResult,
+    ReviewPromptStep, ReviewRequest, ReviewSession, ReviewSessionView, ReviewTraceStep,
+    trace_argument_value,
 };
 pub use agent::{
     AgentAnswer, AgentImage, AgentJob, AgentJobState, AgentLogExport, AgentOption, AgentPromptStep,

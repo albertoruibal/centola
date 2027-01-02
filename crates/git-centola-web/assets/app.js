@@ -1931,7 +1931,7 @@
     for (const trace of traces) {
       const row = el("div", "tool-call");
       row.appendChild(el("span", "tool-name", trace.tool || "tool"));
-      const arg = traceArgumentValue(trace.tool || "", trace.args);
+      const arg = trace.arg || traceArgumentValue(trace.tool || "", trace.args);
       if (arg) row.appendChild(el("span", "tool-arg", arg));
       list.appendChild(row);
     }

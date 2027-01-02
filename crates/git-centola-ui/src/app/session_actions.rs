@@ -133,6 +133,26 @@ impl CentolaApp {
                     job_id,
                     index,
                 },
+                CoderAction::OpenTrace { job_id, trace } => {
+                    let trace_index = trace.index;
+                    if let Some(agent) = self.coder.sessions[index].coder.as_ref()
+                        && let Some(job) = agent.jobs.iter().find(|job| job.id == job_id)
+                    {
+                        let trace = job
+                            .trace
+                            .iter()
+                            .find(|step| step.index == trace_index)
+                            .cloned()
+                            .unwrap_or(trace);
+                        self.dialogs.review_log.open_trace(&job_id, &trace);
+                    }
+                    self.send(Command::AgentTrace {
+                        repo,
+                        job_id,
+                        index: trace_index,
+                    });
+                    continue;
+                }
                 CoderAction::LoadDiff(job_id) => Command::AgentDiff { repo, job_id },
                 CoderAction::LoadHistory(job_id) => Command::AgentHistory { repo, job_id },
                 CoderAction::SendPrompt {

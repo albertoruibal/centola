@@ -115,6 +115,7 @@ pub enum CommandKind {
     StartAgentJob,
     ReviewStatus,
     ReviewLog,
+    ReviewTrace,
     ExportReviewLog,
     PauseReview,
     ResumeReview,
@@ -122,6 +123,7 @@ pub enum CommandKind {
     CancelReview,
     AgentStatus,
     AgentLog,
+    AgentTrace,
     ExportAgentLog,
     AgentDiff,
     AgentHistory,
@@ -140,6 +142,7 @@ pub enum CommandKind {
     StartAudit,
     AuditStatus,
     AuditLog,
+    AuditTrace,
     ExportAuditLog,
     ExportAuditReport,
     PauseAudit,
@@ -277,6 +280,7 @@ impl CommandKind {
         Self::StartAgentJob,
         Self::ReviewStatus,
         Self::ReviewLog,
+        Self::ReviewTrace,
         Self::ExportReviewLog,
         Self::PauseReview,
         Self::ResumeReview,
@@ -284,6 +288,7 @@ impl CommandKind {
         Self::CancelReview,
         Self::AgentStatus,
         Self::AgentLog,
+        Self::AgentTrace,
         Self::ExportAgentLog,
         Self::AgentDiff,
         Self::AgentHistory,
@@ -302,6 +307,7 @@ impl CommandKind {
         Self::StartAudit,
         Self::AuditStatus,
         Self::AuditLog,
+        Self::AuditTrace,
         Self::ExportAuditLog,
         Self::ExportAuditReport,
         Self::PauseAudit,
@@ -439,6 +445,7 @@ impl CommandKind {
             Self::StartAgentJob => "start agent job",
             Self::ReviewStatus => "review status",
             Self::ReviewLog => "review log",
+            Self::ReviewTrace => "review trace",
             Self::ExportReviewLog => "export review log",
             Self::PauseReview => "pause review",
             Self::ResumeReview => "resume review",
@@ -446,6 +453,7 @@ impl CommandKind {
             Self::CancelReview => "cancel review",
             Self::AgentStatus => "agent status",
             Self::AgentLog => "agent log",
+            Self::AgentTrace => "agent trace",
             Self::ExportAgentLog => "export agent log",
             Self::AgentDiff => "agent diff",
             Self::AgentHistory => "agent history",
@@ -464,6 +472,7 @@ impl CommandKind {
             Self::StartAudit => "start audit",
             Self::AuditStatus => "audit status",
             Self::AuditLog => "audit log",
+            Self::AuditTrace => "audit trace",
             Self::ExportAuditLog => "export audit log",
             Self::ExportAuditReport => "export audit report",
             Self::PauseAudit => "pause audit",
@@ -575,6 +584,7 @@ impl CommandKind {
                 | Self::AnswerAgentQuestion
                 | Self::CancelAgent
                 | Self::ExportAgentLog
+                | Self::AgentTrace
                 | Self::DiscardAgent
                 | Self::MergeAgentResult
                 | Self::RebaseAndMergeAgent

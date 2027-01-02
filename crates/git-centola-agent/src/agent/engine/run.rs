@@ -2,8 +2,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use git_centola_types::{
-    ContextUsage, ReviewOutputKind, ReviewOutputSegment, ReviewPromptStep, ReviewTraceStep,
-    RunJobState, SessionKind, SessionState, SessionSummary, StoredSession,
+    ContextUsage, LeanTraceStep, ReviewOutputKind, ReviewOutputSegment, ReviewPromptStep,
+    ReviewTraceStep, RunJobState, SessionKind, SessionState, SessionSummary, StoredSession,
 };
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
@@ -65,6 +65,7 @@ pub(crate) trait RunSession:
     fn set_batch_total(&mut self, total: u32);
     fn set_stalled_batch(&mut self, batch: Option<u32>);
     fn set_batch_step(&mut self, step: u32);
+    fn trace(&self) -> &[ReviewTraceStep];
     fn trace_mut(&mut self) -> &mut Vec<ReviewTraceStep>;
     fn llm_duration_ms(&self) -> u64;
     fn set_llm_duration_ms(&mut self, duration: u64);
@@ -195,6 +196,10 @@ impl<S: RunSession> RunHandle<S> {
         self.with_record(|record| record.prompts().get(index).cloned())
     }
 
+    pub(crate) fn trace_step(&self, index: usize) -> Option<ReviewTraceStep> {
+        self.with_record(|record| record.trace().get(index).cloned())
+    }
+
     pub(crate) fn token(&self) -> tokio_util::sync::CancellationToken {
         self.control.token()
     }
@@ -293,8 +298,11 @@ macro_rules! impl_run_session {
             fn set_batch_step(&mut self, step: u32) {
                 self.job.batch_step = step;
             }
+            fn trace(&self) -> &[git_centola_types::ReviewTraceStep] {
+                &self.trace
+            }
             fn trace_mut(&mut self) -> &mut Vec<git_centola_types::ReviewTraceStep> {
-                &mut self.job.trace
+                &mut self.trace
             }
             fn llm_duration_ms(&self) -> u64 {
                 self.job.llm_duration_ms
@@ -381,16 +389,19 @@ pub(crate) fn refreshed_context_usage(
     Some(usage)
 }
 
-/// Cap the tool-call trace sent in every live status poll. Old steps remain in
-/// the prompt journal and export, while a long-running session no longer grows
-/// each poll's payload and UI rendering without bound.
+/// Cap the tool-call trace sent in every live status poll, and turn each call
+/// into a lean row that carries only the identifying argument. The full input
+/// and output stay on the backend and are fetched when the user opens a call.
 pub(crate) const MAX_STATUS_TRACE_STEPS: usize = 400;
 
-pub(crate) fn bounded_trace_tail(trace: Vec<ReviewTraceStep>) -> Vec<ReviewTraceStep> {
-    if trace.len() <= MAX_STATUS_TRACE_STEPS {
-        return trace;
-    }
-    trace[trace.len() - MAX_STATUS_TRACE_STEPS..].to_vec()
+pub(crate) fn lean_trace_tail(trace: &[ReviewTraceStep]) -> Vec<LeanTraceStep> {
+    let start = trace.len().saturating_sub(MAX_STATUS_TRACE_STEPS);
+    trace
+        .iter()
+        .enumerate()
+        .skip(start)
+        .map(|(index, step)| LeanTraceStep::from_step(index, step))
+        .collect()
 }
 
 pub(crate) fn lean_prompt_steps(prompts: &[ReviewPromptStep]) -> Vec<ReviewPromptStep> {

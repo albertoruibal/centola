@@ -262,6 +262,7 @@ impl Backend {
             Command::StartAudit { .. }
             | Command::AuditStatus { .. }
             | Command::AuditLog { .. }
+            | Command::AuditTrace { .. }
             | Command::ExportAuditLog { .. }
             | Command::ExportAuditReport { .. }
             | Command::PauseAudit { .. }
@@ -274,6 +275,7 @@ impl Backend {
             | Command::AgentDiff { .. }
             | Command::AgentHistory { .. }
             | Command::AgentLog { .. }
+            | Command::AgentTrace { .. }
             | Command::ExportAgentLog { .. }
             | Command::AgentStatus { .. }
             | Command::AnswerAgentQuestion { .. }
@@ -305,6 +307,7 @@ impl Backend {
             | Command::ResumeReviewAtStep { .. }
             | Command::ReviewFileContents { .. }
             | Command::ReviewLog { .. }
+            | Command::ReviewTrace { .. }
             | Command::ReviewStatus { .. }
             | Command::SaveReviewSessionComments { .. }
             | Command::SendAgentPrompt { .. }
@@ -598,10 +601,13 @@ fn queue_priority(command: &Command) -> u8 {
             | CommandKind::Log
             | CommandKind::LogPage
             | CommandKind::AgentLog
+            | CommandKind::AgentTrace
             | CommandKind::AgentDiff
             | CommandKind::AgentHistory
             | CommandKind::ReviewLog
+            | CommandKind::ReviewTrace
             | CommandKind::AuditLog
+            | CommandKind::AuditTrace
     ) {
         return 1;
     }

@@ -1,8 +1,8 @@
 use eframe::egui;
 use git_centola_types::{
     AgentAnswer, AgentImage, AgentJob, AgentJobState, AgentPromptStep, AgentTaskMode,
-    AgentTodoStatus, AgentTurn, AgentTurnRole, CommandResult, ModelRef, PublicAiSettings,
-    ReviewFile, ReviewTraceStep,
+    AgentTodoStatus, AgentTurn, AgentTurnRole, CommandResult, LeanTraceStep, ModelRef,
+    PublicAiSettings, ReviewFile,
 };
 
 use super::image::PendingImages;
@@ -147,6 +147,11 @@ pub enum CoderAction {
     },
     LoadDiff(String),
     LoadHistory(String),
+    /// Open the full input and output of one tool call from the conversation.
+    OpenTrace {
+        job_id: String,
+        trace: LeanTraceStep,
+    },
     SendPrompt {
         job_id: String,
         text: String,
@@ -644,7 +649,7 @@ impl CoderState {
                 trace_index += 1;
             }
             if trace_index > before {
-                show_tool_calls(ui, &job.trace[before..trace_index]);
+                show_tool_calls(ui, &job.id, &job.trace[before..trace_index], actions);
             }
 
             ui.add_space(4.0);
@@ -675,13 +680,13 @@ impl CoderState {
                     trace_index += 1;
                 }
                 if trace_index > before {
-                    show_tool_calls(ui, &job.trace[before..trace_index]);
+                    show_tool_calls(ui, &job.id, &job.trace[before..trace_index], actions);
                 }
             }
         }
         self.history = history;
         if trace_index < job.trace.len() {
-            show_tool_calls(ui, &job.trace[trace_index..]);
+            show_tool_calls(ui, &job.id, &job.trace[trace_index..], actions);
         }
         if !job.todos.is_empty() {
             ui.add_space(2.0);
@@ -1560,7 +1565,12 @@ fn show_question_option(ui: &mut egui::Ui, label: &str, description: Option<&str
 /// List a step's tool calls in the conversation, including calls whose
 /// assistant turn had no text and therefore is not part of the transcript. The
 /// call's result stays out of the chat; open the model log to read it.
-fn show_tool_calls(ui: &mut egui::Ui, traces: &[ReviewTraceStep]) {
+fn show_tool_calls(
+    ui: &mut egui::Ui,
+    job_id: &str,
+    traces: &[LeanTraceStep],
+    actions: &mut Vec<CoderAction>,
+) {
     if traces.is_empty() {
         return;
     }
@@ -1577,7 +1587,7 @@ fn show_tool_calls(ui: &mut egui::Ui, traces: &[ReviewTraceStep]) {
     .show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 1.0;
         for trace in traces {
-            show_tool_call_row(ui, trace);
+            show_tool_call_row(ui, job_id, trace, actions);
         }
     });
 }
@@ -1593,32 +1603,54 @@ fn tool_divider(ui: &mut egui::Ui, color: egui::Color32) {
     );
 }
 
-fn show_tool_call_row(ui: &mut egui::Ui, trace: &ReviewTraceStep) {
+fn show_tool_call_row(
+    ui: &mut egui::Ui,
+    job_id: &str,
+    trace: &LeanTraceStep,
+    actions: &mut Vec<CoderAction>,
+) {
     let conversation = crate::theme::active_palette(ui).conversation();
     let tool_font = egui::FontId::new(11.0, egui::FontFamily::Monospace);
     ui.horizontal(|ui| {
         ui.set_height(TOOL_CALL_ROW_HEIGHT);
         ui.spacing_mut().item_spacing.x = 4.0;
-        ui.add(
-            egui::Label::new(
-                egui::RichText::new(&trace.tool)
-                    .font(tool_font)
-                    .color(conversation.tool_name),
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if crate::icons::small_button(
+                ui,
+                crate::icons::Icon::Info,
+                "Show tool call input and output",
+                true,
             )
-            .truncate(),
-        );
-        if let Some(argument) =
-            crate::dialogs::review_log::trace_argument_value(&trace.tool, &trace.args)
-        {
-            ui.add(
-                egui::Label::new(
-                    egui::RichText::new(argument)
-                        .font(super::controls::conversation_label_font())
-                        .color(conversation.tool_arg),
-                )
-                .truncate(),
-            );
-        }
+            .clicked()
+            {
+                actions.push(CoderAction::OpenTrace {
+                    job_id: job_id.to_owned(),
+                    trace: trace.clone(),
+                });
+            }
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(&trace.tool)
+                            .font(tool_font)
+                            .color(conversation.tool_name),
+                    )
+                    .truncate()
+                    .selectable(false),
+                );
+                if let Some(argument) = trace.arg.as_deref() {
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(argument)
+                                .font(super::controls::conversation_label_font())
+                                .color(conversation.tool_arg),
+                        )
+                        .truncate()
+                        .selectable(false),
+                    );
+                }
+            });
+        });
     });
 }
 

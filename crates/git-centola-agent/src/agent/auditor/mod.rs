@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 use git_centola_types::{
     AuditConfidence, AuditFinding, AuditJob, AuditJobState, AuditReportFormat, AuditRule,
     AuditScope, AuditSession, AuditSessionView, AuditSeverity, ReviewChanges, ReviewPromptStep,
+    ReviewTraceStep,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -83,6 +84,8 @@ pub struct StoredAuditSession {
     pub worktree: Option<AgentWorkspace>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sandbox: Option<crate::agent::engine::RunSandboxConfig>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trace: Vec<ReviewTraceStep>,
     pub job: AuditJob,
 }
 
@@ -116,7 +119,7 @@ crate::agent::engine::run::impl_run_session!(
         updated_at: session.updated_at,
         review: None,
         coder: None,
-        auditor: Some(lean_job(&session.job)),
+        auditor: Some(lean_job(session)),
     }
 );
 
@@ -133,7 +136,12 @@ pub use findings::{export_report, finding_from_tool, redact_secrets};
 pub use manager::AuditManager;
 pub(crate) use run::run_audit;
 
-pub(crate) fn lean_job(job: &AuditJob) -> AuditJob {
+pub(crate) fn lean_job(session: &StoredAuditSession) -> AuditJob {
+    lean_job_with(session, &session.trace)
+}
+
+fn lean_job_with(session: &StoredAuditSession, trace: &[ReviewTraceStep]) -> AuditJob {
+    let job = &session.job;
     AuditJob {
         id: job.id.clone(),
         instructions: job.instructions.clone(),
@@ -142,7 +150,7 @@ pub(crate) fn lean_job(job: &AuditJob) -> AuditJob {
         batch_index: job.batch_index,
         batch_total: job.batch_total,
         batch_step: job.batch_step,
-        trace: crate::agent::engine::run::bounded_trace_tail(job.trace.clone()),
+        trace: crate::agent::engine::run::lean_trace_tail(trace),
         prompts: lean_prompt_steps(&job.prompts),
         findings: job.findings.clone(),
         llm_duration_ms: job.llm_duration_ms,

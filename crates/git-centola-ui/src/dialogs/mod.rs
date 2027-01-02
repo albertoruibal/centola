@@ -195,6 +195,18 @@ pub enum DialogAction {
         job_id: String,
         index: usize,
     },
+    ReviewTrace {
+        job_id: String,
+        index: u32,
+    },
+    AgentTrace {
+        job_id: String,
+        index: u32,
+    },
+    AuditTrace {
+        job_id: String,
+        index: u32,
+    },
     ExportReviewLog {
         job_id: String,
         suggested_name: String,
@@ -710,6 +722,14 @@ impl Dialogs {
             } else if *command == git_centola_types::CommandKind::ExportReviewLog {
                 self.review_log
                     .fail_export(format!("Could not save model log: {}", error.message));
+            } else if matches!(
+                *command,
+                git_centola_types::CommandKind::AgentTrace
+                    | git_centola_types::CommandKind::ReviewTrace
+                    | git_centola_types::CommandKind::AuditTrace
+            ) {
+                self.review_log
+                    .fail(format!("Could not load tool call: {}", error.message));
             } else if *command == git_centola_types::CommandKind::AuditLog {
                 self.review_log
                     .fail(format!("Could not load model input: {}", error.message));
@@ -798,6 +818,10 @@ impl Dialogs {
             R::ForgeTested { username } => self.settings.set_forge_tested(username.clone()),
             R::ReviewLog { prompt } | R::AuditLog { prompt } => {
                 self.review_log.load(prompt.clone())
+            }
+            R::AgentTrace { job_id, trace } => self.review_log.load_trace(job_id, trace.clone()),
+            R::ReviewTrace { job_id, trace } | R::AuditTrace { job_id, trace } => {
+                self.review_log.load_trace(job_id, trace.clone())
             }
             R::ReviewLogExported { path, bytes }
             | R::AgentLogExported { path, bytes }
