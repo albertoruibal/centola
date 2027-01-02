@@ -1117,6 +1117,18 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     assert!(select_block.contains("label: \"Close\", handler: () => postAction(\"close\")"));
     assert!(select_block.contains("summaryKind !== \"running\""));
     assert!(select_block.contains("updateSessionActionsFab()"));
+    // Switching back to an already opened session tab restores its rendered
+    // conversation synchronously instead of waiting on the status/history
+    // round trips, and the poll timer does not stack duplicate requests on a
+    // tab that is still loading. Returning to the same conversation also
+    // skips rebuilding the markdown when neither turns nor trace changed.
+    assert!(body.contains("cacheCurrentTranscript"));
+    assert!(body.contains("transcriptCache"));
+    assert!(body.contains("lastTranscriptRenderKey"));
+    assert!(body.contains("TRANSCRIPT_CACHE_LIMIT"));
+    assert!(body.contains("loadingJobKey"));
+    assert!(select_block.contains("cacheCurrentTranscript()"));
+    assert!(select_block.contains("state.transcriptCache.get(cacheKey)"));
     assert!(body.contains("loadDesktopActiveOrder"));
     // A session started or restored from the browser must show up in the tab
     // strip right away, before the desktop mirror lists it, and must not

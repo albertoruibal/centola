@@ -22,6 +22,17 @@
     lastJobJson: "",
     lastTurnsJson: "",
     lastTraceJson: "",
+    /** Rendered conversation kept per session (turns, trace and the built
+        transcript nodes), so switching back to a session tab shows its
+        conversation instantly without waiting for history or re-rendering
+        the markdown. */
+    transcriptCache: new Map(),
+    /** Key of the turns/trace currently rendered in the transcript, so a poll
+        with no new messages or a cached switch-back skips rebuilding it. */
+    lastTranscriptRenderKey: "",
+    /** Session key whose status and conversation are being fetched, so the
+        poll timer does not start a duplicate poll for the same switch. */
+    loadingJobKey: "",
     lastTodosJson: "",
     /** Coder sessions open in restore dialog (unified saved-sessions list). */
     savedSessions: [],
@@ -1174,9 +1185,43 @@
     }, 15000);
   }
 
+  /* Cache key for a session's conversation turns/trace, so switching back to
+     an already opened session tab can show its messages before the network
+     round trip completes. */
+  function sessionCacheKey(repoId, jobId) {
+    return `${repoId}:${jobId}`;
+  }
+
+  /* Remember a session's rendered conversation so switching back to its tab
+     restores the messages instantly while the status/history revalidates in
+     the background. Keep only the most recently used sessions so the map
+     does not grow without bound. */
+  const TRANSCRIPT_CACHE_LIMIT = 8;
+
+  function cacheCurrentTranscript() {
+    const container = $("transcript");
+    if (state.selectedJobId === null || state.selectedJobRepoId === null) return;
+    if (!container.childNodes.length || !state.lastTranscriptRenderKey) return;
+    const key = sessionCacheKey(state.selectedJobRepoId, state.selectedJobId);
+    state.transcriptCache.delete(key);
+    state.transcriptCache.set(key, {
+      turns: state.turns,
+      turnsJson: state.lastTurnsJson,
+      traceJson: state.lastTraceJson,
+      renderKey: state.lastTranscriptRenderKey,
+      nodes: Array.from(container.childNodes),
+    });
+    container.replaceChildren();
+    while (state.transcriptCache.size > TRANSCRIPT_CACHE_LIMIT) {
+      const oldest = state.transcriptCache.keys().next().value;
+      state.transcriptCache.delete(oldest);
+    }
+  }
+
   async function selectJob(repoId, jobId) {
     closeSessionSheet({ returnFocus: false });
     closeSessionActions({ returnFocus: false });
+    cacheCurrentTranscript();
     state.selectedJobId = jobId;
     state.selectedJobRepoId = repoId;
     saveWebTabs();
@@ -1192,6 +1237,7 @@
     state.lastTodosJson = "";
     resetDiff();
     resetSessionChrome();
+    state.lastTranscriptRenderKey = "";
     state.scrollTranscriptToBottom = true;
     state.sessionTab = "conversation";
     renderSessionViewTabs();
@@ -1200,6 +1246,22 @@
     $("new-session-panel").classList.add("hidden");
     $("session-panel").classList.remove("hidden");
     $("session-error").textContent = "";
+    // A session whose conversation was already rendered shows its messages
+    // right away instead of waiting for the status and history round trips;
+    // the fresh reads below still update them when they changed.
+    const cacheKey = sessionCacheKey(repoId, jobId);
+    const cached = state.transcriptCache.get(cacheKey);
+    if (cached) {
+      state.transcriptCache.delete(cacheKey);
+      state.turns = cached.turns;
+      state.lastTurnsJson = cached.turnsJson;
+      state.lastTraceJson = cached.traceJson;
+      state.lastTranscriptRenderKey = cached.renderKey;
+      $("transcript").append(...cached.nodes);
+      // Re-render hits the skip path (same render key) and just scrolls the
+      // restored conversation to the newest message.
+      renderTranscript();
+    }
     const selected = state.sessions.find(
       (job) => job.id === jobId && job.repoId === repoId,
     );
@@ -1236,6 +1298,11 @@
     const jobId = state.selectedJobId;
     const repoId = state.selectedJobRepoId;
     if (jobId === null || repoId === null) return;
+    const key = sessionCacheKey(repoId, jobId);
+    // The 1.2s poll timer must not stack another status/history request on top
+    // of the one still loading a freshly selected tab.
+    if (state.loadingJobKey === key && !forceHistory) return;
+    state.loadingJobKey = key;
     try {
       const data = await api(`/api/repos/${repoId}/coder/sessions/${encodeURIComponent(jobId)}`);
       if (state.selectedJobId !== jobId || state.selectedJobRepoId !== repoId) return;
@@ -1263,6 +1330,8 @@
           setViewError("session-error", error);
         }
       }
+    } finally {
+      if (state.loadingJobKey === key) state.loadingJobKey = "";
     }
   }
 
@@ -1276,6 +1345,8 @@
         state.lastTurnsJson = serialized;
         state.turns = turns;
       }
+      // renderTranscript skips the rebuild when neither the turns nor the
+      // trace changed, so this only redraws when there is something new.
       renderTranscript();
     } catch (error) {
       if (state.selectedJobId !== jobId || state.selectedJobRepoId !== repoId) return;
@@ -1922,9 +1993,23 @@
     const previousTop = container.scrollTop;
     const follow = state.scrollTranscriptToBottom || transcriptAtBottom();
     state.scrollTranscriptToBottom = false;
-    container.replaceChildren();
     const turns = state.turns || [];
     const trace = (state.job && state.job.trace) || [];
+    // Re-rendering the same turns and trace (a poll with no new messages, or
+    // a switch back to a session whose cached turns render first) just keeps
+    // the nodes that are already in the DOM instead of rebuilding every
+    // markdown block.
+    const renderKey = `${state.selectedJobRepoId}:${state.selectedJobId}:${state.lastTurnsJson}:${state.lastTraceJson}`;
+    if (container.children.length && state.lastTranscriptRenderKey === renderKey) {
+      if (follow) {
+        state.ignoreScrollUntil = Date.now() + 150;
+        container.scrollTop = container.scrollHeight;
+      }
+      updateJumpToBottom();
+      return;
+    }
+    state.lastTranscriptRenderKey = renderKey;
+    container.replaceChildren();
     if (!turns.length && !trace.length) {
       container.appendChild(el("p", "muted", "No messages yet."));
       updateJumpToBottom();
