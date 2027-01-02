@@ -787,7 +787,11 @@ button.secondary {
   border-radius: 50%;
   border: 1.5px solid var(--status-idle);
 }
+/* The mark shares the "question" class with the pending-question panel above,
+   whose padding and bottom margin must not inflate this 12px box. */
 .session-status-mark.question {
+  padding: 0;
+  margin: 0;
   border: 0;
   background: var(--status-question);
   color: var(--status-question-text);

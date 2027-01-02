@@ -1219,6 +1219,15 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     assert_eq!(status, 200);
     assert!(body.contains("--bg"));
     assert!(body.contains(".session-status-mark.question {"));
+    // The mark shares the "question" class with the pending-question panel, so
+    // its rule must reset the panel's padding and margin to keep the 12px box.
+    let mark_question_rule = body
+        .split(".session-status-mark.question {")
+        .nth(1)
+        .and_then(|rest| rest.split('}').next())
+        .expect("question status mark rule");
+    assert!(mark_question_rule.contains("padding: 0;"));
+    assert!(mark_question_rule.contains("margin: 0;"));
     assert!(body.contains("background: var(--status-question);"));
     assert!(body.contains("color: var(--user-role);"));
     assert!(body.contains("background: var(--user-bubble-fill);"));
