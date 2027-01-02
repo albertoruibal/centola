@@ -2219,7 +2219,9 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
         follow_up_span.contains("class=\"repo-label-name\">"),
         "follow-up-repo must carry the repository name on the right"
     );
-    let caption_index = follow_up_span.find("repo-label-caption").expect("repo caption");
+    let caption_index = follow_up_span
+        .find("repo-label-caption")
+        .expect("repo caption");
     let name_index = follow_up_span.find("repo-label-name").expect("repo name");
     assert!(
         caption_index < name_index,
