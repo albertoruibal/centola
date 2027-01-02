@@ -1010,15 +1010,15 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
         rebase_actions_guard.contains("!job.merged"),
         "merged sessions must not offer rebase actions: {rebase_actions_guard}"
     );
-    // Finished sessions offer both Close (keep the saved session and worktree)
-    // and Discard (remove the session, its worktree and branch); a running
-    // session offers Close but not Discard, like the desktop app.
+    // Finished sessions offer Close (keep the saved session and worktree);
+    // deleting a saved session (and discarding its scratch worktree and
+    // branch) is only available from the restore session dialog.
     assert!(
         !body.contains("if (!job.merged)"),
         "the close action must not be hidden for merged sessions"
     );
     assert!(body.contains("add(\"Close\", () => postAction(\"close\"));"));
-    assert!(body.contains("add(\"Discard\", () => postAction(\"discard\"));"));
+    assert!(!body.contains("add(\"Discard\""));
     // The session actions menu and docked panel show each action as icon +
     // label like the desktop top-bar button, using the same icons as the
     // desktop RunControl controls (pause, play, close, branch).
@@ -1058,18 +1058,9 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
         panel_button_rule.contains("display: flex;") && panel_button_rule.contains("gap: 10px;"),
         "the docked action rows must lay the icon beside the label: {panel_button_rule}"
     );
-    let discard_guard = body
-        .split("add(\"Discard\", () => postAction(\"discard\"))")
-        .next()
-        .and_then(|before| before.rsplit("if (").next())
-        .expect("discard button guard");
-    assert!(
-        discard_guard.contains("kind !== \"running\"") && discard_guard.contains("awaitingInput"),
-        "Discard must be hidden while the session is running: {discard_guard}"
-    );
     assert!(!body.contains("Close session"));
     assert!(body.contains("Close this coder session? Its saved session and worktree stay."));
-    assert!(body.contains("Discard this coder session and its worktree?"));
+    assert!(!body.contains("Discard this coder session and its worktree?"));
     // Composer slash commands mirror the desktop sticky mode commands.
     assert!(body.contains("parsePromptCommands"));
     assert!(body.contains("/plan"));
@@ -1106,8 +1097,8 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     assert!(!body.contains("closeSessionTab"));
     assert!(!body.contains("\"Close tab\""));
     // The top-right session actions menu is seeded when a session is selected,
-    // so Close and Discard are offered from the top-right menu right away
-    // instead of only after the first job status poll succeeds.
+    // so Close is offered from the top-right menu right away instead of only
+    // after the first job status poll succeeds.
     let select_block = body
         .split("async function selectJob(")
         .nth(1)
@@ -1115,7 +1106,7 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
         .expect("selectJob body");
     assert!(select_block.contains("renderSessionActionsMenu(summaryActions)"));
     assert!(select_block.contains("label: \"Close\", handler: () => postAction(\"close\")"));
-    assert!(select_block.contains("summaryKind !== \"running\""));
+    assert!(!select_block.contains("Discard"));
     assert!(select_block.contains("updateSessionActionsFab()"));
     // Switching back to an already opened session tab restores its rendered
     // conversation synchronously instead of waiting on the status/history

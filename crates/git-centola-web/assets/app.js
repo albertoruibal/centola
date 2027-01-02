@@ -422,7 +422,6 @@
     pause: '<path d="M9 5v14M15 5v14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>',
     play: '<path d="M7 4.5l12 7.5-12 7.5z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/>',
     cancel: '<path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>',
-    discard: '<path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>',
     close: '<path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>',
     rebase: '<circle cx="11.5" cy="5.5" r="2.1" fill="none" stroke="currentColor" stroke-width="1.9"/><circle cx="5.5" cy="18.5" r="2.1" fill="none" stroke="currentColor" stroke-width="1.9"/><circle cx="18.5" cy="18.5" r="2.1" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M11.5 7.6v3.9H5.5v4.9M11.5 11.5h7v4.9" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>',
   };
@@ -440,7 +439,6 @@
     if (label === "Pause") return "pause";
     if (label === "Resume") return "play";
     if (label === "Cancel") return "cancel";
-    if (label === "Discard") return "discard";
     if (label === "Close") return "close";
     // Both rebase rows share the desktop branch icon.
     if (label.indexOf("Rebase") === 0) return "rebase";
@@ -1271,9 +1269,8 @@
     });
     if (repoId !== null) openWebTab(repoId, jobId);
     // The top-right session actions menu is populated as soon as a session is
-    // selected, from the session summary, so Discard is always offered even
-    // while the job details are still loading (or when the status read fails);
-    // renderJob replaces this list with the full state-derived actions.
+    // selected, from the session summary; renderJob replaces this list with
+    // the full state-derived actions.
     const summary = selected || { id: jobId };
     const summaryKind = parseState(summary.state).kind;
     const summaryActions = [];
@@ -1281,12 +1278,10 @@
       summaryActions.push({ label: "Pause", handler: () => postAction("pause"), kind: "secondary" });
       summaryActions.push({ label: "Cancel", handler: () => postAction("cancel"), kind: "secondary" });
     }
-    // Closing keeps the saved session and its worktree; discarding removes the
-    // session, its scratch worktree and branch as well.
+    // Closing keeps the saved session and its worktree; deleting a saved
+    // session (and discarding its scratch worktree and branch) is only
+    // available from the restore session dialog.
     summaryActions.push({ label: "Close", handler: () => postAction("close"), kind: "secondary" });
-    if (summaryKind !== "running" && summaryKind !== "awaitingInput") {
-      summaryActions.push({ label: "Discard", handler: () => postAction("discard"), kind: "secondary" });
-    }
     state.jobActions = summaryActions;
     renderSessionActionsMenu(summaryActions);
     updateSessionActionsFab();
@@ -1402,13 +1397,10 @@
         add("Rebase worktree", () => postAction("rebase-worktree"));
       }
     }
-    // Closing keeps the saved session and its worktree; discarding removes the
-    // session, its scratch worktree and branch as well. A running agent must be
-    // paused or cancelled before it can be discarded.
+    // Closing keeps the saved session and its worktree; deleting a saved
+    // session (and discarding its scratch worktree and branch) is only
+    // available from the restore session dialog.
     add("Close", () => postAction("close"));
-    if (kind !== "running" && kind !== "awaitingInput") {
-      add("Discard", () => postAction("discard"));
-    }
     if (kind === "failed" && info.body && info.body.error) {
       $("session-error").textContent = info.body.error;
     }
@@ -2733,13 +2725,11 @@
     const jobId = state.selectedJobId;
     const repoId = state.selectedJobRepoId;
     if (jobId === null || repoId === null) return;
-    if (action === "discard" && !window.confirm("Discard this coder session and its worktree?")) return;
     if (action === "close" && !window.confirm("Close this coder session? Its saved session and worktree stay.")) return;
     if ((action === "merge" || action === "rebase-and-merge") && !window.confirm("Merge this coder session's changes into HEAD?")) return;
     $("session-error").textContent = "";
     try {
       await api(`/api/repos/${repoId}/coder/sessions/${encodeURIComponent(jobId)}/${action}`, { method: "POST", body: {} });
-      if (action === "discard") forgetWebTab(repoId, jobId);
       if (action === "close") {
         // Closing the tab leaves the saved session and worktree intact, so drop
         // the tab locally and open the next one (or the welcome panel).
@@ -2760,7 +2750,7 @@
         else showWelcome();
         return;
       }
-      if (action === "merge" || action === "discard") {
+      if (action === "merge") {
         await loadSessions();
         return;
       }

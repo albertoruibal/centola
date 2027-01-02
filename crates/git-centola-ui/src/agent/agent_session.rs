@@ -593,9 +593,6 @@ impl AgentSession {
 
         match &job.state {
             AgentJobState::Done { .. } => {
-                if run_control_button(ui, RunControl::Discard, "the agent worktree", compact) {
-                    actions.push(CoderAction::Discard(job.id.clone()));
-                }
                 if !job.live
                     && !job.merged
                     && run_control_button(ui, RunControl::Rebase, "the agent worktree", compact)
@@ -609,9 +606,6 @@ impl AgentSession {
                 }
             }
             AgentJobState::Paused { .. } => {
-                if run_control_button(ui, RunControl::Discard, "the agent worktree", compact) {
-                    actions.push(CoderAction::Discard(job.id.clone()));
-                }
                 if run_control_button(ui, RunControl::Resume, "agent", compact) {
                     actions.push(CoderAction::Resume(job.id.clone()));
                 }
@@ -627,11 +621,7 @@ impl AgentSession {
                     actions.push(CoderAction::RebaseMerge(job.id.clone()));
                 }
             }
-            AgentJobState::Cancelled { .. } | git_centola_types::AgentJobState::Failed { .. } => {
-                if run_control_button(ui, RunControl::Discard, "the agent worktree", compact) {
-                    actions.push(CoderAction::Discard(job.id.clone()));
-                }
-            }
+            AgentJobState::Cancelled { .. } | git_centola_types::AgentJobState::Failed { .. } => {}
             AgentJobState::Running | AgentJobState::AwaitingInput { .. } => {
                 let pausing = agent.is_pausing(&job.id);
                 if run_control_button(ui, RunControl::Cancel, "the agent run", compact) {
@@ -725,7 +715,7 @@ impl AgentSession {
         };
         let controls: Vec<RunControl> = match &job.state {
             AgentJobState::Done { .. } => {
-                let mut controls = vec![RunControl::Discard];
+                let mut controls = Vec::new();
                 if !job.live && !job.merged {
                     controls.push(RunControl::Rebase);
                 }
@@ -735,7 +725,7 @@ impl AgentSession {
                 controls
             }
             AgentJobState::Paused { .. } => {
-                let mut controls = vec![RunControl::Discard, RunControl::Resume];
+                let mut controls = vec![RunControl::Resume];
                 if !job.live && !job.merged {
                     controls.push(RunControl::Rebase);
                 }
@@ -745,7 +735,7 @@ impl AgentSession {
                 controls
             }
             AgentJobState::Cancelled { .. } | git_centola_types::AgentJobState::Failed { .. } => {
-                vec![RunControl::Discard]
+                Vec::new()
             }
             AgentJobState::Running | AgentJobState::AwaitingInput { .. } => {
                 vec![RunControl::Cancel, RunControl::Pause]

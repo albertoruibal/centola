@@ -430,7 +430,6 @@ pub(super) enum RunControl {
     Pause,
     Resume,
     Cancel,
-    Discard,
     RebaseMerge,
     Rebase,
 }
@@ -443,7 +442,6 @@ fn run_control_parts(control: RunControl) -> (crate::icons::Icon, &'static str, 
         RunControl::Pause => (crate::icons::Icon::Pause, "Pause", "Pause"),
         RunControl::Resume => (crate::icons::Icon::Play, "Resume", "Resume"),
         RunControl::Cancel => (crate::icons::Icon::Close, "Cancel", "Cancel"),
-        RunControl::Discard => (crate::icons::Icon::Close, "Discard", "Discard"),
         RunControl::RebaseMerge => (
             crate::icons::Icon::Branch,
             "Rebase & merge",

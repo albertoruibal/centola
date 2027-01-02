@@ -169,7 +169,6 @@ pub enum CoderAction {
     Pause(String),
     Resume(String),
     Cancel(String),
-    Discard(String),
     RebaseMerge(String),
     RebaseWorktree(String),
     Answer {

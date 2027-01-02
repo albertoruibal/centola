@@ -2669,7 +2669,7 @@ fn implementation_top_bar_holds_the_job_actions() {
         );
     harness.run_steps(2);
     let content = harness.ctx.content_rect();
-    for label in ["Rebase & merge", "Rebase", "Discard"] {
+    for label in ["Rebase & merge", "Rebase"] {
         let rect = harness.get_by_label(label).rect();
         assert!(
             rect.top() < 60.0 && rect.right() > content.center().x,
@@ -2677,13 +2677,17 @@ fn implementation_top_bar_holds_the_job_actions() {
         );
     }
     // The bar is laid out right-to-left, so the visual order matches the web
-    // actions menu: Rebase & merge, Rebase, Discard.
+    // actions menu: Rebase & merge, Rebase. Deleting a saved session is only
+    // available from the restore session dialog.
     let merge = harness.get_by_label("Rebase & merge").rect();
     let rebase = harness.get_by_label("Rebase").rect();
-    let discard = harness.get_by_label("Discard").rect();
     assert!(
-        merge.right() <= rebase.left() && rebase.right() <= discard.left(),
-        "rebase actions must sit between Rebase & merge and Discard: merge={merge:?} rebase={rebase:?} discard={discard:?}"
+        merge.right() <= rebase.left(),
+        "Rebase & merge must sit left of Rebase: merge={merge:?} rebase={rebase:?}"
+    );
+    assert!(
+        harness.query_by_label("Discard").is_none(),
+        "Discard must not be offered from the session actions"
     );
     assert!(
         harness.query_by_label("Merge…").is_none(),
@@ -2726,11 +2730,6 @@ fn implementation_top_bar_hides_merge_without_commits() {
     assert!(
         harness.query_by_label("Rebase & merge").is_none(),
         "merge must not be offered when the branch has no commits"
-    );
-    let rect = harness.get_by_label("Discard").rect();
-    assert!(
-        rect.top() < 60.0,
-        "Discard should still be in the top bar: {rect:?}"
     );
     let merge = harness.get_by_label("Merge on finish").rect();
     assert!(
