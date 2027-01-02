@@ -418,7 +418,7 @@ impl DiffViewer {
         path: &str,
     ) -> egui::Response {
         let language = language_for_path(path);
-        let palette = HighlightPalette::for_visuals(ui.visuals());
+        let palette = HighlightPalette::for_ui(ui);
         let base = ui.visuals().text_color();
         let font = FontId::monospace(12.0);
         // Rows are laid out at the height of the monospace font the lines are
@@ -483,7 +483,7 @@ impl DiffViewer {
         path: &str,
     ) -> egui::Response {
         let language = language_for_path(path);
-        let palette = HighlightPalette::for_visuals(ui.visuals());
+        let palette = HighlightPalette::for_ui(ui);
         let base = ui.visuals().text_color();
         let font = FontId::monospace(12.0);
         let row_height = row_height_for(ui, &font);

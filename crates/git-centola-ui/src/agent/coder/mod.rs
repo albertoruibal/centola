@@ -545,43 +545,57 @@ impl CoderState {
         let AgentJobState::AwaitingInput { question } = &job.state else {
             return;
         };
-        super::controls::show_caption(ui, "Needs your answer");
-        egui::Frame::group(ui.style()).show(ui, |ui| {
-            ui.label(&question.prompt);
-            for option in &question.options {
-                if show_question_option(ui, &option.label, option.description.as_deref()) {
-                    self.answer_text.clear();
-                    actions.push(CoderAction::Answer {
-                        job_id: job.id.clone(),
-                        question_id: question.id.clone(),
-                        answer: AgentAnswer {
-                            option: Some(option.label.clone()),
-                            free_text: None,
-                        },
-                    });
-                }
-            }
-            if question.allow_free_text {
-                ui.horizontal(|ui| {
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.answer_text)
-                            .hint_text("Type your own answer")
-                            .desired_width(320.0),
-                    );
-                    if ui.button("Submit").clicked() && !self.answer_text.trim().is_empty() {
+        let palette = crate::theme::active_palette(ui);
+        let conversation = palette.conversation();
+        ui.add(
+            egui::Label::new(
+                egui::RichText::new("Needs your answer")
+                    .font(super::controls::conversation_label_font())
+                    .color(conversation.question_role),
+            )
+            .truncate(),
+        );
+        egui::Frame::new()
+            .fill(conversation.question_fill)
+            .stroke(egui::Stroke::new(1.0, conversation.question_stroke))
+            .corner_radius(egui::CornerRadius::same(6))
+            .inner_margin(egui::Margin::same(10))
+            .show(ui, |ui| {
+                ui.label(&question.prompt);
+                for option in &question.options {
+                    if show_question_option(ui, &option.label, option.description.as_deref()) {
+                        self.answer_text.clear();
                         actions.push(CoderAction::Answer {
                             job_id: job.id.clone(),
                             question_id: question.id.clone(),
                             answer: AgentAnswer {
-                                option: None,
-                                free_text: Some(self.answer_text.trim().to_owned()),
+                                option: Some(option.label.clone()),
+                                free_text: None,
                             },
                         });
-                        self.answer_text.clear();
                     }
-                });
-            }
-        });
+                }
+                if question.allow_free_text {
+                    ui.horizontal(|ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.answer_text)
+                                .hint_text("Type your own answer")
+                                .desired_width(320.0),
+                        );
+                        if ui.button("Submit").clicked() && !self.answer_text.trim().is_empty() {
+                            actions.push(CoderAction::Answer {
+                                job_id: job.id.clone(),
+                                question_id: question.id.clone(),
+                                answer: AgentAnswer {
+                                    option: None,
+                                    free_text: Some(self.answer_text.trim().to_owned()),
+                                },
+                            });
+                            self.answer_text.clear();
+                        }
+                    });
+                }
+            });
         ui.add_space(6.0);
     }
 
@@ -635,11 +649,12 @@ impl CoderState {
             }
 
             ui.add_space(4.0);
+            let conversation = crate::theme::active_palette(ui).conversation();
             let (label, color) = match turn.role {
-                AgentTurnRole::User => ("You", ui.visuals().strong_text_color()),
-                AgentTurnRole::Answer => ("You answered", ui.visuals().strong_text_color()),
-                AgentTurnRole::Assistant => ("Agent", ui.visuals().weak_text_color()),
-                AgentTurnRole::Question => ("Agent question", ui.visuals().weak_text_color()),
+                AgentTurnRole::User => ("You", conversation.user_role),
+                AgentTurnRole::Answer => ("You answered", conversation.user_role),
+                AgentTurnRole::Assistant => ("Agent", conversation.agent_role),
+                AgentTurnRole::Question => ("Agent question", conversation.question_role),
             };
             let user_turn = matches!(turn.role, AgentTurnRole::User | AgentTurnRole::Answer);
             if user_turn {
@@ -671,23 +686,37 @@ impl CoderState {
         }
         if !job.todos.is_empty() {
             ui.add_space(2.0);
-            ui.separator();
+            let conversation = crate::theme::active_palette(ui).conversation();
+            tool_divider(ui, conversation.tool_divider);
             super::controls::show_caption(ui, "TO-DO");
             super::controls::show_compact_rows(ui, |ui| {
                 for todo in &job.todos {
-                    let mark = match todo.status {
-                        AgentTodoStatus::Pending => "○",
-                        AgentTodoStatus::InProgress => "◐",
-                        AgentTodoStatus::Done => "✓",
+                    let (mark, mark_color) = match todo.status {
+                        AgentTodoStatus::Pending => ("○", conversation.todo_pending),
+                        AgentTodoStatus::InProgress => ("◐", conversation.todo_in_progress),
+                        AgentTodoStatus::Done => ("✓", conversation.todo_done),
                     };
-                    ui.add(
-                        egui::Label::new(
-                            egui::RichText::new(format!("{mark} {}", todo.text))
-                                .font(super::controls::conversation_label_font())
-                                .color(ui.visuals().weak_text_color()),
-                        )
-                        .truncate(),
+                    let font = super::controls::conversation_label_font();
+                    let mut line = egui::text::LayoutJob::default();
+                    line.append(
+                        mark,
+                        0.0,
+                        egui::TextFormat {
+                            font_id: font.clone(),
+                            color: mark_color,
+                            ..Default::default()
+                        },
                     );
+                    line.append(
+                        &format!(" {}", todo.text),
+                        0.0,
+                        egui::TextFormat {
+                            font_id: font,
+                            color: conversation.todo_text,
+                            ..Default::default()
+                        },
+                    );
+                    ui.add(egui::Label::new(line).truncate());
                 }
             });
         }
@@ -1462,21 +1491,21 @@ pub(super) const TOOL_CALL_ROW_HEIGHT: f32 = 16.0;
 /// the neighbouring option. The card is one accessible button named by its
 /// label, with the description as its accessible description.
 fn show_question_option(ui: &mut egui::Ui, label: &str, description: Option<&str>) -> bool {
-    let palette = crate::theme::active_palette(ui);
+    let conversation = crate::theme::active_palette(ui).conversation();
     let padding = egui::vec2(12.0, 9.0);
     let gap = 3.0;
     let wrap = (ui.available_width() - padding.x * 2.0).max(80.0);
     let label_galley = ui.painter().layout(
         label.to_owned(),
         crate::theme::control_font(),
-        palette.text,
+        conversation.question_label,
         wrap,
     );
     let description_galley = description.map(|text| {
         ui.painter().layout(
             text.to_owned(),
             egui::FontId::proportional(12.0),
-            palette.text_muted,
+            conversation.question_description,
             wrap,
         )
     });
@@ -1489,11 +1518,14 @@ fn show_question_option(ui: &mut egui::Ui, label: &str, description: Option<&str
     let highlighted = response.hovered() || response.has_focus();
     let (fill, stroke) = if highlighted {
         (
-            palette.control_hover(),
-            egui::Stroke::new(1.0, palette.border_strong),
+            conversation.question_option_hover,
+            egui::Stroke::new(1.0, conversation.question_option_hover_stroke),
         )
     } else {
-        (palette.control(), egui::Stroke::new(1.0, palette.border))
+        (
+            conversation.question_option_fill,
+            egui::Stroke::new(1.0, conversation.question_option_stroke),
+        )
     };
     let painter = ui.painter();
     painter.rect(
@@ -1505,12 +1537,12 @@ fn show_question_option(ui: &mut egui::Ui, label: &str, description: Option<&str
     );
     let text_pos = rect.min + padding;
     let label_height = label_galley.size().y;
-    painter.galley(text_pos, label_galley, palette.text);
+    painter.galley(text_pos, label_galley, conversation.question_label);
     if let Some(galley) = description_galley {
         painter.galley(
             text_pos + egui::vec2(0.0, label_height + gap),
             galley,
-            palette.text_muted,
+            conversation.question_description,
         );
     }
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), label));
@@ -1533,12 +1565,13 @@ fn show_tool_calls(ui: &mut egui::Ui, traces: &[ReviewTraceStep]) {
     if traces.is_empty() {
         return;
     }
+    let conversation = crate::theme::active_palette(ui).conversation();
     ui.add_space(2.0);
-    ui.separator();
+    tool_divider(ui, conversation.tool_divider);
     egui::CollapsingHeader::new(
         egui::RichText::new("Tool calls")
             .font(super::controls::conversation_label_font())
-            .color(ui.visuals().weak_text_color()),
+            .color(conversation.tool_header),
     )
     .id_salt(("tool-calls", traces[0].step, traces[0].batch_index))
     .default_open(true)
@@ -1550,8 +1583,19 @@ fn show_tool_calls(ui: &mut egui::Ui, traces: &[ReviewTraceStep]) {
     });
 }
 
+/// Thin horizontal divider colored from the theme palette.
+fn tool_divider(ui: &mut egui::Ui, color: egui::Color32) {
+    let (rect, _) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 2.0), egui::Sense::hover());
+    ui.painter().hline(
+        rect.x_range(),
+        rect.center().y,
+        egui::Stroke::new(1.0, color),
+    );
+}
+
 fn show_tool_call_row(ui: &mut egui::Ui, trace: &ReviewTraceStep) {
-    let palette = crate::theme::active_palette(ui);
+    let conversation = crate::theme::active_palette(ui).conversation();
     let tool_font = egui::FontId::new(11.0, egui::FontFamily::Monospace);
     ui.horizontal(|ui| {
         ui.set_height(TOOL_CALL_ROW_HEIGHT);
@@ -1560,7 +1604,7 @@ fn show_tool_call_row(ui: &mut egui::Ui, trace: &ReviewTraceStep) {
             egui::Label::new(
                 egui::RichText::new(&trace.tool)
                     .font(tool_font)
-                    .color(palette.text),
+                    .color(conversation.tool_name),
             )
             .truncate(),
         );
@@ -1571,7 +1615,7 @@ fn show_tool_call_row(ui: &mut egui::Ui, trace: &ReviewTraceStep) {
                 egui::Label::new(
                     egui::RichText::new(argument)
                         .font(super::controls::conversation_label_font())
-                        .color(palette.text_muted),
+                        .color(conversation.tool_arg),
                 )
                 .truncate(),
             );

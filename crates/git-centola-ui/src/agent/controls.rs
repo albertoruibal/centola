@@ -152,7 +152,7 @@ pub(super) fn show_composer_caption(ui: &mut egui::Ui, text: &str) -> egui::Resp
         egui::Label::new(
             egui::RichText::new(text)
                 .font(conversation_label_font())
-                .color(ui.visuals().weak_text_color()),
+                .color(crate::theme::active_palette(ui).conversation().tool_header),
         )
         .truncate(),
     )
@@ -179,7 +179,7 @@ pub(super) fn show_caption(ui: &mut egui::Ui, text: &str) {
         egui::Label::new(
             egui::RichText::new(text)
                 .font(conversation_label_font())
-                .color(ui.visuals().weak_text_color()),
+                .color(crate::theme::active_palette(ui).conversation().tool_header),
         )
         .truncate(),
     );
@@ -227,6 +227,7 @@ pub(super) fn show_user_turn_with_images(
     show_images: impl FnOnce(&mut egui::Ui),
 ) {
     let palette = crate::theme::active_palette(ui);
+    let conversation = palette.conversation();
     let max_bubble = (ui.available_width() * USER_BUBBLE_MAX_WIDTH_FRACTION).max(160.0);
     // Left-to-right places the frame (which shrinks to its text) at the left
     // edge of the column; the inner top-down left layout keeps the text
@@ -234,8 +235,8 @@ pub(super) fn show_user_turn_with_images(
     // wrapping before they reach the column's right side.
     ui.with_layout(egui::Layout::left_to_right(egui::Align::TOP), |ui| {
         egui::Frame::new()
-            .fill(palette.panel)
-            .stroke(egui::Stroke::new(1.0, palette.border))
+            .fill(conversation.user_bubble_fill)
+            .stroke(egui::Stroke::new(1.0, conversation.user_bubble_stroke))
             .corner_radius(egui::CornerRadius::same(6))
             .inner_margin(egui::Margin::symmetric(10, 6))
             .show(ui, |ui| {

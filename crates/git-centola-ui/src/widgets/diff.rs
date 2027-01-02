@@ -3,7 +3,6 @@ use similar::{ChangeTag, TextDiff};
 
 pub use git_centola_types::DiffView;
 
-use crate::theme;
 use crate::widgets::highlight::{
     HighlightPalette, Language, append_highlighted, append_highlighted_with_background,
     language_for_path,
@@ -29,9 +28,7 @@ pub fn store_layout(ctx: &egui::Context, layout: DiffView) {
 
 /// Background fill used for added lines in the active theme.
 pub fn line_background_for(ui: &egui::Ui, kind: LineKind) -> Color32 {
-    let base = ui.visuals().text_color();
-    let dark = u32::from(base.r()) + u32::from(base.g()) + u32::from(base.b()) > 380;
-    line_background(dark, kind)
+    line_background(&HighlightPalette::for_ui(ui), kind)
 }
 
 mod counts;

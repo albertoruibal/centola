@@ -78,6 +78,8 @@
     /** Force the next transcript render to jump to the newest message (after
         sending a prompt or answering a question). */
     scrollTranscriptToBottom: false,
+    /** Last theme version rendered, so a desktop theme change reloads /theme.css. */
+    themeVersion: null,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -288,6 +290,34 @@
       drawerNode.className = "sessions-connection-status" + (kind ? " " + kind : "");
       drawerNode.title = detail || "";
     }
+  }
+
+  /* Apply the resolved desktop theme. `/theme.css` is a same-origin
+     stylesheet so the palette update does not need inline styles, which the
+     server's Content Security Policy rejects. */
+  function applyTheme(theme, version) {
+    if (!theme) return;
+    if (version !== null && version !== undefined && version !== state.themeVersion) {
+      state.themeVersion = version;
+      const link = document.getElementById("theme-stylesheet");
+      if (link) link.href = `/theme.css?v=${encodeURIComponent(version)}`;
+    }
+    if (typeof theme.dark === "boolean") {
+      document.documentElement.classList.toggle("theme-light", !theme.dark);
+    }
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta && theme.canvas) {
+      const { r, g, b } = theme.canvas;
+      const hex = [r, g, b]
+        .map((value) => Number(value).toString(16).padStart(2, "0"))
+        .join("");
+      meta.setAttribute("content", `#${hex}`);
+    }
+  }
+
+  async function refreshTheme() {
+    const data = await api("/api/theme");
+    applyTheme(data.theme, data.themeVersion);
   }
 
   const STATE_ALIASES = {
@@ -615,6 +645,7 @@
       state.settings = data.settings;
       state.repos = data.repos || [];
       state.server = data.server || null;
+      applyTheme(data.theme, data.themeVersion);
       state.loaded = true;
       renderRepos();
       renderModels();
@@ -1412,8 +1443,14 @@
     panel.appendChild(el("strong", null, "TO-DO"));
     const list = el("ul");
     const marks = { pending: "○", in_progress: "◐", done: "✓" };
+    const markClasses = { pending: "pending", in_progress: "in-progress", done: "done" };
     for (const todo of todos) {
-      list.appendChild(el("li", null, `${marks[todo.status] || "•"} ${todo.text}`));
+      const row = el("li");
+      row.appendChild(
+        el("span", "todo-mark " + (markClasses[todo.status] || "pending"), marks[todo.status] || "•")
+      );
+      row.appendChild(document.createTextNode(" " + todo.text));
+      list.appendChild(row);
     }
     panel.appendChild(list);
   }
@@ -2899,6 +2936,9 @@
       }
       if (state.repos.length > 0 && state.pollTicks % 3 === 0) {
         await loadSessions();
+      }
+      if (state.pollTicks % 5 === 0) {
+        await refreshTheme();
       }
       if (state.selectedJobId !== null && !$("session-panel").classList.contains("hidden")) {
         await refreshJob(false);

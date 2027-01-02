@@ -473,6 +473,49 @@ async fn authentication_and_host_checks_protect_the_api() {
 }
 
 #[tokio::test]
+async fn theme_palette_is_served_and_versioned() {
+    let (server, addr, token, _notices) = start_server().await;
+    let host = format!("127.0.0.1:{}", addr.port());
+    let auth = format!("Bearer {token}");
+    let headers = [("Authorization", auth.as_str())];
+
+    let (status, _, body) = raw_request(addr, "GET", "/api/theme", &host, &headers, None).await;
+    assert_eq!(status, 200);
+    let initial: serde_json::Value = serde_json::from_str(&body).expect("theme JSON");
+    assert_eq!(initial["themeVersion"], 1);
+    assert_eq!(initial["theme"]["dark"], true);
+
+    let palette = git_centola_web::ThemePalette {
+        dark: false,
+        accent: git_centola_web::CssColor::rgb(1, 2, 3),
+        ..Default::default()
+    };
+    server.set_theme_palette(palette);
+
+    let (status, _, body) = raw_request(addr, "GET", "/api/theme", &host, &headers, None).await;
+    assert_eq!(status, 200);
+    let updated: serde_json::Value = serde_json::from_str(&body).expect("theme JSON");
+    assert_eq!(updated["themeVersion"], 2);
+    assert_eq!(updated["theme"]["dark"], false);
+    assert_eq!(updated["theme"]["accent"]["r"], 1);
+
+    let (status, response_headers, css) =
+        raw_request(addr, "GET", "/theme.css", &host, &[], None).await;
+    assert_eq!(status, 200);
+    assert!(response_headers.contains("text/css"));
+    assert!(css.contains("color-scheme: light;"));
+    assert!(css.contains("--accent: #010203;"));
+
+    // Publishing the same palette again does not churn the version browsers
+    // watch to reload `/theme.css`.
+    server.set_theme_palette(palette);
+    let (status, _, body) = raw_request(addr, "GET", "/api/theme", &host, &headers, None).await;
+    assert_eq!(status, 200);
+    let repeated: serde_json::Value = serde_json::from_str(&body).expect("theme JSON");
+    assert_eq!(repeated["themeVersion"], 2);
+}
+
+#[tokio::test]
 async fn coder_routes_bridge_commands_and_notify_the_desktop_ui() {
     let (server, addr, token, mut notices) = start_server().await;
     let host = format!("127.0.0.1:{}", addr.port());
@@ -481,8 +524,20 @@ async fn coder_routes_bridge_commands_and_notify_the_desktop_ui() {
 
     let (status, _, body) = raw_request(addr, "GET", "/api/state", &host, &headers, None).await;
     assert_eq!(status, 200);
-    assert!(body.contains("\"settings\""));
-    assert!(body.contains("\"port\""));
+    assert!(
+        body.contains("\"theme\""),
+        "state must carry the resolved theme: {body}"
+    );
+    assert!(body.contains("\"themeVersion\""), "{body}");
+    let (status, _, body) = raw_request(addr, "GET", "/api/theme", &host, &headers, None).await;
+    assert_eq!(status, 200);
+    assert!(body.contains("\"themeVersion\""), "{body}");
+    assert!(body.contains("\"user_role\""), "{body}");
+
+    let (status, response_headers, _) =
+        raw_request(addr, "GET", "/theme.css", &host, &headers, None).await;
+    assert_eq!(status, 200);
+    assert!(response_headers.contains("text/css"));
 
     let (status, _, body) = raw_request(
         addr,
@@ -880,6 +935,16 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     assert!(body.contains("restore-repo-select"));
     // Chat features: markdown rendering, inline tool calls, active-session dots.
     assert!(body.contains("renderMarkdown"));
+    // The web UI applies the resolved desktop theme and reloads /theme.css when
+    // the version changes, instead of hardcoding one palette.
+    assert!(body.contains("applyTheme(data.theme, data.themeVersion)"));
+    assert!(body.contains("refreshTheme()"));
+    assert!(body.contains("/api/theme"));
+    assert!(body.contains("theme-stylesheet"));
+    assert!(body.contains("theme-light"));
+    // Every conversation item reads its colors from the theme variables.
+    assert!(body.contains("todo-mark "));
+    assert!(body.contains("const markClasses ="));
     // A dropped connection used to surface the browser's raw "Failed to fetch"
     // TypeError in the app bar and never cleared it when the backend came back.
     assert!(
@@ -960,12 +1025,17 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     assert!(body.contains("ACTION_ICON_PATHS"));
     assert!(body.contains("function actionIconSvg(icon)"));
     assert!(body.contains("function actionIconFor(label)"));
-    assert!(body.contains("button.appendChild(actionIconSvg(action.icon || actionIconFor(action.label)))"));
-    assert!(body.contains("button.appendChild(el(\"span\", \"session-action-label\", action.label))"));
+    assert!(
+        body.contains(
+            "button.appendChild(actionIconSvg(action.icon || actionIconFor(action.label)))"
+        )
+    );
+    assert!(
+        body.contains("button.appendChild(el(\"span\", \"session-action-label\", action.label))")
+    );
     assert!(body.contains("if (label === \"Resume\") return \"play\";"));
     assert!(body.contains("if (label.indexOf(\"Rebase\") === 0) return \"rebase\";"));
-    let (_, _, css_body_actions) =
-        raw_request(addr, "GET", "/styles.css", &host, &[], None).await;
+    let (_, _, css_body_actions) = raw_request(addr, "GET", "/styles.css", &host, &[], None).await;
     assert!(css_body_actions.contains(".session-action-icon {"));
     assert!(css_body_actions.contains(".session-action-label {"));
     let menu_button_rule = css_body_actions
@@ -1137,6 +1207,15 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     assert_eq!(status, 200);
     assert!(body.contains("--bg"));
     assert!(body.contains(".session-status-mark.question {"));
+    assert!(body.contains("background: var(--status-question);"));
+    assert!(body.contains("color: var(--user-role);"));
+    assert!(body.contains("background: var(--user-bubble-fill);"));
+    assert!(body.contains("color: var(--tool-name);"));
+    assert!(body.contains("color: var(--link);"));
+    assert!(body.contains("background: var(--diff-add-fill);"));
+    assert!(body.contains("background: var(--diff-del-fill);"));
+    assert!(body.contains(".todo-mark.done { color: var(--todo-done); }"));
+    assert!(body.contains(".question .question-option-label { color: var(--question-label); }"));
     // Mobile-first: the narrow layout is the default and the wide layout is a
     // min-width media query.
     assert!(body.contains("@media (min-width: 820px)"));
@@ -2139,6 +2218,7 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
         "name=\"apple-mobile-web-app-status-bar-style\" content=\"black-translucent\"",
         "name=\"theme-color\"",
         "rel=\"manifest\" href=\"/manifest.webmanifest\"",
+        "id=\"theme-stylesheet\" rel=\"stylesheet\" href=\"/theme.css\"",
     ] {
         assert!(body.contains(meta), "index.html must carry {meta}");
     }

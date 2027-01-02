@@ -94,12 +94,13 @@ pub fn show_suggestion_targets(
         return false;
     }
     let language = language_for_path(path);
-    let palette = HighlightPalette::for_visuals(ui.visuals());
+    let palette = HighlightPalette::for_ui(ui);
     let base = ui.visuals().text_color();
     let font = FontId::monospace(12.0);
     let code = ui.visuals().code;
+    let conversation = crate::theme::active_palette(ui).conversation();
     egui::Frame::new()
-        .fill(code.bg_color)
+        .fill(conversation.code_fill)
         .stroke(code.stroke)
         .corner_radius(code.corner_radius)
         .inner_margin(egui::Margin::symmetric(6, 4))
@@ -126,12 +127,13 @@ pub fn show_code_excerpt(
         return false;
     }
     let language = language_for_path(path);
-    let palette = HighlightPalette::for_visuals(ui.visuals());
+    let palette = HighlightPalette::for_ui(ui);
     let base = ui.visuals().text_color();
     let font = FontId::monospace(12.0);
     let code = ui.visuals().code;
+    let conversation = crate::theme::active_palette(ui).conversation();
     egui::Frame::new()
-        .fill(code.bg_color)
+        .fill(conversation.code_fill)
         .stroke(code.stroke)
         .corner_radius(code.corner_radius)
         .inner_margin(egui::Margin::symmetric(6, 4))

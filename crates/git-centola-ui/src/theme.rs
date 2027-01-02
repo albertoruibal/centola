@@ -45,11 +45,13 @@ mod palettes;
 #[cfg(test)]
 mod tests;
 mod visuals;
+mod web;
 
 pub use fonts::*;
 pub use menu::*;
 pub use palettes::*;
 pub use visuals::*;
+pub(crate) use web::web_theme;
 
 use fonts::install_fonts;
 pub(crate) use menu::menu_style;

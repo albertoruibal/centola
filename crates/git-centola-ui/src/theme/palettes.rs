@@ -103,6 +103,136 @@ impl Palette {
             Color32::from_rgba_unmultiplied(20, 32, 48, 38)
         }
     }
+
+    /// Semantic colors for the coder conversation and its shared widgets.
+    pub fn conversation(&self) -> ConversationPalette {
+        ConversationPalette::from(self)
+    }
+}
+
+/// Theme-derived colors for coder conversation elements, shared by the
+/// desktop conversation and the coder web UI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ConversationPalette {
+    /// Agent prose, headings, and table text.
+    pub body_text: Color32,
+    /// Strong translucent tint used for filled surfaces such as the user turn bubble.
+    pub user_bubble_fill: Color32,
+    pub user_bubble_stroke: Color32,
+    /// "You" / "You answered" role label.
+    pub user_role: Color32,
+    /// Agent prose role label.
+    pub agent_role: Color32,
+    /// Agent question role label.
+    pub question_role: Color32,
+    /// Question card surface, border, and option states.
+    pub question_fill: Color32,
+    pub question_stroke: Color32,
+    pub question_option_fill: Color32,
+    pub question_option_hover: Color32,
+    pub question_option_stroke: Color32,
+    pub question_option_hover_stroke: Color32,
+    pub question_label: Color32,
+    pub question_description: Color32,
+    /// Tool call header, divider, monospace tool name, and identifying argument.
+    pub tool_header: Color32,
+    pub tool_divider: Color32,
+    pub tool_name: Color32,
+    pub tool_arg: Color32,
+    /// TO-DO status marks and text.
+    pub todo_pending: Color32,
+    pub todo_in_progress: Color32,
+    pub todo_done: Color32,
+    pub todo_text: Color32,
+    /// Session status marks and the running halo.
+    pub status_question: Color32,
+    pub status_question_text: Color32,
+    pub status_running: Color32,
+    pub status_running_halo: Color32,
+    pub status_changes: Color32,
+    pub status_idle: Color32,
+    /// Markdown links and code surfaces.
+    pub link: Color32,
+    pub code_fill: Color32,
+    pub code_inline_fill: Color32,
+    pub table_header_fill: Color32,
+    pub quote_stroke: Color32,
+    pub marker: Color32,
+    /// Diff add/delete/hunk text and tinted surfaces.
+    pub diff_add_text: Color32,
+    pub diff_add_fill: Color32,
+    pub diff_add_word: Color32,
+    pub diff_del_text: Color32,
+    pub diff_del_fill: Color32,
+    pub diff_del_word: Color32,
+    pub diff_hunk_text: Color32,
+    pub diff_hunk_fill: Color32,
+}
+
+impl ConversationPalette {
+    pub fn from(palette: &Palette) -> Self {
+        Self {
+            body_text: palette.text,
+            user_bubble_fill: palette.accent_soft(),
+            user_bubble_stroke: palette.accent_tint(),
+            user_role: palette.accent,
+            agent_role: palette.text_muted,
+            question_role: palette.warning,
+            question_fill: palette.elevated,
+            question_stroke: palette.accent_tint(),
+            question_option_fill: palette.control(),
+            question_option_hover: palette.control_hover(),
+            question_option_stroke: palette.border,
+            question_option_hover_stroke: palette.accent,
+            question_label: palette.text,
+            question_description: palette.text_muted,
+            tool_header: palette.text_muted,
+            tool_divider: palette.border,
+            tool_name: palette.accent,
+            tool_arg: palette.text_muted,
+            todo_pending: palette.text_faint,
+            todo_in_progress: palette.warning,
+            todo_done: palette.success,
+            todo_text: palette.text_muted,
+            status_question: palette.accent,
+            status_question_text: palette.on_accent(),
+            status_running: palette.success,
+            status_running_halo: palette.tint(palette.success, 0.19),
+            status_changes: palette.warning,
+            status_idle: palette.text_muted,
+            link: palette.accent,
+            code_fill: palette.elevated,
+            code_inline_fill: palette.control(),
+            table_header_fill: palette.hover,
+            quote_stroke: palette.border_strong,
+            marker: palette.text_muted,
+            diff_add_text: palette.success,
+            diff_add_fill: palette.tint(palette.success, if palette.dark { 0.13 } else { 0.11 }),
+            diff_add_word: palette.tint(palette.success, if palette.dark { 0.30 } else { 0.22 }),
+            diff_del_text: palette.danger,
+            diff_del_fill: palette.tint(palette.danger, if palette.dark { 0.15 } else { 0.11 }),
+            diff_del_word: palette.tint(palette.danger, if palette.dark { 0.32 } else { 0.22 }),
+            diff_hunk_text: palette.accent,
+            diff_hunk_fill: palette.tint(palette.accent, if palette.dark { 0.10 } else { 0.08 }),
+        }
+    }
+}
+
+impl Palette {
+    /// Translucent tint of the theme accent, used for accent-colored borders.
+    pub fn accent_tint(&self) -> Color32 {
+        self.tint(self.accent, if self.dark { 0.55 } else { 0.45 })
+    }
+
+    /// An unmultiplied translucent color with `alpha` (0..=1) alpha.
+    pub fn tint(&self, color: Color32, alpha: f32) -> Color32 {
+        Color32::from_rgba_unmultiplied(
+            color.r(),
+            color.g(),
+            color.b(),
+            (alpha.clamp(0.0, 1.0) * 255.0).round() as u8,
+        )
+    }
 }
 
 pub const DARK: Palette = Palette {

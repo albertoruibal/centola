@@ -18,6 +18,7 @@ use crate::assets::{APP_JS, ICON_SVG, INDEX_HTML, LOGIN_HTML, MANIFEST, STYLES_C
 use crate::bridge::{CommandBridge, WebError, WebNotice};
 use crate::config::WebBindConfig;
 use crate::http::{Request, Response, read_request, write_response};
+use crate::theme::ThemePalette;
 
 const COOKIE_NAME: &str = "centola_web";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
@@ -188,6 +189,10 @@ struct ServerState {
     active_coder_order: Mutex<ActiveCoderOrder>,
     /// Deadline for read-only API routes, in milliseconds.
     api_read_timeout_ms: std::sync::atomic::AtomicU64,
+    /// Active theme palette pushed by the desktop app, with a version that
+    /// changes whenever the palette does so browsers know to reload
+    /// `/theme.css`.
+    theme: Mutex<(u64, ThemePalette)>,
 }
 
 impl ServerState {
@@ -235,6 +240,10 @@ impl ServerState {
             .into_iter()
             .map(|key| (key.repo, key.job_id))
             .collect()
+    }
+
+    fn theme_snapshot(&self) -> (u64, ThemePalette) {
+        *self.theme.lock().unwrap_or_else(|error| error.into_inner())
     }
 }
 
@@ -312,6 +321,7 @@ impl WebServer {
             api_read_timeout_ms: std::sync::atomic::AtomicU64::new(
                 API_READ_TIMEOUT.as_millis() as u64
             ),
+            theme: Mutex::new((1, ThemePalette::default())),
         });
         let cancel = CancellationToken::new();
         let task_cancel = cancel.clone();
@@ -398,6 +408,22 @@ impl WebServer {
 
     pub fn config(&self) -> WebBindConfig {
         self.config
+    }
+
+    /// Publish the resolved desktop theme palette to connected browsers.
+    /// Only a palette that differs from the current one bumps the version
+    /// browsers poll, so repeated frames cost nothing.
+    pub fn set_theme_palette(&self, palette: ThemePalette) {
+        let mut theme = self
+            .state
+            .theme
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if theme.1 == palette {
+            return;
+        }
+        theme.0 = theme.0.wrapping_add(1).max(1);
+        theme.1 = palette;
     }
 
     pub fn local_addr(&self) -> SocketAddr {
@@ -547,6 +573,7 @@ async fn route(state: &ServerState, request: Request) -> Response {
         ("GET", "/") | ("GET", "/index.html") => index_response(state, &request),
         ("GET", "/app.js") => Response::js(APP_JS),
         ("GET", "/styles.css") => Response::css(STYLES_CSS),
+        ("GET", "/theme.css") => Response::css_owned(state.theme_snapshot().1.css()),
         ("GET", "/manifest.webmanifest") => Response::manifest(MANIFEST),
         ("GET", "/icon.svg") => Response::svg(ICON_SVG),
         ("GET", "/favicon.ico") => Response::empty(204),
@@ -742,6 +769,7 @@ async fn api_route(state: &ServerState, request: &Request) -> Result<Response, W
     let bounded = matches!(
         parts.as_slice(),
         ["state"]
+            | ["theme"]
             | ["repos"]
             | ["coder", "active-sessions"]
             | ["repos", _, "coder", "sessions"]
@@ -773,6 +801,13 @@ async fn dispatch_api_route(
     let method = request.method.as_str();
 
     match parts {
+        ["theme"] if method == "GET" => {
+            let (version, palette) = state.theme_snapshot();
+            Ok(Response::json(
+                200,
+                &json!({ "themeVersion": version, "theme": palette }),
+            ))
+        }
         ["state"] if method == "GET" => {
             let settings = match state.bridge.execute(Command::GetSettings).await? {
                 CommandResult::SettingsLoaded { settings }
@@ -791,11 +826,14 @@ async fn dispatch_api_route(
                     ));
                 }
             };
+            let (theme_version, theme) = state.theme_snapshot();
             Ok(Response::json(
                 200,
                 &json!({
                     "settings": settings,
                     "repos": repos,
+                    "theme": theme,
+                    "themeVersion": theme_version,
                     "server": {
                         "bindIp": state.config.bind_ip.to_string(),
                         "port": state.config.port,

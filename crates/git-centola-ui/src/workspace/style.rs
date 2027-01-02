@@ -48,12 +48,18 @@ pub(crate) enum TabIcon {
 }
 
 impl TabIcon {
-    fn paint(self, painter: &egui::Painter, rect: egui::Rect, color: Color32) {
+    fn paint(
+        self,
+        painter: &egui::Painter,
+        rect: egui::Rect,
+        color: Color32,
+        palette: &theme::Palette,
+    ) {
         match self {
             Self::Icon(icon) => crate::icons::paint(painter, rect, icon, color),
             Self::Paint(paint) => paint(painter, rect),
             Self::SessionStatus(status) => {
-                crate::icons::paint_session_status(painter, rect, status)
+                crate::icons::paint_session_status(painter, rect, status, palette)
             }
         }
     }
@@ -90,7 +96,7 @@ pub(crate) fn tab_button(
         egui::pos2(content_left + TAB_ICON_SIZE / 2.0, rect.center().y),
         egui::Vec2::splat(TAB_ICON_SIZE),
     );
-    icon.paint(painter, icon_rect, text_color);
+    icon.paint(painter, icon_rect, text_color, &palette);
     let pos = egui::pos2(
         content_left + TAB_ICON_SIZE + TAB_ICON_GAP,
         rect.center().y - galley.size().y / 2.0,
@@ -150,7 +156,7 @@ pub(crate) fn title_tab_button(
         egui::pos2(content_left + TAB_ICON_SIZE / 2.0, rect.center().y),
         egui::Vec2::splat(TAB_ICON_SIZE),
     );
-    icon.paint(painter, icon_rect, text_color);
+    icon.paint(painter, icon_rect, text_color, &palette);
     let pos = egui::pos2(
         content_left + TAB_ICON_SIZE + TAB_ICON_GAP,
         rect.center().y - galley.size().y / 2.0,
@@ -227,7 +233,7 @@ pub(crate) fn paint_title_tab_ghost(
         egui::pos2(content_left + TAB_ICON_SIZE / 2.0, rect.center().y),
         egui::Vec2::splat(TAB_ICON_SIZE),
     );
-    icon.paint(painter, icon_rect, palette.text);
+    icon.paint(painter, icon_rect, palette.text, palette);
     let galley = painter.layout_no_wrap(label.to_owned(), tab_font(), palette.text);
     painter.galley(
         egui::pos2(

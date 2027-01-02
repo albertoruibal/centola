@@ -340,7 +340,7 @@ fn changed_lines_use_a_background_fill() {
             base,
             &font,
         );
-        let background = line_background(true, kind);
+        let background = line_background(&palette, kind);
         assert_ne!(background, Color32::TRANSPARENT);
         assert!(
             job.sections
@@ -386,7 +386,7 @@ fn added_and_removed_lines_keep_syntax_highlight() {
             base,
             &font,
         );
-        let background = line_background(true, kind);
+        let background = line_background(&palette, kind);
         assert_ne!(background, Color32::TRANSPARENT);
         assert!(
             job.sections
@@ -764,7 +764,7 @@ fn word_highlighting_keeps_syntax_colors_and_markers() {
             .content
             .sections
             .iter()
-            .any(|section| section.format.background == line_background(true, LineKind::Del)),
+            .any(|section| section.format.background == line_background(&palette, LineKind::Del)),
         "unchanged words should use the line background"
     );
     assert!(
@@ -772,7 +772,7 @@ fn word_highlighting_keeps_syntax_colors_and_markers() {
             .content
             .sections
             .iter()
-            .any(|section| section.format.background != line_background(true, LineKind::Del)),
+            .any(|section| section.format.background != line_background(&palette, LineKind::Del)),
         "changed words should keep the stronger word highlight"
     );
 }
@@ -895,7 +895,7 @@ fn clips_megabyte_lines_and_skips_word_diffing() {
         word.content
             .sections
             .iter()
-            .all(|section| section.format.background == line_background(true, LineKind::Del)),
+            .all(|section| section.format.background == line_background(&palette, LineKind::Del)),
         "long paired lines should skip the expensive word diff"
     );
 }

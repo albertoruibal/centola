@@ -193,6 +193,7 @@ impl eframe::App for CentolaApp {
         self.graph.ai_available = self.ai_available;
 
         let palette = theme::active_palette(ui);
+        self.sync_web_theme_palette(palette);
         let collapsed = self.workspace.sidebar_collapsed();
         let panel_id = if collapsed {
             "app-sidebar-collapsed"

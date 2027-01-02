@@ -34,6 +34,14 @@ pub struct HighlightPalette {
     pub string: Color32,
     pub number: Color32,
     pub comment: Color32,
+    pub diff_add_text: Color32,
+    pub diff_add_fill: Color32,
+    pub diff_add_word: Color32,
+    pub diff_del_text: Color32,
+    pub diff_del_fill: Color32,
+    pub diff_del_word: Color32,
+    pub diff_hunk_text: Color32,
+    pub diff_hunk_fill: Color32,
 }
 
 impl HighlightPalette {
@@ -45,6 +53,14 @@ impl HighlightPalette {
                 string: Color32::from_rgb(140, 206, 150),
                 number: Color32::from_rgb(230, 180, 110),
                 comment: Color32::from_rgb(124, 134, 150),
+                diff_add_text: Color32::from_rgb(76, 195, 138),
+                diff_add_fill: Color32::from_rgba_unmultiplied(76, 195, 138, 34),
+                diff_add_word: Color32::from_rgba_unmultiplied(76, 195, 138, 48),
+                diff_del_text: Color32::from_rgb(242, 109, 120),
+                diff_del_fill: Color32::from_rgba_unmultiplied(242, 109, 120, 38),
+                diff_del_word: Color32::from_rgba_unmultiplied(242, 109, 120, 54),
+                diff_hunk_text: Color32::from_rgb(106, 162, 255),
+                diff_hunk_fill: Color32::TRANSPARENT,
             }
         } else {
             Self {
@@ -53,8 +69,39 @@ impl HighlightPalette {
                 string: Color32::from_rgb(46, 126, 70),
                 number: Color32::from_rgb(166, 92, 26),
                 comment: Color32::from_rgb(120, 128, 140),
+                diff_add_text: Color32::from_rgb(24, 138, 84),
+                diff_add_fill: Color32::from_rgba_unmultiplied(31, 157, 99, 28),
+                diff_add_word: Color32::from_rgba_unmultiplied(31, 157, 99, 34),
+                diff_del_text: Color32::from_rgb(196, 52, 63),
+                diff_del_fill: Color32::from_rgba_unmultiplied(214, 69, 80, 28),
+                diff_del_word: Color32::from_rgba_unmultiplied(214, 69, 80, 38),
+                diff_hunk_text: Color32::from_rgb(38, 139, 210),
+                diff_hunk_fill: Color32::TRANSPARENT,
             }
         }
+    }
+
+    pub fn for_palette(palette: &crate::theme::Palette) -> Self {
+        let conversation = palette.conversation();
+        Self {
+            base: palette.text,
+            keyword: palette.accent,
+            string: palette.success,
+            number: palette.warning,
+            comment: palette.text_faint,
+            diff_add_text: conversation.diff_add_text,
+            diff_add_fill: conversation.diff_add_fill,
+            diff_add_word: conversation.diff_add_word,
+            diff_del_text: conversation.diff_del_text,
+            diff_del_fill: conversation.diff_del_fill,
+            diff_del_word: conversation.diff_del_word,
+            diff_hunk_text: conversation.diff_hunk_text,
+            diff_hunk_fill: conversation.diff_hunk_fill,
+        }
+    }
+
+    pub fn for_ui(ui: &egui::Ui) -> Self {
+        Self::for_palette(crate::theme::active_palette(ui))
     }
 
     fn color(self, token: Token) -> Color32 {

@@ -10,8 +10,10 @@ mod bridge;
 mod config;
 mod http;
 mod server;
+mod theme;
 mod tls;
 
 pub use bridge::{CommandBridge, WEB_REQUEST_ID_BASE, WebError, WebNotice, is_web_request_id};
 pub use config::WebBindConfig;
 pub use server::{WebServer, generate_token};
+pub use theme::{CssColor, ThemePalette};

@@ -237,7 +237,7 @@ impl ConflictResolver {
             self.adopt_result_edits();
         }
         let language = language_for_path(&self.path);
-        let palette = HighlightPalette::for_visuals(ui.visuals());
+        let palette = HighlightPalette::for_ui(ui);
         let base_color = ui.visuals().text_color();
         let font = FontId::monospace(12.0);
         let (current_label, current_hint, incoming_label, incoming_hint) = side_labels(operation);

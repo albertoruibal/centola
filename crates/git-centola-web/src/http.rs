@@ -70,10 +70,14 @@ impl Response {
     }
 
     pub fn css(body: &'static str) -> Self {
+        Self::css_owned(body.to_owned())
+    }
+
+    pub fn css_owned(body: String) -> Self {
         Self {
             status: 200,
             content_type: "text/css; charset=utf-8",
-            body: body.as_bytes().to_vec(),
+            body: body.into_bytes(),
             set_cookie: None,
         }
     }

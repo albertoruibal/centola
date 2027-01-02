@@ -44,7 +44,7 @@ pub fn show(ui: &mut egui::Ui, text: &str) {
                 ui,
                 heading,
                 heading_font(level, TextStyle::Body.resolve(ui.style()).size),
-                ui.visuals().text_color(),
+                crate::theme::active_palette(ui).conversation().body_text,
                 InlineStyle {
                     bold: true,
                     ..Default::default()
@@ -107,7 +107,7 @@ pub fn show(ui: &mut egui::Ui, text: &str) {
             ui,
             &paragraph,
             TextStyle::Body.resolve(ui.style()),
-            ui.visuals().text_color(),
+            crate::theme::active_palette(ui).conversation().body_text,
             InlineStyle::default(),
         );
         wrote_block = true;
@@ -309,8 +309,9 @@ fn list_marker_job(
 fn show_list(ui: &mut egui::Ui, lines: &[&str], index: &mut usize) {
     let font = TextStyle::Body.resolve(ui.style());
     let color = ui.visuals().text_color();
+    let conversation = crate::theme::active_palette(ui).conversation();
     let line_height = crate::theme::conversation_line_height(ui, &font);
-    let gutter = list_marker_gutter(ui, lines, *index, &font, color);
+    let gutter = list_marker_gutter(ui, lines, *index, &font, conversation.marker);
     let mut first = true;
     while *index < lines.len() {
         let Some(item) = list_item(lines[*index]) else {
@@ -327,7 +328,7 @@ fn show_list(ui: &mut egui::Ui, lines: &[&str], index: &mut usize) {
         let text = match &item {
             ListItem::Unordered { text, .. } | ListItem::Ordered { text, .. } => *text,
         };
-        let marker_job = list_marker_job(marker, &font, color, line_height);
+        let marker_job = list_marker_job(marker, &font, conversation.marker, line_height);
         ui.horizontal_top(|ui| {
             if depth > 0 {
                 ui.add_space((depth as f32) * 12.0);
@@ -358,13 +359,14 @@ fn show_quote(ui: &mut egui::Ui, text: &str) {
     let mut job = egui::text::LayoutJob::default();
     job.wrap.max_width = ui.available_width().max(1.0);
     let color = ui.visuals().weak_text_color();
+    let conversation = crate::theme::active_palette(ui).conversation();
     let font = TextStyle::Body.resolve(ui.style());
     job.append(
         "│ ",
         0.0,
         egui::TextFormat {
             font_id: font.clone(),
-            color,
+            color: conversation.quote_stroke,
             ..Default::default()
         },
     );
@@ -500,6 +502,7 @@ fn show_table(ui: &mut egui::Ui, table: Table) -> usize {
     let header_font = FontId::new(body_font.size, crate::theme::semibold_family());
     let header_color = ui.visuals().strong_text_color();
     let body_color = ui.visuals().text_color();
+    let conversation = crate::theme::active_palette(ui).conversation();
     ui.scope(|ui| {
         ui.visuals_mut().override_text_color = Some(body_color);
         egui::Frame::new()
@@ -563,7 +566,7 @@ fn show_table(ui: &mut egui::Ui, table: Table) -> usize {
                     };
                     if header {
                         egui::Frame::new()
-                            .fill(ui.visuals().faint_bg_color)
+                            .fill(conversation.table_header_fill)
                             .corner_radius(egui::CornerRadius::same(4))
                             .inner_margin(egui::Margin::symmetric(0, 2))
                             .show(ui, show_row);
@@ -797,11 +800,11 @@ fn append_text(
     base_color: Color32,
     style: InlineStyle,
 ) {
-    let visuals = ui.visuals();
     // Share one line box across prose and inline code so both baselines stay
     // aligned: without an explicit line height epaint bottom-aligns the shorter
     // section. The taller box is also what spaces conversation paragraphs out.
     let line_height = crate::theme::conversation_line_height(ui, base_font);
+    let conversation = crate::theme::active_palette(ui).conversation();
     let mut format = if style.code {
         let monospace = TextStyle::Monospace.resolve(ui.style());
         // Match the surrounding text size so code scales with headings and bold text.
@@ -810,7 +813,7 @@ fn append_text(
             font_id,
             color: base_color,
             line_height: Some(line_height),
-            background: visuals.code.bg_color,
+            background: conversation.code_inline_fill,
             background_margin: egui::Margin::symmetric(2, 0),
             background_corner_radius: egui::CornerRadius::same(3),
             ..Default::default()
@@ -830,7 +833,7 @@ fn append_text(
         }
     };
     if style.link {
-        let link = visuals.hyperlink_color;
+        let link = conversation.link;
         format.color = link;
         format.underline = egui::Stroke::new(1.0, link);
     }
@@ -841,8 +844,9 @@ fn append_text(
 }
 
 fn show_code_block(ui: &mut egui::Ui, code: &str, language: Language) {
+    let conversation = crate::theme::active_palette(ui).conversation();
     egui::Frame::new()
-        .fill(ui.visuals().code.bg_color)
+        .fill(conversation.code_fill)
         .corner_radius(egui::CornerRadius::same(6))
         .inner_margin(egui::Margin::symmetric(10, 8))
         .show(ui, |ui| {
@@ -851,7 +855,7 @@ fn show_code_block(ui: &mut egui::Ui, code: &str, language: Language) {
             let body = TextStyle::Body.resolve(ui.style());
             let mono = TextStyle::Monospace.resolve(ui.style());
             let font = FontId::new((body.size - 1.0).max(mono.size), mono.family);
-            let palette = HighlightPalette::for_visuals(ui.visuals());
+            let palette = HighlightPalette::for_ui(ui);
             let base = ui.visuals().text_color();
             let mut job = egui::text::LayoutJob::default();
             job.wrap.max_width = ui.available_width().max(1.0);

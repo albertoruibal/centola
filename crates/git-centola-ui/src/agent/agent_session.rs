@@ -1067,12 +1067,20 @@ impl AgentSession {
             self.review_prompt.clone()
         };
         if !prompt.trim().is_empty() {
-            super::controls::show_user_role_label(ui, "You", ui.visuals().strong_text_color());
+            super::controls::show_user_role_label(
+                ui,
+                "You",
+                crate::theme::active_palette(ui).conversation().user_role,
+            );
             super::controls::show_user_turn(ui, &prompt);
             ui.add_space(6.0);
         }
         if let Some(job) = &self.job {
-            super::controls::show_role_label(ui, "Reviewer", ui.visuals().weak_text_color());
+            super::controls::show_role_label(
+                ui,
+                "Reviewer",
+                crate::theme::active_palette(ui).conversation().agent_role,
+            );
             let message = match &job.state {
                 ReviewJobState::Running => "Reviewing the changes…".to_owned(),
                 ReviewJobState::Paused => "Review paused.".to_owned(),

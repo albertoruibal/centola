@@ -40,7 +40,7 @@ pub fn show_readonly(ui: &mut egui::Ui, path: &str, content: &str, binary: bool)
         return;
     }
     let language = language_for_path(path);
-    let palette = HighlightPalette::for_visuals(ui.visuals());
+    let palette = HighlightPalette::for_ui(ui);
     let base = ui.visuals().text_color();
     let font = FontId::monospace(12.0);
     let row_height = ui.text_style_height(&TextStyle::Monospace).max(14.0);
@@ -82,7 +82,7 @@ pub fn show_readonly_wrapped(ui: &mut egui::Ui, path: &str, content: &str, binar
         return;
     }
     let language = language_for_path(path);
-    let palette = HighlightPalette::for_visuals(ui.visuals());
+    let palette = HighlightPalette::for_ui(ui);
     let base = ui.visuals().text_color();
     let font = FontId::monospace(12.0);
     let lines: Vec<&str> = if content.is_empty() {
@@ -237,7 +237,7 @@ pub fn show_readonly_numbered(
     line_background: Option<Color32>,
 ) {
     let language = language_for_path(path);
-    let palette = HighlightPalette::for_visuals(ui.visuals());
+    let palette = HighlightPalette::for_ui(ui);
     let base = ui.visuals().text_color();
     let font = FontId::monospace(12.0);
     let lines: Vec<&str> = content.split('\n').collect();
@@ -548,7 +548,7 @@ fn highlighted_editor_job(
     current_match: Option<usize>,
 ) -> egui::text::LayoutJob {
     let font_id = egui::TextStyle::Monospace.resolve(ui.style());
-    let palette = HighlightPalette::for_visuals(ui.visuals());
+    let palette = HighlightPalette::for_ui(ui);
     let base = ui.visuals().text_color();
     let line_height =
         ui.fonts_mut(|fonts| fonts.row_height(&font_id)) + ui.spacing().extra_text_line_spacing;
@@ -682,7 +682,7 @@ fn highlighted_code_job(
     line_background: Option<Color32>,
 ) -> egui::text::LayoutJob {
     let font_id = egui::TextStyle::Monospace.resolve(ui.style());
-    let palette = HighlightPalette::for_visuals(ui.visuals());
+    let palette = HighlightPalette::for_ui(ui);
     let base = ui.visuals().text_color();
     let line_height =
         ui.fonts_mut(|fonts| fonts.row_height(&font_id)) + ui.spacing().extra_text_line_spacing;
@@ -752,7 +752,7 @@ mod tests {
             let text = "fn main() {\n    let x = 42;\n}\n";
             let job = highlighted_code_job(ui, text, Language::Rust, f32::INFINITY, None);
             assert_eq!(job.text, text);
-            let palette = HighlightPalette::for_visuals(ui.visuals());
+            let palette = HighlightPalette::for_ui(ui);
             let colors: Vec<_> = job
                 .sections
                 .iter()
@@ -798,7 +798,7 @@ mod tests {
                     .iter()
                     .all(|section| section.format.background == background)
             );
-            let palette = HighlightPalette::for_visuals(ui.visuals());
+            let palette = HighlightPalette::for_ui(ui);
             assert!(
                 job.sections
                     .iter()

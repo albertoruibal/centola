@@ -160,6 +160,9 @@ pub(super) struct WebInterface {
     active_coder_tab: Option<(RepoId, String)>,
     /// Directory holding the self-signed TLS certificate and key.
     cert_dir: PathBuf,
+    /// Last resolved desktop palette pushed to the web server, so a stable
+    /// theme does not re-lock the server mutex every frame.
+    theme_palette: Option<git_centola_web::ThemePalette>,
 }
 
 impl WebInterface {
@@ -194,6 +197,7 @@ impl WebInterface {
             active_coder_order: Vec::new(),
             active_coder_tab: None,
             cert_dir,
+            theme_palette: None,
         }
     }
 }
@@ -282,6 +286,11 @@ impl CentolaApp {
                         pending: None,
                     };
                     self.web.server = Some(server);
+                    if let Some(palette) = self.web.theme_palette
+                        && let Some(server) = self.web.server.as_ref()
+                    {
+                        server.set_theme_palette(palette);
+                    }
                     self.web.failed_start = None;
                     // Push the open desktop tabs to the fresh server.
                     self.web.active_coder_sessions.clear();
@@ -498,6 +507,19 @@ impl CentolaApp {
         };
         self.dialogs.settings.coder_web_has_token = !self.web.token.trim().is_empty();
         self.dialogs.settings.coder_web_runtime_status = text;
+    }
+
+    /// Push the active desktop palette to the coder web UI whenever it changes,
+    /// including when `Theme::System` follows the OS light/dark setting.
+    pub(in crate::app) fn sync_web_theme_palette(&mut self, palette: &crate::theme::Palette) {
+        let web_palette = crate::theme::web_theme(palette);
+        if self.web.theme_palette == Some(web_palette) {
+            return;
+        }
+        self.web.theme_palette = Some(web_palette);
+        if let Some(server) = self.web.server.as_ref() {
+            server.set_theme_palette(web_palette);
+        }
     }
 
     /// Mirror the coder session tabs open in the desktop app to the web server

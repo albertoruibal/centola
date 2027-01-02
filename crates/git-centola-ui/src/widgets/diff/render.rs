@@ -99,22 +99,11 @@ pub(super) fn append_gutter(
     }
 }
 
-pub(super) fn line_background(dark: bool, kind: LineKind) -> Color32 {
+pub(super) fn line_background(palette: &HighlightPalette, kind: LineKind) -> Color32 {
     match kind {
-        LineKind::Add => {
-            if dark {
-                Color32::from_rgba_unmultiplied(76, 195, 138, 34)
-            } else {
-                Color32::from_rgba_unmultiplied(31, 157, 99, 28)
-            }
-        }
-        LineKind::Del => {
-            if dark {
-                Color32::from_rgba_unmultiplied(242, 109, 120, 38)
-            } else {
-                Color32::from_rgba_unmultiplied(214, 69, 80, 28)
-            }
-        }
+        LineKind::Add => palette.diff_add_fill,
+        LineKind::Del => palette.diff_del_fill,
+        LineKind::Hunk => palette.diff_hunk_fill,
         _ => Color32::TRANSPARENT,
     }
 }
@@ -131,44 +120,31 @@ pub(super) fn line_parts(
     let mut content = egui::text::LayoutJob::default();
     let display = display_line(&line.text);
     if line.kind == LineKind::Hunk || line.kind == LineKind::Meta {
+        let (color, background) = if line.kind == LineKind::Hunk {
+            (palette.diff_hunk_text, palette.diff_hunk_fill)
+        } else {
+            (base.gamma_multiply(0.55), Color32::TRANSPARENT)
+        };
         content.append(
             &display,
             0.0,
             egui::TextFormat {
                 font_id: font.clone(),
-                color: if line.kind == LineKind::Hunk {
-                    base.gamma_multiply(0.9)
-                } else {
-                    base.gamma_multiply(0.55)
-                },
+                color,
+                background,
                 ..Default::default()
             },
         );
-        ensure_content(&mut content, font, base, Color32::TRANSPARENT);
+        ensure_content(&mut content, font, base, background);
         return LineParts { gutter, content };
     }
-    let dark = u32::from(base.r()) + u32::from(base.g()) + u32::from(base.b()) > 380;
     let (prefix, color) = match line.kind {
-        LineKind::Add => (
-            "+",
-            if dark {
-                theme::SUCCESS
-            } else {
-                Color32::from_rgb(24, 138, 84)
-            },
-        ),
-        LineKind::Del => (
-            "-",
-            if dark {
-                theme::DANGER
-            } else {
-                Color32::from_rgb(196, 52, 63)
-            },
-        ),
+        LineKind::Add => ("+", palette.diff_add_text),
+        LineKind::Del => ("-", palette.diff_del_text),
         _ => (" ", base),
     };
     let gutter_color = base.gamma_multiply(0.5);
-    let background = line_background(dark, line.kind);
+    let background = line_background(palette, line.kind);
     append_gutter(&mut gutter, line, columns, font, gutter_color, background);
     gutter.append(
         prefix,
@@ -238,36 +214,19 @@ pub(super) fn word_parts(
 ) -> LineParts {
     let mut gutter = egui::text::LayoutJob::default();
     let mut content = egui::text::LayoutJob::default();
-    let dark = u32::from(base.r()) + u32::from(base.g()) + u32::from(base.b()) > 380;
     let gutter_color = base.gamma_multiply(0.5);
     let (prefix, line_color, highlight, background) = match side {
         WordSide::Removed => (
             "-",
-            if dark {
-                theme::DANGER
-            } else {
-                Color32::from_rgb(196, 52, 63)
-            },
-            if dark {
-                Color32::from_rgba_unmultiplied(242, 109, 120, 54)
-            } else {
-                Color32::from_rgba_unmultiplied(214, 69, 80, 38)
-            },
-            line_background(dark, LineKind::Del),
+            palette.diff_del_text,
+            palette.diff_del_word,
+            line_background(palette, LineKind::Del),
         ),
         WordSide::Added => (
             "+",
-            if dark {
-                theme::SUCCESS
-            } else {
-                Color32::from_rgb(24, 138, 84)
-            },
-            if dark {
-                Color32::from_rgba_unmultiplied(76, 195, 138, 48)
-            } else {
-                Color32::from_rgba_unmultiplied(31, 157, 99, 34)
-            },
-            line_background(dark, LineKind::Add),
+            palette.diff_add_text,
+            palette.diff_add_word,
+            line_background(palette, LineKind::Add),
         ),
     };
     append_gutter(&mut gutter, line, columns, font, gutter_color, background);

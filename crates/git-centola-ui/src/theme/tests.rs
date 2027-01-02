@@ -234,6 +234,61 @@ fn tab_close_hover_is_a_translucent_overlay() {
     }
 }
 
+#[test]
+fn conversation_palette_derives_distinct_semantic_colors_from_every_theme() {
+    for palette in all_palettes() {
+        let conversation = palette.conversation();
+        assert_eq!(conversation.user_role, palette.accent, "{palette:?}");
+        assert_eq!(conversation.tool_name, palette.accent, "{palette:?}");
+        assert_eq!(conversation.agent_role, palette.text_muted, "{palette:?}");
+        assert_eq!(conversation.todo_done, palette.success, "{palette:?}");
+        assert_eq!(
+            conversation.todo_in_progress, palette.warning,
+            "{palette:?}"
+        );
+        assert_eq!(conversation.diff_add_text, palette.success, "{palette:?}");
+        assert_eq!(conversation.diff_del_text, palette.danger, "{palette:?}");
+        assert_ne!(conversation.user_role, conversation.agent_role);
+        assert_ne!(conversation.todo_pending, conversation.todo_in_progress);
+        assert_ne!(conversation.diff_add_text, conversation.diff_del_text);
+        assert_ne!(conversation.status_running, conversation.status_changes);
+        assert!(conversation.user_bubble_fill.a() < 255, "{palette:?}");
+        assert!(conversation.diff_add_fill.a() < 255, "{palette:?}");
+        assert!(conversation.status_running_halo.a() < 255, "{palette:?}");
+    }
+}
+
+#[test]
+fn conversation_text_stays_readable_on_its_tinted_surfaces() {
+    for palette in all_palettes() {
+        let conversation = palette.conversation();
+        let bubble = over(conversation.user_bubble_fill, palette.canvas);
+        let bubble_text = contrast_ratio(palette.text, bubble);
+        assert!(
+            bubble_text >= 4.5,
+            "bubble text {bubble_text} for {palette:?}"
+        );
+        let question = over(conversation.question_fill, palette.canvas);
+        let label = contrast_ratio(conversation.question_label, question);
+        assert!(label >= 4.5, "question label {label} for {palette:?}");
+        let description = contrast_ratio(conversation.question_description, question);
+        assert!(
+            description >= 3.0,
+            "question description {description} for {palette:?}"
+        );
+        let added = over(conversation.diff_add_fill, palette.panel);
+        let removed = over(conversation.diff_del_fill, palette.panel);
+        assert!(
+            contrast_ratio(palette.text, added) >= 4.5,
+            "added-line text contrast for {palette:?}"
+        );
+        assert!(
+            contrast_ratio(palette.text, removed) >= 4.5,
+            "removed-line text contrast for {palette:?}"
+        );
+    }
+}
+
 fn contrast_ratio(a: Color32, b: Color32) -> f32 {
     let la = luminance(a);
     let lb = luminance(b);
