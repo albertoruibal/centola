@@ -1445,6 +1445,18 @@ button.secondary {
 }
 .heading-actions { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
 .heading-actions button { padding: 6px 10px; min-height: 32px; font-size: 13px; }
+/* The restore dialog heading's Refresh and Close actions are square icon
+   buttons, keeping the heading compact like the sheet close X. */
+.heading-actions .icon-button {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  min-width: 36px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0;
+}
+.heading-actions .icon-button svg { display: block; }
 .restore-list {
   display: flex;
   flex-direction: column;

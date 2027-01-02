@@ -1667,6 +1667,8 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     assert!(body.contains("position: fixed;"));
     assert!(body.contains(".composer .model-field select { max-width: min(260px, 100%); }"));
     assert!(body.contains(".restore-row"));
+    assert!(body.contains(".heading-actions .icon-button {"));
+    assert!(body.contains(".heading-actions .icon-button svg { display: block; }"));
     // Tool calls stay on a single ellipsized line like the desktop conversation.
     let tool_call_rule = body
         .split(".tool-call {")
@@ -2083,6 +2085,48 @@ async fn static_assets_are_served_and_shutdown_stops_listening() {
     assert!(body.contains("id=\"conversation-panel\""));
     assert!(body.contains("id=\"diff-content\""));
     assert!(body.contains("Coder saved sessions"));
+    // The restore dialog's Refresh and Close actions are icon buttons rather
+    // than text buttons, like the other dialog headings.
+    assert!(body.contains(
+        "id=\"restore-refresh\" type=\"button\" class=\"icon-button\" title=\"Refresh\" aria-label=\"Refresh\""
+    ));
+    assert!(body.contains(
+        "id=\"restore-close\" type=\"button\" class=\"icon-button\" title=\"Close\" aria-label=\"Close\""
+    ));
+    assert!(!body.contains("id=\"restore-refresh\" type=\"button\" class=\"secondary\">Refresh"));
+    assert!(!body.contains("id=\"restore-close\" type=\"button\" class=\"secondary\">Close"));
+    let restore_refresh = body
+        .find("id=\"restore-refresh\"")
+        .expect("restore refresh button");
+    let restore_refresh_html = &body[restore_refresh
+        ..body[restore_refresh..]
+            .find("</button>")
+            .map(|offset| restore_refresh + offset)
+            .expect("restore refresh button end")];
+    assert!(
+        restore_refresh_html.contains("<svg"),
+        "the restore refresh button must render an icon, got {restore_refresh_html}"
+    );
+    assert!(
+        !restore_refresh_html.contains("Refresh</button>"),
+        "the restore refresh button must not render a text label"
+    );
+    let restore_close = body
+        .find("id=\"restore-close\"")
+        .expect("restore close button");
+    let restore_close_html = &body[restore_close
+        ..body[restore_close..]
+            .find("</button>")
+            .map(|offset| restore_close + offset)
+            .expect("restore close button end")];
+    assert!(
+        restore_close_html.contains("<svg"),
+        "the restore close button must render an icon, got {restore_close_html}"
+    );
+    assert!(
+        !restore_close_html.contains("Close</button>"),
+        "the restore close button must not render a text label"
+    );
     assert!(body.contains("Recover previous session"));
     // The welcome copy no longer claims the tab strip lists every session from
     // every open repository.
